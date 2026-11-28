@@ -7,13 +7,12 @@ import { AdFlyerCarouselModal } from './AdFlyerCarouselModal';
 import { LottieMicroIcon } from '../common/LottieMicroIcon';
 import { playMicroSound } from '../../utils/soundEffects';
 import {
-  ExternalLink,
+  Globe,
   MessageCircle,
   X,
   Megaphone,
   Sparkles,
   Maximize2,
-  Images,
 } from 'lucide-react';
 
 interface AdBannerProps {
@@ -63,6 +62,9 @@ export const AdBanner: React.FC<AdBannerProps> = ({ ads, onOpenContactModal }) =
         ease: 'none',
         repeat: -1,
       });
+      marqueeTweenRef.current.timeScale(
+        isTrackHovered || Boolean(selectedFlyerAdId) ? 0 : 0.5
+      );
 
       gsap.fromTo(
         '.uppa-ad-card',
@@ -99,7 +101,7 @@ export const AdBanner: React.FC<AdBannerProps> = ({ ads, onOpenContactModal }) =
   useEffect(() => {
     if (!marqueeTweenRef.current) return;
     gsap.to(marqueeTweenRef.current, {
-      timeScale: isTrackHovered || Boolean(selectedFlyerAdId) ? 0 : 1,
+      timeScale: isTrackHovered || Boolean(selectedFlyerAdId) ? 0 : 0.5,
       duration: 0.4,
       ease: 'power2.out',
     });
@@ -170,7 +172,7 @@ export const AdBanner: React.FC<AdBannerProps> = ({ ads, onOpenContactModal }) =
       onTouchStart={() => setIsTrackHovered(true)}
       onTouchEnd={() => setIsTrackHovered(false)}
       className="w-full bg-[#101114] border-t-2 border-[#FFF19A]/25 relative overflow-hidden z-20 transition-all select-none"
-      title="Auspicios locales en vivo: pasá el cursor para pausar y hacé clic en la miniatura o 'Ver Flyer' para ver los flyers en carrusel"
+      title="Auspicios locales en vivo: pasá el cursor para pausar y hacé clic en la miniatura para ver los flyers en carrusel"
     >
       {/* Fondo 3D interactivo (Three.js + React Three Fiber) detrás de las tarjetas */}
       <AdBanner3DStage
@@ -231,26 +233,28 @@ export const AdBanner: React.FC<AdBannerProps> = ({ ads, onOpenContactModal }) =
                     className="uppa-ad-sheen pointer-events-none absolute inset-y-0 left-0 w-16 bg-gradient-to-r from-transparent via-[#FFF19A]/20 to-transparent skew-x-[-20deg]"
                   />
 
-                  <button
+                  <motion.button
                     type="button"
+                    whileHover={{ scale: 1.04 }}
+                    whileTap={{ scale: 0.96 }}
                     onClick={(e) => {
                       e.stopPropagation();
                       playMicroSound('ad_spark');
                       setSelectedFlyerAdId(ad.id);
                     }}
-                    className="relative w-9 h-9 rounded-none overflow-hidden shrink-0 border border-[#FFF19A]/55 hover:border-[#FFF19A] cursor-pointer transition-colors group/thumb touch-manipulation z-10"
-                    title={`Ver flyer completo de ${ad.businessName} (carrusel deslizante)`}
+                    className="relative w-[72px] h-9 rounded-none overflow-hidden shrink-0 border border-[#FFF19A]/55 hover:border-[#FFF19A] hover:shadow-[0_0_12px_rgba(255,241,154,0.45)] cursor-pointer transition-all group/thumb touch-manipulation z-10"
+                    title={`Ver flyer completo de ${ad.businessName}`}
                     aria-label={`Ver flyer completo de ${ad.businessName}`}
                   >
                     <img
                       src={ad.flyerUrl || ad.imageUrl || 'https://images.unsplash.com/photo-1513104890138-7c749659a591?auto=format&fit=crop&w=300&q=80'}
                       alt={`Flyer ${ad.businessName}`}
-                      className="w-full h-full object-cover object-top group-hover/thumb:scale-110 transition-transform duration-300"
+                      className="w-full h-full object-cover object-center group-hover/thumb:scale-105 transition-transform duration-300"
                     />
-                    <span className="absolute bottom-0 right-0 w-3.5 h-3.5 bg-[#FFF19A] text-[#101114] flex items-center justify-center">
+                    <span className="absolute bottom-0 right-0 w-3.5 h-3.5 bg-[#FFF19A] text-[#101114] flex items-center justify-center group-hover/thumb:bg-white transition-colors">
                       <Maximize2 className="w-2.5 h-2.5" />
                     </span>
-                  </button>
+                  </motion.button>
 
                   <a
                     href={safeWebUrl}
@@ -272,56 +276,40 @@ export const AdBanner: React.FC<AdBannerProps> = ({ ads, onOpenContactModal }) =
                           </span>
                         )}
                       </div>
-                      <span className="text-[10.5px] text-[#9299A5] group-hover:text-white/90 transition-colors truncate max-w-[190px] sm:max-w-xs">
+                      <span className="text-[10.5px] text-[#9299A5] group-hover:text-white/90 transition-colors truncate max-w-[180px] sm:max-w-[260px]">
                         {ad.title}
                       </span>
                     </div>
                   </a>
 
-                  <div className="flex items-center gap-1.5 ml-1 shrink-0 relative z-10">
-                    <motion.button
-                      type="button"
-                      whileHover={{ scale: 1.05 }}
-                      whileTap={{ scale: 0.94 }}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        playMicroSound('ad_spark');
-                        setSelectedFlyerAdId(ad.id);
-                      }}
-                      className="h-7 px-2 rounded-none bg-[#FFF19A] hover:brightness-95 border border-[#FFF19A] text-[#101114] text-[10.5px] font-black flex items-center gap-1 transition-all cursor-pointer touch-manipulation"
-                      title={`Ver flyer de ${ad.businessName}`}
-                    >
-                      <Images className="w-3 h-3" />
-                      <span>Ver Flyer</span>
-                    </motion.button>
-
+                  <div className="flex items-center gap-1 ml-0.5 shrink-0 relative z-10">
                     <motion.a
-                      whileHover={{ scale: 1.05 }}
-                      whileTap={{ scale: 0.94 }}
+                      whileHover={{ scale: 1.1 }}
+                      whileTap={{ scale: 0.92 }}
                       href={safeWebUrl}
                       target="_blank"
                       rel="noopener noreferrer"
                       onClick={() => playMicroSound('ad_spark')}
-                      className="h-7 px-2.5 rounded-none bg-[#101114] hover:bg-white/10 border border-white/20 hover:border-[#FFF19A] text-white text-[11px] font-bold flex items-center gap-1 transition-all"
+                      className="w-7 h-7 rounded-none bg-[#101114] hover:bg-[#FFF19A] border border-white/25 hover:border-[#FFF19A] text-[#FFF19A] hover:text-[#101114] flex items-center justify-center transition-all cursor-pointer"
                       title={`Web de ${ad.businessName}`}
+                      aria-label={`Web de ${ad.businessName}`}
                     >
-                      <span>Web</span>
-                      <ExternalLink className="w-2.5 h-2.5 text-[#FFF19A]" />
+                      <Globe className="w-3.5 h-3.5" />
                     </motion.a>
 
                     {safeWaUrl !== '#' && (
                       <motion.a
-                        whileHover={{ scale: 1.06 }}
-                        whileTap={{ scale: 0.94 }}
+                        whileHover={{ scale: 1.1 }}
+                        whileTap={{ scale: 0.92 }}
                         href={safeWaUrl}
                         target="_blank"
                         rel="noopener noreferrer"
                         onClick={() => playMicroSound('ad_spark')}
-                        className="h-7 px-2.5 rounded-none bg-[#B7F36B] hover:bg-[#c5f784] text-[#101114] text-[11px] font-black flex items-center gap-1 shadow-[0_0_10px_rgba(183,243,107,0.3)] transition-all"
+                        className="w-7 h-7 rounded-none bg-[#B7F36B] hover:bg-[#c5f784] border border-[#B7F36B] hover:border-white text-[#101114] flex items-center justify-center shadow-[0_0_8px_rgba(183,243,107,0.3)] transition-all cursor-pointer"
                         title={`WhatsApp ${ad.businessName}`}
+                        aria-label={`WhatsApp ${ad.businessName}`}
                       >
-                        <MessageCircle className="w-3 h-3" />
-                        <span className="hidden sm:inline">WhatsApp</span>
+                        <MessageCircle className="w-3.5 h-3.5" />
                       </motion.a>
                     )}
                   </div>
