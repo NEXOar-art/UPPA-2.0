@@ -2,6 +2,8 @@ import React from 'react';
 import { MapEvent } from '../../types';
 import { ThumbsUp, MessageSquare, X, MapPin } from 'lucide-react';
 import { isCoordinateAddress } from '../../utils/geolocation';
+import { isZarateLujanEvent } from '../../data/zarateLujanRoute';
+import { isZarateEscobarEvent } from '../../data/zarateEscobarRoute';
 
 interface EventBottomSheetProps {
   event: MapEvent | null;
@@ -54,6 +56,19 @@ export const EventBottomSheet: React.FC<EventBottomSheetProps> = ({
 
   const meta = getEventMeta(event.type);
   const isBusLocation = event.type === 'bus_location';
+  const isZlEvent = isZarateLujanEvent(event);
+  const isZeEvent = !isZlEvent && isZarateEscobarEvent(event);
+  const dirLabel = isZlEvent
+    ? event.direction === 'hacia_zarate' || event.sentido === 'hacia_zarate'
+      ? '➡️ De Luján hacia Zárate'
+      : '⬅️ De Zárate hacia Luján'
+    : isZeEvent
+    ? event.direction === 'hacia_zarate' || event.sentido === 'hacia_zarate'
+      ? '➡️ De Escobar hacia Zárate'
+      : '⬅️ De Zárate hacia Escobar'
+    : event.direction === 'hacia_zarate' || event.sentido === 'hacia_zarate'
+    ? '➡️ De Campana hacia Zárate'
+    : '⬅️ De Zárate hacia Malvinas';
 
   return (
     <div className="fixed inset-x-0 bottom-24 sm:bottom-24 z-[60] p-3 sm:p-5 flex justify-center pointer-events-none animate-in slide-in-from-bottom duration-300">
@@ -66,9 +81,24 @@ export const EventBottomSheet: React.FC<EventBottomSheetProps> = ({
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="text-2xl shrink-0">{meta.icon}</span>
             <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
+              <div className="flex items-center gap-1.5 flex-wrap">
                 <span className={`text-[10px] font-black px-2 py-0.5 rounded-md border ${meta.color}`}>
                   {meta.label}
+                </span>
+                <span
+                  className={`text-[9.5px] font-black px-1.5 py-0.5 rounded-md border ${
+                    isZlEvent
+                      ? 'bg-fuchsia-500/20 text-fuchsia-200 border-fuchsia-400/50'
+                      : isZeEvent
+                      ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/50'
+                      : 'bg-cyan-500/15 text-cyan-200 border-cyan-400/40'
+                  }`}
+                >
+                  {isZlEvent
+                    ? 'Zárate ↔ Luján'
+                    : isZeEvent
+                    ? 'Zárate ↔ Escobar'
+                    : 'Zárate ↔ Campana'}
                 </span>
                 <span className="text-[11px] text-[#9299A5] font-mono">{event.reportedAt}</span>
               </div>
@@ -89,12 +119,28 @@ export const EventBottomSheet: React.FC<EventBottomSheetProps> = ({
 
         {/* Bloque especial para Ubicación de Colectivo Ahora */}
         {isBusLocation && (
-          <div className="p-3 rounded-xl bg-[#101114] border border-[#FFF19A]/45 text-xs space-y-2">
+          <div
+            className={`p-3 rounded-xl bg-[#101114] border text-xs space-y-2 ${
+              isZlEvent
+                ? 'border-fuchsia-400/55'
+                : isZeEvent
+                ? 'border-emerald-400/55'
+                : 'border-[#FFF19A]/45'
+            }`}
+          >
             <div className="flex items-center justify-between flex-wrap gap-1.5">
               <span className="font-bold text-white flex items-center gap-1.5">
                 <span>Dirección:</span>
-                <span className="px-2 py-0.5 rounded-md bg-[#FFF19A] text-[#101114] font-black">
-                  {event.direction === 'hacia_zarate' ? '➡️ Hacia Zárate' : '⬅️ Hacia Malvinas'}
+                <span
+                  className={`px-2 py-0.5 rounded-md font-black ${
+                    isZlEvent
+                      ? 'bg-fuchsia-500 text-white'
+                      : isZeEvent
+                      ? 'bg-emerald-500 text-[#101114]'
+                      : 'bg-[#FFF19A] text-[#101114]'
+                  }`}
+                >
+                  {dirLabel}
                 </span>
               </span>
               {event.velocidadKmH !== undefined && (

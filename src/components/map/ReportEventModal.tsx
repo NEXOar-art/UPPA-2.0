@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { EventType, TransitRoute, MapEvent } from '../../types';
+import React, { useEffect, useState } from 'react';
+import { BusDirection, CorridorId, EventType, TransitRoute, MapEvent } from '../../types';
 import { X, MapPin, Send, Navigation, Compass } from 'lucide-react';
 import {
   calculateRealBusSpeed,
@@ -8,6 +8,8 @@ import {
   formatHeadingCardinal,
 } from '../../utils/busSpeedEstimator';
 import { UserLocation } from '../../utils/geolocation';
+import { ZARATE_LUJAN_ROUTE_ID } from '../../data/zarateLujanRoute';
+import { ZARATE_ESCOBAR_ROUTE_ID } from '../../data/zarateEscobarRoute';
 
 interface ReportEventModalProps {
   isOpen: boolean;
@@ -19,6 +21,7 @@ interface ReportEventModalProps {
   userLocation?: UserLocation | null;
   currentUserName: string;
   currentUserId: string;
+  activeCorridor?: CorridorId;
 }
 
 const EVENT_OPTIONS: { type: EventType; label: string; icon: string; color: string; defaultTitle: string }[] = [
@@ -42,18 +45,51 @@ export const ReportEventModal: React.FC<ReportEventModalProps> = ({
   userLocation,
   currentUserName,
   currentUserId,
+  activeCorridor = 'zarate-campana',
 }) => {
   const [selectedType, setSelectedType] = useState<EventType>('bus_location');
-  const [busDirection, setBusDirection] = useState<'hacia_zarate' | 'hacia_malvinas'>('hacia_zarate');
-  const [selectedRouteId, setSelectedRouteId] = useState(routes[0]?.id || 'route-zarate-malvinas');
+  const [busDirection, setBusDirection] = useState<BusDirection>('hacia_zarate');
+  const [selectedRouteId, setSelectedRouteId] = useState(
+    activeCorridor === 'zarate-lujan'
+      ? ZARATE_LUJAN_ROUTE_ID
+      : activeCorridor === 'zarate-escobar'
+      ? ZARATE_ESCOBAR_ROUTE_ID
+      : routes[0]?.id || 'route-zarate-malvinas'
+  );
   const [comment, setComment] = useState('');
   const [calibrationProgress, setCalibrationProgress] = useState<{
     samples: number;
     bestAccuracy: number;
   } | null>(null);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    if (activeCorridor === 'zarate-lujan') {
+      setSelectedRouteId(ZARATE_LUJAN_ROUTE_ID);
+      setBusDirection((prev) =>
+        prev === 'hacia_malvinas' || prev === 'hacia_escobar' ? 'hacia_lujan' : prev
+      );
+    } else if (activeCorridor === 'zarate-escobar') {
+      setSelectedRouteId(ZARATE_ESCOBAR_ROUTE_ID);
+      setBusDirection((prev) =>
+        prev === 'hacia_malvinas' || prev === 'hacia_lujan' ? 'hacia_escobar' : prev
+      );
+    } else {
+      setSelectedRouteId((prev) =>
+        prev === ZARATE_LUJAN_ROUTE_ID || prev === ZARATE_ESCOBAR_ROUTE_ID
+          ? routes[0]?.id || 'route-zarate-malvinas'
+          : prev
+      );
+      setBusDirection((prev) =>
+        prev === 'hacia_lujan' || prev === 'hacia_escobar' ? 'hacia_malvinas' : prev
+      );
+    }
+  }, [isOpen, activeCorridor, routes]);
+
   if (!isOpen) return null;
 
+  const isZarateLujan = selectedRouteId === ZARATE_LUJAN_ROUTE_ID;
+  const isZarateEscobar = selectedRouteId === ZARATE_ESCOBAR_ROUTE_ID;
   const currentOption = EVENT_OPTIONS.find((o) => o.type === selectedType) || EVENT_OPTIONS[0];
   const isBusLocation = selectedType === 'bus_location';
 
@@ -93,15 +129,47 @@ export const ReportEventModal: React.FC<ReportEventModalProps> = ({
     }
 
     const now = Date.now();
-    const resolvedDirection = isBusLocation
-      ? busDirection
+    const normalizedDir: BusDirection = isZarateLujan
+      ? busDirection === 'hacia_zarate'
+        ? 'hacia_zarate'
+        : 'hacia_lujan'
+      : isZarateEscobar
+      ? busDirection === 'hacia_zarate'
+        ? 'hacia_zarate'
+        : 'hacia_escobar'
+      : busDirection === 'hacia_zarate'
+      ? 'hacia_zarate'
+      : 'hacia_malvinas';
+
+    const resolvedDirection: BusDirection = isBusLocation
+      ? normalizedDir
+      : isZarateLujan
+      ? preciseFix.inferredDirection === 'hacia_zarate'
+        ? 'hacia_zarate'
+        : 'hacia_lujan'
+      : isZarateEscobar
+      ? preciseFix.inferredDirection === 'hacia_zarate'
+        ? 'hacia_zarate'
+        : 'hacia_escobar'
       : preciseFix.inferredDirection || 'hacia_malvinas';
+
     const eventTitle = isBusLocation
-      ? `Ubicación de colectivo ahora (${busDirection === 'hacia_zarate' ? 'Hacia Zárate' : 'Hacia Malvinas'})`
+      ? isZarateLujan
+        ? `Ubicación de colectivo ahora · ${
+            normalizedDir === 'hacia_zarate' ? 'De Luján hacia Zárate' : 'De Zárate hacia Luján'
+          }`
+        : isZarateEscobar
+        ? `Ubicación de colectivo ahora · ${
+            normalizedDir === 'hacia_zarate' ? 'De Escobar hacia Zárate' : 'De Zárate hacia Escobar'
+          }`
+        : `Ubicación de colectivo ahora (${
+            normalizedDir === 'hacia_zarate' ? 'De Campana hacia Zárate' : 'De Zárate hacia Malvinas'
+          })`
       : currentOption.defaultTitle;
 
     onSubmit({
       routeId: selectedRouteId,
+      ruta: isZarateLujan ? 'zarate-lujan' : isZarateEscobar ? 'zarate-escobar' : 'campana-zarate',
       type: selectedType,
       title: eventTitle,
       description: comment.trim(),
@@ -110,7 +178,7 @@ export const ReportEventModal: React.FC<ReportEventModalProps> = ({
       reportedBy: currentUserName,
       reportedByUserId: currentUserId,
       direction: resolvedDirection,
-      sentido: isBusLocation ? busDirection : undefined,
+      sentido: isBusLocation ? normalizedDir : undefined,
       velocidadKmH: preciseFix.speedKmH,
       rumboGrados: preciseFix.headingDeg,
       rumboCardinal: preciseFix.headingCardinal,
@@ -209,32 +277,78 @@ export const ReportEventModal: React.FC<ReportEventModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setBusDirection('hacia_zarate')}
-                  title="Reportar hacia Zárate"
-                  className={`min-h-[44px] py-2 px-3 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-1.5 border cursor-pointer ${
+                  title={
+                    isZarateLujan
+                      ? 'Colectivo de Luján hacia Zárate'
+                      : isZarateEscobar
+                      ? 'Colectivo de Escobar hacia Zárate'
+                      : 'Colectivo de Campana hacia Zárate'
+                  }
+                  className={`min-h-[44px] py-2 px-2.5 rounded-xl text-[11px] font-black transition-all flex items-center justify-center gap-1 border cursor-pointer ${
                     busDirection === 'hacia_zarate'
-                      ? 'bg-red-600 text-white border-red-300'
+                      ? isZarateLujan
+                        ? 'bg-fuchsia-600 text-white border-fuchsia-300'
+                        : isZarateEscobar
+                        ? 'bg-emerald-600 text-white border-emerald-300'
+                        : 'bg-red-600 text-white border-red-300'
                       : 'bg-[#202329] border-white/15 text-[#9299A5] hover:text-white'
                   }`}
                 >
                   <span>➡️</span>
-                  <span>Hacia Zárate</span>
+                  <span>
+                    {isZarateLujan
+                      ? 'Luján → Zárate'
+                      : isZarateEscobar
+                      ? 'Escobar → Zárate'
+                      : 'Hacia Zárate'}
+                  </span>
                 </button>
                 <button
                   type="button"
-                  onClick={() => setBusDirection('hacia_malvinas')}
-                  title="Reportar hacia Malvinas"
-                  className={`min-h-[44px] py-2 px-3 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-1.5 border cursor-pointer ${
-                    busDirection === 'hacia_malvinas'
-                      ? 'bg-blue-600 text-white border-blue-300'
+                  onClick={() =>
+                    setBusDirection(
+                      isZarateLujan
+                        ? 'hacia_lujan'
+                        : isZarateEscobar
+                        ? 'hacia_escobar'
+                        : 'hacia_malvinas'
+                    )
+                  }
+                  title={
+                    isZarateLujan
+                      ? 'Colectivo de Zárate hacia Luján'
+                      : isZarateEscobar
+                      ? 'Colectivo de Zárate hacia Escobar'
+                      : 'Colectivo de Zárate hacia Malvinas'
+                  }
+                  className={`min-h-[44px] py-2 px-2.5 rounded-xl text-[11px] font-black transition-all flex items-center justify-center gap-1 border cursor-pointer ${
+                    busDirection !== 'hacia_zarate'
+                      ? isZarateLujan
+                        ? 'bg-purple-600 text-white border-purple-300'
+                        : isZarateEscobar
+                        ? 'bg-teal-600 text-white border-teal-300'
+                        : 'bg-blue-600 text-white border-blue-300'
                       : 'bg-[#202329] border-white/15 text-[#9299A5] hover:text-white'
                   }`}
                 >
                   <span>⬅️</span>
-                  <span>Hacia Malvinas</span>
+                  <span>
+                    {isZarateLujan
+                      ? 'Zárate → Luján'
+                      : isZarateEscobar
+                      ? 'Zárate → Escobar'
+                      : 'Hacia Malvinas'}
+                  </span>
                 </button>
               </div>
               <p className="text-[10px] text-[#9299A5] leading-snug">
-                El ícono 📍 quedará visible en el mapa durante 1 minuto con su ubicación GPS más precisa.
+                El ícono 📍 (
+                {isZarateLujan
+                  ? 'Corredor Zárate–Luján'
+                  : isZarateEscobar
+                  ? 'Corredor Zárate–Escobar'
+                  : 'Corredor Zárate–Campana'}
+                ) quedará visible 1 minuto en el mapa.
               </p>
             </div>
           )}

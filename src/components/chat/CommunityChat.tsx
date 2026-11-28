@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { User, MapEvent, MensajeChatFirestore } from '../../types';
+import { User, MapEvent, MensajeChatFirestore, CorridorId } from '../../types';
+import { isZarateLujanEvent } from '../../data/zarateLujanRoute';
+import { isZarateEscobarEvent } from '../../data/zarateEscobarRoute';
 import {
   subscribeToChat,
   enviarMensajeChat,
@@ -39,37 +41,113 @@ import {
 
 interface CommunityChatProps {
   currentUser: User;
+  activeCorridor?: CorridorId;
   activeContextEvent?: MapEvent | null;
   onClearContextEvent?: () => void;
   onOpenInfo?: () => void;
 }
 
-export type ChannelType = 'todos' | 'campana-zarate' | 'zarate-campana' | 'general';
+export type ChannelType =
+  | 'todos'
+  | 'campana-zarate'
+  | 'zarate-campana'
+  | 'zarate-lujan'
+  | 'zarate-escobar'
+  | 'general';
 export type RoleFilter = 'todos' | 'choferes' | 'pasajeros' | 'colectivos';
 
-export const CHANNEL_OPTIONS: { id: ChannelType; label: string; shortLabel: string; icon: string; desc: string }[] = [
-  { id: 'todos', label: 'Todos los Mensajes', shortLabel: 'Canal: Todos', icon: '🌐', desc: 'Comunidad completa (Campana ↔ Zárate)' },
-  { id: 'campana-zarate', label: 'Campana ➔ Zárate', shortLabel: 'Campana ➔ Zárate', icon: '🏙️', desc: 'Sentido Zárate Centro y Terminal' },
-  { id: 'zarate-campana', label: 'Zárate ➔ Campana', shortLabel: 'Zárate ➔ Campana', icon: '🏙️', desc: 'Sentido B° Malvinas y Colectora' },
-  { id: 'general', label: 'General & Avisos', shortLabel: 'General & Avisos', icon: '💬', desc: 'Novedades y consultas vecinales' },
+export interface ChannelOptionConfig {
+  id: ChannelType;
+  label: string;
+  shortLabel: string;
+  icon: string;
+  desc: string;
+  activePillClass: string;
+  badgeClass: string;
+}
+
+export const CHANNEL_OPTIONS: ChannelOptionConfig[] = [
+  {
+    id: 'todos',
+    label: 'Todos los Mensajes',
+    shortLabel: 'Todos',
+    icon: '🌐',
+    desc: 'Todos los recorridos de la comunidad',
+    activePillClass: 'bg-[#FFF19A] text-[#101114] border-white/25',
+    badgeClass: 'bg-white/10 text-white border-white/20',
+  },
+  {
+    id: 'campana-zarate',
+    label: 'Campana ➔ Zárate',
+    shortLabel: 'Campana ➔ Zárate',
+    icon: '🏙️',
+    desc: 'Línea 228 · Sentido Zárate Centro y Terminal',
+    activePillClass: 'bg-cyan-400 text-[#101114] border-[#101114]',
+    badgeClass: 'bg-cyan-500/15 text-cyan-300 border-cyan-400/40',
+  },
+  {
+    id: 'zarate-campana',
+    label: 'Zárate ➔ Campana',
+    shortLabel: 'Zárate ➔ Campana',
+    icon: '🏙️',
+    desc: 'Línea 228 · Sentido B° Malvinas y Colectora',
+    activePillClass: 'bg-cyan-400 text-[#101114] border-[#101114]',
+    badgeClass: 'bg-cyan-500/15 text-cyan-300 border-cyan-400/40',
+  },
+  {
+    id: 'zarate-lujan',
+    label: 'Zárate ↔ Luján',
+    shortLabel: 'Zárate ↔ Luján',
+    icon: '🚌',
+    desc: 'Corredor RP 6 · Terminal Zárate, Cardales, Open Door, Luján',
+    activePillClass: 'bg-fuchsia-500 text-white border-[#101114]',
+    badgeClass: 'bg-fuchsia-500/15 text-fuchsia-300 border-fuchsia-400/45',
+  },
+  {
+    id: 'zarate-escobar',
+    label: 'Zárate ↔ Escobar',
+    shortLabel: 'Zárate ↔ Escobar',
+    icon: '🚐',
+    desc: 'Corredor RP 6 / Colectora Sur · Terminal Zárate a Escobar',
+    activePillClass: 'bg-emerald-500 text-[#101114] border-[#101114]',
+    badgeClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-400/45',
+  },
+  {
+    id: 'general',
+    label: 'General & Avisos',
+    shortLabel: 'General',
+    icon: '💬',
+    desc: 'Novedades y consultas vecinales',
+    activePillClass: 'bg-[#B7F36B] text-[#101114] border-[#101114]',
+    badgeClass: 'bg-[#B7F36B]/15 text-[#B7F36B] border-[#B7F36B]/40',
+  },
 ];
 
 export const ROLE_OPTIONS: { id: RoleFilter; label: string; shortLabel: string; icon: string; desc: string }[] = [
   { id: 'todos', label: 'Todos los Roles', shortLabel: 'Rol: Todos', icon: '👥', desc: 'Pasajeros, choferes y colectivos' },
   { id: 'pasajeros', label: 'Pasajeros', shortLabel: 'Pasajeros', icon: '👤', desc: 'Mensajes de vecinos y pasajeros' },
   { id: 'choferes', label: 'Taxis y Motos', shortLabel: 'Taxis/Motos', icon: '🚕', desc: 'Choferes de auto taxi y moto taxi' },
-  { id: 'colectivos', label: 'Colectivos', shortLabel: 'Colectivos', icon: '🚌', desc: 'Choferes de la Línea 228' },
+  { id: 'colectivos', label: 'Colectivos', shortLabel: 'Colectivos', icon: '🚌', desc: 'Choferes de colectivos de cada recorrido' },
 ];
 
 const QUICK_REACTIONS = ['👍', '🚌', '🛵', '🚕', '❤️', '⚠️'];
 
+function resolveDefaultChannelForCorridor(corridor?: CorridorId): ChannelType {
+  if (corridor === 'zarate-lujan') return 'zarate-lujan';
+  if (corridor === 'zarate-escobar') return 'zarate-escobar';
+  return 'todos';
+}
+
 export const CommunityChat: React.FC<CommunityChatProps> = ({
   currentUser,
+  activeCorridor,
   activeContextEvent,
   onClearContextEvent,
   onOpenInfo,
 }) => {
-  const [selectedChannel, setSelectedChannel] = useState<ChannelType>('todos');
+  const [selectedChannel, setSelectedChannel] = useState<ChannelType>(() =>
+    resolveDefaultChannelForCorridor(activeCorridor)
+  );
   const [roleFilter, setRoleFilter] = useState<RoleFilter>('todos');
   const [searchQuery, setSearchQuery] = useState('');
   const [messages, setMessages] = useState<MensajeChatFirestore[]>([]);
@@ -195,11 +273,26 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
   }, [selectedChannel]);
 
   useEffect(() => {
+    if (activeCorridor) {
+      setSelectedChannel(resolveDefaultChannelForCorridor(activeCorridor));
+    }
+  }, [activeCorridor]);
+
+  useEffect(() => {
     if (activeContextEvent) {
       const streetPart = activeContextEvent.streetAddress
         ? ` (📍 ${activeContextEvent.streetAddress})`
         : '';
       setInputText(`Consulta sobre reporte en ${activeContextEvent.title}${streetPart}: `);
+      if (isZarateLujanEvent(activeContextEvent)) {
+        setSelectedChannel('zarate-lujan');
+      } else if (isZarateEscobarEvent(activeContextEvent)) {
+        setSelectedChannel('zarate-escobar');
+      } else if (activeContextEvent.direction === 'hacia_zarate') {
+        setSelectedChannel('campana-zarate');
+      } else if (activeContextEvent.direction === 'hacia_malvinas') {
+        setSelectedChannel('zarate-campana');
+      }
       inputRef.current?.focus();
     }
   }, [activeContextEvent]);
@@ -211,7 +304,11 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
     );
 
     if (selectedChannel !== 'todos') {
-      list = list.filter((m) => !m.salaId || m.salaId === selectedChannel || m.salaId === 'todos');
+      list = list.filter(
+        (m) =>
+          m.salaId === selectedChannel ||
+          (m.salaId === 'todos' && m.texto?.startsWith('🚨 [ALERTA OFICIAL UPPA]'))
+      );
     }
 
     if (roleFilter === 'choferes') {
@@ -501,13 +598,13 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
               }}
               className={`min-h-[40px] px-2.5 sm:px-3 rounded-xl border-2 text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer active:scale-95 ${
                 selectedChannel !== 'todos'
-                  ? 'bg-[#FFF19A] text-[#101114] border-white/25'
+                  ? currentChannelOption.activePillClass
                   : 'bg-[#202329] hover:bg-white/10 text-white border-white/15'
               }`}
-              title="Filtrar por canal o sentido del corredor"
+              title="Elegir recorrido o canal al que va dirigido tu comentario"
             >
               <span className="text-sm leading-none">{currentChannelOption.icon}</span>
-              <span className="hidden sm:inline text-[11px] max-w-[115px] truncate">
+              <span className="hidden sm:inline text-[11px] max-w-[125px] truncate">
                 {currentChannelOption.shortLabel}
               </span>
               <ChevronDown
@@ -518,14 +615,14 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
             </button>
 
             {isChannelDropdownOpen && (
-              <div className="absolute right-0 sm:left-0 sm:right-auto top-full mt-1.5 w-64 rounded-2xl bg-[#202329] border-2 border-white/20 shadow-[0_8px_0_rgba(0,0,0,0.65)] p-1.5 z-50 animate-in fade-in slide-in-from-top-2 duration-150">
+              <div className="absolute right-0 sm:left-0 sm:right-auto top-full mt-1.5 w-72 rounded-2xl bg-[#202329] border-2 border-white/20 shadow-[0_8px_0_rgba(0,0,0,0.65)] p-1.5 z-50 animate-in fade-in slide-in-from-top-2 duration-150">
                 <div className="px-2.5 py-1.5 border-b border-white/10 mb-1 flex items-center justify-between">
                   <span className="text-[10px] font-black uppercase tracking-wider text-[#FFF19A] font-mono">
-                    Canal / Sentido
+                    Recorrido / Canal
                   </span>
-                  <span className="text-[9px] text-[#9299A5]">4 opciones</span>
+                  <span className="text-[9px] text-[#9299A5]">{CHANNEL_OPTIONS.length} opciones</span>
                 </div>
-                <div className="space-y-0.5">
+                <div className="space-y-0.5 max-h-[300px] overflow-y-auto">
                   {CHANNEL_OPTIONS.map((ch) => {
                     const isSelected = selectedChannel === ch.id;
                     return (
@@ -536,20 +633,20 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
                           setSelectedChannel(ch.id);
                           setIsChannelDropdownOpen(false);
                         }}
-                        title={`Ver mensajes del canal ${ch.label}`}
+                        title={`Ver y publicar mensajes en ${ch.label}`}
                         className={`w-full text-left px-2.5 py-2 rounded-xl text-xs flex items-center gap-2.5 transition-all cursor-pointer ${
                           isSelected
-                            ? 'bg-[#FFF19A] text-[#101114] font-black'
+                            ? `${ch.activePillClass} font-black`
                             : 'text-white hover:bg-white/10 font-semibold'
                         }`}
                       >
                         <span className="text-base">{ch.icon}</span>
                         <div className="flex-1 min-w-0">
-                          <div className="flex items-center justify-between">
+                          <div className="flex items-center justify-between gap-1">
                             <span className="truncate text-[11.5px]">{ch.label}</span>
-                            {isSelected && <Check className="w-3.5 h-3.5 text-[#101114] shrink-0 stroke-[3]" />}
+                            {isSelected && <Check className="w-3.5 h-3.5 shrink-0 stroke-[3]" />}
                           </div>
-                          <span className={`text-[9.5px] block truncate ${isSelected ? 'text-[#101114]/80' : 'text-[#9299A5]'}`}>
+                          <span className={`text-[9.5px] block truncate ${isSelected ? 'opacity-80' : 'text-[#9299A5]'}`}>
                             {ch.desc}
                           </span>
                         </div>
@@ -646,6 +743,29 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
               <span className="hidden md:inline">Limpiar</span>
             </button>
           )}
+        </div>
+
+        {/* Segmentación visible por recorrido para elegir a dónde va dirigido el comentario */}
+        <div className="mt-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+          {CHANNEL_OPTIONS.map((ch) => {
+            const isSelected = selectedChannel === ch.id;
+            return (
+              <button
+                key={ch.id}
+                type="button"
+                onClick={() => setSelectedChannel(ch.id)}
+                title={`${ch.label} — ${ch.desc}`}
+                className={`px-2.5 py-1 rounded-lg border text-[10.5px] font-black flex items-center gap-1 whitespace-nowrap shrink-0 transition-all cursor-pointer active:scale-95 ${
+                  isSelected
+                    ? ch.activePillClass
+                    : 'bg-[#202329] text-[#9299A5] hover:text-white border-white/15 hover:border-white/30'
+                }`}
+              >
+                <span className="text-xs leading-none">{ch.icon}</span>
+                <span>{ch.shortLabel}</span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -773,6 +893,16 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
                       <RoleIcon className="w-2.5 h-2.5" />
                       <span>{roleInfo.label}</span>
                     </span>
+                    {msg.salaId && msg.salaId !== 'todos' && (() => {
+                      const msgChannel = CHANNEL_OPTIONS.find((c) => c.id === msg.salaId);
+                      if (!msgChannel) return null;
+                      return (
+                        <span className={`px-1.5 py-0.5 rounded text-[9px] font-black border flex items-center gap-1 ${msgChannel.badgeClass}`}>
+                          <span>{msgChannel.icon}</span>
+                          <span>{msgChannel.shortLabel}</span>
+                        </span>
+                      );
+                    })()}
                     <span className="text-[10px] text-[#9299A5] font-mono flex items-center gap-0.5">
                       <Clock className="w-2.5 h-2.5" />
                       {formatFriendlyTime(msg.enviadoEn)}
@@ -933,17 +1063,24 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
         </div>
       )}
 
-      {/* Identity Footer */}
-      <div className="px-3 pt-2 pb-0.5 bg-[#202329] border-t border-white/10 flex items-center justify-between text-[11px] text-[#9299A5]">
-        <div className="flex items-center gap-1.5 truncate">
-          <span>Publicarás como:</span>
-          <strong className="text-white font-bold">{currentUser.name}</strong>
-          <span className="text-[#FFF19A]">({userRoleBadge.label})</span>
+      {/* Identity & Target Corridor Footer */}
+      <div className="px-3 pt-2 pb-0.5 bg-[#202329] border-t border-white/10 flex items-center justify-between gap-2 text-[11px] text-[#9299A5]">
+        <div className="flex items-center gap-1.5 min-w-0 truncate">
+          <span className="hidden sm:inline">Publicarás como:</span>
+          <strong className="text-white font-bold truncate">{currentUser.name}</strong>
+          <span className="text-[#FFF19A] shrink-0">({userRoleBadge.label})</span>
         </div>
-        <span className="text-[10px] text-[#B7F36B] font-bold hidden sm:inline-flex items-center gap-1">
-          <Radio className="w-2.5 h-2.5 text-[#B7F36B] animate-pulse" />
-          <span>Visible para toda la comunidad</span>
-        </span>
+        <button
+          type="button"
+          onClick={() => setIsChannelDropdownOpen((prev) => !prev)}
+          title="Cambiar el recorrido al que va dirigido tu mensaje"
+          className={`px-2 py-0.5 rounded-md border text-[10px] font-black inline-flex items-center gap-1 shrink-0 cursor-pointer transition-all ${currentChannelOption.badgeClass}`}
+        >
+          <Radio className="w-2.5 h-2.5 animate-pulse" />
+          <span className="text-[10px] opacity-80">Dirigido a:</span>
+          <span>{currentChannelOption.icon}</span>
+          <span>{currentChannelOption.shortLabel}</span>
+        </button>
       </div>
 
       {/* Input Bar */}
@@ -954,7 +1091,11 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
           maxLength={1500}
           value={inputText}
           onChange={(e) => setInputText(e.target.value)}
-          placeholder={`Escribí un mensaje visible para toda la comunidad como ${currentUser.name}...`}
+          placeholder={
+            selectedChannel === 'todos'
+              ? `Escribí un mensaje visible para toda la comunidad como ${currentUser.name}...`
+              : `Escribí tu comentario para ${currentChannelOption.label} como ${currentUser.name}...`
+          }
           className="flex-1 min-h-[44px] px-4 rounded-xl bg-[#101114] border-2 border-white/15 text-xs text-white focus:outline-none focus:border-[#FFF19A] placeholder:text-[#9299A5]"
         />
         <button

@@ -14,11 +14,13 @@ import {
   X,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { LINEA_228_STOPS, Linea228Stop } from '../../data/linea228Stops';
+import { LINEA_228_STOPS } from '../../data/linea228Stops';
+import { ZARATE_LUJAN_STOPS, isZarateLujanEvent } from '../../data/zarateLujanRoute';
+import { ZARATE_ESCOBAR_STOPS, isZarateEscobarEvent } from '../../data/zarateEscobarRoute';
 import { LottieMicroIcon } from './LottieMicroIcon';
 import { BusActivityMicroChart, BusActivitySample } from './BusActivityMicroChart';
 import { playMicroSound } from '../../utils/soundEffects';
-import { MapEvent, MensajeChatFirestore } from '../../types';
+import { BusDirection, BusStop, CorridorId, MapEvent, MensajeChatFirestore } from '../../types';
 import { calculateRealBusSpeed } from '../../utils/busSpeedEstimator';
 import { getDistanceKm } from '../../utils/geolocation';
 import { analyzeLiveCommunityChat } from '../../utils/sentiment';
@@ -30,6 +32,9 @@ import {
 
 interface BusReportEventSummary {
   direction?: string;
+  sentido?: string;
+  routeId?: string;
+  ruta?: string;
   createdAtMs?: number;
   lat?: number;
   lng?: number;
@@ -43,7 +48,7 @@ interface MobilityBottomSheetProps {
   onOpenTaxis: () => void;
   onOpenPrestarServicio?: () => void;
   onOpenChat: () => void;
-  onSelectStop?: (stop: Linea228Stop) => void;
+  onSelectStop?: (stop: BusStop) => void;
   unreadChatCount?: number;
   busEvents?: BusReportEventSummary[];
   busActivity24h?: BusActivitySample[];
@@ -54,6 +59,8 @@ interface MobilityBottomSheetProps {
   hasActivePassengerTracking?: boolean;
   isExternalMenuOpen?: boolean;
   onRequestCloseExternalMenus?: () => void;
+  activeCorridor?: CorridorId;
+  onChangeCorridor?: (corridor: CorridorId) => void;
 }
 
 export const MobilityBottomSheet: React.FC<MobilityBottomSheetProps> = ({
@@ -73,7 +80,12 @@ export const MobilityBottomSheet: React.FC<MobilityBottomSheetProps> = ({
   hasActivePassengerTracking = false,
   isExternalMenuOpen = false,
   onRequestCloseExternalMenus,
+  activeCorridor = 'zarate-campana',
+  onChangeCorridor,
 }) => {
+  const isZarateLujan = activeCorridor === 'zarate-lujan';
+  const isZarateEscobar = activeCorridor === 'zarate-escobar';
+  const isZarateCampana = !isZarateLujan && !isZarateEscobar;
   const [isMinimized, setIsMinimized] = useState(hasActivePassengerTracking);
   const [isExpanded, setIsExpanded] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -81,9 +93,14 @@ export const MobilityBottomSheet: React.FC<MobilityBottomSheetProps> = ({
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [selectedZone, setSelectedZone] = useState<string>('all');
   const [isMapFreeMode, setIsMapFreeMode] = useState(false);
-  const [hoveredJoystickBtn, setHoveredJoystickBtn] = useState<'zarate' | 'malvinas' | null>(null);
+  const [hoveredJoystickBtn, setHoveredJoystickBtn] = useState<'zarate' | 'return' | null>(null);
   const [isAiDetailsOpen, setIsAiDetailsOpen] = useState(false);
   const [nowTs, setNowTs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    setSelectedZone('all');
+    setSearchQuery('');
+  }, [activeCorridor]);
 
   useEffect(() => {
     if (hasActivePassengerTracking) {
@@ -129,42 +146,94 @@ export const MobilityBottomSheet: React.FC<MobilityBottomSheetProps> = ({
     return () => clearInterval(timer);
   }, [busEvents]);
 
+  const getCorridorForEvent = (ev: {
+    routeId?: string;
+    ruta?: string;
+    direction?: string;
+    sentido?: string;
+  }): CorridorId =>
+    isZarateLujanEvent(ev)
+      ? 'zarate-lujan'
+      : isZarateEscobarEvent(ev)
+      ? 'zarate-escobar'
+      : 'zarate-campana';
+
+  const corridorBusEvents = useMemo(
+    () => busEvents.filter((e) => getCorridorForEvent(e) === activeCorridor),
+    [busEvents, activeCorridor]
+  );
+
+  const corridorAllEvents = useMemo(
+    () => allEvents.filter((e) => getCorridorForEvent(e) === activeCorridor),
+    [allEvents, activeCorridor]
+  );
+
   const combinedBusActivity24h = useMemo<BusActivitySample[]>(() => {
     const merged: BusActivitySample[] = [...busActivity24h];
-    busEvents.forEach((ev, idx) => {
+    corridorBusEvents.forEach((ev, idx) => {
       merged.push({
         id: `live-${idx}-${ev.createdAtMs || 0}`,
         direction: ev.direction,
+        corridor: activeCorridor,
+        routeId: ev.routeId,
+        ruta: ev.ruta,
         createdAtMs: ev.createdAtMs,
       });
     });
     return merged;
-  }, [busActivity24h, busEvents]);
+  }, [busActivity24h, corridorBusEvents, activeCorridor]);
 
   const activeZarateCount = useMemo(
     () =>
-      busEvents.filter(
+      corridorBusEvents.filter(
         (e) => e.direction === 'hacia_zarate' && nowTs - (e.createdAtMs || 0) < 60000
       ).length,
-    [busEvents, nowTs]
+    [corridorBusEvents, nowTs]
   );
 
-  const activeMalvinasCount = useMemo(
+  const activeReturnCount = useMemo(
     () =>
-      busEvents.filter(
-        (e) => e.direction === 'hacia_malvinas' && nowTs - (e.createdAtMs || 0) < 60000
+      corridorBusEvents.filter(
+        (e) =>
+          (isZarateLujan
+            ? e.direction === 'hacia_lujan'
+            : isZarateEscobar
+            ? e.direction === 'hacia_escobar'
+            : e.direction === 'hacia_malvinas') &&
+          nowTs - (e.createdAtMs || 0) < 60000
       ).length,
-    [busEvents, nowTs]
+    [corridorBusEvents, nowTs, isZarateLujan, isZarateEscobar]
   );
 
-  // Análisis de Sentimiento EN VIVO sobre mensajes REALES del chat comunitario y eventos GPS reales (Cero simulación)
+  // Análisis de Sentimiento EN VIVO sobre mensajes REALES del chat comunitario y eventos GPS reales del corredor activo
   const corridorAiMetrics = useMemo(() => {
     const recentWindowMs = 35 * 60 * 1000;
-    const recentEvents = allEvents.filter(
+    const recentEvents = corridorAllEvents.filter(
       (ev) => !ev.createdAtMs || nowTs - ev.createdAtMs <= recentWindowMs
     );
 
-    const liveChat = analyzeLiveCommunityChat(recentChatMessages, allEvents, nowTs);
+    const corridorChatMessages = recentChatMessages.filter((m) => {
+      const sala = m.salaId || 'todos';
+      const txt = m.texto || '';
+      if (activeCorridor === 'zarate-lujan') {
+        if (sala === 'zarate-lujan') return true;
+        if (sala === 'campana-zarate' || sala === 'zarate-campana' || sala === 'zarate-escobar') return false;
+        if (txt.includes('[Zárate ↔ Escobar]')) return false;
+        return true;
+      }
+      if (activeCorridor === 'zarate-escobar') {
+        if (sala === 'zarate-escobar') return true;
+        if (sala === 'campana-zarate' || sala === 'zarate-campana' || sala === 'zarate-lujan') return false;
+        if (txt.includes('[Zárate ↔ Luján]')) return false;
+        return true;
+      }
+      // zarate-campana (Línea 228)
+      if (sala === 'zarate-lujan' || sala === 'zarate-escobar') return false;
+      if (txt.includes('[Zárate ↔ Luján]') || txt.includes('[Zárate ↔ Escobar]')) return false;
+      return true;
+    });
+
+    const liveChat = analyzeLiveCommunityChat(corridorChatMessages, corridorAllEvents, nowTs);
 
     // 1. Demora estimada únicamente si hay reportes reales en eventos o chat
     let delayMinutes = 0;
@@ -193,8 +262,8 @@ export const MobilityBottomSheet: React.FC<MobilityBottomSheetProps> = ({
     }
     delayMinutes = Math.min(60, delayMinutes);
 
-    // 2. Velocidad real únicamente cuando existen reportes GPS reales recientes (sin inventar valores estándar)
-    const recentBusEvents = busEvents
+    // 2. Velocidad real únicamente cuando existen reportes GPS reales recientes en este corredor
+    const recentBusEvents = corridorBusEvents
       .filter((b) => !b.createdAtMs || nowTs - b.createdAtMs <= 25 * 60 * 1000)
       .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
 
@@ -357,9 +426,9 @@ export const MobilityBottomSheet: React.FC<MobilityBottomSheetProps> = ({
       borderToneClass,
       badgeToneClass,
     };
-  }, [allEvents, busEvents, recentChatMessages, pendingRequestsCount, userLocation, nowTs]);
+  }, [activeCorridor, corridorAllEvents, corridorBusEvents, recentChatMessages, pendingRequestsCount, userLocation, nowTs]);
 
-  const triggerJoystickBusReport = (direction: 'hacia_zarate' | 'hacia_malvinas') => {
+  const triggerJoystickBusReport = (direction: BusDirection) => {
     playMicroSound('ui_tap');
     setHoveredJoystickBtn(null);
     window.dispatchEvent(
@@ -367,11 +436,13 @@ export const MobilityBottomSheet: React.FC<MobilityBottomSheetProps> = ({
     );
     window.dispatchEvent(new CustomEvent('uppa-map-show-controls'));
     window.dispatchEvent(
-      new CustomEvent('uppa-report-bus-direction', { detail: { direction } })
+      new CustomEvent('uppa-report-bus-direction', {
+        detail: { direction, corridor: activeCorridor },
+      })
     );
   };
 
-  const setJoystickHover = (btn: 'zarate' | 'malvinas' | null) => {
+  const setJoystickHover = (btn: 'zarate' | 'return' | null) => {
     setHoveredJoystickBtn(btn);
     window.dispatchEvent(
       new CustomEvent('uppa-map-hover-controls', { detail: { hovering: btn !== null } })
@@ -442,24 +513,63 @@ export const MobilityBottomSheet: React.FC<MobilityBottomSheetProps> = ({
     setDragOffsetY(0);
   };
 
-  // Búsqueda predictiva por calle, frase, número de parada y "entre qué calles"
-  const stopSearchResults = useMemo(
-    () => searchLinea228Stops(searchQuery, selectedZone),
-    [searchQuery, selectedZone]
-  );
+  // Búsqueda predictiva por calle, frase, número de parada según corredor activo
+  const activeCorridorStops = isZarateLujan
+    ? ZARATE_LUJAN_STOPS
+    : isZarateEscobar
+    ? ZARATE_ESCOBAR_STOPS
+    : LINEA_228_STOPS;
+
+  const stopSearchResults = useMemo(() => {
+    if (isZarateCampana) {
+      return searchLinea228Stops(searchQuery, selectedZone).map((res) => ({
+        stop: res.stop as BusStop & { sequence: number; zone: string },
+        betweenLabel: res.betweenLabel,
+      }));
+    }
+    const sourceStops = isZarateLujan ? ZARATE_LUJAN_STOPS : ZARATE_ESCOBAR_STOPS;
+    const q = searchQuery.trim().toLowerCase();
+    return sourceStops
+      .filter((s) => {
+        if (selectedZone !== 'all' && s.zone !== selectedZone) return false;
+        if (!q) return true;
+        return (
+          s.name.toLowerCase().includes(q) ||
+          s.shortName.toLowerCase().includes(q) ||
+          s.zone.toLowerCase().includes(q) ||
+          s.description.toLowerCase().includes(q) ||
+          String(s.sequence) === q
+        );
+      })
+      .map((stop) => ({
+        stop: stop as BusStop & { sequence: number; zone: string },
+        betweenLabel: stop.description,
+      }));
+  }, [isZarateCampana, isZarateLujan, searchQuery, selectedZone]);
 
   const predictiveSuggestions = useMemo(
-    () => getPredictiveStopSuggestions(searchQuery),
-    [searchQuery]
+    () => (isZarateCampana ? getPredictiveStopSuggestions(searchQuery) : []),
+    [isZarateCampana, searchQuery]
   );
 
   const zones = useMemo(() => {
     const list: string[] = [];
-    LINEA_228_STOPS.forEach((s) => {
-      if (!list.includes(s.zone)) list.push(s.zone);
+    activeCorridorStops.forEach((s) => {
+      if (s.zone && !list.includes(s.zone)) list.push(s.zone);
     });
     return list;
-  }, []);
+  }, [activeCorridorStops]);
+
+  const leftBtnTitle = isZarateLujan
+    ? 'Colectivo de Luján hacia Zárate'
+    : isZarateEscobar
+    ? 'Colectivo de Escobar hacia Zárate'
+    : 'Colectivo de Campana hacia Zárate';
+  const rightBtnTitle = isZarateLujan
+    ? 'Colectivo de Zárate hacia Luján'
+    : isZarateEscobar
+    ? 'Colectivo de Zárate hacia Escobar'
+    : 'Colectivo de Zárate hacia Malvinas';
 
   if (isMinimized) {
     return (
@@ -467,56 +577,101 @@ export const MobilityBottomSheet: React.FC<MobilityBottomSheetProps> = ({
         onTouchStart={() => window.dispatchEvent(new CustomEvent('uppa-map-show-controls'))}
         className="relative w-full max-w-lg mx-auto px-2 sm:px-4 pointer-events-none flex flex-col items-center pb-1 uppa-card-enter"
       >
-        {/* Hover informativo inteligente sobre los joysticks de colectivo */}
+        {/* Hover informativo inteligente sobre los botones circulares activadores de ubicación según recorrido */}
         <AnimatePresence>
           {!isMapFreeMode && hoveredJoystickBtn && (
             <motion.div
-              key={hoveredJoystickBtn}
+              key={`${activeCorridor}_${hoveredJoystickBtn}`}
               role="tooltip"
               initial={{ opacity: 0, y: 8, scale: 0.95 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 6, scale: 0.95 }}
               transition={{ duration: 0.18 }}
-              className={`pointer-events-none mb-2.5 w-full max-w-[270px] px-3 py-2 rounded-2xl bg-[#101114]/95 backdrop-blur-md border-2 shadow-[0_10px_28px_rgba(0,0,0,0.82)] text-left ${
-                hoveredJoystickBtn === 'zarate' ? 'border-red-400/85' : 'border-blue-400/85'
+              className={`pointer-events-none mb-2.5 w-full max-w-[295px] px-3 py-2 rounded-2xl bg-[#101114]/95 backdrop-blur-md border-2 shadow-[0_10px_28px_rgba(0,0,0,0.82)] text-left ${
+                isZarateLujan
+                  ? hoveredJoystickBtn === 'zarate'
+                    ? 'border-fuchsia-400/90'
+                    : 'border-purple-400/90'
+                  : isZarateEscobar
+                  ? hoveredJoystickBtn === 'zarate'
+                    ? 'border-emerald-400/90'
+                    : 'border-teal-400/90'
+                  : hoveredJoystickBtn === 'zarate'
+                  ? 'border-red-400/85'
+                  : 'border-blue-400/85'
               }`}
             >
               <div className="flex items-center justify-between gap-2 text-xs font-black">
-                <div className="flex items-center gap-1.5">
-                  <span>{hoveredJoystickBtn === 'zarate' ? '🔴 ➡️' : '🔵 ⬅️'}</span>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="shrink-0">
+                    {isZarateLujan
+                      ? hoveredJoystickBtn === 'zarate'
+                        ? '🟣 ➡️'
+                        : '🟣 ⬅️'
+                      : isZarateEscobar
+                      ? hoveredJoystickBtn === 'zarate'
+                        ? '🟢 ➡️'
+                        : '🟢 ⬅️'
+                      : hoveredJoystickBtn === 'zarate'
+                      ? '🔴 ➡️'
+                      : '🔵 ⬅️'}
+                  </span>
                   <span
-                    className={
-                      hoveredJoystickBtn === 'zarate' ? 'text-red-300' : 'text-blue-300'
-                    }
+                    className={`truncate ${
+                      isZarateLujan
+                        ? hoveredJoystickBtn === 'zarate'
+                          ? 'text-fuchsia-300'
+                          : 'text-purple-300'
+                        : isZarateEscobar
+                        ? hoveredJoystickBtn === 'zarate'
+                          ? 'text-emerald-300'
+                          : 'text-teal-300'
+                        : hoveredJoystickBtn === 'zarate'
+                        ? 'text-red-300'
+                        : 'text-blue-300'
+                    }`}
                   >
-                    {hoveredJoystickBtn === 'zarate'
-                      ? 'Colectivo hacia Zárate'
-                      : 'Colectivo hacia Malvinas'}
+                    {hoveredJoystickBtn === 'zarate' ? leftBtnTitle : rightBtnTitle}
                   </span>
                 </div>
-                {(hoveredJoystickBtn === 'zarate' ? activeZarateCount : activeMalvinasCount) >
-                  0 && (
+                {(hoveredJoystickBtn === 'zarate' ? activeZarateCount : activeReturnCount) > 0 && (
                   <span
-                    className={`px-1.5 py-0.5 rounded-full font-mono text-[9px] border ${
-                      hoveredJoystickBtn === 'zarate'
+                    className={`px-1.5 py-0.5 rounded-full font-mono text-[9px] border shrink-0 ${
+                      isZarateLujan
+                        ? hoveredJoystickBtn === 'zarate'
+                          ? 'bg-fuchsia-500/20 text-fuchsia-200 border-fuchsia-400/45'
+                          : 'bg-purple-500/20 text-purple-200 border-purple-400/45'
+                        : isZarateEscobar
+                        ? hoveredJoystickBtn === 'zarate'
+                          ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/45'
+                          : 'bg-teal-500/20 text-teal-200 border-teal-400/45'
+                        : hoveredJoystickBtn === 'zarate'
                         ? 'bg-red-500/20 text-red-200 border-red-400/40'
                         : 'bg-blue-500/20 text-blue-200 border-blue-400/40'
                     }`}
                   >
-                    {hoveredJoystickBtn === 'zarate' ? activeZarateCount : activeMalvinasCount}
+                    {hoveredJoystickBtn === 'zarate' ? activeZarateCount : activeReturnCount}
                   </span>
                 )}
               </div>
               <p className="text-[10.5px] text-white/90 leading-snug mt-0.5">
-                {hoveredJoystickBtn === 'zarate'
-                  ? 'Marca tu GPS rumbo a Zárate (1 min) y avisa en el chat.'
-                  : 'Marca tu GPS rumbo a Malvinas (1 min) y avisa en el chat.'}
+                {isZarateLujan
+                  ? hoveredJoystickBtn === 'zarate'
+                    ? 'Recorrido Zárate–Luján: marca pin GPS de Luján hacia Zárate (1 min).'
+                    : 'Recorrido Zárate–Luján: marca pin GPS de Zárate hacia Luján (1 min).'
+                  : isZarateEscobar
+                  ? hoveredJoystickBtn === 'zarate'
+                    ? 'Recorrido Zárate–Escobar: marca pin GPS de Escobar hacia Zárate (1 min).'
+                    : 'Recorrido Zárate–Escobar: marca pin GPS de Zárate hacia Escobar (1 min).'
+                  : hoveredJoystickBtn === 'zarate'
+                  ? 'Recorrido Zárate–Campana: marca pin GPS hacia Zárate (1 min).'
+                  : 'Recorrido Zárate–Campana: marca pin GPS hacia Malvinas (1 min).'}
               </p>
             </motion.div>
           )}
         </AnimatePresence>
 
-        {/* Consola estilo Joystick: aparecen suavemente al tocar y desaparecen sin actividad */}
+        {/* Consola estilo Joystick: activadores de ubicación específicos por recorrido */}
         <div
           onPointerDown={() => window.dispatchEvent(new CustomEvent('uppa-map-show-controls'))}
           className="pointer-events-auto inline-flex items-center justify-center gap-2 sm:gap-2.5"
@@ -524,9 +679,10 @@ export const MobilityBottomSheet: React.FC<MobilityBottomSheetProps> = ({
           <AnimatePresence>
             {!isMapFreeMode && (
               <motion.button
-                key="joystick-zarate"
+                key={`joystick-zarate-${activeCorridor}`}
                 type="button"
-                aria-label="Reportar colectivo hacia Zárate"
+                title={leftBtnTitle}
+                aria-label={leftBtnTitle}
                 initial={{ opacity: 0, scale: 0.68, x: 14 }}
                 animate={{ opacity: 1, scale: 1, x: 0 }}
                 exit={{ opacity: 0, scale: 0.68, x: 14 }}
@@ -538,7 +694,13 @@ export const MobilityBottomSheet: React.FC<MobilityBottomSheetProps> = ({
                 onMouseLeave={() => setJoystickHover(null)}
                 onFocus={() => setJoystickHover('zarate')}
                 onBlur={() => setJoystickHover(null)}
-                className="relative w-14 h-14 sm:w-[60px] sm:h-[60px] rounded-full bg-gradient-to-b from-[#FFF5AD] to-[#F2D94E] text-[#101114] border-[3px] border-[#101114] ring-2 ring-[#FFF19A]/45 shadow-[0_5px_0_#0A0B0D,0_8px_20px_rgba(255,241,154,0.34)] flex items-center justify-center cursor-pointer shrink-0"
+                className={`relative w-14 h-14 sm:w-[60px] sm:h-[60px] rounded-full text-[#101114] border-[3px] border-[#101114] flex items-center justify-center cursor-pointer shrink-0 ${
+                  isZarateLujan
+                    ? 'bg-gradient-to-b from-[#F5D0FE] to-[#E879F9] ring-2 ring-fuchsia-400/65 shadow-[0_5px_0_#0A0B0D,0_8px_20px_rgba(232,121,249,0.45)]'
+                    : isZarateEscobar
+                    ? 'bg-gradient-to-b from-[#A7F3D0] to-[#10B981] ring-2 ring-emerald-400/65 shadow-[0_5px_0_#0A0B0D,0_8px_20px_rgba(16,185,129,0.45)]'
+                    : 'bg-gradient-to-b from-[#FFF5AD] to-[#F2D94E] ring-2 ring-[#FFF19A]/45 shadow-[0_5px_0_#0A0B0D,0_8px_20px_rgba(255,241,154,0.34)]'
+                }`}
               >
                 <span className="w-11 h-11 sm:w-12 sm:h-12 rounded-full border border-[#101114]/25 bg-white/25 flex items-center justify-center gap-0.5 pointer-events-none">
                   <svg
@@ -574,7 +736,15 @@ export const MobilityBottomSheet: React.FC<MobilityBottomSheetProps> = ({
                   </svg>
                 </span>
                 {activeZarateCount > 0 && (
-                  <span className="absolute -top-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-red-500 border-2 border-[#101114] animate-pulse" />
+                  <span
+                    className={`absolute -top-0.5 -right-0.5 w-3.5 h-3.5 rounded-full border-2 border-[#101114] animate-pulse ${
+                      isZarateLujan
+                        ? 'bg-fuchsia-600'
+                        : isZarateEscobar
+                        ? 'bg-emerald-600'
+                        : 'bg-red-500'
+                    }`}
+                  />
                 )}
               </motion.button>
             )}
@@ -593,15 +763,43 @@ export const MobilityBottomSheet: React.FC<MobilityBottomSheetProps> = ({
                 setIsMinimized(false);
                 setDragOffsetY(0);
               }}
-              className="relative w-11 h-11 rounded-2xl uppa-glass-ios hover:border-[#FFF19A] hover:shadow-[0_0_12px_rgba(255,241,154,0.45)] border-[#FFF19A]/60 text-white flex items-center justify-center cursor-pointer group transition-colors"
-              title="Opciones de transporte"
+              className={`relative w-11 h-11 rounded-2xl uppa-glass-ios hover:border-[#FFF19A] hover:shadow-[0_0_12px_rgba(255,241,154,0.45)] text-white flex items-center justify-center cursor-pointer group transition-colors ${
+                isZarateLujan
+                  ? 'border-fuchsia-400/70'
+                  : isZarateEscobar
+                  ? 'border-emerald-400/70'
+                  : 'border-[#FFF19A]/60'
+              }`}
+              title={`Opciones de transporte (${
+                isZarateLujan
+                  ? 'Zárate – Luján'
+                  : isZarateEscobar
+                  ? 'Zárate – Escobar'
+                  : 'Zárate – Campana'
+              })`}
               aria-label="Opciones de transporte"
             >
               <div className="flex items-center -space-x-1">
-                <Bus className="w-4 h-4 text-[#FFF19A]" />
+                <Bus
+                  className={`w-4 h-4 ${
+                    isZarateLujan
+                      ? 'text-fuchsia-300'
+                      : isZarateEscobar
+                      ? 'text-emerald-300'
+                      : 'text-[#FFF19A]'
+                  }`}
+                />
                 <Car className="w-4 h-4 text-[#B7F36B]" />
               </div>
-              <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#FFF19A] text-[#101114] border border-[#101114] flex items-center justify-center shadow">
+              <span
+                className={`absolute -top-1 -right-1 w-4 h-4 rounded-full border border-[#101114] flex items-center justify-center shadow ${
+                  isZarateLujan
+                    ? 'bg-fuchsia-400 text-[#101114]'
+                    : isZarateEscobar
+                    ? 'bg-emerald-400 text-[#101114]'
+                    : 'bg-[#FFF19A] text-[#101114]'
+                }`}
+              >
                 <ChevronUp className="w-2.5 h-2.5 stroke-[3]" />
               </span>
             </motion.button>
@@ -629,21 +827,36 @@ export const MobilityBottomSheet: React.FC<MobilityBottomSheetProps> = ({
           <AnimatePresence>
             {!isMapFreeMode && (
               <motion.button
-                key="joystick-malvinas"
+                key={`joystick-return-${activeCorridor}`}
                 type="button"
-                aria-label="Reportar colectivo hacia Malvinas"
+                title={rightBtnTitle}
+                aria-label={rightBtnTitle}
                 initial={{ opacity: 0, scale: 0.68, x: -14 }}
                 animate={{ opacity: 1, scale: 1, x: 0 }}
                 exit={{ opacity: 0, scale: 0.68, x: -14 }}
                 transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
                 whileHover={{ scale: 1.08, y: -2 }}
                 whileTap={{ scale: 0.91, y: 2 }}
-                onClick={() => triggerJoystickBusReport('hacia_malvinas')}
-                onMouseEnter={() => setJoystickHover('malvinas')}
+                onClick={() =>
+                  triggerJoystickBusReport(
+                    isZarateLujan
+                      ? 'hacia_lujan'
+                      : isZarateEscobar
+                      ? 'hacia_escobar'
+                      : 'hacia_malvinas'
+                  )
+                }
+                onMouseEnter={() => setJoystickHover('return')}
                 onMouseLeave={() => setJoystickHover(null)}
-                onFocus={() => setJoystickHover('malvinas')}
+                onFocus={() => setJoystickHover('return')}
                 onBlur={() => setJoystickHover(null)}
-                className="relative w-14 h-14 sm:w-[60px] sm:h-[60px] rounded-full bg-gradient-to-b from-[#CBF989] to-[#9EE149] text-[#101114] border-[3px] border-[#101114] ring-2 ring-[#B7F36B]/45 shadow-[0_5px_0_#0A0B0D,0_8px_20px_rgba(183,243,107,0.34)] flex items-center justify-center cursor-pointer shrink-0"
+                className={`relative w-14 h-14 sm:w-[60px] sm:h-[60px] rounded-full text-[#101114] border-[3px] border-[#101114] flex items-center justify-center cursor-pointer shrink-0 ${
+                  isZarateLujan
+                    ? 'bg-gradient-to-b from-[#DDD6FE] to-[#A855F7] ring-2 ring-purple-400/65 shadow-[0_5px_0_#0A0B0D,0_8px_20px_rgba(168,85,247,0.45)]'
+                    : isZarateEscobar
+                    ? 'bg-gradient-to-b from-[#99F6E4] to-[#14B8A6] ring-2 ring-teal-400/65 shadow-[0_5px_0_#0A0B0D,0_8px_20px_rgba(20,184,166,0.45)]'
+                    : 'bg-gradient-to-b from-[#CBF989] to-[#9EE149] ring-2 ring-[#B7F36B]/45 shadow-[0_5px_0_#0A0B0D,0_8px_20px_rgba(183,243,107,0.34)]'
+                }`}
               >
                 <span className="w-11 h-11 sm:w-12 sm:h-12 rounded-full border border-[#101114]/25 bg-white/25 flex items-center justify-center gap-0.5 pointer-events-none">
                   <svg
@@ -678,8 +891,16 @@ export const MobilityBottomSheet: React.FC<MobilityBottomSheetProps> = ({
                     <circle cx="16" cy="18" r="2" />
                   </svg>
                 </span>
-                {activeMalvinasCount > 0 && (
-                  <span className="absolute -top-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-blue-500 border-2 border-[#101114] animate-pulse" />
+                {activeReturnCount > 0 && (
+                  <span
+                    className={`absolute -top-0.5 -right-0.5 w-3.5 h-3.5 rounded-full border-2 border-[#101114] animate-pulse ${
+                      isZarateLujan
+                        ? 'bg-purple-600'
+                        : isZarateEscobar
+                        ? 'bg-teal-600'
+                        : 'bg-blue-500'
+                    }`}
+                  />
                 )}
               </motion.button>
             )}
@@ -872,29 +1093,113 @@ export const MobilityBottomSheet: React.FC<MobilityBottomSheetProps> = ({
           </div>
         </div>
 
-        {/* Corredor Card Línea 228 — Limpio, Icon-Only KPIs, Micro-Banner IA en movimiento y Botón Paradas arriba a la derecha */}
+        {/* Corredor Card (Línea 228 Zárate–Campana, Zárate–Luján o Zárate–Escobar) */}
         <div className="px-3.5 sm:px-5 pb-3">
-          <div className="p-3.5 rounded-2xl bg-[#101114] border-2 border-white/10 space-y-2.5">
+          <div
+            className={`p-3.5 rounded-2xl bg-[#101114] border-2 space-y-2.5 ${
+              isZarateLujan
+                ? 'border-fuchsia-400/35'
+                : isZarateEscobar
+                ? 'border-emerald-400/35'
+                : 'border-white/10'
+            }`}
+          >
             <div className="flex items-center justify-between gap-2">
               <div
                 className="flex items-center gap-2 min-w-0"
-                title={`Línea 228 · ${LINEA_228_STOPS.length} paradas (${corridorAiMetrics.communitySignalsCount} señales)`}
+                title={`${
+                  isZarateLujan
+                    ? 'Corredor Zárate – Luján'
+                    : isZarateEscobar
+                    ? 'Corredor Zárate – Escobar'
+                    : 'Línea 228'
+                } · ${activeCorridorStops.length} paradas (${corridorAiMetrics.communitySignalsCount} señales)`}
               >
-                <div className="w-9 h-9 rounded-xl bg-[#202329] text-[#FFF19A] flex items-center justify-center border border-white/15 shrink-0">
+                <div
+                  className={`w-9 h-9 rounded-xl flex items-center justify-center border shrink-0 ${
+                    isZarateLujan
+                      ? 'bg-fuchsia-500/20 text-fuchsia-300 border-fuchsia-400/45'
+                      : isZarateEscobar
+                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/45'
+                      : 'bg-[#202329] text-[#FFF19A] border-white/15'
+                  }`}
+                >
                   <Bus className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
-                  <h3 className="text-xs sm:text-sm font-black text-white flex items-center gap-1.5">
-                    <span>Línea 228</span>
-                    <LottieMicroIcon variant="radar" size={16} />
-                  </h3>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <h3 className="text-xs sm:text-sm font-black text-white flex items-center gap-1.5">
+                      <span>
+                        {isZarateLujan
+                          ? 'Zárate – Luján'
+                          : isZarateEscobar
+                          ? 'Zárate – Escobar'
+                          : 'Línea 228'}
+                      </span>
+                      <LottieMicroIcon variant="radar" size={16} />
+                    </h3>
+                    {onChangeCorridor && (
+                      <div className="inline-flex items-center rounded-lg bg-[#181B20] border border-white/15 p-0.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            playMicroSound('ui_tap');
+                            onChangeCorridor('zarate-campana');
+                          }}
+                          className={`px-1.5 py-0.5 rounded text-[9px] font-black transition-colors cursor-pointer ${
+                            isZarateCampana
+                              ? 'bg-[#FFF19A] text-[#101114]'
+                              : 'text-[#9299A5] hover:text-white'
+                          }`}
+                          title="Cambiar a recorrido Zárate – Campana"
+                        >
+                          Z-C
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            playMicroSound('ui_tap');
+                            onChangeCorridor('zarate-lujan');
+                          }}
+                          className={`px-1.5 py-0.5 rounded text-[9px] font-black transition-colors cursor-pointer ${
+                            isZarateLujan
+                              ? 'bg-fuchsia-500 text-white'
+                              : 'text-[#9299A5] hover:text-white'
+                          }`}
+                          title="Cambiar a recorrido Zárate – Luján"
+                        >
+                          Z-L
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            playMicroSound('ui_tap');
+                            onChangeCorridor('zarate-escobar');
+                          }}
+                          className={`px-1.5 py-0.5 rounded text-[9px] font-black transition-colors cursor-pointer ${
+                            isZarateEscobar
+                              ? 'bg-emerald-500 text-[#101114]'
+                              : 'text-[#9299A5] hover:text-white'
+                          }`}
+                          title="Cambiar a recorrido Zárate – Escobar"
+                        >
+                          Z-E
+                        </button>
+                      </div>
+                    )}
+                  </div>
                   <p className="text-[10px] text-[#9299A5] font-medium truncate">
-                    Corredor en vivo · <strong className="text-white">{LINEA_228_STOPS.length} paradas</strong>
+                    {isZarateLujan
+                      ? 'Ruta Provincial 6'
+                      : isZarateEscobar
+                      ? 'Corredor Panamericana'
+                      : 'Corredor en vivo'}{' '}
+                    · <strong className="text-white">{activeCorridorStops.length} paradas</strong>
                   </p>
                 </div>
               </div>
 
-              {/* Botón de "Ver 66 paradas de Línea 228" arriba a la derecha, solo icono de parada con el mismo diseño de los demás botones */}
+              {/* Botón de Paradas arriba a la derecha */}
               <motion.button
                 type="button"
                 whileHover={{ y: -1, scale: 1.04 }}
@@ -906,17 +1211,21 @@ export const MobilityBottomSheet: React.FC<MobilityBottomSheetProps> = ({
                 }}
                 aria-label={
                   isExpanded
-                    ? `Ocultar ${LINEA_228_STOPS.length} paradas`
-                    : `Ver ${LINEA_228_STOPS.length} paradas`
+                    ? `Ocultar ${activeCorridorStops.length} paradas`
+                    : `Ver ${activeCorridorStops.length} paradas`
                 }
                 title={
                   isExpanded
-                    ? `Ocultar ${LINEA_228_STOPS.length} paradas`
-                    : `Ver ${LINEA_228_STOPS.length} paradas`
+                    ? `Ocultar ${activeCorridorStops.length} paradas`
+                    : `Ver ${activeCorridorStops.length} paradas`
                 }
                 className={`min-h-[46px] min-w-[46px] p-1.5 rounded-2xl border-2 transition-colors group cursor-pointer flex items-center justify-center shrink-0 ${
                   isExpanded
                     ? 'bg-[#181B20] border-[#FFF19A] shadow-[0_0_12px_rgba(255,241,154,0.28)]'
+                    : isZarateLujan
+                    ? 'bg-[#181B20] border-fuchsia-400/55 hover:border-fuchsia-300'
+                    : isZarateEscobar
+                    ? 'bg-[#181B20] border-emerald-400/55 hover:border-emerald-300'
                     : 'bg-[#181B20] border-[#FFF19A]/45 hover:border-[#FFF19A]'
                 }`}
               >
@@ -924,10 +1233,13 @@ export const MobilityBottomSheet: React.FC<MobilityBottomSheetProps> = ({
                   className={`w-8 h-8 rounded-xl flex items-center justify-center shadow-sm group-hover:scale-105 transition-transform ${
                     isExpanded
                       ? 'bg-[#B7F36B] text-[#101114]'
+                      : isZarateLujan
+                      ? 'bg-fuchsia-500 text-white'
+                      : isZarateEscobar
+                      ? 'bg-emerald-500 text-[#101114]'
                       : 'bg-[#FFF19A] text-[#101114]'
                   }`}
                 >
-                  {/* Icono representativo de parada de colectivo (poste + cartel de parada) */}
                   <svg
                     viewBox="0 0 24 24"
                     fill="none"
@@ -949,8 +1261,12 @@ export const MobilityBottomSheet: React.FC<MobilityBottomSheetProps> = ({
               </motion.button>
             </div>
 
-            {/* Micrográfico Analítico Dark FinTech: Actividad de viajes en colectivo 24 hs (Hacia Zárate vs Hacia Malvinas) */}
-            <BusActivityMicroChart events={combinedBusActivity24h} nowTs={nowTs} />
+            {/* Micrográfico Analítico Dark FinTech: Actividad de viajes en colectivo 24 hs del corredor activo */}
+            <BusActivityMicroChart
+              events={combinedBusActivity24h}
+              nowTs={nowTs}
+              activeCorridor={activeCorridor}
+            />
 
             {/* Banner en vivo: Lectura IA con análisis de sentimiento real del Chat Comunitario */}
             <div
@@ -1189,9 +1505,22 @@ export const MobilityBottomSheet: React.FC<MobilityBottomSheetProps> = ({
           >
             <div className="flex items-center justify-between pb-2.5 mb-2.5 border-b border-white/10 gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                <span className="w-2.5 h-2.5 rounded-full bg-[#B7F36B] shrink-0" />
+                <span
+                  className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                    isZarateLujan
+                      ? 'bg-fuchsia-400'
+                      : isZarateEscobar
+                      ? 'bg-emerald-400'
+                      : 'bg-[#B7F36B]'
+                  }`}
+                />
                 <span className="text-xs font-black text-white truncate">
-                  {LINEA_228_STOPS.length} Paradas de Línea 228
+                  {activeCorridorStops.length} Paradas{' '}
+                  {isZarateLujan
+                    ? 'Zárate – Luján'
+                    : isZarateEscobar
+                    ? 'Zárate – Escobar'
+                    : 'de Línea 228'}
                 </span>
                 <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-[#101114] text-[#FFF19A] border border-white/15">
                   {stopSearchResults.length}
@@ -1332,7 +1661,7 @@ export const MobilityBottomSheet: React.FC<MobilityBottomSheetProps> = ({
               </div>
 
               {/* Accesos predictivos por calle cuando la búsqueda está vacía */}
-              {!searchQuery.trim() && (
+              {isZarateCampana && !searchQuery.trim() && (
                 <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 text-[10px] scrollbar-none">
                   <span className="text-[9.5px] font-extrabold text-[#FFF19A] shrink-0 flex items-center gap-1">
                     <Sparkles className="w-3 h-3" />
@@ -1368,7 +1697,7 @@ export const MobilityBottomSheet: React.FC<MobilityBottomSheetProps> = ({
                       : 'bg-[#101114] border-white/10 text-[#9299A5] hover:text-white'
                   }`}
                 >
-                  Todas ({LINEA_228_STOPS.length})
+                  Todas ({activeCorridorStops.length})
                 </button>
                 {zones.map((zone) => (
                   <button
@@ -1412,7 +1741,7 @@ export const MobilityBottomSheet: React.FC<MobilityBottomSheetProps> = ({
                             CABECERA ORIGEN
                           </span>
                         )}
-                        {stop.sequence === LINEA_228_STOPS.length && (
+                        {stop.sequence === activeCorridorStops.length && (
                           <span className="text-[8.5px] font-black text-rose-200 bg-rose-500/20 border border-rose-400/30 px-1.5 rounded">
                             TERMINAL DESTINO
                           </span>
@@ -1459,7 +1788,7 @@ export const MobilityBottomSheet: React.FC<MobilityBottomSheetProps> = ({
                     onClick={() => setSearchQuery('')}
                     className="px-3 py-1.5 rounded-xl bg-[#202329] hover:bg-[#FFF19A] text-white hover:text-[#101114] border border-white/15 font-bold text-[11px] cursor-pointer transition-colors"
                   >
-                    Ver las {LINEA_228_STOPS.length} paradas
+                    Ver las {activeCorridorStops.length} paradas
                   </button>
                 </div>
               )}

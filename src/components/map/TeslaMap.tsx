@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
-import { TransitRoute, MapEvent, LiveBus, TaxiListing, BusStop, EventType, SolicitudTransporteFirestore } from '../../types';
+import { TransitRoute, MapEvent, LiveBus, TaxiListing, BusStop, EventType, SolicitudTransporteFirestore, BusDirection, CorridorId } from '../../types';
 import { UserLocation, getDistanceKm, isCoordinateAddress } from '../../utils/geolocation';
 import {
   calculateRealBusSpeed,
@@ -75,6 +75,22 @@ import {
   getStationLiveStatus,
 } from '../../data/trenMitreData';
 import { LINEA_228_STOPS, LINEA_228_COORDINATES } from '../../data/linea228Stops';
+import {
+  ZARATE_LUJAN_STOPS,
+  ZARATE_LUJAN_COORDINATES,
+  ZARATE_LUJAN_ROUTE_COLOR,
+  ZARATE_LUJAN_ROUTE_GLOW_COLOR,
+  ZARATE_LUJAN_ROUTE_ID,
+  isZarateLujanEvent,
+} from '../../data/zarateLujanRoute';
+import {
+  ZARATE_ESCOBAR_STOPS,
+  ZARATE_ESCOBAR_COORDINATES,
+  ZARATE_ESCOBAR_ROUTE_COLOR,
+  ZARATE_ESCOBAR_ROUTE_GLOW_COLOR,
+  ZARATE_ESCOBAR_ROUTE_ID,
+  isZarateEscobarEvent,
+} from '../../data/zarateEscobarRoute';
 import { computeEventExpiresAtMs, isMapEventExpired } from '../../utils/eventExpiration';
 
 export const CARTOGRAPHY_API_KEY = '0a49b2d34b5b7e8b65a6bd7da25e4bd8';
@@ -146,6 +162,8 @@ interface TeslaMapProps {
   onOpenTrainSection?: (stationId: string) => void;
   onUpdateUserLocation?: (loc: UserLocation) => void;
   onRequestActivateGps?: () => void;
+  activeCorridor?: CorridorId;
+  onChangeCorridor?: (corridor: CorridorId) => void;
 }
 
 export const TRANSIT_EVENT_TYPES: {
@@ -320,7 +338,17 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
   onOpenTrainSection,
   onUpdateUserLocation,
   onRequestActivateGps,
+  activeCorridor,
+  onChangeCorridor,
 }) => {
+  const currentCorridor: CorridorId =
+    activeCorridor ??
+    (selectedRouteId === ZARATE_LUJAN_ROUTE_ID
+      ? 'zarate-lujan'
+      : selectedRouteId === ZARATE_ESCOBAR_ROUTE_ID
+      ? 'zarate-escobar'
+      : 'zarate-campana');
+
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
   const onOpenTrainSectionRef = useRef(onOpenTrainSection);
@@ -342,6 +370,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
   const schoolsLayerRef = useRef<L.LayerGroup | null>(null);
   const hospitalsLayerRef = useRef<L.LayerGroup | null>(null);
   const trainStationsLayerRef = useRef<L.LayerGroup | null>(null);
+  const zarateLujanLayerRef = useRef<L.LayerGroup | null>(null);
+  const zarateEscobarLayerRef = useRef<L.LayerGroup | null>(null);
 
   // Passenger Trajectory state for drivers navigating to passenger pickup
   const [passengerTrajectoryInfo, setPassengerTrajectoryInfo] = useState<{
@@ -358,7 +388,26 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
   // Map state
   const [activeTileStyle, setActiveTileStyle] = useState<'streets' | 'tesla-dark' | 'osm'>('osm');
   const [showWeatherRadar, setShowWeatherRadar] = useState(false);
-  const [showStops, setShowStops] = useState(true);
+  const [showStops, setShowStops] = useState(currentCorridor === 'zarate-campana');
+  const [showZarateLujanRoute, setShowZarateLujanRoute] = useState(currentCorridor === 'zarate-lujan');
+  const [showZarateEscobarRoute, setShowZarateEscobarRoute] = useState(currentCorridor === 'zarate-escobar');
+
+  useEffect(() => {
+    if (currentCorridor === 'zarate-lujan') {
+      setShowZarateLujanRoute(true);
+      setShowZarateEscobarRoute(false);
+      setShowStops(false);
+    } else if (currentCorridor === 'zarate-escobar') {
+      setShowZarateEscobarRoute(true);
+      setShowZarateLujanRoute(false);
+      setShowStops(false);
+    } else {
+      setShowStops(true);
+      setShowZarateLujanRoute(false);
+      setShowZarateEscobarRoute(false);
+    }
+  }, [currentCorridor]);
+
   const [showGasStations, setShowGasStations] = useState(false);
   const [showSchools, setShowSchools] = useState(false);
   const [showHospitals, setShowHospitals] = useState(false);
@@ -407,7 +456,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
   const trainMinuteBucket = `${nowDateForTrain.getFullYear()}-${nowDateForTrain.getMonth()}-${nowDateForTrain.getDate()}-${nowDateForTrain.getHours()}-${nowDateForTrain.getMinutes()}`;
 
   // Dirección seleccionada para "Ubicación de colectivo ahora"
-  const [busDirection, setBusDirection] = useState<'hacia_zarate' | 'hacia_malvinas'>('hacia_zarate');
+  const [busDirection, setBusDirection] = useState<BusDirection>('hacia_zarate');
 
   // Trajectory state for driver tracking
   const [trajectoryInfo, setTrajectoryInfo] = useState<TrajectoryResult | null>(null);
@@ -599,9 +648,14 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       colorClass: string;
       isPrimary?: boolean;
     },
-    overrideDirection?: 'hacia_zarate' | 'hacia_malvinas'
+    overrideDirection?: BusDirection,
+    overrideCorridor?: CorridorId
   ) => {
     if (gpsCalibrationStatus) return;
+
+    const targetCorridor: CorridorId = overrideCorridor || currentCorridor;
+    const isTargetZl = targetCorridor === 'zarate-lujan';
+    const isTargetZe = targetCorridor === 'zarate-escobar';
 
     const currentLoc = userLocationRef.current;
     const hasRealUserGps = Boolean(
@@ -620,15 +674,19 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
     const fallbackLng = hasRealUserGps ? currentLoc!.lng : 0;
     const fallbackAccuracy = hasRealUserGps ? currentLoc!.accuracy || 25 : 9999;
 
-    // Buscar si existe un reporte previo de colectivo del mismo sentido para deducir velocidad real entre puntos
+    // Buscar si existe un reporte previo de colectivo del mismo corredor y sentido para deducir velocidad real
     const targetDir = overrideDirection || (evOpt.type === 'bus_location' ? busDirection : undefined);
-    const previousBusReport = events.find(
-      (e) =>
-        e.type === 'bus_location' &&
-        e.createdAtMs &&
-        Date.now() - e.createdAtMs < 360000 &&
-        (!targetDir || e.direction === targetDir || e.sentido === targetDir)
-    );
+    const previousBusReport = events.find((e) => {
+      if (e.type !== 'bus_location') return false;
+      const evCorridor: CorridorId = isZarateLujanEvent(e)
+        ? 'zarate-lujan'
+        : isZarateEscobarEvent(e)
+        ? 'zarate-escobar'
+        : 'zarate-campana';
+      if (evCorridor !== targetCorridor) return false;
+      if (!e.createdAtMs || Date.now() - e.createdAtMs >= 360000) return false;
+      return !targetDir || e.direction === targetDir || e.sentido === targetDir;
+    });
 
     const initialSpeed = hasRealUserGps
       ? calculateRealBusSpeed(fallbackLat, fallbackLng, previousBusReport || null).speedKmH
@@ -715,22 +773,75 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       });
     }
 
-    const directionToUse: 'hacia_zarate' | 'hacia_malvinas' =
+    const rawDirection: BusDirection =
       overrideDirection ||
       (evOpt.type === 'bus_location'
         ? busDirection
-        : preciseFix.inferredDirection || 'hacia_malvinas');
-    const dirLabel = directionToUse === 'hacia_zarate' ? 'Zárate' : 'Barrio Malvinas';
+        : preciseFix.inferredDirection ||
+          (isTargetZl ? 'hacia_lujan' : isTargetZe ? 'hacia_escobar' : 'hacia_malvinas'));
+
+    const directionToUse: BusDirection = isTargetZl
+      ? rawDirection === 'hacia_zarate'
+        ? 'hacia_zarate'
+        : 'hacia_lujan'
+      : isTargetZe
+      ? rawDirection === 'hacia_zarate'
+        ? 'hacia_zarate'
+        : 'hacia_escobar'
+      : rawDirection === 'hacia_zarate'
+      ? 'hacia_zarate'
+      : 'hacia_malvinas';
+
+    const dirFullLabel = isTargetZl
+      ? directionToUse === 'hacia_zarate'
+        ? 'de Luján hacia Zárate'
+        : 'de Zárate hacia Luján'
+      : isTargetZe
+      ? directionToUse === 'hacia_zarate'
+        ? 'de Escobar hacia Zárate'
+        : 'de Zárate hacia Escobar'
+      : directionToUse === 'hacia_zarate'
+      ? 'de Campana hacia Zárate'
+      : 'de Zárate hacia Malvinas';
+
+    const dirTitleSuffix = isTargetZl
+      ? directionToUse === 'hacia_zarate'
+        ? 'De Luján hacia Zárate'
+        : 'De Zárate hacia Luján'
+      : isTargetZe
+      ? directionToUse === 'hacia_zarate'
+        ? 'De Escobar hacia Zárate'
+        : 'De Zárate hacia Escobar'
+      : directionToUse === 'hacia_zarate'
+      ? 'De Campana hacia Zárate'
+      : 'De Zárate hacia Malvinas';
 
     const now = Date.now();
     const note = eventCustomNote.trim() || evOpt.subtitle;
     const title =
       evOpt.type === 'bus_location'
-        ? `Ubicación de colectivo ahora · Hacia ${dirLabel}`
-        : evOpt.label;
+        ? `Ubicación de colectivo ahora · ${dirTitleSuffix}`
+        : `${evOpt.label} (${
+            isTargetZl
+              ? 'Zárate–Luján'
+              : isTargetZe
+              ? 'Zárate–Escobar'
+              : 'Zárate–Campana'
+          })`;
+
+    const resolvedRouteId = isTargetZl
+      ? ZARATE_LUJAN_ROUTE_ID
+      : isTargetZe
+      ? ZARATE_ESCOBAR_ROUTE_ID
+      : selectedRouteId &&
+        selectedRouteId !== ZARATE_LUJAN_ROUTE_ID &&
+        selectedRouteId !== ZARATE_ESCOBAR_ROUTE_ID
+      ? selectedRouteId
+      : 'route-zarate-malvinas';
 
     const newEvent: Omit<MapEvent, 'id' | 'confirmations' | 'confirmedByUserIds' | 'reportedAt'> = {
-      routeId: selectedRouteId || 'route-zarate-malvinas',
+      routeId: resolvedRouteId,
+      ruta: isTargetZl ? 'zarate-lujan' : isTargetZe ? 'zarate-escobar' : 'campana-zarate',
       type: evOpt.type,
       title,
       description: note,
@@ -762,11 +873,10 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
     try {
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         window.speechSynthesis.cancel();
-        // Si es ubicación de colectivo: NO decir problema o inconveniente
         const speechText =
           evOpt.type === 'bus_location'
-            ? `Ubicación de colectivo ahora registrada hacia ${dirLabel}. Velocidad: ${preciseFix.speedKmH} kilómetros por hora.`
-            : `Reporte registrado: ${evOpt.label}`;
+            ? `Colectivo ${dirFullLabel} registrado en el mapa. Velocidad: ${preciseFix.speedKmH} kilómetros por hora.`
+            : `Reporte registrado en ${isTargetZl ? 'Zárate Luján' : 'Zárate Campana'}: ${evOpt.label}`;
         const utterance = new SpeechSynthesisUtterance(speechText);
         utterance.lang = 'es-AR';
         utterance.rate = 1.05;
@@ -781,8 +891,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
     const precisionSuffix = ` · ±${preciseFix.accuracyMeters}m (${preciseFix.samplesCollected} lect.)`;
     const toastMessage =
       evOpt.type === 'bus_location'
-        ? `¡📍 Colectivo hacia ${dirLabel} · ${preciseFix.speedKmH} km/h${headingSuffix}${precisionSuffix}!`
-        : `¡${evOpt.icon} ${evOpt.label} (${precisionSuffix.replace(' · ', '')}) registrado!`;
+        ? `¡📍 Colectivo ${dirFullLabel} · ${preciseFix.speedKmH} km/h${headingSuffix}${precisionSuffix}!`
+        : `¡${evOpt.icon} ${title} (${precisionSuffix.replace(' · ', '')}) registrado!`;
 
     setEventRegisteredToast(toastMessage);
     setTimeout(() => {
@@ -888,6 +998,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
     schoolsLayerRef.current = L.layerGroup().addTo(map);
     hospitalsLayerRef.current = L.layerGroup().addTo(map);
     trainStationsLayerRef.current = L.layerGroup().addTo(map);
+    zarateLujanLayerRef.current = L.layerGroup().addTo(map);
+    zarateEscobarLayerRef.current = L.layerGroup().addTo(map);
 
     mapInstanceRef.current = map;
 
@@ -1685,11 +1797,13 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
     } catch {}
   };
 
-  // Cartografía del Trazado Troncal Malvinas ↔ Zárate (Polylines)
+  // Cartografía del Trazado Troncal Zárate ↔ Campana (Toggleable con showStops + flujo animado)
   useEffect(() => {
     if (!mapInstanceRef.current || !polylinesLayerRef.current) return;
     const layer = polylinesLayerRef.current;
     layer.clearLayers();
+
+    if (!showStops) return;
 
     // 1. Soft atmospheric glow del recorrido troncal
     L.polyline(totalRoute.coordinates, {
@@ -1701,14 +1815,30 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
     }).addTo(layer);
 
     // 2. Línea principal de trazado
-    L.polyline(totalRoute.coordinates, {
+    const mainLinea228 = L.polyline(totalRoute.coordinates, {
       color: '#22d3ee',
       weight: 5,
       opacity: 0.95,
       lineCap: 'round',
       lineJoin: 'round',
     }).addTo(layer);
-  }, [totalRoute]);
+
+    // 3. Flujo direccional punteado animado (efectos visuales simétricos con Zárate – Luján)
+    L.polyline(totalRoute.coordinates, {
+      color: '#cffafe',
+      weight: 2,
+      opacity: 0.85,
+      dashArray: '8, 10',
+      className: 'leaflet-route-flow',
+      lineCap: 'round',
+      lineJoin: 'round',
+    }).addTo(layer);
+
+    mainLinea228.bindTooltip('🚌 Recorrido Zárate – Campana (Línea 228)', {
+      sticky: true,
+      className: 'uppa-map-tooltip',
+    });
+  }, [totalRoute, showStops]);
 
   // Paradas del recorrido total B° Malvinas ↔ Zárate Terminal (Toggleable con showStops)
   useEffect(() => {
@@ -1801,6 +1931,234 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
     });
   }, [totalRoute, showStops]);
 
+  // Recorrido y Paradas Zárate ↔ Luján (Toggleable con showZarateLujanRoute en color identificatorio Magenta/Fucsia)
+  useEffect(() => {
+    if (!mapInstanceRef.current || !zarateLujanLayerRef.current) return;
+    const layer = zarateLujanLayerRef.current;
+    layer.clearLayers();
+
+    if (!showZarateLujanRoute) return;
+
+    // 1. Glow exterior identificatorio del corredor Zárate - Luján
+    L.polyline(ZARATE_LUJAN_COORDINATES, {
+      color: ZARATE_LUJAN_ROUTE_GLOW_COLOR,
+      weight: 12,
+      opacity: 0.34,
+      lineCap: 'round',
+      lineJoin: 'round',
+    }).addTo(layer);
+
+    // 2. Línea principal en color magenta vibrante (#e879f9) distinto a Línea 228 (cian) y Mitre (celeste/amarillo)
+    const mainCorridorLine = L.polyline(ZARATE_LUJAN_COORDINATES, {
+      color: ZARATE_LUJAN_ROUTE_COLOR,
+      weight: 5,
+      opacity: 0.96,
+      lineCap: 'round',
+      lineJoin: 'round',
+    }).addTo(layer);
+
+    // 3. Flujo direccional punteado interno
+    L.polyline(ZARATE_LUJAN_COORDINATES, {
+      color: '#fae8ff',
+      weight: 1.8,
+      opacity: 0.8,
+      dashArray: '8, 10',
+      className: 'leaflet-route-flow',
+      lineCap: 'round',
+      lineJoin: 'round',
+    }).addTo(layer);
+
+    mainCorridorLine.bindTooltip('🚌 Recorrido Zárate – Luján (Ruta Provincial 6)', {
+      sticky: true,
+      className: 'uppa-map-tooltip',
+    });
+
+    // 4. Paradas oficiales del corredor Zárate - Luján (todas del mismo tamaño uniforme)
+    ZARATE_LUJAN_STOPS.forEach((stop) => {
+      const size = 22;
+      const anchor = size / 2;
+
+      const markerHtml = `
+        <div class="relative flex items-center justify-center cursor-pointer group" style="width:${size}px;height:${size}px;">
+          <div class="absolute -inset-1.5 rounded-full bg-fuchsia-400/35 animate-pulse pointer-events-none"></div>
+          <div class="relative w-[22px] h-[22px] text-[10px] rounded-full bg-fuchsia-500 border-2 border-white text-white font-black flex items-center justify-center shadow-[0_0_14px_rgba(232,121,249,0.85)] z-10 transition-transform group-hover:scale-125">
+            ${stop.sequence}
+          </div>
+          <div class="absolute -bottom-5 px-1.5 py-0.2 rounded-md bg-[#101114]/95 border border-fuchsia-400/80 text-fuchsia-200 text-[9px] font-black whitespace-nowrap shadow-md pointer-events-none">
+            #${stop.sequence} ${escapeHtml(stop.shortName)}
+          </div>
+        </div>
+      `;
+
+      const icon = L.divIcon({
+        className: 'custom-zarate-lujan-stop-marker',
+        html: markerHtml,
+        iconSize: [size, size],
+        iconAnchor: [anchor, anchor],
+      });
+
+      const stopMarker = L.marker([stop.lat, stop.lng], {
+        icon,
+        zIndexOffset: stop.isTerminal ? 480 : 420,
+      });
+
+      stopMarker.bindTooltip(
+        `<div style="display:flex;align-items:center;gap:6px;">
+          <span style="background:rgba(232,121,249,0.25);color:#f0abfc;font-weight:900;padding:1px 5px;border-radius:4px;font-family:monospace;font-size:10px;">Z-L #${stop.sequence}</span>
+          <span style="font-weight:800;color:#ffffff;font-size:11px;">${escapeHtml(stop.name)}</span>
+        </div>`,
+        {
+          direction: 'top',
+          offset: [0, -anchor - 2],
+          opacity: 0.98,
+          className: 'uppa-stop-leaflet-tooltip',
+        }
+      );
+
+      stopMarker.bindPopup(
+        `
+        <div style="font-family: inherit; padding: 2px; color: #ffffff; max-width: 260px;">
+          <div style="font-size: 10px; color: #f0abfc; font-weight: 900; text-transform: uppercase; letter-spacing: 0.04em;">
+            🚌 Corredor Zárate – Luján · Parada #${stop.sequence}
+          </div>
+          <div style="font-size: 13px; font-weight: 900; color: #ffffff; margin-top: 2px;">
+            ${escapeHtml(stop.name)}
+          </div>
+          <div style="font-size: 10.5px; color: #cbd5e1; margin-top: 2px;">
+            ${escapeHtml(stop.zone)} · ${escapeHtml(stop.description)}
+          </div>
+          <div style="margin-top: 6px; font-size: 10px; font-family: monospace; color: #e879f9;">
+            ${stop.lat.toFixed(6)}, ${stop.lng.toFixed(6)}
+          </div>
+          <a href="https://www.google.com/maps/dir/?api=1&destination=${stop.lat},${stop.lng}" target="_blank" rel="noopener noreferrer" style="display: block; margin-top: 8px; text-align: center; background: #e879f9; color: #101114; font-size: 11px; font-weight: 900; padding: 6px 10px; border-radius: 8px; text-decoration: none;">
+            Llévame a esta Parada ➔
+          </a>
+        </div>
+        `,
+        {
+          autoPan: false,
+          offset: [0, -anchor],
+        }
+      );
+
+      stopMarker.addTo(layer);
+    });
+  }, [showZarateLujanRoute]);
+
+  // Recorrido y Paradas Zárate ↔ Escobar (Toggleable con showZarateEscobarRoute en color identificatorio Verde Esmeralda)
+  useEffect(() => {
+    if (!mapInstanceRef.current || !zarateEscobarLayerRef.current) return;
+    const layer = zarateEscobarLayerRef.current;
+    layer.clearLayers();
+
+    if (!showZarateEscobarRoute) return;
+
+    // 1. Glow exterior identificatorio del corredor Zárate - Escobar
+    L.polyline(ZARATE_ESCOBAR_COORDINATES, {
+      color: ZARATE_ESCOBAR_ROUTE_GLOW_COLOR,
+      weight: 12,
+      opacity: 0.34,
+      lineCap: 'round',
+      lineJoin: 'round',
+    }).addTo(layer);
+
+    // 2. Línea principal en color esmeralda vibrante (#10b981) distinto a Línea 228 (cian) y Zárate-Luján (fucsia)
+    const mainCorridorLine = L.polyline(ZARATE_ESCOBAR_COORDINATES, {
+      color: ZARATE_ESCOBAR_ROUTE_COLOR,
+      weight: 5,
+      opacity: 0.96,
+      lineCap: 'round',
+      lineJoin: 'round',
+    }).addTo(layer);
+
+    // 3. Flujo direccional punteado interno animado
+    L.polyline(ZARATE_ESCOBAR_COORDINATES, {
+      color: '#d1fae5',
+      weight: 1.9,
+      opacity: 0.85,
+      dashArray: '8, 10',
+      className: 'leaflet-route-flow',
+      lineCap: 'round',
+      lineJoin: 'round',
+    }).addTo(layer);
+
+    mainCorridorLine.bindTooltip('🚌 Recorrido Zárate – Escobar (Panamericana)', {
+      sticky: true,
+      className: 'uppa-map-tooltip',
+    });
+
+    // 4. Paradas oficiales del corredor Zárate - Escobar (todas del mismo tamaño uniforme)
+    ZARATE_ESCOBAR_STOPS.forEach((stop) => {
+      const size = 22;
+      const anchor = size / 2;
+
+      const markerHtml = `
+        <div class="relative flex items-center justify-center cursor-pointer group" style="width:${size}px;height:${size}px;">
+          <div class="absolute -inset-1.5 rounded-full bg-emerald-400/35 animate-pulse pointer-events-none"></div>
+          <div class="relative w-[22px] h-[22px] text-[10px] rounded-full bg-emerald-500 border-2 border-white text-[#101114] font-black flex items-center justify-center shadow-[0_0_14px_rgba(16,185,129,0.85)] z-10 transition-transform group-hover:scale-125">
+            ${stop.sequence}
+          </div>
+          <div class="absolute -bottom-5 px-1.5 py-0.2 rounded-md bg-[#101114]/95 border border-emerald-400/80 text-emerald-200 text-[9px] font-black whitespace-nowrap shadow-md pointer-events-none">
+            #${stop.sequence} ${escapeHtml(stop.shortName)}
+          </div>
+        </div>
+      `;
+
+      const icon = L.divIcon({
+        className: 'custom-zarate-escobar-stop-marker',
+        html: markerHtml,
+        iconSize: [size, size],
+        iconAnchor: [anchor, anchor],
+      });
+
+      const stopMarker = L.marker([stop.lat, stop.lng], {
+        icon,
+        zIndexOffset: stop.isTerminal ? 480 : 420,
+      });
+
+      stopMarker.bindTooltip(
+        `<div style="display:flex;align-items:center;gap:6px;">
+          <span style="background:rgba(16,185,129,0.25);color:#6ee7b7;font-weight:900;padding:1px 5px;border-radius:4px;font-family:monospace;font-size:10px;">Z-E #${stop.sequence}</span>
+          <span style="font-weight:800;color:#ffffff;font-size:11px;">${escapeHtml(stop.name)}</span>
+        </div>`,
+        {
+          direction: 'top',
+          offset: [0, -anchor - 2],
+          opacity: 0.98,
+          className: 'uppa-stop-leaflet-tooltip',
+        }
+      );
+
+      stopMarker.bindPopup(
+        `
+        <div style="font-family: inherit; padding: 2px; color: #ffffff; max-width: 260px;">
+          <div style="font-size: 10px; color: #6ee7b7; font-weight: 900; text-transform: uppercase; letter-spacing: 0.04em;">
+            🚌 Corredor Zárate – Escobar · Parada #${stop.sequence}
+          </div>
+          <div style="font-size: 13px; font-weight: 900; color: #ffffff; margin-top: 2px;">
+            ${escapeHtml(stop.name)}
+          </div>
+          <div style="font-size: 10.5px; color: #cbd5e1; margin-top: 2px;">
+            ${escapeHtml(stop.zone)} · ${escapeHtml(stop.description)}
+          </div>
+          <div style="margin-top: 6px; font-size: 10px; font-family: monospace; color: #34d399;">
+            ${stop.lat.toFixed(6)}, ${stop.lng.toFixed(6)}
+          </div>
+          <a href="https://www.google.com/maps/dir/?api=1&destination=${stop.lat},${stop.lng}" target="_blank" rel="noopener noreferrer" style="display: block; margin-top: 8px; text-align: center; background: #10b981; color: #101114; font-size: 11px; font-weight: 900; padding: 6px 10px; border-radius: 8px; text-decoration: none;">
+            Llévame a esta Parada ➔
+          </a>
+        </div>
+        `,
+        {
+          autoPan: false,
+          offset: [0, -anchor],
+        }
+      );
+
+      stopMarker.addTo(layer);
+    });
+  }, [showZarateEscobarRoute]);
+
   // Events Markers (Waze Style with Pastel Tones & Category Filtering)
   useEffect(() => {
     if (!mapInstanceRef.current || !eventsLayerRef.current) return;
@@ -1859,6 +2217,16 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       // Filtrar y descartar de forma infalible cualquier evento simulado o de prueba
       if (!isRealCommunityReport(ev)) return;
 
+      // Mostrar únicamente los eventos pertenecientes al recorrido activo (Zárate-Campana, Zárate-Luján o Zárate-Escobar)
+      const evIsZl = isZarateLujanEvent(ev);
+      const evIsZe = !evIsZl && isZarateEscobarEvent(ev);
+      const evCorridor: CorridorId = evIsZl
+        ? 'zarate-lujan'
+        : evIsZe
+        ? 'zarate-escobar'
+        : 'zarate-campana';
+      if (evCorridor !== currentCorridor) return;
+
       const catKey = getEventCategoryKey(ev.type);
       if (activeEventCategories[catKey] === false) return;
 
@@ -1875,24 +2243,122 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
         const created = ev.createdAtMs || (typeof ev.reportedAt === 'number' ? ev.reportedAt : nowTimestamp);
         const remainingSec = Math.max(0, 60 - Math.floor((nowTimestamp - created) / 1000));
         const isZarateDir = ev.direction === 'hacia_zarate' || ev.sentido === 'hacia_zarate';
-        const dirLabel = isZarateDir ? '➡️ A Zárate' : '⬅️ A Malvinas';
+        const dirLabel = evIsZl
+          ? isZarateDir
+            ? 'Z-L · ➡️ A Zárate'
+            : 'Z-L · ⬅️ A Luján'
+          : evIsZe
+          ? isZarateDir
+            ? 'Z-E · ➡️ A Zárate'
+            : 'Z-E · ⬅️ A Escobar'
+          : isZarateDir
+          ? 'Z-C · ➡️ A Zárate'
+          : 'Z-C · ⬅️ A Malvinas';
         const speedText = ev.velocidadKmH ? `${ev.velocidadKmH} km/h` : '';
 
-        const pinBg = isZarateDir ? 'bg-red-600' : 'bg-blue-600';
-        const pinShadow = isZarateDir
+        const pinBg = evIsZl
+          ? isZarateDir
+            ? 'bg-fuchsia-600'
+            : 'bg-purple-600'
+          : evIsZe
+          ? isZarateDir
+            ? 'bg-emerald-600'
+            : 'bg-teal-600'
+          : isZarateDir
+          ? 'bg-red-600'
+          : 'bg-blue-600';
+        const pinShadow = evIsZl
+          ? isZarateDir
+            ? 'shadow-[0_0_20px_rgba(192,38,211,0.9)]'
+            : 'shadow-[0_0_20px_rgba(147,51,234,0.9)]'
+          : evIsZe
+          ? isZarateDir
+            ? 'shadow-[0_0_20px_rgba(5,150,105,0.9)]'
+            : 'shadow-[0_0_20px_rgba(13,148,136,0.9)]'
+          : isZarateDir
           ? 'shadow-[0_0_20px_rgba(220,38,38,0.85)]'
           : 'shadow-[0_0_20px_rgba(37,99,235,0.85)]';
-        const pinRing = isZarateDir ? 'ring-red-300' : 'ring-blue-300';
-        const pingBg = isZarateDir ? 'bg-red-400' : 'bg-blue-400';
-        const dotBg = isZarateDir ? 'bg-red-300' : 'bg-blue-300';
-        const badgeBorder = isZarateDir ? 'border-red-400/80' : 'border-blue-400/80';
-        const badgeText = isZarateDir ? 'text-red-200' : 'text-blue-200';
+        const pinRing = evIsZl
+          ? isZarateDir
+            ? 'ring-fuchsia-300'
+            : 'ring-purple-300'
+          : evIsZe
+          ? isZarateDir
+            ? 'ring-emerald-300'
+            : 'ring-teal-300'
+          : isZarateDir
+          ? 'ring-red-300'
+          : 'ring-blue-300';
+        const pingBg = evIsZl
+          ? isZarateDir
+            ? 'bg-fuchsia-400'
+            : 'bg-purple-400'
+          : evIsZe
+          ? isZarateDir
+            ? 'bg-emerald-400'
+            : 'bg-teal-400'
+          : isZarateDir
+          ? 'bg-red-400'
+          : 'bg-blue-400';
+        const dotBg = evIsZl
+          ? isZarateDir
+            ? 'bg-fuchsia-200'
+            : 'bg-purple-200'
+          : evIsZe
+          ? isZarateDir
+            ? 'bg-emerald-200'
+            : 'bg-teal-200'
+          : isZarateDir
+          ? 'bg-red-300'
+          : 'bg-blue-300';
+        const badgeBorder = evIsZl
+          ? isZarateDir
+            ? 'border-fuchsia-400/85'
+            : 'border-purple-400/85'
+          : evIsZe
+          ? isZarateDir
+            ? 'border-emerald-400/85'
+            : 'border-teal-400/85'
+          : isZarateDir
+          ? 'border-red-400/80'
+          : 'border-blue-400/80';
+        const badgeText = evIsZl
+          ? isZarateDir
+            ? 'text-fuchsia-200'
+            : 'text-purple-200'
+          : evIsZe
+          ? isZarateDir
+            ? 'text-emerald-200'
+            : 'text-teal-200'
+          : isZarateDir
+          ? 'text-red-200'
+          : 'text-blue-200';
 
         if (ev.precisionMetros && ev.precisionMetros <= 120) {
           L.circle([ev.lat, ev.lng], {
             radius: ev.precisionMetros,
-            color: isZarateDir ? '#f87171' : '#60a5fa',
-            fillColor: isZarateDir ? '#ef4444' : '#3b82f6',
+            color: evIsZl
+              ? isZarateDir
+                ? '#e879f9'
+                : '#c084fc'
+              : evIsZe
+              ? isZarateDir
+                ? '#34d399'
+                : '#2dd4bf'
+              : isZarateDir
+              ? '#f87171'
+              : '#60a5fa',
+            fillColor: evIsZl
+              ? isZarateDir
+                ? '#d946ef'
+                : '#9333ea'
+              : evIsZe
+              ? isZarateDir
+                ? '#10b981'
+                : '#14b8a6'
+              : isZarateDir
+              ? '#ef4444'
+              : '#3b82f6',
             fillOpacity: isSelected ? 0.14 : 0.06,
             weight: 1,
             dashArray: '3 3',
@@ -1903,7 +2369,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
         eventIcon = L.divIcon({
           className: 'custom-bus-location-marker',
           html: `
-            <div class="w-[140px] flex flex-col items-center cursor-pointer group">
+            <div class="w-[156px] flex flex-col items-center cursor-pointer group">
               <div class="relative w-9 h-9 rounded-2xl ${pinBg} text-white ${pinShadow} flex items-center justify-center text-lg font-black ring-2 ${pinRing} hover:scale-110 transition-transform">
                 📍
                 <span class="absolute -bottom-1 -right-1 flex h-3 w-3">
@@ -1919,17 +2385,22 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
               </div>
             </div>
           `,
-          iconSize: [140, 58],
-          iconAnchor: [70, 18],
+          iconSize: [156, 58],
+          iconAnchor: [78, 18],
         });
       } else {
         const badge = getEventBadge(ev.type);
+        const corridorRing = evIsZl
+          ? 'ring-fuchsia-400/80'
+          : evIsZe
+          ? 'ring-emerald-400/80'
+          : badge.ring;
         eventIcon = L.divIcon({
           className: 'custom-event-marker',
           html: `
             <div class="relative flex items-center justify-center cursor-pointer">
               <div class="${badge.bg} text-white w-8 h-8 rounded-2xl flex items-center justify-center text-sm font-bold shadow-lg ring-2 ${
-            isSelected ? 'ring-sky-300 scale-125' : badge.ring
+            isSelected ? 'ring-sky-300 scale-125' : corridorRing
           } transition-transform">
                 ${badge.icon}
               </div>
@@ -1963,20 +2434,59 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       if (ev.rumboCardinal && ev.rumboCardinal !== '—') telemetryParts.push(`Rumbo ${escapeHtml(ev.rumboCardinal)}`);
       if (ev.precisionMetros) telemetryParts.push(`±${ev.precisionMetros}m`);
 
+      const busDirectionMetaLabel = evIsZl
+        ? isZarateDirMeta
+          ? '🟣 ➡️ De Luján hacia Zárate'
+          : '🟣 ⬅️ De Zárate hacia Luján'
+        : evIsZe
+        ? isZarateDirMeta
+          ? '🟢 ➡️ De Escobar hacia Zárate'
+          : '🟢 ⬅️ De Zárate hacia Escobar'
+        : isZarateDirMeta
+        ? '🔴 ➡️ De Campana hacia Zárate'
+        : '🔵 ⬅️ De Zárate hacia Malvinas';
+
       const busMetaHtml =
         ev.type === 'bus_location'
           ? `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:4px;font-size:10.5px;font-weight:800;color:${
-              isZarateDirMeta ? '#fca5a5' : '#93c5fd'
+              evIsZl
+                ? '#f0abfc'
+                : evIsZe
+                ? '#6ee7b7'
+                : isZarateDirMeta
+                ? '#fca5a5'
+                : '#93c5fd'
             };">
-              <span>${isZarateDirMeta ? '🔴 ➡️ Hacia Zárate' : '🔵 ⬅️ Hacia Malvinas'}</span>
+              <span>${busDirectionMetaLabel}</span>
               ${telemetryParts.length > 0 ? `<span style="color:#B7F36B;">· ${telemetryParts.join(' · ')}</span>` : ''}
             </div>`
           : telemetryParts.length > 0
           ? `<div style="font-size:10px;font-family:monospace;color:#7dd3fc;margin-top:4px;font-weight:700;">📡 ${telemetryParts.join(' · ')}</div>`
           : '';
 
+      const corridorBadgeHtml = `<div style="display:inline-block;margin-bottom:4px;padding:1px 6px;border-radius:5px;font-size:9px;font-weight:900;background:${
+        evIsZl
+          ? 'rgba(232,121,249,0.22)'
+          : evIsZe
+          ? 'rgba(16,185,129,0.22)'
+          : 'rgba(56,189,248,0.16)'
+      };color:${evIsZl ? '#f0abfc' : evIsZe ? '#6ee7b7' : '#7dd3fc'};border:1px solid ${
+        evIsZl
+          ? 'rgba(232,121,249,0.45)'
+          : evIsZe
+          ? 'rgba(16,185,129,0.45)'
+          : 'rgba(56,189,248,0.35)'
+      };">${
+        evIsZl
+          ? '🟣 Corredor Zárate–Luján'
+          : evIsZe
+          ? '🟢 Corredor Zárate–Escobar'
+          : '🔵 Corredor Zárate–Campana'
+      }</div>`;
+
       marker.bindTooltip(
-        `<div style="min-width:185px;max-width:250px;line-height:1.3;">
+        `<div style="min-width:190px;max-width:255px;line-height:1.3;">
+          ${corridorBadgeHtml}
           <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:4px;">
             <span style="font-size:11.5px;font-weight:900;color:#FFFFFF;">${badge.icon} ${safeTitle}</span>
             <span style="background:rgba(183,243,107,0.2);color:#B7F36B;font-family:monospace;font-size:9.5px;font-weight:900;padding:1px 5px;border-radius:6px;border:1px solid rgba(183,243,107,0.45);flex-shrink:0;">+${ev.confirmations}</span>
@@ -2006,7 +2516,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       });
       marker.addTo(layer);
     });
-  }, [events, selectedEvent, onSelectEvent, showEvents, activeEventCategories, nowTimestamp]);
+  }, [events, selectedEvent, onSelectEvent, showEvents, activeEventCategories, nowTimestamp, currentCorridor]);
 
   // Live Buses Markers (Tesla Minimalist Style)
   useEffect(() => {
@@ -2593,6 +3103,18 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       return;
     }
 
+    if (currentCorridor === 'zarate-lujan') {
+      const bounds = L.latLngBounds(ZARATE_LUJAN_COORDINATES);
+      map.fitBounds(bounds, { padding: [40, 40], maxZoom: 12 });
+      return;
+    }
+
+    if (currentCorridor === 'zarate-escobar') {
+      const bounds = L.latLngBounds(ZARATE_ESCOBAR_COORDINATES);
+      map.fitBounds(bounds, { padding: [40, 40], maxZoom: 12 });
+      return;
+    }
+
     if (activeRoute && activeRoute.coordinates.length > 0) {
       const bounds = L.latLngBounds(activeRoute.coordinates);
       map.fitBounds(bounds, { padding: [40, 40] });
@@ -2607,9 +3129,9 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
     mapInstanceRef.current.flyTo([userLocation.lat, userLocation.lng], 15, { duration: 1.2 });
   };
 
-  const registerBusEventRef = useRef<(direction: 'hacia_zarate' | 'hacia_malvinas') => void>(() => {});
-  registerBusEventRef.current = (direction: 'hacia_zarate' | 'hacia_malvinas') => {
-    handleRegisterEventFromDropdown(TRANSIT_EVENT_TYPES[0], direction);
+  const registerBusEventRef = useRef<(direction: BusDirection, corridor?: CorridorId) => void>(() => {});
+  registerBusEventRef.current = (direction: BusDirection, corridor?: CorridorId) => {
+    handleRegisterEventFromDropdown(TRANSIT_EVENT_TYPES[0], direction, corridor);
   };
 
   // External trigger listeners for bottom bar buttons ("Mi ubicacion", "Enfocar" y Joystick de colectivos)
@@ -2621,10 +3143,16 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       handleFitEntireRoute();
     };
     const handleReportBusDirection = (e: Event) => {
-      const custom = e as CustomEvent<{ direction?: 'hacia_zarate' | 'hacia_malvinas' }>;
+      const custom = e as CustomEvent<{ direction?: BusDirection; corridor?: CorridorId }>;
       const dir = custom.detail?.direction;
-      if (dir === 'hacia_zarate' || dir === 'hacia_malvinas') {
-        registerBusEventRef.current(dir);
+      const corridor = custom.detail?.corridor;
+      if (
+        dir === 'hacia_zarate' ||
+        dir === 'hacia_malvinas' ||
+        dir === 'hacia_lujan' ||
+        dir === 'hacia_escobar'
+      ) {
+        registerBusEventRef.current(dir, corridor);
       }
     };
     window.addEventListener('uppa-map-locate-me', handleLocateEvent);
@@ -2635,7 +3163,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       window.removeEventListener('uppa-map-fit-route', handleFitRouteEvent);
       window.removeEventListener('uppa-report-bus-direction', handleReportBusDirection);
     };
-  }, [userLocation, stopTrajectoryInfo, activeTrackingTaxi, activeRoute]);
+  }, [userLocation, stopTrajectoryInfo, activeTrackingTaxi, activeRoute, currentCorridor]);
 
   return (
     <div
@@ -2741,23 +3269,52 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
             : 'opacity-0 -translate-y-3 pointer-events-none'
         }`}
       >
-        {/* Botón 1: Paradas (solo icono 🚏 con alternancia de visibilidad) */}
-        <div>
+        {/* Botón 1: Paradas Zárate-Campana (solo icono 🚏 con alternancia de recorrido y flujo) */}
+        <div className="relative group/stopsbtn">
           <button
             onClick={() => {
               resetHideTimer();
-              const next = !showStops;
-              setShowStops(next);
+              playMicroSound('ui_tap');
+              if (currentCorridor !== 'zarate-campana') {
+                onChangeCorridor?.('zarate-campana');
+                onSelectRouteId('route-zarate-malvinas');
+                setShowStops(true);
+                setShowZarateLujanRoute(false);
+                setShowZarateEscobarRoute(false);
+                if (mapInstanceRef.current && totalRoute.coordinates.length > 0) {
+                  mapInstanceRef.current.fitBounds(L.latLngBounds(totalRoute.coordinates), {
+                    padding: [36, 36],
+                    maxZoom: 12,
+                  });
+                }
+              } else {
+                const next = !showStops;
+                setShowStops(next);
+              }
             }}
             className={`w-8 h-8 sm:w-11 sm:h-11 rounded-xl flex items-center justify-center text-sm sm:text-lg border-2 shadow-[2px_2px_0px_#101114] transition-all active:scale-95 cursor-pointer shrink-0 ${
-              showStops
+              currentCorridor === 'zarate-campana' && showStops
                 ? 'bg-[#FFF19A] text-[#101114] border-[#101114]'
                 : 'bg-[#202329]/90 text-[#9299A5] border-white/15 opacity-70 hover:opacity-100 grayscale'
             }`}
-            title={showStops ? 'Ocultar paradas' : 'Mostrar paradas'}
+            title={
+              currentCorridor === 'zarate-campana' && showStops
+                ? 'Ocultar paradas Zárate-Campana'
+                : 'Mostrar recorrido y paradas Zárate-Campana'
+            }
+            aria-label={
+              currentCorridor === 'zarate-campana' && showStops
+                ? 'Ocultar paradas Zárate-Campana'
+                : 'Mostrar recorrido y paradas Zárate-Campana'
+            }
           >
             <span className="leading-none select-none">🚏</span>
           </button>
+          {!isStopsPanelOpen && (
+            <span className="pointer-events-none opacity-0 group-hover/stopsbtn:opacity-100 transition-opacity duration-150 absolute top-full left-1/2 -translate-x-1/2 mt-1.5 px-2 py-0.5 rounded-md bg-[#101114]/95 border border-[#FFF19A]/70 text-[#FFF19A] text-[10px] font-black whitespace-nowrap shadow-lg z-50">
+              Zárate-Campana
+            </span>
+          )}
 
           {/* Desplegable de Paradas con información y buscador */}
           {isStopsPanelOpen && (
@@ -2871,6 +3428,120 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
               </div>
             </div>
           )}
+        </div>
+
+        {/* Botón 1b: Recorrido y Paradas Zárate - Luján (mismo tamaño w-8 h-8 sm:w-11 sm:h-11 que los demás botones) */}
+        <div className="relative group/zlbtn">
+          <button
+            type="button"
+            onClick={() => {
+              resetHideTimer();
+              playMicroSound('ui_tap');
+              if (currentCorridor !== 'zarate-lujan') {
+                onChangeCorridor?.('zarate-lujan');
+                onSelectRouteId(ZARATE_LUJAN_ROUTE_ID);
+                setShowZarateLujanRoute(true);
+                setShowZarateEscobarRoute(false);
+                setShowStops(false);
+                if (mapInstanceRef.current) {
+                  const bounds = L.latLngBounds(ZARATE_LUJAN_COORDINATES);
+                  mapInstanceRef.current.fitBounds(bounds, { padding: [36, 36], maxZoom: 11 });
+                }
+              } else {
+                const next = !showZarateLujanRoute;
+                setShowZarateLujanRoute(next);
+                if (next && mapInstanceRef.current) {
+                  const bounds = L.latLngBounds(ZARATE_LUJAN_COORDINATES);
+                  mapInstanceRef.current.fitBounds(bounds, { padding: [36, 36], maxZoom: 11 });
+                }
+              }
+            }}
+            className={`w-8 h-8 sm:w-11 sm:h-11 rounded-xl flex items-center justify-center text-sm sm:text-lg border-2 shadow-[2px_2px_0px_#101114] transition-all active:scale-95 cursor-pointer shrink-0 relative ${
+              currentCorridor === 'zarate-lujan' && showZarateLujanRoute
+                ? 'bg-fuchsia-500 text-white border-[#101114] shadow-[0_0_14px_rgba(232,121,249,0.55)]'
+                : 'bg-[#202329]/95 text-fuchsia-200 border-fuchsia-400/55 hover:border-fuchsia-300'
+            }`}
+            title={
+              currentCorridor === 'zarate-lujan' && showZarateLujanRoute
+                ? 'Ocultar recorrido y paradas Zárate – Luján'
+                : 'Mostrar recorrido y paradas Zárate – Luján'
+            }
+            aria-label={
+              currentCorridor === 'zarate-lujan' && showZarateLujanRoute
+                ? 'Ocultar recorrido y paradas Zárate – Luján'
+                : 'Mostrar recorrido y paradas Zárate – Luján'
+            }
+            aria-pressed={currentCorridor === 'zarate-lujan' && showZarateLujanRoute}
+          >
+            <span className="leading-none select-none">🚌</span>
+            <span
+              className={`absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full border border-[#101114] ${
+                currentCorridor === 'zarate-lujan' && showZarateLujanRoute
+                  ? 'bg-white animate-pulse'
+                  : 'bg-fuchsia-400'
+              }`}
+            />
+          </button>
+          <span className="pointer-events-none opacity-0 group-hover/zlbtn:opacity-100 transition-opacity duration-150 absolute top-full left-1/2 -translate-x-1/2 mt-1.5 px-2 py-0.5 rounded-md bg-[#101114]/95 border border-fuchsia-400/80 text-fuchsia-200 text-[10px] font-black whitespace-nowrap shadow-lg z-50">
+            Zárate-Luján
+          </span>
+        </div>
+
+        {/* Botón 1c: Recorrido y Paradas Zárate - Escobar (mismo tamaño w-8 h-8 sm:w-11 sm:h-11, color esmeralda distinto) */}
+        <div className="relative group/zebtn">
+          <button
+            type="button"
+            onClick={() => {
+              resetHideTimer();
+              playMicroSound('ui_tap');
+              if (currentCorridor !== 'zarate-escobar') {
+                onChangeCorridor?.('zarate-escobar');
+                onSelectRouteId(ZARATE_ESCOBAR_ROUTE_ID);
+                setShowZarateEscobarRoute(true);
+                setShowZarateLujanRoute(false);
+                setShowStops(false);
+                if (mapInstanceRef.current) {
+                  const bounds = L.latLngBounds(ZARATE_ESCOBAR_COORDINATES);
+                  mapInstanceRef.current.fitBounds(bounds, { padding: [36, 36], maxZoom: 11 });
+                }
+              } else {
+                const next = !showZarateEscobarRoute;
+                setShowZarateEscobarRoute(next);
+                if (next && mapInstanceRef.current) {
+                  const bounds = L.latLngBounds(ZARATE_ESCOBAR_COORDINATES);
+                  mapInstanceRef.current.fitBounds(bounds, { padding: [36, 36], maxZoom: 11 });
+                }
+              }
+            }}
+            className={`w-8 h-8 sm:w-11 sm:h-11 rounded-xl flex items-center justify-center text-sm sm:text-lg border-2 shadow-[2px_2px_0px_#101114] transition-all active:scale-95 cursor-pointer shrink-0 relative ${
+              currentCorridor === 'zarate-escobar' && showZarateEscobarRoute
+                ? 'bg-emerald-500 text-[#101114] border-[#101114] shadow-[0_0_14px_rgba(16,185,129,0.55)]'
+                : 'bg-[#202329]/95 text-emerald-200 border-emerald-400/55 hover:border-emerald-300'
+            }`}
+            title={
+              currentCorridor === 'zarate-escobar' && showZarateEscobarRoute
+                ? 'Ocultar recorrido y paradas Zárate – Escobar'
+                : 'Mostrar recorrido y paradas Zárate – Escobar'
+            }
+            aria-label={
+              currentCorridor === 'zarate-escobar' && showZarateEscobarRoute
+                ? 'Ocultar recorrido y paradas Zárate – Escobar'
+                : 'Mostrar recorrido y paradas Zárate – Escobar'
+            }
+            aria-pressed={currentCorridor === 'zarate-escobar' && showZarateEscobarRoute}
+          >
+            <span className="leading-none select-none">🚐</span>
+            <span
+              className={`absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full border border-[#101114] ${
+                currentCorridor === 'zarate-escobar' && showZarateEscobarRoute
+                  ? 'bg-white animate-pulse'
+                  : 'bg-emerald-400'
+              }`}
+            />
+          </button>
+          <span className="pointer-events-none opacity-0 group-hover/zebtn:opacity-100 transition-opacity duration-150 absolute top-full left-1/2 -translate-x-1/2 mt-1.5 px-2 py-0.5 rounded-md bg-[#101114]/95 border border-emerald-400/80 text-emerald-200 text-[10px] font-black whitespace-nowrap shadow-lg z-50">
+            Zárate-Escobar
+          </span>
         </div>
 
         {/* Botón 2: Estación de Servicio (solo icono ⛽) */}
@@ -3026,7 +3697,9 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                   <button
                     onClick={() => {
                       resetHideTimer();
-                      setShowStops(true);
+                      setShowStops(currentCorridor === 'zarate-campana');
+                      setShowZarateLujanRoute(currentCorridor === 'zarate-lujan');
+                      setShowZarateEscobarRoute(currentCorridor === 'zarate-escobar');
                       setShowGasStations(true);
                       setShowSchools(true);
                       setShowHospitals(true);
@@ -3068,16 +3741,102 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                 <button
                   onClick={() => {
                     resetHideTimer();
-                    setShowStops(!showStops);
+                    if (currentCorridor !== 'zarate-campana') {
+                      onChangeCorridor?.('zarate-campana');
+                      onSelectRouteId('route-zarate-malvinas');
+                      setShowStops(true);
+                      setShowZarateLujanRoute(false);
+                      setShowZarateEscobarRoute(false);
+                    } else {
+                      setShowStops(!showStops);
+                    }
                   }}
                   className={`w-10 h-10 rounded-xl flex items-center justify-center text-base border transition-all cursor-pointer active:scale-95 ${
-                    showStops
+                    currentCorridor === 'zarate-campana' && showStops
                       ? 'bg-[#FFF19A] text-[#101114] border-[#101114]'
                       : 'bg-[#101114] text-[#9299A5] border-white/10 opacity-50 grayscale'
                   }`}
-                  title={showStops ? 'Ocultar paradas' : 'Mostrar paradas'}
+                  title={
+                    currentCorridor === 'zarate-campana' && showStops
+                      ? 'Ocultar paradas Zárate-Campana'
+                      : 'Mostrar paradas Zárate-Campana'
+                  }
                 >
                   <span className="leading-none select-none">🚏</span>
+                </button>
+
+                <button
+                  onClick={() => {
+                    resetHideTimer();
+                    if (currentCorridor !== 'zarate-lujan') {
+                      onChangeCorridor?.('zarate-lujan');
+                      onSelectRouteId(ZARATE_LUJAN_ROUTE_ID);
+                      setShowZarateLujanRoute(true);
+                      setShowZarateEscobarRoute(false);
+                      setShowStops(false);
+                      if (mapInstanceRef.current) {
+                        const bounds = L.latLngBounds(ZARATE_LUJAN_COORDINATES);
+                        mapInstanceRef.current.fitBounds(bounds, { padding: [28, 28], maxZoom: 11 });
+                      }
+                    } else {
+                      const next = !showZarateLujanRoute;
+                      setShowZarateLujanRoute(next);
+                      if (next && mapInstanceRef.current) {
+                        const bounds = L.latLngBounds(ZARATE_LUJAN_COORDINATES);
+                        mapInstanceRef.current.fitBounds(bounds, { padding: [28, 28], maxZoom: 11 });
+                      }
+                    }
+                  }}
+                  className={`relative w-10 h-10 rounded-xl flex items-center justify-center text-base border transition-all cursor-pointer active:scale-95 ${
+                    currentCorridor === 'zarate-lujan' && showZarateLujanRoute
+                      ? 'bg-fuchsia-500 text-white border-[#101114]'
+                      : 'bg-[#101114] text-fuchsia-300 border-fuchsia-400/40 opacity-60'
+                  }`}
+                  title={
+                    currentCorridor === 'zarate-lujan' && showZarateLujanRoute
+                      ? 'Ocultar paradas Zárate – Luján'
+                      : 'Mostrar paradas Zárate – Luján'
+                  }
+                >
+                  <span className="leading-none select-none">🚌</span>
+                  <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-fuchsia-300 border border-[#101114]" />
+                </button>
+
+                <button
+                  onClick={() => {
+                    resetHideTimer();
+                    if (currentCorridor !== 'zarate-escobar') {
+                      onChangeCorridor?.('zarate-escobar');
+                      onSelectRouteId(ZARATE_ESCOBAR_ROUTE_ID);
+                      setShowZarateEscobarRoute(true);
+                      setShowZarateLujanRoute(false);
+                      setShowStops(false);
+                      if (mapInstanceRef.current) {
+                        const bounds = L.latLngBounds(ZARATE_ESCOBAR_COORDINATES);
+                        mapInstanceRef.current.fitBounds(bounds, { padding: [28, 28], maxZoom: 11 });
+                      }
+                    } else {
+                      const next = !showZarateEscobarRoute;
+                      setShowZarateEscobarRoute(next);
+                      if (next && mapInstanceRef.current) {
+                        const bounds = L.latLngBounds(ZARATE_ESCOBAR_COORDINATES);
+                        mapInstanceRef.current.fitBounds(bounds, { padding: [28, 28], maxZoom: 11 });
+                      }
+                    }
+                  }}
+                  className={`relative w-10 h-10 rounded-xl flex items-center justify-center text-base border transition-all cursor-pointer active:scale-95 ${
+                    currentCorridor === 'zarate-escobar' && showZarateEscobarRoute
+                      ? 'bg-emerald-500 text-[#101114] border-[#101114]'
+                      : 'bg-[#101114] text-emerald-300 border-emerald-400/40 opacity-60'
+                  }`}
+                  title={
+                    currentCorridor === 'zarate-escobar' && showZarateEscobarRoute
+                      ? 'Ocultar paradas Zárate – Escobar'
+                      : 'Mostrar paradas Zárate – Escobar'
+                  }
+                >
+                  <span className="leading-none select-none">🚐</span>
+                  <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-emerald-300 border border-[#101114]" />
                 </button>
 
                 <button
@@ -3251,14 +4010,33 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                   ⚠️
                 </div>
                 <div>
-                  <h3 className="text-sm font-black text-white flex items-center gap-2">
+                  <h3 className="text-sm font-black text-white flex items-center gap-2 flex-wrap">
                     Eventos e Inconvenientes
-                    <span className="text-[10px] font-mono font-black text-[#101114] bg-[#B7F36B] px-2 py-0.5 rounded-md">
-                      En Vivo
+                    <span
+                      className={`text-[10px] font-mono font-black px-2 py-0.5 rounded-md ${
+                        currentCorridor === 'zarate-lujan'
+                          ? 'bg-fuchsia-500 text-white'
+                          : currentCorridor === 'zarate-escobar'
+                          ? 'bg-emerald-500 text-[#101114]'
+                          : 'bg-[#B7F36B] text-[#101114]'
+                      }`}
+                    >
+                      {currentCorridor === 'zarate-lujan'
+                        ? 'Zárate ↔ Luján'
+                        : currentCorridor === 'zarate-escobar'
+                        ? 'Zárate ↔ Escobar'
+                        : 'Zárate ↔ Campana'}
                     </span>
                   </h3>
                   <p className="text-xs text-[#9299A5] leading-tight mt-0.5">
-                    Reportá la ubicación del colectivo o registrá un inconveniente en ruta
+                    Reportá la ubicación del colectivo o un evento en el recorrido{' '}
+                    <strong className="text-white">
+                      {currentCorridor === 'zarate-lujan'
+                        ? 'Zárate – Luján'
+                        : currentCorridor === 'zarate-escobar'
+                        ? 'Zárate – Escobar'
+                        : 'Zárate – Campana'}
+                    </strong>
                   </p>
                 </div>
               </div>
@@ -3378,22 +4156,70 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                         <div className="grid grid-cols-2 gap-2">
                           <button
                             type="button"
-                            onClick={() => handleRegisterEventFromDropdown(evOpt, 'hacia_zarate')}
-                            className="min-h-[44px] px-3 rounded-xl bg-red-600 hover:bg-red-500 text-white border border-red-300/70 font-black text-xs flex items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer"
-                            title="Reportar hacia Zárate"
+                            onClick={() =>
+                              handleRegisterEventFromDropdown(evOpt, 'hacia_zarate', currentCorridor)
+                            }
+                            className={`min-h-[44px] px-2.5 rounded-xl text-white border font-black text-[11px] flex items-center justify-center gap-1 active:scale-95 transition-all cursor-pointer ${
+                              currentCorridor === 'zarate-lujan'
+                                ? 'bg-fuchsia-600 hover:bg-fuchsia-500 border-fuchsia-300/75'
+                                : currentCorridor === 'zarate-escobar'
+                                ? 'bg-emerald-600 hover:bg-emerald-500 border-emerald-300/75'
+                                : 'bg-red-600 hover:bg-red-500 border-red-300/70'
+                            }`}
+                            title={
+                              currentCorridor === 'zarate-lujan'
+                                ? 'Colectivo de Luján hacia Zárate'
+                                : currentCorridor === 'zarate-escobar'
+                                ? 'Colectivo de Escobar hacia Zárate'
+                                : 'Colectivo de Campana hacia Zárate'
+                            }
                           >
                             <span className="text-sm">➡️</span>
-                            <span>Hacia Zárate</span>
+                            <span>
+                              {currentCorridor === 'zarate-lujan'
+                                ? 'Luján → Zárate'
+                                : currentCorridor === 'zarate-escobar'
+                                ? 'Escobar → Zárate'
+                                : 'Hacia Zárate'}
+                            </span>
                           </button>
 
                           <button
                             type="button"
-                            onClick={() => handleRegisterEventFromDropdown(evOpt, 'hacia_malvinas')}
-                            className="min-h-[44px] px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white border border-blue-300/70 font-black text-xs flex items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer"
-                            title="Reportar hacia Malvinas"
+                            onClick={() =>
+                              handleRegisterEventFromDropdown(
+                                evOpt,
+                                currentCorridor === 'zarate-lujan'
+                                  ? 'hacia_lujan'
+                                  : currentCorridor === 'zarate-escobar'
+                                  ? 'hacia_escobar'
+                                  : 'hacia_malvinas',
+                                currentCorridor
+                              )
+                            }
+                            className={`min-h-[44px] px-2.5 rounded-xl text-white border font-black text-[11px] flex items-center justify-center gap-1 active:scale-95 transition-all cursor-pointer ${
+                              currentCorridor === 'zarate-lujan'
+                                ? 'bg-purple-600 hover:bg-purple-500 border-purple-300/75'
+                                : currentCorridor === 'zarate-escobar'
+                                ? 'bg-teal-600 hover:bg-teal-500 border-teal-300/75'
+                                : 'bg-blue-600 hover:bg-blue-500 border-blue-300/70'
+                            }`}
+                            title={
+                              currentCorridor === 'zarate-lujan'
+                                ? 'Colectivo de Zárate hacia Luján'
+                                : currentCorridor === 'zarate-escobar'
+                                ? 'Colectivo de Zárate hacia Escobar'
+                                : 'Colectivo de Zárate hacia Malvinas'
+                            }
                           >
                             <span className="text-sm">⬅️</span>
-                            <span>Hacia Malvinas</span>
+                            <span>
+                              {currentCorridor === 'zarate-lujan'
+                                ? 'Zárate → Luján'
+                                : currentCorridor === 'zarate-escobar'
+                                ? 'Zárate → Escobar'
+                                : 'Hacia Malvinas'}
+                            </span>
                           </button>
                         </div>
                       </div>

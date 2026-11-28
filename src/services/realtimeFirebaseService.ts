@@ -35,6 +35,8 @@ import {
   PushNotificationPayload,
   AnalyticsSummary,
   CalificacionChoferFirestore,
+  BusDirection,
+  CorridorId,
 } from '../types';
 import {
   saveActiveDriverSession,
@@ -559,7 +561,8 @@ if (typeof window !== 'undefined' && window.localStorage) {
 
 export interface BusLocationActivityPoint {
   id: string;
-  direction: 'hacia_zarate' | 'hacia_malvinas';
+  direction: BusDirection;
+  corridor?: CorridorId;
   createdAtMs: number;
 }
 
@@ -578,7 +581,10 @@ function readBusActivity24hStore(nowMs: number = Date.now()): BusLocationActivit
       (p): p is BusLocationActivityPoint =>
         Boolean(p) &&
         typeof p.id === 'string' &&
-        (p.direction === 'hacia_zarate' || p.direction === 'hacia_malvinas') &&
+        (p.direction === 'hacia_zarate' ||
+          p.direction === 'hacia_malvinas' ||
+          p.direction === 'hacia_lujan' ||
+          p.direction === 'hacia_escobar') &&
         typeof p.createdAtMs === 'number' &&
         Number.isFinite(p.createdAtMs) &&
         nowMs - p.createdAtMs <= BUS_ACTIVITY_WINDOW_MS &&
@@ -600,7 +606,7 @@ function writeAndNotifyBusActivity24h(points: BusLocationActivityPoint[]) {
       p.createdAtMs <= nowMs + 60000
     ) {
       // Evita duplicar entre id local temporal y documento Firestore emitido en el mismo segundo
-      const bucketKey = `${p.direction}_${Math.floor(p.createdAtMs / 2000)}`;
+      const bucketKey = `${p.corridor || 'zarate-campana'}_${p.direction}_${Math.floor(p.createdAtMs / 2000)}`;
       if (!dedup.has(p.id) && !dedup.has(bucketKey)) {
         dedup.set(bucketKey, p);
       }
@@ -675,14 +681,25 @@ export function subscribeToReportes(
                 createdMs > 0 &&
                 nowMs - createdMs <= BUS_ACTIVITY_WINDOW_MS
               ) {
-                const dir: 'hacia_zarate' | 'hacia_malvinas' =
-                  data.sentido === 'hacia_zarate' ||
-                  (data.sentido !== 'hacia_malvinas' && data.ruta === 'campana-zarate')
+                const isZL = data.ruta === 'zarate-lujan' || data.sentido === 'hacia_lujan';
+                const isZE = data.ruta === 'zarate-escobar' || data.sentido === 'hacia_escobar';
+                const dir: BusDirection =
+                  data.sentido === 'hacia_lujan'
+                    ? 'hacia_lujan'
+                    : data.sentido === 'hacia_escobar'
+                    ? 'hacia_escobar'
+                    : data.sentido === 'hacia_zarate' ||
+                      (data.sentido !== 'hacia_malvinas' && data.ruta === 'campana-zarate')
                     ? 'hacia_zarate'
+                    : isZL
+                    ? 'hacia_lujan'
+                    : isZE
+                    ? 'hacia_escobar'
                     : 'hacia_malvinas';
                 recentBusPoints.push({
                   id: data.id,
                   direction: dir,
+                  corridor: isZL ? 'zarate-lujan' : isZE ? 'zarate-escobar' : 'zarate-campana',
                   createdAtMs: createdMs,
                 });
               }
@@ -728,7 +745,7 @@ export async function crearReporte(data: {
   ubicacion: { lat: number; lng: number };
   calle?: string;
   ruta?: string;
-  sentido?: 'hacia_malvinas' | 'hacia_zarate';
+  sentido?: BusDirection;
   velocidadKmH?: number;
   rumboGrados?: number | null;
   rumboCardinal?: string;
@@ -740,16 +757,35 @@ export async function crearReporte(data: {
   const now = Date.now();
   const cleanCalle = data.calle?.trim() || undefined;
   const resolvedExpiresAtMs = computeEventExpiresAtMs(data.tipo, now, data.expiresAtMs);
+  const isZarateLujan = data.ruta === 'zarate-lujan' || data.sentido === 'hacia_lujan';
+  const isZarateEscobar = data.ruta === 'zarate-escobar' || data.sentido === 'hacia_escobar';
+  const resolvedCorridor: CorridorId = isZarateLujan
+    ? 'zarate-lujan'
+    : isZarateEscobar
+    ? 'zarate-escobar'
+    : 'zarate-campana';
+  const resolvedSentido: BusDirection =
+    data.sentido === 'hacia_lujan'
+      ? 'hacia_lujan'
+      : data.sentido === 'hacia_escobar'
+      ? 'hacia_escobar'
+      : data.sentido === 'hacia_zarate'
+      ? 'hacia_zarate'
+      : data.sentido === 'hacia_malvinas'
+      ? 'hacia_malvinas'
+      : isZarateLujan
+      ? 'hacia_lujan'
+      : isZarateEscobar
+      ? 'hacia_escobar'
+      : data.ruta === 'campana-zarate'
+      ? 'hacia_zarate'
+      : 'hacia_malvinas';
 
   if (data.tipo === 'ubicacion_colectivo') {
-    const dir: 'hacia_zarate' | 'hacia_malvinas' =
-      data.sentido === 'hacia_zarate' ||
-      (data.sentido !== 'hacia_malvinas' && data.ruta === 'campana-zarate')
-        ? 'hacia_zarate'
-        : 'hacia_malvinas';
     appendBusLocationActivityPoint({
       id: `bus-act-${now}`,
-      direction: dir,
+      direction: resolvedSentido,
+      corridor: resolvedCorridor,
       createdAtMs: now,
     });
   }
@@ -767,8 +803,8 @@ export async function crearReporte(data: {
       descripcion: data.descripcion,
       ubicacion: data.ubicacion,
       ...(cleanCalle ? { calle: cleanCalle } : {}),
-      ruta: data.ruta || 'campana-zarate',
-      sentido: data.sentido || (data.ruta === 'campana-zarate' ? 'hacia_zarate' : 'hacia_malvinas'),
+      ruta: data.ruta || (isZarateLujan ? 'zarate-lujan' : isZarateEscobar ? 'zarate-escobar' : 'campana-zarate'),
+      sentido: resolvedSentido,
       ...(data.velocidadKmH !== undefined ? { velocidadKmH: data.velocidadKmH } : {}),
       ...(data.rumboGrados !== undefined && data.rumboGrados !== null ? { rumboGrados: data.rumboGrados } : {}),
       ...(data.rumboCardinal ? { rumboCardinal: data.rumboCardinal } : {}),
@@ -784,10 +820,23 @@ export async function crearReporte(data: {
     await setDoc(newDoc, nuevoReporte);
     notifyFirestoreSyncHealthy(path);
 
+    const busDirectionLabel =
+      resolvedSentido === 'hacia_lujan'
+        ? 'De Zárate hacia Luján'
+        : resolvedSentido === 'hacia_escobar'
+        ? 'De Zárate hacia Escobar'
+        : resolvedSentido === 'hacia_zarate'
+        ? isZarateLujan
+          ? 'De Luján hacia Zárate'
+          : isZarateEscobar
+          ? 'De Escobar hacia Zárate'
+          : 'De Campana hacia Zárate'
+        : 'De Zárate hacia Malvinas';
+
     // Trigger instant FCM / in-app push notification
     const typeLabel =
       data.tipo === 'ubicacion_colectivo'
-        ? `📍 Ubicación de colectivo ahora (${data.sentido === 'hacia_zarate' ? 'Hacia Zárate' : 'Hacia Malvinas'})`
+        ? `📍 Ubicación de colectivo ahora (${busDirectionLabel})`
         : data.tipo === 'accidente'
         ? '🚨 Accidente reportado'
         : data.tipo === 'corte'
@@ -821,8 +870,8 @@ export async function crearReporte(data: {
       descripcion: data.descripcion,
       ubicacion: data.ubicacion,
       ...(cleanCalle ? { calle: cleanCalle } : {}),
-      ruta: data.ruta || 'campana-zarate',
-      sentido: data.sentido || (data.ruta === 'campana-zarate' ? 'hacia_zarate' : 'hacia_malvinas'),
+      ruta: data.ruta || (isZarateLujan ? 'zarate-lujan' : isZarateEscobar ? 'zarate-escobar' : 'campana-zarate'),
+      sentido: resolvedSentido,
       velocidadKmH: data.velocidadKmH,
       rumboGrados: data.rumboGrados ?? null,
       rumboCardinal: data.rumboCardinal,
@@ -838,9 +887,22 @@ export async function crearReporte(data: {
     const filteredCached = (cached || []).filter((r) => !r.id?.startsWith('rep-init-') && !r.id?.startsWith('ev-'));
     setCached('reportes', [fallbackReport, ...filteredCached]);
 
+    const busDirectionLabel =
+      resolvedSentido === 'hacia_lujan'
+        ? 'De Zárate hacia Luján'
+        : resolvedSentido === 'hacia_escobar'
+        ? 'De Zárate hacia Escobar'
+        : resolvedSentido === 'hacia_zarate'
+        ? isZarateLujan
+          ? 'De Luján hacia Zárate'
+          : isZarateEscobar
+          ? 'De Escobar hacia Zárate'
+          : 'De Campana hacia Zárate'
+        : 'De Zárate hacia Malvinas';
+
     const typeLabel =
       data.tipo === 'ubicacion_colectivo'
-        ? `📍 Ubicación de colectivo ahora (${data.sentido === 'hacia_zarate' ? 'Hacia Zárate' : 'Hacia Malvinas'})`
+        ? `📍 Ubicación de colectivo ahora (${busDirectionLabel})`
         : data.tipo === 'accidente'
         ? '🚨 Accidente reportado'
         : data.tipo === 'corte'
@@ -1041,7 +1103,9 @@ export function subscribeToChat(
 
     currentMessages = valid;
     setCached(`chat_${safeSala}`, valid);
-    setCached('chat_todos', valid);
+    if (safeSala === 'todos') {
+      setCached('chat_todos', valid);
+    }
     callback(valid);
   };
 
@@ -1049,7 +1113,12 @@ export function subscribeToChat(
   const handleBroadcast = (event: MessageEvent) => {
     if (event.data?.type === 'NEW_CHAT_MESSAGE') {
       const incoming = event.data.message as MensajeChatFirestore;
-      if (incoming && isRealChatMessage(incoming) && isChatMessageValid(incoming.enviadoEn)) {
+      const matchesSala =
+        safeSala === 'todos' ||
+        !incoming?.salaId ||
+        incoming.salaId === safeSala ||
+        (incoming.salaId === 'todos' && incoming.texto?.startsWith('🚨 [ALERTA OFICIAL UPPA]'));
+      if (incoming && matchesSala && isRealChatMessage(incoming) && isChatMessageValid(incoming.enviadoEn)) {
         const merged = [...currentMessages.filter((m) => m.id !== incoming.id), incoming];
         emitActiveMessages(merged);
       }

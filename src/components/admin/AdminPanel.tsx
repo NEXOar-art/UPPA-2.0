@@ -115,7 +115,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [habilitaciones, setHabilitaciones] = useState<HabilitacionChofer[]>([]);
   const [metricas, setMetricas] = useState<AnalyticsSummary | null>(null);
 
-  const [activeChatChannel, setActiveChatChannel] = useState<'campana-zarate' | 'zarate-campana' | 'general'>('campana-zarate');
+  const [activeChatChannel, setActiveChatChannel] = useState<
+    'todos' | 'campana-zarate' | 'zarate-campana' | 'zarate-lujan' | 'zarate-escobar' | 'general'
+  >('todos');
   const [searchFilter, setSearchFilter] = useState('');
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [actionSuccessMessage, setActionSuccessMessage] = useState<string | null>(null);
@@ -1718,7 +1720,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               <span>Moderación de Chat en Tiempo Real</span>
             </h3>
             <div className="flex items-center gap-1.5 flex-wrap">
-              {(['campana-zarate', 'zarate-campana', 'general'] as const).map((channel) => (
+              {(
+                ['todos', 'campana-zarate', 'zarate-campana', 'zarate-lujan', 'zarate-escobar', 'general'] as const
+              ).map((channel) => (
                 <button
                   key={channel}
                   type="button"
@@ -1730,10 +1734,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                       : 'bg-[#202329] text-[#9299A5] hover:text-white border-white/10'
                   }`}
                 >
-                  {channel === 'campana-zarate'
-                    ? 'Campana ↔ Zárate'
+                  {channel === 'todos'
+                    ? 'Todos'
+                    : channel === 'campana-zarate'
+                    ? 'Campana → Zárate'
                     : channel === 'zarate-campana'
-                    ? 'Zárate ↔ Campana'
+                    ? 'Zárate → Campana'
+                    : channel === 'zarate-lujan'
+                    ? 'Zárate ↔ Luján'
+                    : channel === 'zarate-escobar'
+                    ? 'Zárate ↔ Escobar'
                     : 'General'}
                 </button>
               ))}

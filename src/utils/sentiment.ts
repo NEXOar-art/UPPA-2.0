@@ -153,6 +153,19 @@ const KNOWN_CORRIDOR_LANDMARKS = Array.from(
     'la josefa',
     'petrolero',
     'bajada',
+    'lujan',
+    'cardales',
+    'open door',
+    'pioneros',
+    'escobar',
+    'bingo',
+    'tapia de cruz',
+    'demarco',
+    'alsina',
+    'laprida',
+    'perito moreno',
+    'varela',
+    'peron',
   ])
 );
 

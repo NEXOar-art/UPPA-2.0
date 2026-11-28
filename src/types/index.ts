@@ -70,6 +70,9 @@ export type EventType =
   | 'control'      // 👮 Control policial / tránsito (3.5 horas)
   | 'inundacion';  // 🌧️ Calle anegada / inundada (10 horas)
 
+export type CorridorId = 'zarate-campana' | 'zarate-lujan' | 'zarate-escobar';
+export type BusDirection = 'hacia_malvinas' | 'hacia_zarate' | 'hacia_lujan' | 'hacia_escobar';
+
 export interface MapEvent {
   id: string;
   routeId: string;
@@ -83,8 +86,8 @@ export interface MapEvent {
   confirmations: number;
   confirmedByUserIds: string[];
   reportedAt: string;
-  direction?: 'hacia_malvinas' | 'hacia_zarate' | 'ambas';
-  sentido?: 'hacia_malvinas' | 'hacia_zarate';
+  direction?: BusDirection | 'ambas';
+  sentido?: BusDirection;
   velocidadKmH?: number;
   rumboGrados?: number | null;
   rumboCardinal?: string;
@@ -109,8 +112,8 @@ export interface ReporteFirestore {
     lng: number;
   };
   calle?: string;
-  ruta: string; // 'campana-zarate' | 'zarate-campana' | 'vigalondo-mcdonalds' | 'general'
-  sentido?: 'hacia_malvinas' | 'hacia_zarate';
+  ruta: string; // 'campana-zarate' | 'zarate-campana' | 'zarate-lujan' | 'zarate-escobar' | 'vigalondo-mcdonalds' | 'general'
+  sentido?: BusDirection;
   velocidadKmH?: number;
   rumboGrados?: number | null;
   rumboCardinal?: string;

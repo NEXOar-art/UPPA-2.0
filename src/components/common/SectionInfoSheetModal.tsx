@@ -127,9 +127,9 @@ const SECTIONS: SectionConfig[] = [
     headerIcon: <MessageSquare className="w-5 h-5 text-[#FFF19A]" />,
     features: [
       {
-        title: 'Canales por Sentido y Consultas',
+        title: 'Canales por Recorrido y Sentido',
         description:
-          'Elegí entre Todos los Mensajes, Campana ➔ Zárate, Zárate ➔ Campana o General & Avisos para consultar frecuencias y novedades.',
+          'Elegí entre Todos, Campana ➔ Zárate, Zárate ➔ Campana, Zárate ↔ Luján, Zárate ↔ Escobar o General & Avisos para dirigir tus comentarios según el recorrido que estás haciendo.',
         icon: <MessageSquare className="w-4 h-4 text-[#FFF19A]" />,
       },
       {

@@ -8,6 +8,18 @@ import {
   CAMPANA_CENTRO_ZARATE_STOPS,
   CAMPANA_CENTRO_ZARATE_COORDINATES,
 } from './linea228Stops';
+import {
+  ZARATE_LUJAN_ROUTE_ID,
+  ZARATE_LUJAN_ROUTE_COLOR,
+  ZARATE_LUJAN_STOPS,
+  ZARATE_LUJAN_COORDINATES,
+} from './zarateLujanRoute';
+import {
+  ZARATE_ESCOBAR_ROUTE_ID,
+  ZARATE_ESCOBAR_ROUTE_COLOR,
+  ZARATE_ESCOBAR_STOPS,
+  ZARATE_ESCOBAR_COORDINATES,
+} from './zarateEscobarRoute';
 
 export const INITIAL_USER: User = {
   id: 'usr-comunidad',
@@ -61,6 +73,34 @@ export const MOCK_ROUTES: TransitRoute[] = [
     lastUpdated: 'En vivo',
     coordinates: LINEA_228_COORDINATES,
     stops: LINEA_228_STOPS,
+  },
+  {
+    id: ZARATE_LUJAN_ROUTE_ID,
+    name: 'Corredor Zárate ↔ Luján (RP 6)',
+    shortName: 'Zárate ↔ Luján (RP 6)',
+    code: 'Z-L',
+    description: 'Recorrido regional directo por Ruta Provincial 6 uniendo Zárate Terminal, Campana Las Acacias, Los Pioneros, Cardales, Open Door y Luján.',
+    color: ZARATE_LUJAN_ROUTE_COLOR,
+    status: 'normal',
+    frequencyMinutes: 30,
+    currentDelayMinutes: 0,
+    lastUpdated: 'En vivo',
+    coordinates: ZARATE_LUJAN_COORDINATES,
+    stops: ZARATE_LUJAN_STOPS,
+  },
+  {
+    id: ZARATE_ESCOBAR_ROUTE_ID,
+    name: 'Corredor Zárate ↔ Escobar (Panamericana)',
+    shortName: 'Zárate ↔ Escobar',
+    code: 'Z-E',
+    description: 'Recorrido regional uniendo Terminal Zárate, Campana centro, Colectora Sur y Terminal de Escobar.',
+    color: ZARATE_ESCOBAR_ROUTE_COLOR,
+    status: 'normal',
+    frequencyMinutes: 25,
+    currentDelayMinutes: 0,
+    lastUpdated: 'En vivo',
+    coordinates: ZARATE_ESCOBAR_COORDINATES,
+    stops: ZARATE_ESCOBAR_STOPS,
   },
   {
     id: 'route-colectora-interurbano',

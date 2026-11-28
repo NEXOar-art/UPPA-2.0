@@ -1,21 +1,28 @@
 import React, { useMemo, useRef, useState } from 'react';
+import { BusDirection, CorridorId } from '../../types';
+import { isZarateLujanEvent } from '../../data/zarateLujanRoute';
+import { isZarateEscobarEvent } from '../../data/zarateEscobarRoute';
 
 export interface BusActivitySample {
   id?: string;
-  direction?: string;
+  direction?: BusDirection | string;
+  corridor?: CorridorId;
+  routeId?: string;
+  ruta?: string;
   createdAtMs?: number;
 }
 
 interface BusActivityMicroChartProps {
   events: BusActivitySample[];
   nowTs: number;
+  activeCorridor?: CorridorId;
 }
 
 interface HourBucket {
   hour: number;
   label: string;
-  haciaZarate: number; // Malvinas -> Zárate
-  haciaMalvinas: number; // Zárate -> Malvinas
+  haciaZarate: number; // Origen -> Zárate
+  haciaReturn: number; // Zárate -> Malvinas | Zárate -> Luján
 }
 
 function buildSmoothSvgPath(points: Array<{ x: number; y: number }>, minY: number, maxY: number): string {
@@ -31,7 +38,6 @@ function buildSmoothSvgPath(points: Array<{ x: number; y: number }>, minY: numbe
     const p2 = points[i + 1];
     const p3 = points[Math.min(points.length - 1, i + 2)];
 
-    // Monotone-safe Catmull-Rom tension control points clamped inside chart bounds
     const c1x = p1.x + (p2.x - p0.x) / 6;
     const c1y = clampY(p1.y + (p2.y - p0.y) / 6);
     const c2x = p2.x - (p3.x - p1.x) / 6;
@@ -42,19 +48,43 @@ function buildSmoothSvgPath(points: Array<{ x: number; y: number }>, minY: numbe
   return d;
 }
 
-export const BusActivityMicroChart: React.FC<BusActivityMicroChartProps> = ({ events, nowTs }) => {
+export const BusActivityMicroChart: React.FC<BusActivityMicroChartProps> = ({
+  events,
+  nowTs,
+  activeCorridor = 'zarate-campana',
+}) => {
   const [hoveredHour, setHoveredHour] = useState<number | null>(null);
-  const [seriesFilter, setSeriesFilter] = useState<'all' | 'zarate' | 'malvinas'>('all');
+  const [seriesFilter, setSeriesFilter] = useState<'all' | 'zarate' | 'return'>('all');
   const svgRef = useRef<SVGSVGElement | null>(null);
 
+  const isZarateLujan = activeCorridor === 'zarate-lujan';
+  const isZarateEscobar = activeCorridor === 'zarate-escobar';
   const currentHour = new Date(nowTs).getHours();
 
-  const { buckets, totalZarate, totalMalvinas, maxCount, peakHour } = useMemo(() => {
+  const zarateColor = isZarateLujan ? '#E879F9' : isZarateEscobar ? '#34D399' : '#FB7185';
+  const returnColor = isZarateLujan ? '#A855F7' : isZarateEscobar ? '#2DD4BF' : '#38BDF8';
+  const zarateLabel = isZarateLujan
+    ? 'Luján→Zárate'
+    : isZarateEscobar
+    ? 'Escobar→Zárate'
+    : 'Malvinas→Zárate';
+  const returnLabel = isZarateLujan
+    ? 'Zárate→Luján'
+    : isZarateEscobar
+    ? 'Zárate→Escobar'
+    : 'Zárate→Malvinas';
+  const returnDestShort = isZarateLujan
+    ? 'A Luján'
+    : isZarateEscobar
+    ? 'A Escobar'
+    : 'A Malvinas';
+
+  const { buckets, totalZarate, totalReturn, maxCount, peakHour } = useMemo(() => {
     const hours: HourBucket[] = Array.from({ length: 24 }, (_, h) => ({
       hour: h,
       label: `${String(h).padStart(2, '0')}:00`,
       haciaZarate: 0,
-      haciaMalvinas: 0,
+      haciaReturn: 0,
     }));
 
     const cutoffMs = nowTs - 24 * 60 * 60 * 1000;
@@ -65,34 +95,46 @@ export const BusActivityMicroChart: React.FC<BusActivityMicroChartProps> = ({ ev
       if (typeof ts !== 'number' || !Number.isFinite(ts)) return;
       if (ts < cutoffMs || ts > nowTs + 60000) return;
 
+      const evCorridor: CorridorId =
+        ev.corridor === 'zarate-lujan' || isZarateLujanEvent(ev)
+          ? 'zarate-lujan'
+          : ev.corridor === 'zarate-escobar' || isZarateEscobarEvent(ev)
+          ? 'zarate-escobar'
+          : 'zarate-campana';
+      if (evCorridor !== activeCorridor) return;
+
       const isZarate = ev.direction === 'hacia_zarate';
-      const isMalvinas = ev.direction === 'hacia_malvinas';
-      if (!isZarate && !isMalvinas) return;
+      const isReturn = isZarateLujan
+        ? ev.direction === 'hacia_lujan'
+        : isZarateEscobar
+        ? ev.direction === 'hacia_escobar'
+        : ev.direction === 'hacia_malvinas';
+      if (!isZarate && !isReturn) return;
 
       const dedupKey = ev.id
-        ? `${ev.id}_${isZarate ? 'z' : 'm'}`
-        : `${Math.floor(ts / 2000)}_${isZarate ? 'z' : 'm'}_${idx}`;
+        ? `${ev.id}_${isZarate ? 'z' : 'r'}`
+        : `${Math.floor(ts / 2000)}_${isZarate ? 'z' : 'r'}_${idx}`;
       if (seenKeys.has(dedupKey)) return;
       seenKeys.add(dedupKey);
 
       const h = new Date(ts).getHours();
       if (h >= 0 && h < 24) {
         if (isZarate) hours[h].haciaZarate += 1;
-        if (isMalvinas) hours[h].haciaMalvinas += 1;
+        if (isReturn) hours[h].haciaReturn += 1;
       }
     });
 
     let sumZ = 0;
-    let sumM = 0;
+    let sumR = 0;
     let maxVal = 0;
     let bestHour = -1;
     let bestHourTotal = 0;
 
     hours.forEach((b) => {
       sumZ += b.haciaZarate;
-      sumM += b.haciaMalvinas;
-      maxVal = Math.max(maxVal, b.haciaZarate, b.haciaMalvinas);
-      const totalH = b.haciaZarate + b.haciaMalvinas;
+      sumR += b.haciaReturn;
+      maxVal = Math.max(maxVal, b.haciaZarate, b.haciaReturn);
+      const totalH = b.haciaZarate + b.haciaReturn;
       if (totalH > bestHourTotal) {
         bestHourTotal = totalH;
         bestHour = b.hour;
@@ -102,13 +144,12 @@ export const BusActivityMicroChart: React.FC<BusActivityMicroChartProps> = ({ ev
     return {
       buckets: hours,
       totalZarate: sumZ,
-      totalMalvinas: sumM,
+      totalReturn: sumR,
       maxCount: Math.max(2, maxVal),
       peakHour: bestHourTotal > 0 ? bestHour : null,
     };
-  }, [events, nowTs]);
+  }, [events, nowTs, activeCorridor, isZarateLujan, isZarateEscobar]);
 
-  // Geometría SVG Dark FinTech Analytics (sparkline limpio sin ejes ni grillas punteadas)
   const SVG_W = 360;
   const SVG_H = 72;
   const PAD_L = 4;
@@ -126,8 +167,8 @@ export const BusActivityMicroChart: React.FC<BusActivityMicroChartProps> = ({ ev
     () => buckets.map((b) => ({ x: getX(b.hour), y: getY(b.haciaZarate) })),
     [buckets, maxCount]
   );
-  const malvinasPoints = useMemo(
-    () => buckets.map((b) => ({ x: getX(b.hour), y: getY(b.haciaMalvinas) })),
+  const returnPoints = useMemo(
+    () => buckets.map((b) => ({ x: getX(b.hour), y: getY(b.haciaReturn) })),
     [buckets, maxCount]
   );
 
@@ -135,9 +176,9 @@ export const BusActivityMicroChart: React.FC<BusActivityMicroChartProps> = ({ ev
     () => buildSmoothSvgPath(zaratePoints, PAD_T, BASELINE_Y),
     [zaratePoints]
   );
-  const malvinasLinePath = useMemo(
-    () => buildSmoothSvgPath(malvinasPoints, PAD_T, BASELINE_Y),
-    [malvinasPoints]
+  const returnLinePath = useMemo(
+    () => buildSmoothSvgPath(returnPoints, PAD_T, BASELINE_Y),
+    [returnPoints]
   );
 
   const zarateAreaPath = useMemo(() => {
@@ -145,10 +186,10 @@ export const BusActivityMicroChart: React.FC<BusActivityMicroChartProps> = ({ ev
     return `${zarateLinePath} L ${zaratePoints[zaratePoints.length - 1].x.toFixed(2)} ${BASELINE_Y.toFixed(2)} L ${zaratePoints[0].x.toFixed(2)} ${BASELINE_Y.toFixed(2)} Z`;
   }, [zarateLinePath, zaratePoints]);
 
-  const malvinasAreaPath = useMemo(() => {
-    if (!malvinasLinePath || malvinasPoints.length === 0) return '';
-    return `${malvinasLinePath} L ${malvinasPoints[malvinasPoints.length - 1].x.toFixed(2)} ${BASELINE_Y.toFixed(2)} L ${malvinasPoints[0].x.toFixed(2)} ${BASELINE_Y.toFixed(2)} Z`;
-  }, [malvinasLinePath, malvinasPoints]);
+  const returnAreaPath = useMemo(() => {
+    if (!returnLinePath || returnPoints.length === 0) return '';
+    return `${returnLinePath} L ${returnPoints[returnPoints.length - 1].x.toFixed(2)} ${BASELINE_Y.toFixed(2)} L ${returnPoints[0].x.toFixed(2)} ${BASELINE_Y.toFixed(2)} Z`;
+  }, [returnLinePath, returnPoints]);
 
   const handleScrub = (clientX: number) => {
     const svg = svgRef.current;
@@ -163,74 +204,121 @@ export const BusActivityMicroChart: React.FC<BusActivityMicroChartProps> = ({ ev
   const activeBucket = hoveredHour !== null ? buckets[hoveredHour] : null;
 
   const showZarate = seriesFilter === 'all' || seriesFilter === 'zarate';
-  const showMalvinas = seriesFilter === 'all' || seriesFilter === 'malvinas';
+  const showReturn = seriesFilter === 'all' || seriesFilter === 'return';
 
   return (
     <div
       className="rounded-xl bg-[#090B10] border border-white/10 px-2.5 pt-2 pb-1.5 select-none"
-      aria-label="Gráfico analítico: Actividad de viajes en colectivo hacia Zárate y hacia Malvinas en 24 horas"
+      aria-label={`Gráfico analítico: Actividad de viajes en colectivo (${zarateLabel} y ${returnLabel}) en 24 horas`}
     >
-      {/* Cabecera FinTech compacta: Título + Leyenda interactiva con contadores tabulares */}
       <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 mb-1">
         <div className="min-w-0 flex items-center gap-1.5">
           <span className="text-[10.5px] sm:text-[11px] font-bold tracking-tight text-white truncate">
-            Actividad de Viajes en Colectivo
+            {isZarateLujan
+              ? 'Actividad Zárate ↔ Luján'
+              : isZarateEscobar
+              ? 'Actividad Zárate ↔ Escobar'
+              : 'Actividad de Viajes en Colectivo'}
           </span>
           <span className="text-[9px] font-mono tabular-nums text-[#7C8594] shrink-0">
             24 hs
           </span>
         </div>
 
-        {/* Selector / Leyenda interactiva de las 2 tendencias */}
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={() => setSeriesFilter((prev) => (prev === 'zarate' ? 'all' : 'zarate'))}
-            title="Hacia Zárate (de Malvinas a Zárate) · Tocá para destacar"
+            title={`${zarateLabel} · Tocá para destacar`}
             className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[9.5px] font-semibold transition-opacity cursor-pointer border ${
-              seriesFilter === 'malvinas'
+              seriesFilter === 'return'
                 ? 'opacity-40 border-transparent bg-transparent'
+                : isZarateLujan
+                ? 'border-fuchsia-400/35 bg-fuchsia-500/15 text-fuchsia-200'
+                : isZarateEscobar
+                ? 'border-emerald-400/35 bg-emerald-500/15 text-emerald-200'
                 : 'border-rose-400/25 bg-rose-500/10 text-rose-200'
             }`}
           >
-            <span className="w-2 h-0.5 rounded-full bg-rose-400 shrink-0" />
-            <span className="whitespace-nowrap">Malvinas→Zárate</span>
-            <span className="font-mono tabular-nums font-bold text-rose-300">
+            <span
+              className="w-2 h-0.5 rounded-full shrink-0"
+              style={{ backgroundColor: zarateColor }}
+            />
+            <span className="whitespace-nowrap">{zarateLabel}</span>
+            <span
+              className={`font-mono tabular-nums font-bold ${
+                isZarateLujan
+                  ? 'text-fuchsia-300'
+                  : isZarateEscobar
+                  ? 'text-emerald-300'
+                  : 'text-rose-300'
+              }`}
+            >
               {totalZarate}
             </span>
           </button>
 
           <button
             type="button"
-            onClick={() => setSeriesFilter((prev) => (prev === 'malvinas' ? 'all' : 'malvinas'))}
-            title="Hacia Malvinas (de Zárate a Malvinas) · Tocá para destacar"
+            onClick={() => setSeriesFilter((prev) => (prev === 'return' ? 'all' : 'return'))}
+            title={`${returnLabel} · Tocá para destacar`}
             className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[9.5px] font-semibold transition-opacity cursor-pointer border ${
               seriesFilter === 'zarate'
                 ? 'opacity-40 border-transparent bg-transparent'
+                : isZarateLujan
+                ? 'border-purple-400/35 bg-purple-500/15 text-purple-200'
+                : isZarateEscobar
+                ? 'border-teal-400/35 bg-teal-500/15 text-teal-200'
                 : 'border-sky-400/25 bg-sky-500/10 text-sky-200'
             }`}
           >
-            <span className="w-2 h-0.5 rounded-full bg-sky-400 shrink-0" />
-            <span className="whitespace-nowrap">Zárate→Malvinas</span>
-            <span className="font-mono tabular-nums font-bold text-sky-300">
-              {totalMalvinas}
+            <span
+              className="w-2 h-0.5 rounded-full shrink-0"
+              style={{ backgroundColor: returnColor }}
+            />
+            <span className="whitespace-nowrap">{returnLabel}</span>
+            <span
+              className={`font-mono tabular-nums font-bold ${
+                isZarateLujan
+                  ? 'text-purple-300'
+                  : isZarateEscobar
+                  ? 'text-teal-300'
+                  : 'text-sky-300'
+              }`}
+            >
+              {totalReturn}
             </span>
           </button>
         </div>
       </div>
 
-      {/* Lectura de punto inspeccionado o estado 24h (mantiene altura constante sin saltos) */}
       <div className="flex items-center justify-between text-[9px] font-mono tabular-nums text-[#8B93A3] mb-0.5 px-0.5 min-h-[14px]">
         {activeBucket ? (
           <div className="flex items-center gap-2 text-white/90">
             <span className="text-[#FFF19A] font-bold">{activeBucket.label} hs</span>
             <span className="text-white/30">·</span>
-            <span className="text-rose-300">
+            <span
+              className={
+                isZarateLujan
+                  ? 'text-fuchsia-300'
+                  : isZarateEscobar
+                  ? 'text-emerald-300'
+                  : 'text-rose-300'
+              }
+            >
               A Zárate: <strong>{activeBucket.haciaZarate}</strong>
             </span>
             <span className="text-white/30">·</span>
-            <span className="text-sky-300">
-              A Malvinas: <strong>{activeBucket.haciaMalvinas}</strong>
+            <span
+              className={
+                isZarateLujan
+                  ? 'text-purple-300'
+                  : isZarateEscobar
+                  ? 'text-teal-300'
+                  : 'text-sky-300'
+              }
+            >
+              {returnDestShort}: <strong>{activeBucket.haciaReturn}</strong>
             </span>
           </div>
         ) : (
@@ -246,7 +334,6 @@ export const BusActivityMicroChart: React.FC<BusActivityMicroChartProps> = ({ ev
         </span>
       </div>
 
-      {/* Lienzo SVG Analítico Dark FinTech limpio */}
       <div className="relative w-full">
         <svg
           ref={svgRef}
@@ -256,20 +343,19 @@ export const BusActivityMicroChart: React.FC<BusActivityMicroChartProps> = ({ ev
           onPointerDown={(e) => handleScrub(e.clientX)}
           onPointerLeave={() => setHoveredHour(null)}
           role="img"
-          aria-label="Tendencia horaria de reportes de colectivo hacia Zárate y hacia Malvinas en 24 horas"
+          aria-label={`Tendencia horaria de reportes (${zarateLabel} y ${returnLabel}) en 24 horas`}
         >
           <defs>
-            <linearGradient id="uppaGradZarate" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#FB7185" stopOpacity="0.30" />
-              <stop offset="100%" stopColor="#FB7185" stopOpacity="0.01" />
+            <linearGradient id={`uppaGradZarate_${activeCorridor}`} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={zarateColor} stopOpacity="0.30" />
+              <stop offset="100%" stopColor={zarateColor} stopOpacity="0.01" />
             </linearGradient>
-            <linearGradient id="uppaGradMalvinas" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#38BDF8" stopOpacity="0.28" />
-              <stop offset="100%" stopColor="#38BDF8" stopOpacity="0.01" />
+            <linearGradient id={`uppaGradReturn_${activeCorridor}`} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={returnColor} stopOpacity="0.28" />
+              <stop offset="100%" stopColor={returnColor} stopOpacity="0.01" />
             </linearGradient>
           </defs>
 
-          {/* Línea base limpia sin grillas ni valores de ejes */}
           <line
             x1={PAD_L}
             y1={BASELINE_Y}
@@ -279,47 +365,43 @@ export const BusActivityMicroChart: React.FC<BusActivityMicroChartProps> = ({ ev
             strokeWidth="1"
           />
 
-          {/* Áreas degradadas FinTech */}
-          {showMalvinas && malvinasAreaPath && (
-            <path d={malvinasAreaPath} fill="url(#uppaGradMalvinas)" />
+          {showReturn && returnAreaPath && (
+            <path d={returnAreaPath} fill={`url(#uppaGradReturn_${activeCorridor})`} />
           )}
           {showZarate && zarateAreaPath && (
-            <path d={zarateAreaPath} fill="url(#uppaGradZarate)" />
+            <path d={zarateAreaPath} fill={`url(#uppaGradZarate_${activeCorridor})`} />
           )}
 
-          {/* Tendencia 1: Zárate -> Malvinas (Azul / Sky) */}
-          {showMalvinas && malvinasLinePath && (
+          {showReturn && returnLinePath && (
             <path
-              d={malvinasLinePath}
+              d={returnLinePath}
               fill="none"
-              stroke="#38BDF8"
+              stroke={returnColor}
               strokeWidth="1.9"
               strokeLinecap="round"
               strokeLinejoin="round"
             />
           )}
 
-          {/* Tendencia 2: Malvinas -> Zárate (Rojo / Coral) */}
           {showZarate && zarateLinePath && (
             <path
               d={zarateLinePath}
               fill="none"
-              stroke="#FB7185"
+              stroke={zarateColor}
               strokeWidth="1.9"
               strokeLinecap="round"
               strokeLinejoin="round"
             />
           )}
 
-          {/* Puntos activos cuando hay reportes reales en esa hora */}
           {buckets.map((b) => (
             <React.Fragment key={b.hour}>
-              {showMalvinas && b.haciaMalvinas > 0 && (
+              {showReturn && b.haciaReturn > 0 && (
                 <circle
                   cx={getX(b.hour)}
-                  cy={getY(b.haciaMalvinas)}
+                  cy={getY(b.haciaReturn)}
                   r={hoveredHour === b.hour ? 3.6 : 2.2}
-                  fill="#38BDF8"
+                  fill={returnColor}
                   stroke="#090B10"
                   strokeWidth="1"
                 />
@@ -329,7 +411,7 @@ export const BusActivityMicroChart: React.FC<BusActivityMicroChartProps> = ({ ev
                   cx={getX(b.hour)}
                   cy={getY(b.haciaZarate)}
                   r={hoveredHour === b.hour ? 3.6 : 2.2}
-                  fill="#FB7185"
+                  fill={zarateColor}
                   stroke="#090B10"
                   strokeWidth="1"
                 />
@@ -337,7 +419,6 @@ export const BusActivityMicroChart: React.FC<BusActivityMicroChartProps> = ({ ev
             </React.Fragment>
           ))}
 
-          {/* Crosshair interactivo al pasar mouse o deslizar dedo */}
           {hoveredHour !== null && (
             <g>
               <line
@@ -348,12 +429,12 @@ export const BusActivityMicroChart: React.FC<BusActivityMicroChartProps> = ({ ev
                 stroke="rgba(255,255,255,0.45)"
                 strokeWidth="1"
               />
-              {showMalvinas && (
+              {showReturn && (
                 <circle
                   cx={getX(hoveredHour)}
-                  cy={getY(buckets[hoveredHour].haciaMalvinas)}
+                  cy={getY(buckets[hoveredHour].haciaReturn)}
                   r="3.5"
-                  fill="#38BDF8"
+                  fill={returnColor}
                   stroke="#090B10"
                   strokeWidth="1.2"
                 />
@@ -363,7 +444,7 @@ export const BusActivityMicroChart: React.FC<BusActivityMicroChartProps> = ({ ev
                   cx={getX(hoveredHour)}
                   cy={getY(buckets[hoveredHour].haciaZarate)}
                   r="3.5"
-                  fill="#FB7185"
+                  fill={zarateColor}
                   stroke="#090B10"
                   strokeWidth="1.2"
                 />

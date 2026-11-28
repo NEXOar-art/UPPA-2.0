@@ -24,6 +24,9 @@ import {
   HabilitacionChofer,
   SolicitudTransporteFirestore,
   CalificacionChoferFirestore,
+  BusStop,
+  CorridorId,
+  BusDirection,
 } from './types';
 import { computeLineSentiment } from './utils/sentiment';
 import {
@@ -61,7 +64,8 @@ import { PassengerCodeAlertPopup } from './components/common/PassengerCodeAlertP
 import { SectionInfoSheetModal, AppSectionId } from './components/common/SectionInfoSheetModal';
 import { ShareQrModal } from './components/common/ShareQrModal';
 import { CalificarChoferModal } from './components/taxi/CalificarChoferModal';
-import { Linea228Stop } from './data/linea228Stops';
+import { ZARATE_LUJAN_ROUTE_ID, isZarateLujanEvent } from './data/zarateLujanRoute';
+import { ZARATE_ESCOBAR_ROUTE_ID, isZarateEscobarEvent } from './data/zarateEscobarRoute';
 import { useAuth } from './context/AuthContext';
 import {
   playMicroSound,
@@ -880,8 +884,32 @@ export default function App() {
   activeTabRef.current = activeTab;
   const [selectedEvent, setSelectedEvent] = useState<MapEvent | null>(null);
   const [selectedRouteId, setSelectedRouteId] = useState<string>('route-zarate-malvinas');
+  const activeCorridor: CorridorId =
+    selectedRouteId === ZARATE_LUJAN_ROUTE_ID
+      ? 'zarate-lujan'
+      : selectedRouteId === ZARATE_ESCOBAR_ROUTE_ID
+      ? 'zarate-escobar'
+      : 'zarate-campana';
+  const handleChangeCorridor = useCallback((corridor: CorridorId) => {
+    setSelectedRouteId(
+      corridor === 'zarate-lujan'
+        ? ZARATE_LUJAN_ROUTE_ID
+        : corridor === 'zarate-escobar'
+        ? ZARATE_ESCOBAR_ROUTE_ID
+        : 'route-zarate-malvinas'
+    );
+    setSelectedEvent((prev) => {
+      if (!prev) return null;
+      const evCorridor: CorridorId = isZarateLujanEvent(prev)
+        ? 'zarate-lujan'
+        : isZarateEscobarEvent(prev)
+        ? 'zarate-escobar'
+        : 'zarate-campana';
+      return evCorridor !== corridor ? null : prev;
+    });
+  }, []);
   const [activeTrackingTaxi, setActiveTrackingTaxi] = useState<TaxiListing | null>(null);
-  const [focusedStopOnMap, setFocusedStopOnMap] = useState<Linea228Stop | null>(null);
+  const [focusedStopOnMap, setFocusedStopOnMap] = useState<BusStop | null>(null);
   const [isHeaderMenuOpen, setIsHeaderMenuOpen] = useState(false);
   const [isHeaderMenuHovered, setIsHeaderMenuHovered] = useState(false);
   const headerMenuRef = useRef<HTMLDivElement>(null);
@@ -1334,17 +1362,47 @@ export default function App() {
                 ? r.creadoEn.seconds * 1000
                 : Date.now();
 
-            const direction =
-              r.sentido || (r.ruta === 'campana-zarate' ? 'hacia_zarate' : 'hacia_malvinas');
+            const isZl = r.ruta === 'zarate-lujan' || r.sentido === 'hacia_lujan';
+            const isZe = !isZl && (r.ruta === 'zarate-escobar' || r.sentido === 'hacia_escobar');
+            const direction: BusDirection =
+              r.sentido ||
+              (r.ruta === 'campana-zarate'
+                ? 'hacia_zarate'
+                : isZl
+                ? 'hacia_lujan'
+                : isZe
+                ? 'hacia_escobar'
+                : 'hacia_malvinas');
+
+            const dirTitle = isZl
+              ? direction === 'hacia_zarate'
+                ? 'De Luján hacia Zárate'
+                : 'De Zárate hacia Luján'
+              : isZe
+              ? direction === 'hacia_zarate'
+                ? 'De Escobar hacia Zárate'
+                : 'De Zárate hacia Escobar'
+              : direction === 'hacia_zarate'
+              ? 'De Campana hacia Zárate'
+              : 'De Zárate hacia Malvinas';
 
             const title =
               evType === 'bus_location'
-                ? `Ubicación de colectivo ahora · ${direction === 'hacia_zarate' ? 'Hacia Zárate' : 'Hacia Malvinas'}`
-                : `${r.tipo.toUpperCase()}: ${r.ruta || 'Zárate ↔ Campana'}`;
+                ? `Ubicación de colectivo ahora · ${dirTitle}`
+                : `${r.tipo.toUpperCase()}: ${
+                    isZl ? 'Zárate ↔ Luján' : isZe ? 'Zárate ↔ Escobar' : r.ruta || 'Zárate ↔ Campana'
+                  }`;
 
             return {
               id: r.id,
-              routeId: r.ruta === 'vigalondo-mcdonalds' ? 'route-vigalondo-mcdonalds' : 'route-zarate-malvinas',
+              routeId: isZl
+                ? ZARATE_LUJAN_ROUTE_ID
+                : isZe
+                ? ZARATE_ESCOBAR_ROUTE_ID
+                : r.ruta === 'vigalondo-mcdonalds'
+                ? 'route-vigalondo-mcdonalds'
+                : 'route-zarate-malvinas',
+              ruta: r.ruta,
               type: evType,
               title,
               description: r.descripcion,
@@ -2025,15 +2083,40 @@ export default function App() {
     openAutoDismissEvent(created);
     setActiveTab('map');
 
+    const isZl = isZarateLujanEvent(newEventData);
+    const isZe = !isZl && isZarateEscobarEvent(newEventData);
+    const resolvedCorridor: CorridorId = isZl
+      ? 'zarate-lujan'
+      : isZe
+      ? 'zarate-escobar'
+      : 'zarate-campana';
+    const resolvedDir: BusDirection =
+      newEventData.direction === 'hacia_zarate'
+        ? 'hacia_zarate'
+        : isZl
+        ? 'hacia_lujan'
+        : isZe
+        ? 'hacia_escobar'
+        : 'hacia_malvinas';
+
     if (newEventData.type === 'bus_location') {
-      const resolvedDir: 'hacia_zarate' | 'hacia_malvinas' =
-        newEventData.direction === 'hacia_zarate' ? 'hacia_zarate' : 'hacia_malvinas';
       appendBusLocationActivityPoint({
         id: created.id,
         direction: resolvedDir,
+        corridor: resolvedCorridor,
         createdAtMs,
       });
-      const dirText = resolvedDir === 'hacia_zarate' ? 'Hacia Zárate' : 'Hacia Malvinas';
+      const dirText = isZl
+        ? resolvedDir === 'hacia_zarate'
+          ? 'De Luján hacia Zárate'
+          : 'De Zárate hacia Luján'
+        : isZe
+        ? resolvedDir === 'hacia_zarate'
+          ? 'De Escobar hacia Zárate'
+          : 'De Zárate hacia Escobar'
+        : resolvedDir === 'hacia_zarate'
+        ? 'De Campana hacia Zárate'
+        : 'De Zárate hacia Malvinas';
       const speedText = newEventData.velocidadKmH ? ` · ${newEventData.velocidadKmH} km/h` : '';
       showToast(`📍 Ubicación de colectivo ahora (${dirText}${speedText}) registrada`);
     } else if (newEventData.type === 'control') {
@@ -2069,8 +2152,14 @@ export default function App() {
       descripcion: newEventData.description || newEventData.title,
       ubicacion: { lat: newEventData.lat, lng: newEventData.lng },
       calle: quickStreetCandidate,
-      ruta: newEventData.routeId === 'route-vigalondo-mcdonalds' ? 'vigalondo-mcdonalds' : 'campana-zarate',
-      sentido: newEventData.direction === 'hacia_zarate' ? 'hacia_zarate' : 'hacia_malvinas',
+      ruta: isZl
+        ? 'zarate-lujan'
+        : isZe
+        ? 'zarate-escobar'
+        : newEventData.routeId === 'route-vigalondo-mcdonalds'
+        ? 'vigalondo-mcdonalds'
+        : 'campana-zarate',
+      sentido: resolvedDir,
       velocidadKmH: newEventData.velocidadKmH,
       rumboGrados: newEventData.rumboGrados,
       rumboCardinal: newEventData.rumboCardinal,
@@ -2113,14 +2202,32 @@ export default function App() {
       : ` · 📍 Coordenadas: ${newEventData.lat.toFixed(5)}, ${newEventData.lng.toFixed(5)}`;
     const descChatPart =
       created.description && created.description !== created.title ? `: ${created.description}` : '';
+    const busDirChatLabel = isZl
+      ? resolvedDir === 'hacia_zarate'
+        ? '➡️ De Luján hacia Zárate'
+        : '⬅️ De Zárate hacia Luján'
+      : isZe
+      ? resolvedDir === 'hacia_zarate'
+        ? '➡️ De Escobar hacia Zárate'
+        : '⬅️ De Zárate hacia Escobar'
+      : resolvedDir === 'hacia_zarate'
+      ? '➡️ De Campana hacia Zárate'
+      : '⬅️ De Zárate hacia Malvinas';
+    const corridorChatTag = isZl ? ' [Zárate ↔ Luján]' : isZe ? ' [Zárate ↔ Escobar]' : '';
     const eventChatText =
       newEventData.type === 'bus_location'
-        ? `📍 [UBICACIÓN COLECTIVO AHORA] Colectivo reportado por ${currentUser.name}: ${
-            newEventData.direction === 'hacia_zarate' ? '➡️ Hacia Zárate' : '⬅️ Hacia Malvinas'
-          }${streetChatPart}${newEventData.velocidadKmH ? ` · Velocidad: ${newEventData.velocidadKmH} km/h` : ''}. Visible en el mapa.`
-        : `📢 [EVENTO EN VIVO] ${created.title}${descChatPart}${streetChatPart}. Reportado por ${currentUser.name}. Ya plasmado en el mapa.`;
+        ? `📍 [UBICACIÓN COLECTIVO AHORA]${corridorChatTag} Colectivo reportado por ${currentUser.name}: ${busDirChatLabel}${streetChatPart}${newEventData.velocidadKmH ? ` · Velocidad: ${newEventData.velocidadKmH} km/h` : ''}. Visible en el mapa.`
+        : `📢 [EVENTO EN VIVO]${corridorChatTag} ${created.title}${descChatPart}${streetChatPart}. Reportado por ${currentUser.name}. Ya plasmado en el mapa.`;
 
-    enviarMensajeChat('todos', {
+    const targetChatRoom = isZl
+      ? 'zarate-lujan'
+      : isZe
+      ? 'zarate-escobar'
+      : resolvedDir === 'hacia_zarate'
+      ? 'campana-zarate'
+      : 'zarate-campana';
+
+    enviarMensajeChat(targetChatRoom, {
       usuarioId: currentUser.id || 'sistema-alertas',
       nombreUsuario: currentUser.name || 'Vecino UPPA',
       texto: eventChatText,
@@ -3844,6 +3951,8 @@ export default function App() {
                 onOpenTaxisView={() => setActiveTab('taxi')}
                 selectedRouteId={selectedRouteId}
                 onSelectRouteId={(routeId) => setSelectedRouteId(routeId)}
+                activeCorridor={activeCorridor}
+                onChangeCorridor={handleChangeCorridor}
                 userLocation={userLocation}
                 isDriverMode={isPrestandoServicioTaxi}
                 isDriverOnline={isDriverOnline}
@@ -4136,6 +4245,8 @@ export default function App() {
                   setIsHeaderMenuHovered(false);
                   setIsProfileDropdownOpen(false);
                 }}
+                activeCorridor={activeCorridor}
+                onChangeCorridor={handleChangeCorridor}
               />
             </div>
 
@@ -4191,6 +4302,7 @@ export default function App() {
         {activeTab === 'chat' && (
           <CommunityChat
             currentUser={currentUser}
+            activeCorridor={activeCorridor}
             activeContextEvent={contextEventForChat}
             onClearContextEvent={() => setContextEventForChat(null)}
             onOpenInfo={() => setSectionInfoModal('chat')}
@@ -4323,7 +4435,13 @@ export default function App() {
               playMicroSound('ui_tap');
               setActiveTab('map');
               window.dispatchEvent(new CustomEvent('uppa-map-fit-route'));
-              showToast('Enfocando traza completa Malvinas ↔ Zárate');
+              showToast(
+                activeCorridor === 'zarate-lujan'
+                  ? 'Enfocando traza completa Zárate ↔ Luján'
+                  : activeCorridor === 'zarate-escobar'
+                  ? 'Enfocando traza completa Zárate ↔ Escobar'
+                  : 'Enfocando traza completa Malvinas ↔ Zárate'
+              );
             }}
             className="flex-1 min-w-0 min-h-[48px] py-1 px-0.5 rounded-xl flex items-center justify-center transition-all cursor-pointer text-[#9299A5] hover:text-white group active:scale-95"
             title="Enfocar recorrido"
@@ -4492,6 +4610,7 @@ export default function App() {
         userLocation={userLocation}
         currentUserName={currentUser.name}
         currentUserId={currentUser.id}
+        activeCorridor={activeCorridor}
       />
 
       <PedirTransporteModal
