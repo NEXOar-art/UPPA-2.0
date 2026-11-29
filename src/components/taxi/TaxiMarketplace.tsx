@@ -1,5 +1,10 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { TaxiListing, SolicitudTransporteFirestore, CalificacionChoferFirestore } from '../../types';
+import {
+  TaxiListing,
+  SolicitudTransporteFirestore,
+  CalificacionChoferFirestore,
+  ViajeProgramadoFirestore,
+} from '../../types';
 import {
   subscribeToSolicitudesTransporte,
   crearSolicitudTransporte,
@@ -17,12 +22,23 @@ import {
   activarGpsHaciaPasajero,
   finalizarViajeDeChofer,
   anunciarVehiculoDesocupado,
+  subscribeToViajesProgramados,
+  crearViajeProgramado,
+  cancelarViajeProgramado,
+  vincularViajeCompartido,
   RANKING_WINDOW_MS,
 } from '../../services/realtimeFirebaseService';
 import { getDistanceKm, UserLocation } from '../../utils/geolocation';
 import { calculateDriverSafetyIndex } from '../../utils/driverSafety';
 import { playMicroSound } from '../../utils/soundEffects';
 import { ActiveRideGlassWidget } from '../common/ActiveRideGlassWidget';
+import {
+  computeSharedRideMatch,
+  analyzeOptimalPickupOrder,
+  getSpanishDayOfWeek,
+  getTodayIsoDate,
+  getCurrentHHmm,
+} from '../../utils/sharedRideMatcher';
 import {
   Car,
   Bike,
@@ -48,6 +64,11 @@ import {
   Phone,
   Lock,
   Flag,
+  Users,
+  Calendar,
+  Sparkles,
+  Trash2,
+  Route,
 } from 'lucide-react';
 import { PoliticasTransporteModal } from './PoliticasTransporteModal';
 import { CalificarChoferModal } from './CalificarChoferModal';
@@ -63,6 +84,7 @@ interface TaxiMarketplaceProps {
   currentUserRole?: string;
   isDriverHabilitado?: boolean;
   isPasajeroProfile?: boolean;
+  isViajanteProfile?: boolean;
   onRequirePasajeroRole?: () => void;
   userLocation?: UserLocation | null;
   onOpenInfo?: () => void;
@@ -79,16 +101,23 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
   currentUserRole = 'passenger',
   isDriverHabilitado = false,
   isPasajeroProfile = true,
+  isViajanteProfile = false,
   onRequirePasajeroRole,
   userLocation,
   onOpenInfo,
 }) => {
   const [featuredIndex, setFeaturedIndex] = useState<number>(0);
   const [solicitudes, setSolicitudes] = useState<SolicitudTransporteFirestore[]>([]);
+  const [viajesProgramados, setViajesProgramados] = useState<ViajeProgramadoFirestore[]>([]);
 
   // Rol del usuario: ¿Es prestador de servicio habilitado?
   const isPrestadorLogueado = useMemo(() => {
-    if (currentUserRole === 'admin' || currentUserRole === 'administrador') {
+    if (
+      currentUserRole === 'admin' ||
+      currentUserRole === 'administrador' ||
+      currentUserRole === 'viajante' ||
+      isViajanteProfile
+    ) {
       return false;
     }
     return Boolean(
@@ -98,13 +127,21 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
           currentUserRole === 'chofer_auto' ||
           currentUserRole === 'chofer_moto')
     );
-  }, [isDriverHabilitado, currentUserRole]);
+  }, [isDriverHabilitado, currentUserRole, isViajanteProfile]);
+
+  const isViajanteLogueado = useMemo(() => {
+    if (currentUserRole === 'admin' || currentUserRole === 'administrador' || isPrestadorLogueado) {
+      return false;
+    }
+    return Boolean(isViajanteProfile || currentUserRole === 'viajante');
+  }, [isViajanteProfile, currentUserRole, isPrestadorLogueado]);
 
   // Modal de pedido de transporte alternativo (solo para pasajeros)
   const [isRequestRideOpen, setIsRequestRideOpen] = useState(false);
   const [reqOrigin, setReqOrigin] = useState('');
   const [reqDestination, setReqDestination] = useState('');
   const [reqType, setReqType] = useState<'moto' | 'auto'>('auto');
+  const [reqViajeCompartido, setReqViajeCompartido] = useState(false);
   const [aceptaPoliticasRide, setAceptaPoliticasRide] = useState(false);
   const [reqPhone, setReqPhone] = useState(currentUserPhone || '');
   const [isSubmittingRide, setIsSubmittingRide] = useState(false);
@@ -112,6 +149,19 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
   const [rideActionError, setRideActionError] = useState<string | null>(null);
   const [confirmingAnularId, setConfirmingAnularId] = useState<string | null>(null);
   const [isPoliticasOpen, setIsPoliticasOpen] = useState(false);
+
+  // Estado para Viajante: formulario de viaje programado en 2° plano + vinculación
+  const [isScheduleFormOpen, setIsScheduleFormOpen] = useState(true);
+  const [vpFecha, setVpFecha] = useState<string>(() => getTodayIsoDate());
+  const [vpHora, setVpHora] = useState<string>(() => getCurrentHHmm());
+  const [vpOrigen, setVpOrigen] = useState<string>('');
+  const [vpDestino, setVpDestino] = useState<string>('');
+  const [vpPhone, setVpPhone] = useState<string>(currentUserPhone || '');
+  const [vpNotas, setVpNotas] = useState<string>('');
+  const [vpPublicarSegundoPlano, setVpPublicarSegundoPlano] = useState<boolean>(true);
+  const [isSavingViajeProg, setIsSavingViajeProg] = useState<boolean>(false);
+  const [linkingSolicitudId, setLinkingSolicitudId] = useState<string | null>(null);
+  const [viajanteOrigenOverride, setViajanteOrigenOverride] = useState<Record<string, string>>({});
 
   // Consola Interactiva Central: selector de Auto Taxi vs Moto Taxi
   const [consoleVehicleType, setConsoleVehicleType] = useState<'auto' | 'moto'>('auto');
@@ -125,13 +175,19 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
     if (!reqOrigin && userLocation?.address) {
       setReqOrigin(userLocation.address);
     }
-  }, [userLocation, reqOrigin]);
+    if (!vpOrigen && userLocation?.address) {
+      setVpOrigen(userLocation.address);
+    }
+  }, [userLocation, reqOrigin, vpOrigen]);
 
   useEffect(() => {
     if (currentUserPhone && !reqPhone) {
       setReqPhone(currentUserPhone);
     }
-  }, [currentUserPhone, reqPhone]);
+    if (currentUserPhone && !vpPhone) {
+      setVpPhone(currentUserPhone);
+    }
+  }, [currentUserPhone, reqPhone, vpPhone]);
 
   // Ticker de 1 segundo para contadores de vigencia (12 min / 16 min)
   const [nowTimestamp, setNowTimestamp] = useState<number>(Date.now());
@@ -142,12 +198,18 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
     return () => clearInterval(timer);
   }, []);
 
-  // Suscripción en tiempo real a solicitudes de transporte alternativo
+  // Suscripción en tiempo real a solicitudes de transporte alternativo y viajes programados
   useEffect(() => {
     const unsub = subscribeToSolicitudesTransporte((list) => {
       setSolicitudes(list);
     });
-    return () => unsub();
+    const unsubProg = subscribeToViajesProgramados((list) => {
+      setViajesProgramados(list);
+    });
+    return () => {
+      unsub();
+      unsubProg();
+    };
   }, []);
 
   // Ranking en vivo de prestadores (últimas 3 horas)
@@ -398,6 +460,14 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
     return Boolean(cleanUser && cleanPass && cleanPass === cleanUser);
   };
 
+  const doesSolicitudBelongToMeAsViajante = (sol: SolicitudTransporteFirestore): boolean => {
+    if (!isViajanteLogueado) return false;
+    if (sol.viajanteId && currentUserId && sol.viajanteId === currentUserId) return true;
+    const cleanMyName = (currentUserName || '').trim().toLowerCase();
+    const cleanVName = (sol.viajanteNombre || '').trim().toLowerCase();
+    return Boolean(cleanMyName && cleanVName && cleanVName === cleanMyName);
+  };
+
   // Solicitudes activas (pendientes o aceptadas/en curso no expiradas)
   const visibleSolicitudes = useMemo(() => {
     return solicitudes.filter((sol) => {
@@ -410,14 +480,25 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
         return false;
       }
       if (sol.estado === 'pendiente') {
-        return !isSolicitudExpired(sol, nowTimestamp);
+        if (isSolicitudExpired(sol, nowTimestamp)) return false;
+        // El Viajante SOLO puede ver pedidos donde el pasajero optó por Viaje Compartido
+        if (isViajanteLogueado) {
+          return Boolean(sol.viajeCompartido);
+        }
+        return true;
       }
       if (sol.estado === 'aceptado' || sol.estado === 'en_camino') {
+        if (isViajanteLogueado) {
+          return Boolean(
+            sol.viajeCompartido &&
+              (!sol.viajanteId || doesSolicitudBelongToMeAsViajante(sol))
+          );
+        }
         return doesSolicitudBelongToMeAsPassenger(sol) || doesSolicitudMatchMeAsDriver(sol);
       }
       return false;
     });
-  }, [solicitudes, nowTimestamp, currentUserId, currentUserName, isPrestadorLogueado]);
+  }, [solicitudes, nowTimestamp, currentUserId, currentUserName, isPrestadorLogueado, isViajanteLogueado]);
 
   // Solicitud aceptada activa del prestador logueado
   const myAcceptedSolicitud = useMemo(() => {
@@ -466,8 +547,126 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
 
   // Solicitudes propias del pasajero
   const myPassengerSolicitudes = useMemo(() => {
+    if (isViajanteLogueado || isPrestadorLogueado) return [];
     return visibleSolicitudes.filter((sol) => doesSolicitudBelongToMeAsPassenger(sol));
-  }, [visibleSolicitudes, currentUserId, currentUserName]);
+  }, [visibleSolicitudes, currentUserId, currentUserName, isViajanteLogueado, isPrestadorLogueado]);
+
+  // Viajes programados propios del Viajante (en 2do plano)
+  const myViajesProgramados = useMemo(() => {
+    if (!isViajanteLogueado) return [];
+    const cleanName = (currentUserName || '').trim().toLowerCase();
+    return viajesProgramados.filter(
+      (vp) =>
+        vp.estado !== 'cancelado' &&
+        ((currentUserId && vp.viajanteId === currentUserId) ||
+          (cleanName && vp.viajanteNombre.trim().toLowerCase() === cleanName))
+    );
+  }, [isViajanteLogueado, viajesProgramados, currentUserId, currentUserName]);
+
+  // Coincidencia previa para el pasajero dentro del modal "Pedir Transporte"
+  const reqBackgroundMatch = useMemo(() => {
+    if (!reqViajeCompartido || !reqDestination.trim()) return null;
+    const activeBg = viajesProgramados.filter(
+      (v) => v.estado === 'activo' && v.publicadoSegundoPlano !== false
+    );
+    if (activeBg.length === 0) return null;
+    const syntheticSol: SolicitudTransporteFirestore = {
+      id: 'preview-req',
+      pasajeroId: currentUserId,
+      nombrePasajero: currentUserName,
+      origen: reqOrigin.trim(),
+      destino: reqDestination.trim(),
+      origenCoords: userLocation ? { lat: userLocation.lat, lng: userLocation.lng } : undefined,
+      estado: 'pendiente',
+      tipoVehiculoRequerido: reqType,
+      choferId: null,
+      fechaSolicitud: Date.now(),
+      viajeCompartido: true,
+      viajeCompartidoFecha: getTodayIsoDate(),
+      viajeCompartidoHora: getCurrentHHmm(),
+    };
+    const scored = activeBg
+      .map((vp) => ({ vp, match: computeSharedRideMatch(syntheticSol, vp) }))
+      .filter((x) => x.match.score >= 38)
+      .sort((a, b) => b.match.score - a.match.score);
+    return scored.length > 0 ? scored[0] : null;
+  }, [
+    reqViajeCompartido,
+    reqDestination,
+    reqOrigin,
+    reqType,
+    viajesProgramados,
+    currentUserId,
+    currentUserName,
+    userLocation,
+  ]);
+
+  // Publicaciones de Viaje Compartido disponibles para Viajantes (evaluadas contra sus viajes programados)
+  const viajeCompartidoDisponibles = useMemo(() => {
+    if (!isViajanteLogueado) return [];
+    const activeBg = myViajesProgramados.filter((v) => v.estado === 'activo');
+    return visibleSolicitudes
+      .filter((sol) => Boolean(sol.viajeCompartido) && !sol.viajanteId)
+      .map((sol) => {
+        let bestMatch: { vp: ViajeProgramadoFirestore; match: ReturnType<typeof computeSharedRideMatch> } | null = null;
+        for (const vp of activeBg) {
+          const m = computeSharedRideMatch(sol, vp);
+          if (!bestMatch || m.score > bestMatch.match.score) {
+            bestMatch = { vp, match: m };
+          }
+        }
+        const matchedDriverObj =
+          taxis.find(
+            (t) =>
+              (sol.choferId && (t.userId === sol.choferId || t.id === sol.choferId)) ||
+              (sol.choferNombre &&
+                t.driverName.trim().toLowerCase() === sol.choferNombre.trim().toLowerCase())
+          ) || null;
+        const vOriginText =
+          (viajanteOrigenOverride[sol.id] ?? bestMatch?.vp.origen ?? userLocation?.address ?? vpOrigen) ||
+          'Campana Centro';
+        const vCoords = userLocation
+          ? { lat: userLocation.lat, lng: userLocation.lng }
+          : bestMatch?.vp.origenCoords || null;
+        const pickupPreview = analyzeOptimalPickupOrder({
+          pasajeroNombre: sol.nombrePasajero,
+          pasajeroOrigen: sol.origen,
+          pasajeroCoords: sol.origenCoords || null,
+          viajanteNombre: currentUserName,
+          viajanteOrigen: vOriginText,
+          viajanteCoords: vCoords,
+          destino: sol.destino,
+          driverCoords: matchedDriverObj
+            ? { lat: matchedDriverObj.lat, lng: matchedDriverObj.lng }
+            : null,
+        });
+        return {
+          sol,
+          bestMatch: bestMatch && bestMatch.match.score >= 30 ? bestMatch : null,
+          pickupPreview,
+          vOriginText,
+          vCoords,
+        };
+      })
+      .sort((a, b) => (b.bestMatch?.match.score || 0) - (a.bestMatch?.match.score || 0));
+  }, [
+    isViajanteLogueado,
+    visibleSolicitudes,
+    myViajesProgramados,
+    taxis,
+    viajanteOrigenOverride,
+    userLocation,
+    vpOrigen,
+    currentUserName,
+  ]);
+
+  // Viajes compartidos ya vinculados por este Viajante
+  const myLinkedSharedRides = useMemo(() => {
+    if (!isViajanteLogueado) return [];
+    return visibleSolicitudes.filter(
+      (sol) => Boolean(sol.viajeCompartido) && doesSolicitudBelongToMeAsViajante(sol)
+    );
+  }, [isViajanteLogueado, visibleSolicitudes, currentUserId, currentUserName]);
 
   // Viajes completados elegibles para calificar (del pasajero, últimas 3 horas, uno por cada viaje finalizado)
   const eligibleCompletedRides = useMemo(() => {
@@ -781,17 +980,110 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
         destino: reqDestination.trim(),
         tipoVehiculoRequerido: reqType,
         origenCoords: userLocation ? { lat: userLocation.lat, lng: userLocation.lng } : undefined,
+        viajeCompartido: reqViajeCompartido,
+        viajeCompartidoFecha: getTodayIsoDate(),
+        viajeCompartidoHora: getCurrentHHmm(),
       });
       setIsRequestRideOpen(false);
       setAceptaPoliticasRide(false);
+      const wasShared = reqViajeCompartido;
+      setReqViajeCompartido(false);
       setRideSuccessNotice(
-        '¡Pedido de transporte emitido! Solo los choferes disponibles reciben tu solicitud.'
+        wasShared
+          ? '¡Pedido emitido! Choferes habilitados y usuarios Viajante ya pueden ver tu Viaje Compartido.'
+          : '¡Pedido de transporte emitido! Solo los choferes disponibles reciben tu solicitud.'
       );
       setTimeout(() => setRideSuccessNotice(null), 5000);
     } catch (e: any) {
       showActionError('Error al solicitar transporte: ' + (e.message || 'Intentá nuevamente'));
     } finally {
       setIsSubmittingRide(false);
+    }
+  };
+
+  const handleCreateViajeProgramado = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isViajanteLogueado) return;
+    if (!vpFecha || !vpHora || !vpOrigen.trim() || !vpDestino.trim()) {
+      showActionError('Completá fecha, hora, origen y destino para agendar tu viaje programado.');
+      return;
+    }
+    setIsSavingViajeProg(true);
+    try {
+      await crearViajeProgramado({
+        viajanteId: currentUserId,
+        viajanteNombre: currentUserName,
+        viajanteTelefono: vpPhone.trim() || currentUserPhone || '',
+        origen: vpOrigen.trim(),
+        destino: vpDestino.trim(),
+        origenCoords: userLocation ? { lat: userLocation.lat, lng: userLocation.lng } : null,
+        fecha: vpFecha,
+        hora: vpHora,
+        publicadoSegundoPlano: vpPublicarSegundoPlano,
+        notas: vpNotas.trim(),
+      });
+      setVpDestino('');
+      setVpNotas('');
+      playMicroSound('payment_done');
+      setRideSuccessNotice(
+        vpPublicarSegundoPlano
+          ? '¡Viaje programado guardado y publicado en 2° plano! Se emparejará automáticamente ante coincidencias.'
+          : 'Viaje programado guardado en tu agenda privada.'
+      );
+      setTimeout(() => setRideSuccessNotice(null), 5500);
+    } catch (err: any) {
+      showActionError('Error al guardar viaje programado: ' + (err.message || 'Intentá nuevamente'));
+    } finally {
+      setIsSavingViajeProg(false);
+    }
+  };
+
+  const handleLinkSharedRide = async (
+    sol: SolicitudTransporteFirestore,
+    viajanteOrigen: string,
+    viajanteCoords: { lat: number; lng: number } | null,
+    viajeProgramadoId?: string | null
+  ) => {
+    if (!isViajanteLogueado || linkingSolicitudId) return;
+    setLinkingSolicitudId(sol.id);
+    try {
+      const matchedDriverObj =
+        taxis.find(
+          (t) =>
+            (sol.choferId && (t.userId === sol.choferId || t.id === sol.choferId)) ||
+            (sol.choferNombre &&
+              t.driverName.trim().toLowerCase() === sol.choferNombre.trim().toLowerCase())
+        ) || null;
+      const updated = await vincularViajeCompartido({
+        solicitudId: sol.id,
+        viajanteId: currentUserId,
+        viajanteNombre: currentUserName,
+        viajanteTelefono: vpPhone.trim() || currentUserPhone || '',
+        viajanteOrigen: viajanteOrigen || vpOrigen || userLocation?.address || 'Campana Centro',
+        viajanteDestino: sol.destino,
+        viajanteCoords,
+        viajeProgramadoId: viajeProgramadoId || null,
+        driverCoords: matchedDriverObj
+          ? { lat: matchedDriverObj.lat, lng: matchedDriverObj.lng }
+          : null,
+      });
+      if (!updated) {
+        showActionError('No se pudo vincular el Viaje Compartido (puede que ya haya sido tomado).');
+        return;
+      }
+      playMicroSound('ride_accepted');
+      const firstPickupName =
+        updated.ordenRecogidaSugerido === 'viajante_primero'
+          ? updated.viajanteNombre || currentUserName
+          : updated.nombrePasajero;
+      setRideSuccessNotice(
+        `¡Viaje Compartido vinculado! Orden eficiente sugerido: 1° Ir a buscar a ${firstPickupName}.`
+      );
+      setTimeout(() => setRideSuccessNotice(null), 6500);
+    } catch (err: any) {
+      showActionError('Error al vincular viaje compartido: ' + (err.message || ''));
+    } finally {
+      setLinkingSolicitudId(null);
     }
   };
 
@@ -815,7 +1107,8 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
         solId,
         currentUserId,
         currentUserName,
-        currentUserPhone || ''
+        currentUserPhone || '',
+        userLocation ? { lat: userLocation.lat, lng: userLocation.lng } : null
       );
 
       if (!acceptedSol) {
@@ -1167,12 +1460,24 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
       <div className="p-3.5 sm:p-5 border-b-2 border-white/10 bg-[#202329] shrink-0">
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-[#101114] border-2 border-[#FFF19A] flex items-center justify-center text-[#FFF19A] shrink-0">
-              {consoleVehicleType === 'moto' ? <Bike className="w-5 h-5" /> : <Car className="w-5 h-5" />}
+            <div
+              className={`w-10 h-10 rounded-xl bg-[#101114] border-2 flex items-center justify-center shrink-0 ${
+                isViajanteLogueado
+                  ? 'border-sky-300 text-sky-300'
+                  : 'border-[#FFF19A] text-[#FFF19A]'
+              }`}
+            >
+              {isViajanteLogueado ? (
+                <Users className="w-5 h-5" />
+              ) : consoleVehicleType === 'moto' ? (
+                <Bike className="w-5 h-5" />
+              ) : (
+                <Car className="w-5 h-5" />
+              )}
             </div>
             <div className="flex items-center gap-2">
               <h2 className="text-base sm:text-lg font-black text-white font-display leading-tight tracking-tight">
-                Taxis &amp; Motos
+                {isViajanteLogueado ? 'Viajante · Viaje Compartido' : 'Taxis & Motos'}
               </h2>
               {onOpenInfo && (
                 <button
@@ -1218,7 +1523,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
               </button>
             )}
 
-            {!isPrestadorLogueado && (
+            {!isPrestadorLogueado && !isViajanteLogueado && (
               <>
                 <button
                   type="button"
@@ -1249,6 +1554,18 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                   <span>Prestar Servicio</span>
                 </button>
               </>
+            )}
+
+            {isViajanteLogueado && (
+              <button
+                type="button"
+                onClick={() => setIsScheduleFormOpen((prev) => !prev)}
+                className="min-h-[42px] px-3.5 py-2 rounded-xl uppa-cta-green font-black text-xs flex items-center gap-1.5 transition-all cursor-pointer"
+                title="Agendar un viaje programado en segundo plano para emparejamiento inteligente"
+              >
+                <Calendar className="w-4 h-4" />
+                <span>{isScheduleFormOpen ? 'Ocultar Agenda' : 'Agendar Viaje'}</span>
+              </button>
             )}
 
             <button
@@ -1471,6 +1788,63 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                         </div>
                       </div>
                     </div>
+
+                    {/* Viaje Compartido + Orden Óptimo de Recogida (para el Chofer) */}
+                    {sol.viajeCompartido && sol.viajanteId && sol.ordenRecogidaSugerido && (
+                      <div className="p-3 rounded-2xl bg-[#101114] border-2 border-[#B7F36B]/70 space-y-2 text-xs shadow-[0_0_18px_rgba(183,243,107,0.16)]">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <span className="text-[11px] font-black uppercase tracking-wide text-[#B7F36B] flex items-center gap-1.5">
+                            <Users className="w-4 h-4" />
+                            <span>Viaje Compartido · Orden Óptimo de Recogida</span>
+                          </span>
+                          {typeof sol.ahorroEstimadoKm === 'number' && sol.ahorroEstimadoKm > 0 && (
+                            <span className="px-2 py-0.5 rounded bg-[#B7F36B] text-[#101114] font-mono font-black text-[10px]">
+                              -{sol.ahorroEstimadoKm} km ahorrados
+                            </span>
+                          )}
+                        </div>
+                        <div className="p-2.5 rounded-xl bg-[#202329] border border-white/10 flex flex-wrap items-center gap-2 font-black text-xs">
+                          <span className="px-2 py-0.5 rounded-md bg-[#B7F36B] text-[#101114]">
+                            1° Buscar a:{' '}
+                            {sol.ordenRecogidaSugerido === 'viajante_primero'
+                              ? sol.viajanteNombre || 'Viajante'
+                              : sol.nombrePasajero}
+                          </span>
+                          <ArrowRight className="w-3.5 h-3.5 text-[#FFF19A]" />
+                          <span className="px-2 py-0.5 rounded-md bg-[#FFF19A]/15 text-[#FFF19A] border border-[#FFF19A]/40">
+                            2° Sumar a:{' '}
+                            {sol.ordenRecogidaSugerido === 'viajante_primero'
+                              ? sol.nombrePasajero
+                              : sol.viajanteNombre || 'Viajante'}
+                          </span>
+                        </div>
+                        {sol.razonOrdenRecogida && (
+                          <p className="text-[11px] text-[#9299A5] leading-snug">{sol.razonOrdenRecogida}</p>
+                        )}
+                        <div className="flex items-center justify-between gap-2 text-[11px] pt-1 border-t border-white/10 flex-wrap">
+                          <span className="text-white">
+                            Viajante: <strong>{sol.viajanteNombre}</strong> ({sol.viajanteOrigen || 'En ruta'})
+                          </span>
+                          {sol.viajanteTelefono && (
+                            <a
+                              href={`https://wa.me/${
+                                sol.viajanteTelefono.replace(/\D/g, '').startsWith('54')
+                                  ? sol.viajanteTelefono.replace(/\D/g, '')
+                                  : `549${sol.viajanteTelefono.replace(/\D/g, '')}`
+                              }?text=${encodeURIComponent(
+                                `Hola ${sol.viajanteNombre}! Soy el chofer asignado (${sol.choferNombre || currentUserName}) al Viaje Compartido con ${sol.nombrePasajero} hacia ${sol.destino}.`
+                              )}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="px-2.5 py-1 rounded-lg uppa-cta-green font-black text-[10.5px] inline-flex items-center gap-1"
+                            >
+                              <MessageCircle className="w-3.5 h-3.5" />
+                              <span>WhatsApp Viajante</span>
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                    )}
 
                     {/* WhatsApp del Pasajero */}
                     <div className="p-3 rounded-2xl bg-[#101114] border-2 border-[#B7F36B]/50 space-y-2">
@@ -1710,6 +2084,16 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                                 🔒 Recogida GPS y WhatsApp visibles al aceptar
                               </p>
                               <p className="text-white font-bold">🏁 Destino: {sol.destino}</p>
+                              {sol.viajeCompartido && (
+                                <p className="text-[#B7F36B] font-bold flex items-center gap-1 pt-0.5">
+                                  <Users className="w-3.5 h-3.5 shrink-0" />
+                                  <span>
+                                    {sol.viajanteId
+                                      ? `Viaje Compartido con ${sol.viajanteNombre}`
+                                      : 'Abierto a Viaje Compartido'}
+                                  </span>
+                                </p>
+                              )}
                             </div>
                           </div>
 
@@ -1752,6 +2136,424 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
           </div>
         ) : (
           <>
+            {/* Panel exclusivo para el Rol VIAJANTE: Viajes Compartidos + Viajes Programados + Orden de Recogida */}
+            {isViajanteLogueado && (
+              <div className="space-y-4 animate-in fade-in">
+                {/* Banner principal del Modo Viajante */}
+                <div className="p-4 rounded-3xl bg-[#202329] border-2 border-[#B7F36B]/70 shadow-[5px_5px_0px_rgba(0,0,0,0.6)] space-y-2">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-10 h-10 rounded-xl bg-[#B7F36B] text-[#101114] flex items-center justify-center shrink-0">
+                        <Users className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <div className="text-[10px] font-black uppercase tracking-wider text-[#B7F36B]">
+                          Panel Exclusivo · Viajante
+                        </div>
+                        <h3 className="text-sm sm:text-base font-black text-white">
+                          Viajes Compartidos &amp; Agenda en 2° Plano
+                        </h3>
+                      </div>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-lg bg-[#101114] border border-[#B7F36B]/50 text-[#B7F36B] text-[10.5px] font-black">
+                      {viajeCompartidoDisponibles.length} disponibles
+                    </span>
+                  </div>
+                  <p className="text-[11.5px] text-[#9299A5] leading-relaxed">
+                    Ves únicamente pedidos publicados como <strong className="text-white">Viaje Compartido</strong> para repartir gastos del vehículo. El pasajero conserva su código privado para validar al chofer.
+                  </p>
+                </div>
+
+                {/* 1. Viajes Compartidos Vinculados + Análisis Inteligente de Recogida */}
+                {myLinkedSharedRides.length > 0 && (
+                  <div className="space-y-3">
+                    {myLinkedSharedRides.map((sol) => {
+                      const cleanPhone = (sol.telefonoPasajero || '').replace(/\D/g, '');
+                      const fullPhone = cleanPhone.startsWith('54') ? cleanPhone : `549${cleanPhone}`;
+                      return (
+                        <div
+                          key={sol.id}
+                          className="p-4 rounded-3xl bg-[#202329] border-2 border-[#B7F36B] shadow-[5px_5px_0px_rgba(0,0,0,0.65)] space-y-3"
+                        >
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <span className="text-xs font-black text-[#B7F36B] uppercase tracking-wider flex items-center gap-1.5">
+                              <Sparkles className="w-4 h-4 animate-pulse" />
+                              <span>Viaje Compartido Vinculado</span>
+                            </span>
+                            <span className="px-2.5 py-0.5 rounded-lg bg-[#B7F36B] text-[#101114] text-[10px] font-black uppercase">
+                              {sol.estado === 'pendiente'
+                                ? 'Esperando Chofer'
+                                : `Chofer: ${sol.choferNombre || 'Asignado'}`}
+                            </span>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                            <div className="p-2.5 rounded-xl bg-[#101114] border border-white/10">
+                              <span className="text-[10px] font-bold uppercase text-[#9299A5] block">Pasajero</span>
+                              <span className="font-black text-white">{sol.nombrePasajero}</span>
+                              <p className="text-[11px] text-[#B7F36B] mt-0.5">📍 {sol.origen}</p>
+                            </div>
+                            <div className="p-2.5 rounded-xl bg-[#101114] border border-white/10">
+                              <span className="text-[10px] font-bold uppercase text-[#9299A5] block">Destino Común</span>
+                              <span className="font-black text-[#FFF19A]">{sol.destino}</span>
+                              <p className="text-[11px] text-[#9299A5] mt-0.5">
+                                Tu partida: {sol.viajanteOrigen || 'Confirmada'}
+                              </p>
+                            </div>
+                          </div>
+
+                          {sol.ordenRecogidaSugerido && (
+                            <div className="p-3 rounded-2xl bg-[#101114] border-2 border-[#FFF19A]/70 space-y-2">
+                              <div className="flex items-center justify-between gap-2 flex-wrap">
+                                <span className="text-[11px] font-black text-[#FFF19A] flex items-center gap-1.5 uppercase">
+                                  <Route className="w-4 h-4" />
+                                  <span>Orden Eficiente de Recogida</span>
+                                </span>
+                                {typeof sol.ahorroEstimadoKm === 'number' && sol.ahorroEstimadoKm > 0 && (
+                                  <span className="px-2 py-0.5 rounded bg-[#B7F36B] text-[#101114] font-mono font-black text-[10px]">
+                                    -{sol.ahorroEstimadoKm} km estimados
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex flex-wrap items-center gap-2 text-xs font-black">
+                                <span className="px-2.5 py-1 rounded-lg bg-[#B7F36B] text-[#101114]">
+                                  1° Buscar primero a:{' '}
+                                  {sol.ordenRecogidaSugerido === 'viajante_primero'
+                                    ? sol.viajanteNombre || currentUserName
+                                    : sol.nombrePasajero}
+                                </span>
+                                <ArrowRight className="w-3.5 h-3.5 text-[#FFF19A]" />
+                                <span className="px-2.5 py-1 rounded-lg bg-[#202329] text-[#FFF19A] border border-[#FFF19A]/40">
+                                  2° Sumar a:{' '}
+                                  {sol.ordenRecogidaSugerido === 'viajante_primero'
+                                    ? sol.nombrePasajero
+                                    : sol.viajanteNombre || currentUserName}
+                                </span>
+                              </div>
+                              {sol.razonOrdenRecogida && (
+                                <p className="text-[11px] text-[#9299A5] leading-snug">{sol.razonOrdenRecogida}</p>
+                              )}
+                            </div>
+                          )}
+
+                          {cleanPhone.length >= 6 && (
+                            <a
+                              href={`https://wa.me/${fullPhone}?text=${encodeURIComponent(
+                                `Hola ${sol.nombrePasajero}! Soy ${currentUserName} (Viajante en UPPA). Ya vinculé nuestro Viaje Compartido hacia ${sol.destino} para dividir los gastos del traslado.`
+                              )}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="w-full min-h-[42px] py-2 px-3 rounded-xl uppa-cta-green font-black text-xs flex items-center justify-center gap-2"
+                            >
+                              <MessageCircle className="w-4 h-4" />
+                              <span>Coordinar Gastos con {sol.nombrePasajero} (WhatsApp)</span>
+                            </a>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* 2. Formulario + Lista: Agendar Viaje Programado (2do Plano) */}
+                {isScheduleFormOpen && (
+                  <div className="p-4 rounded-3xl bg-[#202329] border-2 border-white/15 space-y-3.5 shadow-[4px_4px_0px_rgba(0,0,0,0.5)]">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="text-xs sm:text-sm font-black text-white flex items-center gap-2">
+                        <Calendar className="w-4 h-4 text-[#FFF19A]" />
+                        <span>Agendar Viaje Programado (Publicación en 2° Plano)</span>
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-[#101114] border border-[#FFF19A]/40 text-[#FFF19A] text-[10px] font-black">
+                        {getSpanishDayOfWeek(vpFecha)}
+                      </span>
+                    </div>
+
+                    <form onSubmit={handleCreateViajeProgramado} className="space-y-3">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                        <div>
+                          <label className="block text-[10.5px] font-bold text-[#9299A5] mb-1">Fecha</label>
+                          <input
+                            type="date"
+                            required
+                            value={vpFecha}
+                            onChange={(e) => setVpFecha(e.target.value)}
+                            className="w-full min-h-[40px] px-2.5 rounded-xl bg-[#101114] border border-white/15 text-xs text-white focus:outline-none focus:border-[#FFF19A]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10.5px] font-bold text-[#9299A5] mb-1">Hora</label>
+                          <input
+                            type="time"
+                            required
+                            value={vpHora}
+                            onChange={(e) => setVpHora(e.target.value)}
+                            className="w-full min-h-[40px] px-2.5 rounded-xl bg-[#101114] border border-white/15 text-xs text-white focus:outline-none focus:border-[#FFF19A]"
+                          />
+                        </div>
+                        <div className="col-span-2 sm:col-span-1">
+                          <label className="block text-[10.5px] font-bold text-[#9299A5] mb-1">Día Detectado</label>
+                          <div className="min-h-[40px] px-3 rounded-xl bg-[#101114] border border-[#B7F36B]/40 text-xs font-black text-[#B7F36B] flex items-center">
+                            {getSpanishDayOfWeek(vpFecha)}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div>
+                          <div className="flex items-center justify-between mb-1">
+                            <label className="text-[10.5px] font-bold text-[#9299A5]">Tu Origen (Partida)</label>
+                            {userLocation?.address && (
+                              <button
+                                type="button"
+                                onClick={() => setVpOrigen(userLocation.address || '')}
+                                className="text-[10px] font-bold text-[#B7F36B] hover:underline cursor-pointer"
+                              >
+                                Usar GPS
+                              </button>
+                            )}
+                          </div>
+                          <input
+                            type="text"
+                            required
+                            value={vpOrigen}
+                            onChange={(e) => setVpOrigen(e.target.value)}
+                            placeholder="Ej: Plaza Costa, Campana"
+                            className="w-full min-h-[40px] px-3 rounded-xl bg-[#101114] border border-white/15 text-xs text-white placeholder-[#9299A5] focus:outline-none focus:border-[#FFF19A]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10.5px] font-bold text-[#9299A5] mb-1">Tu Destino</label>
+                          <input
+                            type="text"
+                            required
+                            value={vpDestino}
+                            onChange={(e) => setVpDestino(e.target.value)}
+                            placeholder="Ej: Zárate Terminal, Escobar, Luján..."
+                            className="w-full min-h-[40px] px-3 rounded-xl bg-[#101114] border border-white/15 text-xs text-white placeholder-[#9299A5] focus:outline-none focus:border-[#FFF19A]"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div>
+                          <label className="block text-[10.5px] font-bold text-[#9299A5] mb-1">WhatsApp de contacto</label>
+                          <input
+                            type="tel"
+                            value={vpPhone}
+                            onChange={(e) => setVpPhone(e.target.value)}
+                            placeholder="Ej: 3489 123456"
+                            className="w-full min-h-[40px] px-3 rounded-xl bg-[#101114] border border-white/15 text-xs text-white font-mono placeholder-[#9299A5] focus:outline-none focus:border-[#FFF19A]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10.5px] font-bold text-[#9299A5] mb-1">Notas (Opcional)</label>
+                          <input
+                            type="text"
+                            value={vpNotas}
+                            onChange={(e) => setVpNotas(e.target.value)}
+                            placeholder="Ej: Salgo puntual, repartimos peaje/tarifa"
+                            className="w-full min-h-[40px] px-3 rounded-xl bg-[#101114] border border-white/15 text-xs text-white placeholder-[#9299A5] focus:outline-none focus:border-[#FFF19A]"
+                          />
+                        </div>
+                      </div>
+
+                      <label className="flex items-center gap-2.5 p-2.5 rounded-xl bg-[#101114] border border-[#B7F36B]/40 cursor-pointer select-none text-xs">
+                        <input
+                          type="checkbox"
+                          checked={vpPublicarSegundoPlano}
+                          onChange={(e) => setVpPublicarSegundoPlano(e.target.checked)}
+                          className="w-4 h-4 accent-[#B7F36B] cursor-pointer"
+                        />
+                        <span className="text-white font-semibold">
+                          Publicar en segundo plano para emparejamiento automático por similitud con pasajeros
+                        </span>
+                      </label>
+
+                      <button
+                        type="submit"
+                        disabled={isSavingViajeProg || !vpOrigen.trim() || !vpDestino.trim()}
+                        className="w-full min-h-[42px] rounded-xl uppa-cta-yellow font-black text-xs flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                      >
+                        <Calendar className="w-4 h-4" />
+                        <span>{isSavingViajeProg ? 'Guardando en Base de Datos...' : 'Guardar Viaje Programado'}</span>
+                      </button>
+                    </form>
+
+                    {myViajesProgramados.length > 0 && (
+                      <div className="pt-2 border-t border-white/10 space-y-2">
+                        <span className="text-[11px] font-black uppercase tracking-wider text-[#FFF19A]">
+                          Tus Viajes Programados ({myViajesProgramados.length})
+                        </span>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          {myViajesProgramados.map((vp) => (
+                            <div
+                              key={vp.id}
+                              className="p-2.5 rounded-xl bg-[#101114] border border-white/15 text-xs flex items-start justify-between gap-2"
+                            >
+                              <div className="min-w-0 space-y-0.5">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="font-black text-[#FFF19A]">
+                                    {vp.diaSemana} {vp.fecha} · {vp.hora} hs
+                                  </span>
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase ${
+                                      vp.estado === 'emparejado'
+                                        ? 'bg-[#B7F36B] text-[#101114]'
+                                        : vp.publicadoSegundoPlano
+                                        ? 'bg-[#B7F36B]/20 text-[#B7F36B] border border-[#B7F36B]/40'
+                                        : 'bg-[#202329] text-[#9299A5]'
+                                    }`}
+                                  >
+                                    {vp.estado === 'emparejado'
+                                      ? 'Emparejado'
+                                      : vp.publicadoSegundoPlano
+                                      ? '2° Plano Activo'
+                                      : 'Privado'}
+                                  </span>
+                                </div>
+                                <p className="text-[11px] text-white truncate">
+                                  {vp.origen} ➔ {vp.destino}
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => cancelarViajeProgramado(vp.id)}
+                                title="Eliminar viaje programado"
+                                className="p-1.5 rounded-lg bg-[#202329] text-[#9299A5] hover:text-rose-400 cursor-pointer shrink-0"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* 3. Feed Inteligente: Viajes Compartidos Publicados por Pasajeros */}
+                <div className="p-4 rounded-3xl bg-[#202329] border-2 border-[#FFF19A]/40 space-y-3 shadow-[4px_4px_0px_rgba(0,0,0,0.55)]">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span className="text-xs sm:text-sm font-black text-white flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-[#B7F36B]" />
+                      <span>Viajes Compartidos Disponibles ({viajeCompartidoDisponibles.length})</span>
+                    </span>
+                    <span className="text-[10px] font-bold text-[#9299A5]">
+                      Emparejamiento inteligente en vivo
+                    </span>
+                  </div>
+
+                  {viajeCompartidoDisponibles.length === 0 ? (
+                    <div className="p-4 rounded-2xl bg-[#101114] border border-white/10 text-center text-xs text-[#9299A5]">
+                      No hay pedidos publicados como <strong className="text-white">Viaje Compartido</strong> en este momento. Cuando un pasajero active &quot;Viaje Compartido&quot;, aparecerá aquí automáticamente.
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {viajeCompartidoDisponibles.map(({ sol, bestMatch, pickupPreview, vOriginText, vCoords }) => {
+                        const remainingSec = getSolicitudRemainingSeconds(sol, nowTimestamp);
+                        const mins = Math.floor(remainingSec / 60);
+                        const secs = remainingSec % 60;
+                        return (
+                          <div
+                            key={sol.id}
+                            className={`p-3.5 rounded-2xl bg-[#101114] border-2 space-y-2.5 flex flex-col justify-between ${
+                              bestMatch ? 'border-[#B7F36B] shadow-[0_0_20px_rgba(183,243,107,0.16)]' : 'border-white/15'
+                            }`}
+                          >
+                            <div className="space-y-2">
+                              <div className="flex items-center justify-between gap-2 flex-wrap">
+                                <span className="font-black text-white text-xs flex items-center gap-1.5">
+                                  {sol.tipoVehiculoRequerido === 'moto' ? (
+                                    <Bike className="w-4 h-4 text-[#FFF19A]" />
+                                  ) : (
+                                    <Car className="w-4 h-4 text-[#B7F36B]" />
+                                  )}
+                                  <span>{sol.nombrePasajero}</span>
+                                </span>
+                                {bestMatch ? (
+                                  <span className="px-2 py-0.5 rounded-md bg-[#B7F36B] text-[#101114] font-black text-[10px] flex items-center gap-1">
+                                    <Sparkles className="w-3 h-3" />
+                                    <span>{bestMatch.match.score}% Coincidencia</span>
+                                  </span>
+                                ) : (
+                                  <span className="px-2 py-0.5 rounded-md bg-[#FFF19A]/15 border border-[#FFF19A]/40 text-[#FFF19A] font-black text-[10px]">
+                                    {sol.estado === 'pendiente' ? `${mins}:${secs.toString().padStart(2, '0')}` : 'Chofer asignado'}
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="text-[11px] space-y-1">
+                                <p className="text-white">
+                                  📍 Pasajero en: <strong>{sol.origen}</strong>
+                                </p>
+                                <p className="text-[#FFF19A] font-bold">🏁 Destino: {sol.destino}</p>
+                              </div>
+
+                              {bestMatch && (
+                                <div className="p-2 rounded-xl bg-[#B7F36B]/10 border border-[#B7F36B]/40 text-[10.5px] text-[#B7F36B]">
+                                  <span className="font-black block">
+                                    Emparejado con tu viaje del {bestMatch.vp.diaSemana} {bestMatch.vp.fecha} ({bestMatch.vp.hora} hs)
+                                  </span>
+                                  <span className="text-white/80">{bestMatch.match.razones.join(' · ')}</span>
+                                </div>
+                              )}
+
+                              <div>
+                                <label className="block text-[10px] font-bold text-[#9299A5] mb-1">
+                                  Tu punto de recogida para el análisis de ruta:
+                                </label>
+                                <input
+                                  type="text"
+                                  value={viajanteOrigenOverride[sol.id] ?? vOriginText}
+                                  onChange={(e) =>
+                                    setViajanteOrigenOverride((prev) => ({ ...prev, [sol.id]: e.target.value }))
+                                  }
+                                  className="w-full min-h-[34px] px-2.5 rounded-lg bg-[#202329] border border-white/15 text-[11px] text-white focus:outline-none focus:border-[#B7F36B]"
+                                />
+                              </div>
+
+                              <div className="p-2 rounded-xl bg-[#202329] border border-white/10 text-[10.5px] space-y-1">
+                                <div className="font-black text-[#FFF19A] flex items-center justify-between gap-1">
+                                  <span className="flex items-center gap-1">
+                                    <Route className="w-3.5 h-3.5" />
+                                    <span>Orden Sugerido:</span>
+                                  </span>
+                                  {pickupPreview.ahorroEstimadoKm > 0 && (
+                                    <span className="text-[#B7F36B] font-mono">-{pickupPreview.ahorroEstimadoKm} km</span>
+                                  )}
+                                </div>
+                                <div className="text-white font-bold">
+                                  1° Buscar a <span className="text-[#B7F36B]">{pickupPreview.primerPunto.nombre}</span> ➔ 2°{' '}
+                                  {pickupPreview.segundoPunto.nombre}
+                                </div>
+                                <p className="text-[10px] text-[#9299A5] leading-snug">{pickupPreview.razon}</p>
+                              </div>
+                            </div>
+
+                            <button
+                              type="button"
+                              disabled={linkingSolicitudId === sol.id}
+                              onClick={() =>
+                                handleLinkSharedRide(sol, vOriginText, vCoords, bestMatch?.vp.id || null)
+                              }
+                              className="w-full min-h-[42px] py-2 px-3 rounded-xl uppa-cta-green font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                            >
+                              <Users className="w-4 h-4" />
+                              <span>
+                                {linkingSolicitudId === sol.id
+                                  ? 'Vinculando Viaje Compartido...'
+                                  : 'Aceptar y Vincular Viaje Compartido'}
+                              </span>
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
             {/* Vista para el Pasajero: su propia solicitud activa (con Código de Viaje) */}
             {myPassengerSolicitudes.length > 0 && (
               <div className="p-3.5 sm:p-4 rounded-2xl bg-[#202329] border-2 border-[#FFF19A]/40 space-y-2.5">
@@ -1815,6 +2617,11 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                                 <Car className="w-4 h-4 text-[#B7F36B]" />
                               )}
                               <span>{sol.tipoVehiculoRequerido === 'moto' ? 'Moto Taxi' : 'Auto Taxi'}</span>
+                              {sol.viajeCompartido && (
+                                <span className="px-2 py-0.5 rounded bg-[#B7F36B]/20 border border-[#B7F36B]/50 text-[#B7F36B] text-[9.5px] font-black uppercase">
+                                  Viaje Compartido
+                                </span>
+                              )}
                             </span>
                             {sol.estado === 'pendiente' && (
                               <span className="px-2 py-0.5 rounded text-[10px] font-mono font-black bg-[#FFF19A] text-[#101114]">
@@ -1829,6 +2636,76 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                           </div>
                           <p className="text-[11px] text-white">📍 Origen: {sol.origen}</p>
                           <p className="text-[11px] text-[#9299A5]">🏁 Destino: {sol.destino}</p>
+
+                          {/* Bloque de Viajante Vinculado + Orden Sugerido para compartir gastos */}
+                          {sol.viajeCompartido && (
+                            <div className="mt-2.5 p-2.5 rounded-xl bg-[#202329] border border-[#B7F36B]/50 space-y-1.5">
+                              {sol.viajanteId ? (
+                                <>
+                                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                                    <span className="text-[10.5px] font-black text-[#B7F36B] flex items-center gap-1.5">
+                                      <Users className="w-3.5 h-3.5" />
+                                      <span>Compartido con Viajante: {sol.viajanteNombre}</span>
+                                    </span>
+                                    {typeof sol.ahorroEstimadoKm === 'number' && sol.ahorroEstimadoKm > 0 && (
+                                      <span className="px-1.5 py-0.5 rounded bg-[#B7F36B] text-[#101114] font-mono font-black text-[9.5px]">
+                                        -{sol.ahorroEstimadoKm} km
+                                      </span>
+                                    )}
+                                  </div>
+                                  {sol.ordenRecogidaSugerido && (
+                                    <div className="text-[11px] font-black text-white flex items-center gap-1.5 flex-wrap">
+                                      <span className="px-2 py-0.5 rounded bg-[#B7F36B] text-[#101114]">
+                                        1° Ir por{' '}
+                                        {sol.ordenRecogidaSugerido === 'viajante_primero'
+                                          ? sol.viajanteNombre || 'Viajante'
+                                          : sol.nombrePasajero}
+                                      </span>
+                                      <ArrowRight className="w-3 h-3 text-[#FFF19A]" />
+                                      <span className="px-2 py-0.5 rounded bg-[#101114] text-[#FFF19A] border border-[#FFF19A]/40">
+                                        2° Sumar a{' '}
+                                        {sol.ordenRecogidaSugerido === 'viajante_primero'
+                                          ? sol.nombrePasajero
+                                          : sol.viajanteNombre || 'Viajante'}
+                                      </span>
+                                    </div>
+                                  )}
+                                  {sol.razonOrdenRecogida && (
+                                    <p className="text-[10.5px] text-[#9299A5] leading-snug">{sol.razonOrdenRecogida}</p>
+                                  )}
+                                  <div className="flex items-center justify-between gap-2 flex-wrap pt-1 border-t border-white/10">
+                                    <span className="text-[10.5px] text-white/80">
+                                      Partida Viajante: {sol.viajanteOrigen || 'A coordinar'}
+                                    </span>
+                                    {sol.viajanteTelefono && (
+                                      <a
+                                        href={`https://wa.me/${
+                                          sol.viajanteTelefono.replace(/\D/g, '').startsWith('54')
+                                            ? sol.viajanteTelefono.replace(/\D/g, '')
+                                            : `549${sol.viajanteTelefono.replace(/\D/g, '')}`
+                                        }?text=${encodeURIComponent(
+                                          `Hola ${sol.viajanteNombre}! Soy ${sol.nombrePasajero} de UPPA. Compartimos viaje hacia ${sol.destino} para dividir gastos.`
+                                        )}`}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="px-2.5 py-1 rounded-lg uppa-cta-green font-black text-[10px] inline-flex items-center gap-1"
+                                      >
+                                        <MessageCircle className="w-3 h-3" />
+                                        <span>Coordinar gastos</span>
+                                      </a>
+                                    )}
+                                  </div>
+                                </>
+                              ) : (
+                                <div className="text-[10.5px] text-[#B7F36B] flex items-center gap-1.5 font-semibold">
+                                  <Sparkles className="w-3.5 h-3.5 shrink-0 animate-pulse" />
+                                  <span>
+                                    Publicado en 2° plano exclusivamente para usuarios Viajante para repartir gastos. Vos seguís validando el código con el chofer.
+                                  </span>
+                                </div>
+                              )}
+                            </div>
+                          )}
 
                           {(sol.estado === 'aceptado' || sol.estado === 'en_camino') && (
                             <>
@@ -2447,7 +3324,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                         {consoleVehicleType === 'moto' ? 'Moto Taxi' : 'Auto Taxi'} con turno vigente en este momento.
                       </p>
                     </div>
-                    {!isPrestadorLogueado && (
+                    {!isPrestadorLogueado && !isViajanteLogueado && (
                       <button
                         type="button"
                         onClick={() => onOpenPublishModal('transfer')}
@@ -2687,6 +3564,72 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                     <span>Auto Taxi</span>
                   </button>
                 </div>
+              </div>
+
+              {/* Opción: Publicar en Viaje Compartido (Solo visible para rol Viajante) */}
+              <div
+                className={`p-3 rounded-xl border-2 transition-all space-y-2 ${
+                  reqViajeCompartido
+                    ? 'bg-[#101114] border-[#B7F36B] shadow-[0_0_16px_rgba(183,243,107,0.16)]'
+                    : 'bg-[#101114] border-white/10 hover:border-[#B7F36B]/40'
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => setReqViajeCompartido((prev) => !prev)}
+                  title="Publicar o no en Viaje Compartido para dividir gastos con usuarios Viajante"
+                  className="w-full flex items-center justify-between gap-3 text-left cursor-pointer"
+                >
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <div
+                      className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                        reqViajeCompartido ? 'bg-[#B7F36B] text-[#101114]' : 'bg-[#202329] text-[#B7F36B]'
+                      }`}
+                    >
+                      <Users className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-xs font-black text-white">Viaje Compartido</span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase ${
+                            reqViajeCompartido ? 'bg-[#B7F36B] text-[#101114]' : 'bg-[#202329] text-[#9299A5]'
+                          }`}
+                        >
+                          {reqViajeCompartido ? 'Publicado para Viajantes' : 'No publicado'}
+                        </span>
+                      </div>
+                      <p className="text-[10.5px] text-[#9299A5] leading-snug mt-0.5">
+                        {reqViajeCompartido
+                          ? 'Visible solo para usuarios Viajante para repartir gastos. Tu código de seguridad sigue siendo privado para el chofer.'
+                          : 'Activá si querés compartir el viaje con un Viajante para dividir gastos.'}
+                      </p>
+                    </div>
+                  </div>
+                  <div
+                    className={`w-10 h-5 rounded-full p-0.5 transition-colors shrink-0 flex items-center ${
+                      reqViajeCompartido ? 'bg-[#B7F36B] justify-end' : 'bg-[#202329] border border-white/15 justify-start'
+                    }`}
+                  >
+                    <span className="w-4 h-4 rounded-full bg-[#101114]" />
+                  </div>
+                </button>
+
+                {reqViajeCompartido && reqBackgroundMatch && (
+                  <div className="p-2 rounded-lg bg-[#B7F36B]/15 border border-[#B7F36B]/50 flex items-start gap-2 text-[10.5px]">
+                    <Sparkles className="w-3.5 h-3.5 text-[#B7F36B] shrink-0 mt-0.5 animate-pulse" />
+                    <div>
+                      <span className="font-black text-[#B7F36B]">
+                        Coincidencia {reqBackgroundMatch.match.score}% con Viaje Programado de{' '}
+                        {reqBackgroundMatch.vp.viajanteNombre}
+                      </span>
+                      <p className="text-white/80">
+                        {reqBackgroundMatch.vp.diaSemana} {reqBackgroundMatch.vp.fecha} ({reqBackgroundMatch.vp.hora} hs) ·{' '}
+                        {reqBackgroundMatch.match.razones.slice(0, 2).join(' · ')}
+                      </p>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="p-3 rounded-xl bg-[#101114] border border-white/15 text-[11px] text-[#9299A5] flex items-start gap-2.5">

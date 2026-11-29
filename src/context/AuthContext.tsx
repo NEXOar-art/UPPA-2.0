@@ -56,7 +56,7 @@ interface AuthContextType {
   sendVerificationEmail: () => Promise<boolean>;
   reloadAuthUser: () => Promise<boolean>;
   updateProfileData: (data: Partial<User>) => Promise<void>;
-  switchUserRole: (nextRol: 'pasajero' | 'chofer_moto' | 'chofer_auto') => Promise<User | null>;
+  switchUserRole: (nextRol: 'pasajero' | 'viajante' | 'chofer_moto' | 'chofer_auto') => Promise<User | null>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -1029,7 +1029,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const switchUserRole = async (
-    nextRol: 'pasajero' | 'chofer_moto' | 'chofer_auto'
+    nextRol: 'pasajero' | 'viajante' | 'chofer_moto' | 'chofer_auto'
   ): Promise<User | null> => {
     if (!user) return null;
     if (user.role === 'admin' || user.rol === 'administrador') {
@@ -1037,7 +1037,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     const isChofer = nextRol === 'chofer_moto' || nextRol === 'chofer_auto';
-    const appRole: 'driver' | 'passenger' = isChofer ? 'driver' : 'passenger';
+    const appRole: 'driver' | 'passenger' | 'viajante' = isChofer
+      ? 'driver'
+      : nextRol === 'viajante'
+      ? 'viajante'
+      : 'passenger';
     const tipoVehiculo: 'moto' | 'auto' | null =
       nextRol === 'chofer_moto' ? 'moto' : nextRol === 'chofer_auto' ? 'auto' : null;
 

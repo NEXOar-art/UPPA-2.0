@@ -290,10 +290,23 @@ export default function App() {
     };
   }, []);
 
-  // Sobrescritura manual en sesión cuando un usuario habilitado elige operar temporalmente como Pasajero
+  // Sobrescritura manual en sesión cuando un usuario elige operar temporalmente como Pasajero o Viajante
+  const [sessionModeOverride, setSessionModeOverride] = useState<'viajante' | 'pasajero' | null>(() => {
+    try {
+      const saved = localStorage.getItem('uppa_session_mode_override');
+      if (saved === 'viajante' || saved === 'pasajero') return saved;
+      if (localStorage.getItem('uppa_manual_pasajero_override') === '1') return 'pasajero';
+    } catch {}
+    return null;
+  });
   const [manualPasajeroOverride, setManualPasajeroOverride] = useState<boolean>(() => {
     try {
-      return localStorage.getItem('uppa_manual_pasajero_override') === '1';
+      const saved = localStorage.getItem('uppa_session_mode_override');
+      return (
+        saved === 'viajante' ||
+        saved === 'pasajero' ||
+        localStorage.getItem('uppa_manual_pasajero_override') === '1'
+      );
     } catch {
       return false;
     }
@@ -315,9 +328,11 @@ export default function App() {
   // Sync Firebase Auth session with App state
   useEffect(() => {
     if (authUser) {
-      const explicitPasajero =
-        manualPasajeroOverride || (authUser.rol === 'pasajero' && authUser.esChofer === false);
-      const isDriverMode = !explicitPasajero && Boolean(driverSession && driverSession.endsAt > Date.now());
+      const explicitNonDriver =
+        manualPasajeroOverride ||
+        authUser.rol === 'viajante' ||
+        (authUser.rol === 'pasajero' && authUser.esChofer === false);
+      const isDriverMode = !explicitNonDriver && Boolean(driverSession && driverSession.endsAt > Date.now());
       const computedRole = mapFirestoreRolToAppRole(authUser.rol, Boolean(authUser.esChofer || isDriverMode));
       const synchedUser: User = {
         ...currentUser,
@@ -330,7 +345,7 @@ export default function App() {
         rol: authUser.rol,
         esChofer: authUser.esChofer || computedRole === 'driver',
         tipoVehiculo:
-          authUser.rol === 'pasajero'
+          authUser.rol === 'pasajero' || authUser.rol === 'viajante'
             ? null
             : authUser.tipoVehiculo ??
               (authUser.rol === 'chofer_moto'
@@ -502,13 +517,23 @@ export default function App() {
     );
   }, [habilitacionesList, currentUser]);
 
+  const isViajanteProfile =
+    sessionModeOverride === 'viajante' ||
+    (sessionModeOverride !== 'pasajero' &&
+      (currentUser.role === 'viajante' || currentUser.rol === 'viajante'));
+
   // Verificar si el usuario es prestador de servicio (habilitado por Admin, sesión activa o rol chofer)
   const isDriverUser = useMemo(() => {
-    // Administradores exclusivos no usan herramientas de chofer salvo habilitación explícita de conductor
-    if (currentUser.role === 'admin' || currentUser.rol === 'administrador') {
-      return false;
-    }
-    if (manualPasajeroOverride) {
+    // Administradores exclusivos y usuarios en modo Viajante o Pasajero manual no usan herramientas de chofer
+    if (
+      sessionModeOverride === 'viajante' ||
+      sessionModeOverride === 'pasajero' ||
+      manualPasajeroOverride ||
+      currentUser.role === 'admin' ||
+      currentUser.rol === 'administrador' ||
+      currentUser.role === 'viajante' ||
+      currentUser.rol === 'viajante'
+    ) {
       return false;
     }
     const now = Date.now();
@@ -528,7 +553,7 @@ export default function App() {
         currentUser.role === 'driver'
     );
     return hasDriverRole || hasActiveAdminHabilitacion || hasActiveSession;
-  }, [currentUser, userHabilitacionRecord, driverSession, manualPasajeroOverride]);
+  }, [currentUser, userHabilitacionRecord, driverSession, manualPasajeroOverride, sessionModeOverride]);
 
   // Verifica si el usuario tiene actualmente un abono y habilitación vigente aprobada por Administración
   const hasActivePaidDriverHabilitacion = useMemo(() => {
@@ -559,16 +584,19 @@ export default function App() {
   }, [currentUser.role, currentUser.rol, userHabilitacionRecord, driverSession, habilitacionesList]);
 
   const isPasajeroProfile =
-    !isDriverUser &&
-    currentUser.rol !== 'chofer_auto' &&
-    currentUser.rol !== 'chofer_moto' &&
-    currentUser.role !== 'driver';
+    sessionModeOverride === 'pasajero' ||
+    (!isDriverUser &&
+      !isViajanteProfile &&
+      currentUser.rol !== 'chofer_auto' &&
+      currentUser.rol !== 'chofer_moto' &&
+      currentUser.role !== 'driver');
 
   const isDriverRoleProfile =
     isDriverUser ||
-    currentUser.rol === 'chofer_auto' ||
-    currentUser.rol === 'chofer_moto' ||
-    currentUser.role === 'driver';
+    (!sessionModeOverride &&
+      (currentUser.rol === 'chofer_auto' ||
+        currentUser.rol === 'chofer_moto' ||
+        currentUser.role === 'driver'));
 
   const handleRequestPedirTransporte = () => {
     if (!isPasajeroProfile) {
@@ -632,18 +660,59 @@ export default function App() {
   };
 
   const handleSwitchRoleInSession = async (
-    nextRol: 'pasajero' | 'chofer_moto' | 'chofer_auto'
+    nextRol: 'pasajero' | 'viajante' | 'chofer_moto' | 'chofer_auto' | 'admin'
   ) => {
-    if (currentUser.role === 'admin' || currentUser.rol === 'administrador' || isSwitchingRole) {
+    if (isSwitchingRole) return;
+
+    const isAdminAccount =
+      isOfficialAdminUser ||
+      currentUser.role === 'admin' ||
+      currentUser.rol === 'administrador';
+
+    // Restaurar modo Administrador exclusivo sin alterar permisos
+    if (nextRol === 'admin') {
+      setSessionModeOverride(null);
+      setManualPasajeroOverride(false);
+      try {
+        localStorage.removeItem('uppa_session_mode_override');
+        localStorage.removeItem('uppa_manual_pasajero_override');
+      } catch {}
+      setIsProfileDropdownOpen(false);
+      showToast('Modo Administrador UPPA restaurado');
       return;
     }
+
     const isChofer = nextRol === 'chofer_moto' || nextRol === 'chofer_auto';
+    const isViajante = nextRol === 'viajante';
     const tipoVehiculo: 'moto' | 'auto' | null =
       nextRol === 'chofer_moto' ? 'moto' : nextRol === 'chofer_auto' ? 'auto' : null;
 
-    // Si el perfil está en Pasajero y quiere pasar a Auto Taxi o Moto Taxi:
+    // Si es Administrador oficial, cambiar el modo operativo en sesión sin sobreescribir su rol Admin en Firestore
+    if (isAdminAccount) {
+      if (isChofer) {
+        showToast('Como Administrador podés operar en modo Pasajero o Viajante desde este menú.');
+        return;
+      }
+      const modeVal: 'viajante' | 'pasajero' = isViajante ? 'viajante' : 'pasajero';
+      setSessionModeOverride(modeVal);
+      setManualPasajeroOverride(true);
+      try {
+        localStorage.setItem('uppa_session_mode_override', modeVal);
+        localStorage.setItem('uppa_manual_pasajero_override', '1');
+      } catch {}
+      setIsProfileDropdownOpen(false);
+      if (isViajante) {
+        setActiveTab('taxi');
+        showToast('Modo Viajante activo · Ya podés ver Viajes Compartidos y agendar viajes en 2° plano');
+      } else {
+        showToast('Modo Pasajero activo en sesión');
+      }
+      return;
+    }
+
+    // Si el perfil no es chofer y quiere pasar a Auto Taxi o Moto Taxi:
     // solo abrir Habilitación de Chofer si no tiene ya un abono vigente activo o solicitud paga pendiente.
-    if (isChofer && isPasajeroProfile && !hasActivePaidDriverHabilitacion && !hasPendingPaidHabilitacion) {
+    if (isChofer && !isDriverUser && !hasActivePaidDriverHabilitacion && !hasPendingPaidHabilitacion) {
       const label = nextRol === 'chofer_moto' ? 'Moto Taxi' : 'Auto Taxi';
       setPublishTaxiInitialTab('transfer');
       setPublishTaxiInitialVehicle(nextRol === 'chofer_moto' ? 'moto' : 'auto');
@@ -657,28 +726,38 @@ export default function App() {
 
     setIsSwitchingRole(true);
     try {
-      const nextOverride = nextRol === 'pasajero';
-      setManualPasajeroOverride(nextOverride);
+      const nextModeOverride: 'viajante' | 'pasajero' | null = isViajante
+        ? 'viajante'
+        : nextRol === 'pasajero'
+        ? 'pasajero'
+        : null;
+      const nextManualOverride = nextModeOverride !== null;
+      setSessionModeOverride(nextModeOverride);
+      setManualPasajeroOverride(nextManualOverride);
       try {
-        if (nextOverride) {
+        if (nextModeOverride) {
+          localStorage.setItem('uppa_session_mode_override', nextModeOverride);
           localStorage.setItem('uppa_manual_pasajero_override', '1');
         } else {
+          localStorage.removeItem('uppa_session_mode_override');
           localStorage.removeItem('uppa_manual_pasajero_override');
         }
       } catch {}
 
-      const updated = await switchUserRole(nextRol);
+      const updated = isLoggedIn ? await switchUserRole(nextRol) : null;
       const nextUser: User = updated || {
         ...currentUser,
         rol: nextRol,
-        role: isChofer ? 'driver' : 'passenger',
+        role: isChofer ? 'driver' : isViajante ? 'viajante' : 'passenger',
         esChofer: isChofer,
         tipoVehiculo,
       };
       setCurrentUser(nextUser);
-      try {
-        localStorage.setItem('uppa_session_user', JSON.stringify(nextUser));
-      } catch {}
+      if (isLoggedIn) {
+        try {
+          localStorage.setItem('uppa_session_user', JSON.stringify(nextUser));
+        } catch {}
+      }
 
       if (isChofer) {
         const label = nextRol === 'chofer_moto' ? 'Moto Taxi' : 'Auto Taxi';
@@ -696,6 +775,10 @@ export default function App() {
         } else {
           showToast(`Rol cambiado a Prestador Habilitado (${label}) sin cerrar sesión`);
         }
+      } else if (isViajante) {
+        setIsProfileDropdownOpen(false);
+        setActiveTab('taxi');
+        showToast('Rol cambiado a Viajante · Ya podés ver Viajes Compartidos y agendar viajes en 2° plano');
       } else {
         showToast('Rol cambiado a Pasajero sin cerrar sesión');
       }
@@ -3341,6 +3424,31 @@ export default function App() {
                 </button>
 
                 <button
+                  type="button"
+                  onClick={() => {
+                    setIsHeaderMenuOpen(false);
+                    setIsHeaderMenuHovered(false);
+                    handleSwitchRoleInSession('viajante');
+                  }}
+                  title="Viajante (Ver Viajes Compartidos y agendar viajes en 2° plano)"
+                  className={`w-full min-h-[44px] text-left px-3 py-2.5 rounded-xl text-xs font-black flex items-center justify-between gap-2.5 transition-all cursor-pointer border ${
+                    isViajanteProfile
+                      ? 'bg-sky-400 text-[#101114] border-[#101114]'
+                      : 'text-sky-300 bg-[#101114] hover:bg-sky-500/15 border-sky-400/55'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Users className={`w-4 h-4 shrink-0 ${isViajanteProfile ? 'text-[#101114]' : 'text-sky-400'}`} />
+                    <span>Viajante (Viaje Compartido)</span>
+                  </span>
+                  {isViajanteProfile && (
+                    <span className="px-1.5 py-0.5 rounded bg-[#101114] text-sky-300 text-[9px] font-black uppercase">
+                      Activo
+                    </span>
+                  )}
+                </button>
+
+                <button
                   onClick={() => {
                     setIsHeaderMenuOpen(false);
                     setIsHeaderMenuHovered(false);
@@ -3435,7 +3543,9 @@ export default function App() {
                   )
                 ) : (
                   <span className="text-sm">
-                    {currentUser.role === 'admin' || isFirebaseAdmin || currentUser.rol === 'administrador'
+                    {isViajanteProfile
+                      ? '🤝'
+                      : currentUser.role === 'admin' || isFirebaseAdmin || currentUser.rol === 'administrador'
                       ? '🛡️'
                       : currentUser.role === 'driver' || driverSession
                       ? '🚕'
@@ -3447,7 +3557,13 @@ export default function App() {
                   {currentUser.name}
                 </span>
 
-                {/* Badge en el botón del perfil (Solo para el prestador) */}
+                {/* Badge en el botón del perfil */}
+                {isViajanteProfile && !isDriverUser && (
+                  <span className="text-[10px] font-black uppercase tracking-wider text-[#101114] hidden sm:inline px-2 py-0.5 rounded-md bg-sky-300">
+                    VIAJANTE
+                  </span>
+                )}
+
                 {isDriverUser && isDriverHabilitado && (
                   driverDisponibilidad === 'ocupado' ? (
                     <span className="text-[10px] font-black uppercase tracking-wider text-[#101114] hidden sm:inline px-2 py-0.5 rounded-md bg-[#FFF19A]">
@@ -3475,12 +3591,14 @@ export default function App() {
                   {/* Encabezado con datos del usuario */}
                   <div className="flex items-center gap-3 pb-3 border-b border-white/10">
                     <div className="w-10 h-10 rounded-xl bg-[#101114] border border-white/15 flex items-center justify-center text-lg shrink-0">
-                      {currentUser.role === 'admin'
-                        ? '🛡️'
+                      {isViajanteProfile
+                        ? '🤝'
                         : isDriverUser
                         ? currentUser.tipoVehiculo === 'moto'
                           ? '🏍️'
                           : '🚕'
+                        : currentUser.role === 'admin'
+                        ? '🛡️'
                         : '👤'}
                     </div>
                     <div className="min-w-0 flex-1">
@@ -3499,6 +3617,8 @@ export default function App() {
                                   ? 'bg-[#FFF19A] text-[#101114] border-[#101114]'
                                   : 'bg-[#B7F36B] text-[#101114] border-[#101114]'
                                 : 'bg-[#101114] text-[#FFF19A] border-[#FFF19A]/40'
+                              : isViajanteProfile
+                              ? 'bg-sky-400/20 text-sky-300 border-sky-400/50'
                               : 'bg-[#101114] text-white border-white/15'
                           }`}
                         >
@@ -3508,6 +3628,10 @@ export default function App() {
                                 ? 'OCUPADO (En Viaje)'
                                 : 'Habilitado (Disponible)'
                               : 'Chofer Pendiente'
+                            : isViajanteProfile
+                            ? 'Viajante · Viaje Compartido'
+                            : isOfficialAdminUser && sessionModeOverride === null
+                            ? 'Administrador UPPA'
                             : 'Pasajero'}
                         </span>
                       </div>
@@ -3515,72 +3639,107 @@ export default function App() {
                   </div>
 
                   {/* Selector Rápido de Rol sin cerrar sesión */}
-                  {currentUser.role !== 'admin' && currentUser.rol !== 'administrador' && (
-                    <div className="p-2.5 rounded-xl bg-[#101114] border border-white/15 space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[10.5px] font-black uppercase tracking-wide text-white flex items-center gap-1">
-                          <Zap className="w-3.5 h-3.5 text-[#FFF19A]" />
-                          <span>Cambiar Rol en Sesión</span>
-                        </span>
-                        <span className="text-[9.5px] font-bold text-[#9299A5]">Sin salir</span>
-                      </div>
-                      <div className="grid grid-cols-3 gap-1.5">
-                        <button
-                          type="button"
-                          disabled={isSwitchingRole}
-                          onClick={() => handleSwitchRoleInSession('pasajero')}
-                          title="Cambiar a Pasajero"
-                          className={`py-2 px-1.5 rounded-lg border text-[10.5px] font-black flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer disabled:opacity-60 ${
-                            !isDriverUser
-                              ? 'bg-[#FFF19A] text-[#101114] border-[#101114]'
-                              : 'bg-[#202329] text-white border-white/15 hover:border-[#FFF19A]/60'
-                          }`}
-                        >
-                          <UserIcon className="w-3.5 h-3.5" />
-                          <span>Pasajero</span>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={isSwitchingRole}
-                          onClick={() => handleSwitchRoleInSession('chofer_auto')}
-                          title="Cambiar a Auto Taxi"
-                          className={`py-2 px-1.5 rounded-lg border text-[10.5px] font-black flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer disabled:opacity-60 ${
-                            isDriverUser && currentUser.rol !== 'chofer_moto' && currentUser.tipoVehiculo !== 'moto'
-                              ? 'bg-[#B7F36B] text-[#101114] border-[#101114]'
-                              : 'bg-[#202329] text-white border-white/15 hover:border-[#B7F36B]/60'
-                          }`}
-                        >
-                          <Car className="w-3.5 h-3.5" />
-                          <span>Auto Taxi</span>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={isSwitchingRole}
-                          onClick={() => handleSwitchRoleInSession('chofer_moto')}
-                          title="Cambiar a Moto Taxi"
-                          className={`py-2 px-1.5 rounded-lg border text-[10.5px] font-black flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer disabled:opacity-60 ${
-                            isDriverUser && (currentUser.rol === 'chofer_moto' || currentUser.tipoVehiculo === 'moto')
-                              ? 'bg-[#B7F36B] text-[#101114] border-[#101114]'
-                              : 'bg-[#202329] text-white border-white/15 hover:border-[#B7F36B]/60'
-                          }`}
-                        >
-                          <Bike className="w-3.5 h-3.5" />
-                          <span>Moto Taxi</span>
-                        </button>
-                      </div>
-                      <p className="text-[9.5px] text-[#9299A5] leading-tight">
-                        {isPasajeroProfile ? (
-                          <>
-                            Al tocar <strong className="text-white">Auto Taxi</strong> o <strong className="text-white">Moto Taxi</strong> vas directo a <strong className="text-[#B7F36B]">Habilitación de Chofer</strong>.
-                          </>
-                        ) : (
-                          <>
-                            Podés volver a <strong className="text-[#FFF19A]">Pasajero</strong> cuando quieras para pedir viajes.
-                          </>
-                        )}
-                      </p>
+                  <div className="p-2.5 rounded-xl bg-[#101114] border border-white/15 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10.5px] font-black uppercase tracking-wide text-white flex items-center gap-1">
+                        <Zap className="w-3.5 h-3.5 text-[#FFF19A]" />
+                        <span>Cambiar Rol en Sesión</span>
+                      </span>
+                      <span className="text-[9.5px] font-bold text-[#9299A5]">Sin salir</span>
                     </div>
-                  )}
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        disabled={isSwitchingRole}
+                        onClick={() => handleSwitchRoleInSession('pasajero')}
+                        title="Cambiar a Pasajero"
+                        className={`py-2 px-1.5 rounded-lg border text-[10.5px] font-black flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer disabled:opacity-60 ${
+                          isPasajeroProfile && (!isOfficialAdminUser || sessionModeOverride === 'pasajero')
+                            ? 'bg-[#FFF19A] text-[#101114] border-[#101114]'
+                            : 'bg-[#202329] text-white border-white/15 hover:border-[#FFF19A]/60'
+                        }`}
+                      >
+                        <UserIcon className="w-3.5 h-3.5" />
+                        <span>Pasajero</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isSwitchingRole}
+                        onClick={() => handleSwitchRoleInSession('viajante')}
+                        title="Cambiar a Viajante (Viaje Compartido y Viajes Programados)"
+                        className={`py-2 px-1.5 rounded-lg border text-[10.5px] font-black flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer disabled:opacity-60 ${
+                          isViajanteProfile
+                            ? 'bg-sky-300 text-[#101114] border-[#101114]'
+                            : 'bg-[#202329] text-white border-white/15 hover:border-sky-400/60'
+                        }`}
+                      >
+                        <Users className="w-3.5 h-3.5" />
+                        <span>Viajante</span>
+                      </button>
+                      {!isOfficialAdminUser ? (
+                        <>
+                          <button
+                            type="button"
+                            disabled={isSwitchingRole}
+                            onClick={() => handleSwitchRoleInSession('chofer_auto')}
+                            title="Cambiar a Auto Taxi"
+                            className={`py-2 px-1.5 rounded-lg border text-[10.5px] font-black flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer disabled:opacity-60 ${
+                              isDriverUser && currentUser.rol !== 'chofer_moto' && currentUser.tipoVehiculo !== 'moto'
+                                ? 'bg-[#B7F36B] text-[#101114] border-[#101114]'
+                                : 'bg-[#202329] text-white border-white/15 hover:border-[#B7F36B]/60'
+                            }`}
+                          >
+                            <Car className="w-3.5 h-3.5" />
+                            <span>Auto Taxi</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isSwitchingRole}
+                            onClick={() => handleSwitchRoleInSession('chofer_moto')}
+                            title="Cambiar a Moto Taxi"
+                            className={`py-2 px-1.5 rounded-lg border text-[10.5px] font-black flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer disabled:opacity-60 ${
+                              isDriverUser && (currentUser.rol === 'chofer_moto' || currentUser.tipoVehiculo === 'moto')
+                                ? 'bg-[#B7F36B] text-[#101114] border-[#101114]'
+                                : 'bg-[#202329] text-white border-white/15 hover:border-[#B7F36B]/60'
+                            }`}
+                          >
+                            <Bike className="w-3.5 h-3.5" />
+                            <span>Moto Taxi</span>
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={isSwitchingRole}
+                          onClick={() => handleSwitchRoleInSession('admin')}
+                          title="Volver al Modo Administrador UPPA"
+                          className={`col-span-2 py-2 px-2 rounded-lg border text-[10.5px] font-black flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-60 ${
+                            sessionModeOverride === null
+                              ? 'bg-[#B7F36B] text-[#101114] border-[#101114]'
+                              : 'bg-[#202329] text-white border-white/15 hover:border-[#B7F36B]/60'
+                          }`}
+                        >
+                          <Shield className="w-3.5 h-3.5" />
+                          <span>Modo Administrador UPPA</span>
+                        </button>
+                      )}
+                    </div>
+                    <p className="text-[9.5px] text-[#9299A5] leading-tight">
+                      {isViajanteProfile ? (
+                        <>
+                          En modo <strong className="text-sky-300">Viajante</strong> ves pedidos de <strong className="text-white">Viaje Compartido</strong> y podés agendar viajes en 2° plano.
+                        </>
+                      ) : isPasajeroProfile ? (
+                        <>
+                          Elegí <strong className="text-sky-300">Viajante</strong> para compartir gastos{!isOfficialAdminUser ? <>, o <strong className="text-white">Auto/Moto Taxi</strong> para <strong className="text-[#B7F36B]">Habilitación</strong></> : null}.
+                        </>
+                      ) : (
+                        <>
+                          Podés volver a <strong className="text-[#FFF19A]">Pasajero</strong> o <strong className="text-sky-300">Viajante</strong> cuando quieras.
+                        </>
+                      )}
+                    </p>
+                  </div>
 
                   {/* Sección para Prestador Pendiente de Habilitación con Desplegable */}
                   {isDriverUser && !isDriverHabilitado && (
@@ -3750,12 +3909,14 @@ export default function App() {
                       onClick={async () => {
                         setIsProfileDropdownOpen(false);
                         await firebaseLogout();
+                        setSessionModeOverride(null);
                         setManualPasajeroOverride(false);
                         setCurrentUser(INITIAL_USER);
                         setIsLoggedIn(false);
                         setIsAdminPinUnlocked(false);
                         try {
                           localStorage.removeItem('uppa_session_user');
+                          localStorage.removeItem('uppa_session_mode_override');
                           localStorage.removeItem('uppa_manual_pasajero_override');
                           sessionStorage.removeItem('uppa_admin_unlocked');
                         } catch {}
@@ -4226,6 +4387,8 @@ export default function App() {
                 onOpenPedirTransporte={handleRequestPedirTransporte}
                 onOpenTaxis={() => setActiveTab('taxi')}
                 onOpenPrestarServicio={() => handleRequestPrestarServicio('transfer')}
+                onOpenViajante={() => handleSwitchRoleInSession('viajante')}
+                isViajanteActive={isViajanteProfile}
                 onOpenChat={() => setActiveTab('chat')}
                 onSelectStop={(stop) => {
                   setFocusedStopOnMap(stop);
@@ -4270,9 +4433,18 @@ export default function App() {
             currentUserId={currentUser.id}
             currentUserName={currentUser.name}
             currentUserPhone={currentUser.phone}
-            currentUserRole={isDriverUser ? (currentUser.rol || 'driver') : currentUser.role}
+            currentUserRole={
+              isDriverUser
+                ? currentUser.rol || 'driver'
+                : isViajanteProfile
+                ? 'viajante'
+                : isPasajeroProfile
+                ? 'passenger'
+                : currentUser.role
+            }
             isDriverHabilitado={isDriverHabilitado}
             isPasajeroProfile={isPasajeroProfile}
+            isViajanteProfile={isViajanteProfile}
             onRequirePasajeroRole={() => {
               showToast(
                 'Para pedir transporte alternativo tu perfil debe estar en "Pasajero". Cambiá tu rol a Pasajero en tu perfil.'
@@ -4737,27 +4909,44 @@ export default function App() {
         onUpdateUser={(updated) => {
           const roleChanged =
             updated.role !== currentUser.role || updated.rol !== currentUser.rol;
-          if (updated.rol === 'pasajero' && !updated.esChofer) {
+          if (updated.rol === 'viajante' || updated.role === 'viajante') {
+            setSessionModeOverride('viajante');
             setManualPasajeroOverride(true);
             try {
+              localStorage.setItem('uppa_session_mode_override', 'viajante');
+              localStorage.setItem('uppa_manual_pasajero_override', '1');
+            } catch {}
+          } else if (updated.rol === 'pasajero' && !updated.esChofer) {
+            setSessionModeOverride('pasajero');
+            setManualPasajeroOverride(true);
+            try {
+              localStorage.setItem('uppa_session_mode_override', 'pasajero');
               localStorage.setItem('uppa_manual_pasajero_override', '1');
             } catch {}
           } else if (
             updated.esChofer ||
             updated.rol === 'chofer_moto' ||
             updated.rol === 'chofer_auto' ||
-            updated.role === 'driver'
+            updated.role === 'driver' ||
+            updated.role === 'admin'
           ) {
+            setSessionModeOverride(null);
             setManualPasajeroOverride(false);
             try {
+              localStorage.removeItem('uppa_session_mode_override');
               localStorage.removeItem('uppa_manual_pasajero_override');
             } catch {}
           }
           setCurrentUser(updated);
           if (roleChanged && !userLocation) setIsLocationModalOpen(true);
+          if (updated.rol === 'viajante' || updated.role === 'viajante') {
+            setActiveTab('taxi');
+          }
           showToast(
             updated.esChofer || updated.rol?.includes('chofer')
               ? `Rol activo: Prestador (${updated.tipoVehiculo === 'moto' ? 'Moto Taxi' : 'Auto Taxi'})`
+              : updated.rol === 'viajante' || updated.role === 'viajante'
+              ? 'Rol activo: Viajante · Viaje Compartido'
               : updated.role === 'admin'
               ? 'Rol activo: Administrador UPPA'
               : 'Rol activo: Pasajero'

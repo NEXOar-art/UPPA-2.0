@@ -11,6 +11,7 @@ import {
   Search,
   SlidersHorizontal,
   Sparkles,
+  Users,
   X,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
@@ -47,6 +48,8 @@ interface MobilityBottomSheetProps {
   onOpenPedirTransporte: () => void;
   onOpenTaxis: () => void;
   onOpenPrestarServicio?: () => void;
+  onOpenViajante?: () => void;
+  isViajanteActive?: boolean;
   onOpenChat: () => void;
   onSelectStop?: (stop: BusStop) => void;
   unreadChatCount?: number;
@@ -68,6 +71,8 @@ export const MobilityBottomSheet: React.FC<MobilityBottomSheetProps> = ({
   onOpenPedirTransporte,
   onOpenTaxis,
   onOpenPrestarServicio,
+  onOpenViajante,
+  isViajanteActive = false,
   onOpenChat,
   onSelectStop,
   unreadChatCount = 0,
@@ -986,9 +991,9 @@ export const MobilityBottomSheet: React.FC<MobilityBottomSheetProps> = ({
           </div>
         </div>
 
-        {/* 4 Action Cards (Solo iconos con funcionalidad completa y hover informativo) */}
+        {/* 5 Action Cards (Solo iconos con funcionalidad completa y hover informativo) */}
         <div className="px-3.5 sm:px-5 pb-3">
-          <div className="grid grid-cols-4 gap-2">
+          <div className="grid grid-cols-5 gap-1.5 sm:gap-2">
             {/* Botón 1: Pedir Transporte Alternativo */}
             <motion.button
               type="button"
@@ -1001,9 +1006,9 @@ export const MobilityBottomSheet: React.FC<MobilityBottomSheetProps> = ({
               }}
               title="Pedir Transporte Alternativo"
               aria-label="Pedir Transporte Alternativo"
-              className="min-h-[56px] p-2 rounded-2xl bg-[#101114] hover:border-[#FFF19A] border-2 border-[#FFF19A]/45 transition-colors group cursor-pointer flex items-center justify-center"
+              className="min-h-[56px] p-1.5 sm:p-2 rounded-2xl bg-[#101114] hover:border-[#FFF19A] border-2 border-[#FFF19A]/45 transition-colors group cursor-pointer flex items-center justify-center"
             >
-              <div className="w-10 h-10 rounded-xl bg-[#FFF19A] text-[#101114] flex items-center justify-center shadow-sm group-hover:scale-105 transition-transform">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#FFF19A] text-[#101114] flex items-center justify-center shadow-sm group-hover:scale-105 transition-transform">
                 <Zap className="w-5 h-5 fill-[#101114]" />
               </div>
             </motion.button>
@@ -1020,9 +1025,9 @@ export const MobilityBottomSheet: React.FC<MobilityBottomSheetProps> = ({
               }}
               title="Taxis & Motos"
               aria-label="Taxis y Motos"
-              className="min-h-[56px] p-2 rounded-2xl bg-[#101114] hover:border-[#B7F36B] border-2 border-[#B7F36B]/45 transition-colors group cursor-pointer flex items-center justify-center"
+              className="min-h-[56px] p-1.5 sm:p-2 rounded-2xl bg-[#101114] hover:border-[#B7F36B] border-2 border-[#B7F36B]/45 transition-colors group cursor-pointer flex items-center justify-center"
             >
-              <div className="w-10 h-10 rounded-xl bg-[#B7F36B] text-[#101114] flex items-center justify-center shadow-sm group-hover:scale-105 transition-transform">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#B7F36B] text-[#101114] flex items-center justify-center shadow-sm group-hover:scale-105 transition-transform">
                 <div className="flex items-center -space-x-1">
                   <Bike className="w-4 h-4" />
                   <Car className="w-4 h-4" />
@@ -1030,7 +1035,43 @@ export const MobilityBottomSheet: React.FC<MobilityBottomSheetProps> = ({
               </div>
             </motion.button>
 
-            {/* Botón 3: Prestar Servicio (Choferes - Icono de Volante) */}
+            {/* Botón 3: Viajante (Viaje Compartido & Agenda 2do Plano) */}
+            <motion.button
+              type="button"
+              whileHover={{ y: -2, scale: 1.03 }}
+              whileTap={{ scale: 0.95 }}
+              transition={{ type: 'spring', stiffness: 420, damping: 24 }}
+              onClick={() => {
+                playMicroSound('ui_tap');
+                if (onOpenViajante) {
+                  onOpenViajante();
+                } else {
+                  onOpenTaxis();
+                }
+              }}
+              title="Viajante: Viaje Compartido y Programado"
+              aria-label="Viajante: Viaje Compartido"
+              className={`relative min-h-[56px] p-1.5 sm:p-2 rounded-2xl bg-[#101114] transition-colors group cursor-pointer flex items-center justify-center border-2 ${
+                isViajanteActive
+                  ? 'border-sky-300 shadow-[0_0_14px_rgba(125,211,252,0.35)]'
+                  : 'border-sky-400/50 hover:border-sky-300'
+              }`}
+            >
+              <div
+                className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center shadow-sm group-hover:scale-105 transition-transform ${
+                  isViajanteActive
+                    ? 'bg-sky-300 text-[#101114]'
+                    : 'bg-sky-500/20 text-sky-300 border border-sky-400/50 group-hover:bg-sky-300 group-hover:text-[#101114]'
+                }`}
+              >
+                <Users className="w-5 h-5" />
+              </div>
+              {isViajanteActive && (
+                <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#B7F36B] shadow-[0_0_6px_#B7F36B]" />
+              )}
+            </motion.button>
+
+            {/* Botón 4: Prestar Servicio (Choferes - Icono de Volante) */}
             <motion.button
               type="button"
               whileHover={{ y: -2, scale: 1.03 }}
@@ -1046,9 +1087,9 @@ export const MobilityBottomSheet: React.FC<MobilityBottomSheetProps> = ({
               }}
               title="Choferes: Prestar Servicio"
               aria-label="Choferes - Prestar Servicio"
-              className="min-h-[56px] p-2 rounded-2xl bg-[#101114] hover:border-[#FFF19A] border-2 border-white/20 transition-colors group cursor-pointer flex items-center justify-center"
+              className="min-h-[56px] p-1.5 sm:p-2 rounded-2xl bg-[#101114] hover:border-[#FFF19A] border-2 border-white/20 transition-colors group cursor-pointer flex items-center justify-center"
             >
-              <div className="w-10 h-10 rounded-xl bg-[#202329] text-[#FFF19A] border border-white/20 group-hover:border-[#FFF19A]/60 flex items-center justify-center group-hover:scale-105 transition-transform">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#202329] text-[#FFF19A] border border-white/20 group-hover:border-[#FFF19A]/60 flex items-center justify-center group-hover:scale-105 transition-transform">
                 {/* Icono de Volante para identificar rápidamente a choferes */}
                 <svg
                   viewBox="0 0 24 24"
@@ -1068,7 +1109,7 @@ export const MobilityBottomSheet: React.FC<MobilityBottomSheetProps> = ({
               </div>
             </motion.button>
 
-            {/* Botón 4: Chat Comunitario */}
+            {/* Botón 5: Chat Comunitario */}
             <motion.button
               type="button"
               whileHover={{ y: -2, scale: 1.03 }}
@@ -1084,9 +1125,9 @@ export const MobilityBottomSheet: React.FC<MobilityBottomSheetProps> = ({
                   : 'Chat Comunitario'
               }
               aria-label="Chat Comunitario"
-              className="relative min-h-[56px] p-2 rounded-2xl bg-[#101114] hover:border-white/60 border-2 border-white/20 transition-colors group cursor-pointer flex items-center justify-center"
+              className="relative min-h-[56px] p-1.5 sm:p-2 rounded-2xl bg-[#101114] hover:border-white/60 border-2 border-white/20 transition-colors group cursor-pointer flex items-center justify-center"
             >
-              <div className="w-10 h-10 rounded-xl bg-[#202329] text-white border border-white/20 group-hover:text-[#FFF19A] group-hover:border-[#FFF19A]/50 flex items-center justify-center group-hover:scale-105 transition-all">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#202329] text-white border border-white/20 group-hover:text-[#FFF19A] group-hover:border-[#FFF19A]/50 flex items-center justify-center group-hover:scale-105 transition-all">
                 <MessageSquare className="w-5 h-5" />
               </div>
             </motion.button>

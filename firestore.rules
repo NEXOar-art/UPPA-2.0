@@ -191,6 +191,42 @@ service cloud.firestore {
       );
     }
 
+    // --- 4B. Viajes Programados de Viajantes (Publicación en 2° Plano) ---
+    function isValidViajeProgramadoCreate() {
+      let d = request.resource.data;
+      return isValidString(d.viajanteId, 1, 128) &&
+             isValidString(d.viajanteNombre, 1, 100) &&
+             isValidString(d.origen, 1, 250) &&
+             isValidString(d.destino, 1, 250) &&
+             isValidString(d.fecha, 4, 20) &&
+             isValidString(d.hora, 3, 12) &&
+             isValidString(d.diaSemana, 3, 25) &&
+             d.estado in ['activo', 'emparejado'];
+    }
+
+    function isViajeProgramadoOwner() {
+      return isSignedIn() && (
+        resource.data.authUid == request.auth.uid ||
+        resource.data.viajanteId == request.auth.uid
+      );
+    }
+
+    function isValidViajeProgramadoUpdate() {
+      let d = request.resource.data;
+      return resource != null &&
+             d.viajanteId == resource.data.viajanteId &&
+             d.estado in ['activo', 'emparejado', 'cancelado', 'completado'];
+    }
+
+    match /viajes_programados/{viajeId} {
+      allow read: if isSignedIn();
+      allow create: if isValidId(viajeId) && isSignedIn() && isValidViajeProgramadoCreate();
+      allow update: if isValidId(viajeId) && isSignedIn() && (
+        isAdmin() || isViajeProgramadoOwner() || isValidViajeProgramadoUpdate()
+      );
+      allow delete: if isAdmin() || isViajeProgramadoOwner();
+    }
+
     // --- 5. Prestadores / Choferes Habilitados ---
     function isValidHabilitacionCreate() {
       let d = request.resource.data;

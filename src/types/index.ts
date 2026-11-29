@@ -1,5 +1,6 @@
 export type UserRole =
   | 'pasajero'
+  | 'viajante'
   | 'chofer_micro'
   | 'chofer_moto'
   | 'chofer_auto'
@@ -12,6 +13,7 @@ export type UserRole =
 
 export function mapRoleToAppRole(rol?: string, esChofer?: boolean): UserRole {
   if (rol === 'administrador' || rol === 'admin') return 'admin';
+  if (rol === 'viajante') return 'viajante';
   if (esChofer || rol === 'chofer_auto' || rol === 'chofer_moto' || rol === 'chofer_micro' || rol === 'driver') {
     return 'driver';
   }
@@ -29,7 +31,7 @@ export interface User {
   barrio?: string;
   avatarUrl?: string;
   uid?: string;
-  rol?: 'pasajero' | 'chofer_micro' | 'chofer_moto' | 'chofer_auto' | 'administrador' | 'cliente' | string;
+  rol?: 'pasajero' | 'viajante' | 'chofer_micro' | 'chofer_moto' | 'chofer_auto' | 'administrador' | 'cliente' | string;
   esChofer?: boolean;
   tipoVehiculo?: 'moto' | 'auto' | 'micro' | null;
   activo?: boolean;
@@ -45,7 +47,7 @@ export interface UsuarioFirestore {
   uid: string;
   nombre: string;
   email: string;
-  rol: 'pasajero' | 'chofer_micro' | 'chofer_moto' | 'chofer_auto' | 'administrador';
+  rol: 'pasajero' | 'viajante' | 'chofer_micro' | 'chofer_moto' | 'chofer_auto' | 'administrador';
   esChofer: boolean;
   tipoVehiculo: 'moto' | 'auto' | 'micro' | null;
   activo: boolean;
@@ -277,6 +279,43 @@ export interface SolicitudTransporteFirestore {
   actualizadoEn?: any;
   precioEstimado?: number;
   distanciaKm?: number;
+  // Campos de Viaje Compartido (Pasajero <-> Viajante)
+  viajeCompartido?: boolean;
+  viajeCompartidoFecha?: string;
+  viajeCompartidoHora?: string;
+  viajanteId?: string | null;
+  viajanteNombre?: string | null;
+  viajanteTelefono?: string | null;
+  viajanteOrigen?: string | null;
+  viajanteDestino?: string | null;
+  viajanteCoords?: { lat: number; lng: number } | null;
+  viajanteLinkedAt?: number | null;
+  viajeProgramadoId?: string | null;
+  ordenRecogidaSugerido?: 'pasajero_primero' | 'viajante_primero' | null;
+  razonOrdenRecogida?: string | null;
+  ahorroEstimadoKm?: number | null;
+}
+
+export interface ViajeProgramadoFirestore {
+  id: string;
+  viajanteId: string;
+  authUid?: string | null;
+  viajanteNombre: string;
+  viajanteTelefono?: string;
+  origen: string;
+  destino: string;
+  origenCoords?: { lat: number; lng: number } | null;
+  destinoCoords?: { lat: number; lng: number } | null;
+  fecha: string; // YYYY-MM-DD
+  hora: string; // HH:mm
+  diaSemana: string; // Lunes..Domingo
+  publicadoSegundoPlano: boolean;
+  estado: 'activo' | 'emparejado' | 'cancelado' | 'completado';
+  solicitudVinculadaId?: string | null;
+  pasajeroVinculadoNombre?: string | null;
+  notas?: string;
+  creadoEn: any;
+  actualizadoEn?: any;
 }
 
 export interface CalificacionChoferFirestore {

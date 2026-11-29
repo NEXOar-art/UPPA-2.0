@@ -457,6 +457,48 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
           </div>
         )}
 
+      {/* Indicador de Viaje Compartido vinculado con Viajante y orden óptimo de recogida */}
+      {solicitud.viajeCompartido && solicitud.viajanteId && (
+        <div className="rounded-2xl bg-[#38BDF8]/12 border border-[#38BDF8]/60 px-3 py-2.5 space-y-1.5 uppa-card-enter">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <span className="text-[10.5px] font-black uppercase tracking-wider text-[#38BDF8] flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+              <span>Viaje Compartido Vinculado</span>
+            </span>
+            <span className="px-2 py-0.5 rounded bg-[#38BDF8] text-[#101114] text-[9.5px] font-black uppercase">
+              Gastos divididos
+            </span>
+          </div>
+          <p className="text-[11px] text-white font-semibold leading-snug">
+            Viajante sumado: <strong className="text-[#38BDF8]">{solicitud.viajanteNombre}</strong>
+            {solicitud.viajanteOrigen ? ` (${solicitud.viajanteOrigen})` : ''}
+          </p>
+          {solicitud.ordenRecogidaSugerido && (
+            <div className="p-2 rounded-xl bg-[#101114]/85 border border-[#38BDF8]/35 text-[10.5px] space-y-0.5">
+              <div className="font-black text-[#FFF19A]">
+                1° Buscar primero a:{' '}
+                <span className="text-white">
+                  {solicitud.ordenRecogidaSugerido === 'viajante_primero'
+                    ? `${solicitud.viajanteNombre} (Viajante)`
+                    : `${solicitud.nombrePasajero} (Pasajero)`}
+                </span>{' '}
+                ➔ 2°{' '}
+                <span className="text-[#38BDF8]">
+                  {solicitud.ordenRecogidaSugerido === 'viajante_primero'
+                    ? `${solicitud.nombrePasajero} (Pasajero)`
+                    : `${solicitud.viajanteNombre} (Viajante)`}
+                </span>
+              </div>
+              {solicitud.razonOrdenRecogida && (
+                <p className="text-[10px] text-[#9299A5] leading-snug">
+                  {solicitud.razonOrdenRecogida}
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* ANIMACIÓN INTELIGENTE DEL TRANSCURSO DEL VIAJE (Buscando -> Acercándose al encuentro -> Viaje en Transcurso hacia Destino) */}
       {solicitud.estado !== 'completado' && (
         <div

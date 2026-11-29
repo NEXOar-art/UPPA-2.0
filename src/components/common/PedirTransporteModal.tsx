@@ -1,6 +1,14 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { SolicitudTransporteFirestore } from '../../types';
-import { crearSolicitudTransporte } from '../../services/realtimeFirebaseService';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { SolicitudTransporteFirestore, ViajeProgramadoFirestore } from '../../types';
+import {
+  crearSolicitudTransporte,
+  subscribeToViajesProgramados,
+} from '../../services/realtimeFirebaseService';
+import {
+  computeSharedRideMatch,
+  getCurrentHHmm,
+  getTodayIsoDate,
+} from '../../utils/sharedRideMatcher';
 import {
   X,
   Zap,
@@ -12,6 +20,8 @@ import {
   Clock,
   CheckCircle2,
   ShieldAlert,
+  Users,
+  Sparkles,
 } from 'lucide-react';
 import { PoliticasTransporteModal } from '../taxi/PoliticasTransporteModal';
 import { RankingPrestadoresDropdown } from '../taxi/RankingPrestadoresDropdown';
@@ -45,12 +55,22 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
   const [telefono, setTelefono] = useState(currentUserPhone || '');
   const [nombre, setNombre] = useState(currentUserName !== 'Pasajero' ? currentUserName : '');
   const [aceptaPoliticas, setAceptaPoliticas] = useState(false);
+  const [viajeCompartido, setViajeCompartido] = useState(false);
+  const [viajesProgramados, setViajesProgramados] = useState<ViajeProgramadoFirestore[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [isPoliticasOpen, setIsPoliticasOpen] = useState(false);
 
   const prevIsOpenRef = useRef(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const unsub = subscribeToViajesProgramados((list) => {
+      setViajesProgramados(list);
+    });
+    return () => unsub();
+  }, [isOpen]);
 
   useEffect(() => {
     if (isOpen && !prevIsOpenRef.current) {
@@ -61,9 +81,51 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
       setErrorMsg('');
       setSuccessMsg(null);
       setAceptaPoliticas(false);
+      setViajeCompartido(false);
     }
     prevIsOpenRef.current = isOpen;
   }, [isOpen, initialOrigin, currentUserName, currentUserPhone]);
+
+  const backgroundMatchInfo = useMemo(() => {
+    if (!viajeCompartido || !destino.trim()) return null;
+    const activeBg = viajesProgramados.filter(
+      (v) => v.estado === 'activo' && v.publicadoSegundoPlano !== false
+    );
+    if (activeBg.length === 0) return null;
+
+    const syntheticSol: SolicitudTransporteFirestore = {
+      id: 'preview',
+      pasajeroId: currentUserId,
+      nombrePasajero: nombre || currentUserName,
+      origen: origen.trim(),
+      destino: destino.trim(),
+      origenCoords: userLocation ? { lat: userLocation.lat, lng: userLocation.lng } : undefined,
+      estado: 'pendiente',
+      tipoVehiculoRequerido: tipoVehiculo,
+      choferId: null,
+      fechaSolicitud: Date.now(),
+      viajeCompartido: true,
+      viajeCompartidoFecha: getTodayIsoDate(),
+      viajeCompartidoHora: getCurrentHHmm(),
+    };
+
+    const scored = activeBg
+      .map((vp) => ({ vp, match: computeSharedRideMatch(syntheticSol, vp) }))
+      .filter((x) => x.match.score >= 38)
+      .sort((a, b) => b.match.score - a.match.score);
+
+    return scored.length > 0 ? scored[0] : null;
+  }, [
+    viajeCompartido,
+    viajesProgramados,
+    origen,
+    destino,
+    tipoVehiculo,
+    userLocation,
+    currentUserId,
+    nombre,
+    currentUserName,
+  ]);
 
   if (!isOpen) return null;
 
@@ -96,12 +158,17 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
         tipoVehiculoRequerido: tipoVehiculo,
         precioEstimado: tipoVehiculo === 'moto' ? 2200 : 3800,
         distanciaKm: 4.8,
+        viajeCompartido,
+        viajeCompartidoFecha: getTodayIsoDate(),
+        viajeCompartidoHora: getCurrentHHmm(),
       });
 
       setSuccessMsg(
         `¡Alerta de transporte enviada! Todos los choferes habilitados de ${
           tipoVehiculo === 'moto' ? 'Moto Taxi' : 'Auto Taxi'
-        } han recibido tu mensaje en tiempo real.`
+        } han recibido tu mensaje en tiempo real${
+          viajeCompartido ? ' y fue publicado para usuarios Viajante para compartir gastos' : ''
+        }.`
       );
 
       if (onSuccess && solicitud) {
@@ -312,6 +379,77 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
                 className="w-full min-h-[44px] bg-[#101114] border border-white/15 rounded-xl px-3 py-2 text-xs text-white placeholder-[#9299A5] focus:outline-none focus:border-[#FFF19A] font-mono"
               />
             </div>
+          </div>
+
+          {/* Opción: Publicar en Viaje Compartido (Solo visible para rol Viajante) */}
+          <div
+            className={`p-3 rounded-2xl border-2 transition-all space-y-2 ${
+              viajeCompartido
+                ? 'bg-[#101114] border-[#B7F36B] shadow-[0_0_18px_rgba(183,243,107,0.18)]'
+                : 'bg-[#101114] border-white/15 hover:border-[#B7F36B]/40'
+            }`}
+          >
+            <button
+              type="button"
+              onClick={() => setViajeCompartido((prev) => !prev)}
+              title="Publicar o no este pedido como Viaje Compartido para repartir gastos con un Viajante"
+              className="w-full flex items-center justify-between gap-3 text-left cursor-pointer"
+            >
+              <div className="flex items-start gap-2.5 min-w-0">
+                <div
+                  className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
+                    viajeCompartido
+                      ? 'bg-[#B7F36B] text-[#101114]'
+                      : 'bg-[#202329] text-[#B7F36B] border border-white/10'
+                  }`}
+                >
+                  <Users className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-xs font-black text-white">Viaje Compartido</span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase ${
+                        viajeCompartido
+                          ? 'bg-[#B7F36B] text-[#101114]'
+                          : 'bg-[#202329] text-[#9299A5] border border-white/10'
+                      }`}
+                    >
+                      {viajeCompartido ? 'Publicado para Viajantes' : 'Privado (Opcional)'}
+                    </span>
+                  </div>
+                  <p className="text-[10.5px] text-[#9299A5] leading-snug mt-0.5">
+                    {viajeCompartido
+                      ? 'Visible solo para usuarios con rol Viajante para repartir gastos. Tu código de seguridad sigue siendo privado para el chofer.'
+                      : 'Activá si querés compartir el viaje con un Viajante para dividir gastos del vehículo.'}
+                  </p>
+                </div>
+              </div>
+              <div
+                className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 flex items-center ${
+                  viajeCompartido ? 'bg-[#B7F36B] justify-end' : 'bg-[#202329] border border-white/15 justify-start'
+                }`}
+              >
+                <span className="w-5 h-5 rounded-full bg-[#101114] shadow" />
+              </div>
+            </button>
+
+            {viajeCompartido && backgroundMatchInfo && (
+              <div className="p-2.5 rounded-xl bg-[#B7F36B]/15 border border-[#B7F36B]/50 flex items-start gap-2 text-[11px] animate-in fade-in">
+                <Sparkles className="w-4 h-4 text-[#B7F36B] shrink-0 mt-0.5 animate-pulse" />
+                <div className="min-w-0">
+                  <div className="font-black text-[#B7F36B] flex items-center gap-1.5 flex-wrap">
+                    <span>Coincidencia en 2° plano · {backgroundMatchInfo.match.score}%</span>
+                    <span className="text-white font-semibold">
+                      con {backgroundMatchInfo.vp.viajanteNombre}
+                    </span>
+                  </div>
+                  <p className="text-[10px] text-white/85 mt-0.5">
+                    Viaje programado {backgroundMatchInfo.vp.diaSemana} {backgroundMatchInfo.vp.fecha} ({backgroundMatchInfo.vp.hora} hs) · {backgroundMatchInfo.match.razones.slice(0, 2).join(' · ')}
+                  </p>
+                </div>
+              </div>
+            )}
           </div>
 
           <div

@@ -9,7 +9,7 @@ export interface InstantSchema {
     id: string;
     email: string;
     nombre: string;
-    rol: 'pasajero' | 'chofer_moto' | 'chofer_auto' | 'chofer_micro' | 'administrador';
+    rol: 'pasajero' | 'viajante' | 'chofer_moto' | 'chofer_auto' | 'chofer_micro' | 'administrador';
     esChofer: boolean;
     tipoVehiculo?: 'moto' | 'auto' | null;
     habilitado: boolean;

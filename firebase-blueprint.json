@@ -10,7 +10,7 @@
         "email": { "type": "string", "format": "email", "description": "Correo electrónico" },
         "rol": {
           "type": "string",
-          "enum": ["pasajero", "chofer_micro", "chofer_moto", "chofer_auto", "administrador", "cliente"],
+          "enum": ["pasajero", "viajante", "chofer_micro", "chofer_moto", "chofer_auto", "administrador", "cliente"],
           "description": "Rol del usuario en la plataforma"
         },
         "esChofer": { "type": "boolean", "description": "Si está prestando servicio como chofer" },
@@ -106,9 +106,49 @@
         "choferNombre": { "type": "string" },
         "codigoSeguridad": { "type": "string" },
         "codigoValidado": { "type": "boolean" },
-        "gpsActivadoChofer": { "type": "boolean" }
+        "gpsActivadoChofer": { "type": "boolean" },
+        "viajeCompartido": { "type": "boolean", "description": "Si el pasajero optó por publicar su viaje para compartir con un Viajante" },
+        "viajeCompartidoFecha": { "type": "string" },
+        "viajeCompartidoHora": { "type": "string" },
+        "viajanteId": { "type": "string" },
+        "viajanteNombre": { "type": "string" },
+        "viajanteTelefono": { "type": "string" },
+        "viajanteOrigen": { "type": "string" },
+        "viajanteDestino": { "type": "string" },
+        "viajanteCoords": { "type": "object" },
+        "viajeProgramadoId": { "type": "string" },
+        "ordenRecogidaSugerido": { "type": "string", "enum": ["pasajero_primero", "viajante_primero", null] },
+        "razonOrdenRecogida": { "type": "string" },
+        "ahorroEstimadoKm": { "type": "number" }
       },
       "required": ["pasajeroId", "nombrePasajero", "origen", "destino", "estado", "tipoVehiculoRequerido"]
+    },
+    "ViajeProgramado": {
+      "title": "ViajeProgramado",
+      "description": "Viaje agendado por un usuario Viajante publicado en segundo plano para emparejamiento inteligente de viajes compartidos",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "viajanteId": { "type": "string" },
+        "authUid": { "type": "string" },
+        "viajanteNombre": { "type": "string" },
+        "viajanteTelefono": { "type": "string" },
+        "origen": { "type": "string" },
+        "destino": { "type": "string" },
+        "origenCoords": { "type": "object" },
+        "destinoCoords": { "type": "object" },
+        "fecha": { "type": "string", "description": "Fecha del viaje YYYY-MM-DD" },
+        "hora": { "type": "string", "description": "Hora del viaje HH:mm" },
+        "diaSemana": { "type": "string", "description": "Día de la semana en español" },
+        "publicadoSegundoPlano": { "type": "boolean" },
+        "estado": { "type": "string", "enum": ["activo", "emparejado", "cancelado", "completado"] },
+        "solicitudVinculadaId": { "type": "string" },
+        "pasajeroVinculadoNombre": { "type": "string" },
+        "notas": { "type": "string" },
+        "creadoEn": { "type": "number" },
+        "actualizadoEn": { "type": "number" }
+      },
+      "required": ["viajanteId", "viajanteNombre", "origen", "destino", "fecha", "hora", "diaSemana", "estado"]
     },
     "HabilitacionChofer": {
       "title": "HabilitacionChofer",
@@ -227,6 +267,10 @@
     "/solicitudes_transporte/{solicitudId}": {
       "schema": { "$ref": "#/entities/SolicitudTransporte" },
       "description": "Solicitudes de transporte compartido en vivo"
+    },
+    "/viajes_programados/{viajeId}": {
+      "schema": { "$ref": "#/entities/ViajeProgramado" },
+      "description": "Viajes programados de usuarios Viajantes publicados en segundo plano"
     },
     "/habilitaciones_chofer/{habilitacionId}": {
       "schema": { "$ref": "#/entities/HabilitacionChofer" },

@@ -1510,6 +1510,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                             className="h-8 px-2 rounded-lg bg-[#101114] border border-[#FFF19A]/40 text-[#FFF19A] text-[11px] font-bold"
                           >
                             <option value="pasajero">Pasajero</option>
+                            <option value="viajante">Viajante</option>
                             <option value="chofer_moto">Chofer Moto</option>
                             <option value="chofer_auto">Chofer Auto</option>
                             <option value="chofer_micro">Chofer Micro</option>

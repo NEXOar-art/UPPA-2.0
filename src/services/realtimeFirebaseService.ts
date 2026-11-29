@@ -31,6 +31,7 @@ import {
   ReporteFirestore,
   MensajeChatFirestore,
   SolicitudTransporteFirestore,
+  ViajeProgramadoFirestore,
   HabilitacionChofer,
   PushNotificationPayload,
   AnalyticsSummary,
@@ -46,6 +47,10 @@ import {
   computeEventExpiresAtMs,
   isReporteExpired,
 } from '../utils/eventExpiration';
+import {
+  analyzeOptimalPickupOrder,
+  getSpanishDayOfWeek,
+} from '../utils/sharedRideMatcher';
 
 // Collection Constants
 export const COL_USUARIOS = 'usuarios';
@@ -54,6 +59,7 @@ export const COL_SALAS_CHAT = 'salas_chat';
 export const COL_MENSAJES = 'mensajes';
 export const COL_MENSAJES_GLOBAL = 'mensajes_comunitarios';
 export const COL_SOLICITUDES = 'solicitudes_transporte';
+export const COL_VIAJES_PROGRAMADOS = 'viajes_programados';
 export const COL_HABILITACIONES = 'habilitaciones_chofer';
 export const COL_CODIGOS_HABILITACION = 'codigos_habilitacion';
 export const COL_CALIFICACIONES = 'calificaciones_chofer';
@@ -1747,6 +1753,9 @@ export async function crearSolicitudTransporte(data: {
   tipoVehiculoRequerido: 'moto' | 'auto';
   precioEstimado?: number;
   distanciaKm?: number;
+  viajeCompartido?: boolean;
+  viajeCompartidoFecha?: string;
+  viajeCompartidoHora?: string;
 }): Promise<SolicitudTransporteFirestore> {
   const localId = `sol-${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
   const now = Date.now();
@@ -1770,6 +1779,20 @@ export async function crearSolicitudTransporte(data: {
     expiresAt,
     precioEstimado: data.precioEstimado || (data.tipoVehiculoRequerido === 'moto' ? 2200 : 3800),
     distanciaKm: data.distanciaKm || 4.5,
+    viajeCompartido: Boolean(data.viajeCompartido),
+    viajeCompartidoFecha: data.viajeCompartidoFecha || '',
+    viajeCompartidoHora: data.viajeCompartidoHora || '',
+    viajanteId: null,
+    viajanteNombre: null,
+    viajanteTelefono: null,
+    viajanteOrigen: null,
+    viajanteDestino: null,
+    viajanteCoords: null,
+    viajanteLinkedAt: null,
+    viajeProgramadoId: null,
+    ordenRecogidaSugerido: null,
+    razonOrdenRecogida: null,
+    ahorroEstimadoKm: null,
   };
 
   // 1. Guardar de inmediato en caché local
@@ -1789,10 +1812,14 @@ export async function crearSolicitudTransporte(data: {
   // 3. Notificación push interna
   try {
     triggerInAppPushNotification(
-      `🚕 Nueva solicitud de transporte (${data.tipoVehiculoRequerido === 'moto' ? 'Moto' : 'Auto'})`,
-      `${data.nombrePasajero} necesita viaje: ${data.origen} ➔ ${data.destino} (⏱️ Temporizador de 12 min)`,
+      data.viajeCompartido
+        ? `🤝 Nuevo Viaje Compartido (${data.tipoVehiculoRequerido === 'moto' ? 'Moto' : 'Auto'})`
+        : `🚕 Nueva solicitud de transporte (${data.tipoVehiculoRequerido === 'moto' ? 'Moto' : 'Auto'})`,
+      `${data.nombrePasajero} necesita viaje: ${data.origen} ➔ ${data.destino}${
+        data.viajeCompartido ? ' · Disponible para Viajantes' : ''
+      } (⏱️ Temporizador de 12 min)`,
       'transporte',
-      { solicitudId: localId }
+      { solicitudId: localId, viajeCompartido: Boolean(data.viajeCompartido) }
     );
   } catch {}
 
@@ -1829,7 +1856,8 @@ export async function aceptarSolicitudTransporte(
   solicitudId: string,
   choferId: string,
   choferNombre: string,
-  choferTelefono: string
+  choferTelefono: string,
+  choferCoords?: { lat: number; lng: number } | null
 ): Promise<SolicitudTransporteFirestore | null> {
   const cached = getCached<SolicitudTransporteFirestore[]>('solicitudes', MOCK_INITIAL_SOLICITUDES);
   let existing = cached.find((s) => s.id === solicitudId);
@@ -1862,6 +1890,26 @@ export async function aceptarSolicitudTransporte(
   // Se genera automáticamente un código alfanumérico que solo verá el pasajero solicitante
   const codigoSeguridad = existing?.codigoSeguridad || generarCodigoSeguridadViaje();
 
+  let sharedPickupPatch: Partial<SolicitudTransporteFirestore> = {};
+  if (existing?.viajanteId && existing?.viajanteNombre) {
+    const analysis = analyzeOptimalPickupOrder({
+      pasajeroNombre: existing.nombrePasajero,
+      pasajeroOrigen: existing.origen,
+      pasajeroCoords: existing.origenCoords,
+      viajanteNombre: existing.viajanteNombre,
+      viajanteOrigen: existing.viajanteOrigen || existing.origen,
+      viajanteCoords: existing.viajanteCoords,
+      destino: existing.destino,
+      destinoCoords: existing.destinoCoords,
+      driverCoords: choferCoords || null,
+    });
+    sharedPickupPatch = {
+      ordenRecogidaSugerido: analysis.ordenSugerido,
+      razonOrdenRecogida: analysis.razon,
+      ahorroEstimadoKm: analysis.ahorroEstimadoKm,
+    };
+  }
+
   const patch = {
     estado: 'aceptado' as const,
     choferId,
@@ -1871,6 +1919,7 @@ export async function aceptarSolicitudTransporte(
     codigoSeguridad,
     codigoValidado: false,
     intentosFallidosCodigo: 0,
+    ...sharedPickupPatch,
   };
 
   const updatedList = cached.map((s) => (s.id === solicitudId ? { ...s, ...patch } : s));
@@ -3924,5 +3973,375 @@ export function subscribeToConnectedUsersPresence(
     handleLeave();
   };
 }
+
+// ============================================================================
+// VIAJES PROGRAMADOS EN SEGUNDO PLANO & VIAJE COMPARTIDO (ROL VIAJANTE)
+// ============================================================================
+
+const viajesProgramadosBroadcastChannel =
+  typeof window !== 'undefined' && 'BroadcastChannel' in window
+    ? new BroadcastChannel('uppa_viajes_programados')
+    : null;
+
+export function subscribeToViajesProgramados(
+  callback: (viajes: ViajeProgramadoFirestore[]) => void,
+  onError?: (err: any) => void
+): () => void {
+  let currentViajes = getCached<ViajeProgramadoFirestore[]>('viajes_programados', []);
+  callback(currentViajes);
+
+  const emit = (next: ViajeProgramadoFirestore[]) => {
+    currentViajes = next;
+    setCached('viajes_programados', next);
+    callback(next);
+  };
+
+  const handleBroadcast = (event: MessageEvent) => {
+    const prev = getCached<ViajeProgramadoFirestore[]>('viajes_programados', currentViajes);
+    if (event.data?.type === 'NEW_VIAJE_PROGRAMADO' && event.data.viaje) {
+      const incoming = event.data.viaje as ViajeProgramadoFirestore;
+      emit([incoming, ...prev.filter((v) => v.id !== incoming.id)]);
+    } else if (event.data?.type === 'UPDATE_VIAJE_PROGRAMADO' && event.data.viajeId && event.data.patch) {
+      emit(
+        prev.map((v) =>
+          v.id === event.data.viajeId ? { ...v, ...event.data.patch } : v
+        )
+      );
+    }
+  };
+
+  if (viajesProgramadosBroadcastChannel) {
+    viajesProgramadosBroadcastChannel.addEventListener('message', handleBroadcast);
+  }
+
+  const handleLocalSync = (ev: Event) => {
+    const detail = (ev as CustomEvent).detail as {
+      viaje?: ViajeProgramadoFirestore;
+      viajeId?: string;
+      patch?: Partial<ViajeProgramadoFirestore>;
+    } | null;
+    if (!detail) return;
+    const prev = getCached<ViajeProgramadoFirestore[]>('viajes_programados', currentViajes);
+    if (detail.viaje) {
+      emit([detail.viaje, ...prev.filter((v) => v.id !== detail.viaje!.id)]);
+    } else if (detail.viajeId && detail.patch) {
+      emit(prev.map((v) => (v.id === detail.viajeId ? { ...v, ...detail.patch } : v)));
+    }
+  };
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('uppa-viajes-programados-local-sync', handleLocalSync);
+  }
+
+  const colRef = collection(db, COL_VIAJES_PROGRAMADOS);
+  const q = query(colRef, orderBy('creadoEn', 'desc'), limitToLast(60));
+
+  const unsubFirestore = subscribeWithAuthResync(
+    () =>
+      onSnapshot(
+        q,
+        (snapshot) => {
+          notifyFirestoreSyncHealthy(COL_VIAJES_PROGRAMADOS);
+          const list: ViajeProgramadoFirestore[] = snapshot.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<ViajeProgramadoFirestore, 'id'>),
+          }));
+          emit(list);
+        },
+        (err) => {
+          console.warn('Firestore viajes_programados onSnapshot fallback:', err);
+          reportFirestorePermissionIssue(err, OperationType.LIST, COL_VIAJES_PROGRAMADOS);
+          if (onError) onError(err);
+          callback(getCached<ViajeProgramadoFirestore[]>('viajes_programados', currentViajes));
+        }
+      ),
+    COL_VIAJES_PROGRAMADOS
+  );
+
+  return () => {
+    if (viajesProgramadosBroadcastChannel) {
+      viajesProgramadosBroadcastChannel.removeEventListener('message', handleBroadcast);
+    }
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('uppa-viajes-programados-local-sync', handleLocalSync);
+    }
+    unsubFirestore();
+  };
+}
+
+export async function crearViajeProgramado(data: {
+  viajanteId: string;
+  viajanteNombre: string;
+  viajanteTelefono?: string;
+  origen: string;
+  destino: string;
+  origenCoords?: { lat: number; lng: number } | null;
+  destinoCoords?: { lat: number; lng: number } | null;
+  fecha: string;
+  hora: string;
+  diaSemana?: string;
+  publicadoSegundoPlano?: boolean;
+  notas?: string;
+}): Promise<ViajeProgramadoFirestore> {
+  const localId = `vp-${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+  const now = Date.now();
+  const diaSemana = (data.diaSemana || getSpanishDayOfWeek(data.fecha)).trim();
+
+  const authUid = await ensureFirebaseAuthSession().catch(() => null);
+
+  const nuevoViaje: ViajeProgramadoFirestore = {
+    id: localId,
+    viajanteId: data.viajanteId,
+    authUid: authUid || null,
+    viajanteNombre: data.viajanteNombre,
+    viajanteTelefono: data.viajanteTelefono || '',
+    origen: data.origen.trim(),
+    destino: data.destino.trim(),
+    origenCoords: data.origenCoords || null,
+    destinoCoords: data.destinoCoords || null,
+    fecha: data.fecha.trim(),
+    hora: data.hora.trim(),
+    diaSemana,
+    publicadoSegundoPlano: data.publicadoSegundoPlano !== false,
+    estado: 'activo',
+    solicitudVinculadaId: null,
+    pasajeroVinculadoNombre: null,
+    notas: data.notas?.trim() || '',
+    creadoEn: now,
+    actualizadoEn: now,
+  };
+
+  try {
+    const prev = getCached<ViajeProgramadoFirestore[]>('viajes_programados', []);
+    setCached('viajes_programados', [nuevoViaje, ...prev.filter((v) => v.id !== localId)]);
+  } catch {}
+
+  try {
+    viajesProgramadosBroadcastChannel?.postMessage({
+      type: 'NEW_VIAJE_PROGRAMADO',
+      viaje: nuevoViaje,
+    });
+  } catch {}
+
+  if (typeof window !== 'undefined') {
+    try {
+      window.dispatchEvent(
+        new CustomEvent('uppa-viajes-programados-local-sync', {
+          detail: { viaje: nuevoViaje },
+        })
+      );
+    } catch {}
+  }
+
+  try {
+    const docRef = doc(db, COL_VIAJES_PROGRAMADOS, localId);
+    await setDoc(docRef, {
+      ...nuevoViaje,
+      creadoEn: now,
+      actualizadoEn: now,
+    });
+    notifyFirestoreSyncHealthy(`${COL_VIAJES_PROGRAMADOS}/${localId}`);
+  } catch (err) {
+    console.warn('Firestore crearViajeProgramado notice:', err);
+    reportFirestorePermissionIssue(err, OperationType.CREATE, `${COL_VIAJES_PROGRAMADOS}/${localId}`);
+  }
+
+  return nuevoViaje;
+}
+
+export async function cancelarViajeProgramado(viajeId: string): Promise<void> {
+  if (!viajeId) return;
+  const now = Date.now();
+  const patch: Partial<ViajeProgramadoFirestore> = {
+    estado: 'cancelado',
+    actualizadoEn: now,
+  };
+
+  try {
+    const prev = getCached<ViajeProgramadoFirestore[]>('viajes_programados', []);
+    setCached(
+      'viajes_programados',
+      prev.map((v) => (v.id === viajeId ? { ...v, ...patch } : v))
+    );
+  } catch {}
+
+  try {
+    viajesProgramadosBroadcastChannel?.postMessage({
+      type: 'UPDATE_VIAJE_PROGRAMADO',
+      viajeId,
+      patch,
+    });
+  } catch {}
+
+  if (typeof window !== 'undefined') {
+    try {
+      window.dispatchEvent(
+        new CustomEvent('uppa-viajes-programados-local-sync', {
+          detail: { viajeId, patch },
+        })
+      );
+    } catch {}
+  }
+
+  try {
+    await ensureFirebaseAuthSession();
+    await updateDoc(doc(db, COL_VIAJES_PROGRAMADOS, viajeId), {
+      ...patch,
+    });
+    notifyFirestoreSyncHealthy(`${COL_VIAJES_PROGRAMADOS}/${viajeId}`);
+  } catch (err) {
+    console.warn('Firestore cancelarViajeProgramado notice:', err);
+    reportFirestorePermissionIssue(err, OperationType.UPDATE, `${COL_VIAJES_PROGRAMADOS}/${viajeId}`);
+  }
+}
+
+/**
+ * Vincula a un Viajante con una solicitud "Viaje Compartido" publicada por un Pasajero,
+ * calculando el orden óptimo de recogida (quién buscar primero) y marcando el viaje programado como emparejado.
+ * El Pasajero conserva exclusivamente el código de viaje para validar con el prestador.
+ */
+export async function vincularViajeCompartido(params: {
+  solicitudId: string;
+  viajanteId: string;
+  viajanteNombre: string;
+  viajanteTelefono?: string;
+  viajanteOrigen: string;
+  viajanteDestino?: string;
+  viajanteCoords?: { lat: number; lng: number } | null;
+  viajeProgramadoId?: string | null;
+  driverCoords?: { lat: number; lng: number } | null;
+}): Promise<SolicitudTransporteFirestore | null> {
+  const cachedSols = getCached<SolicitudTransporteFirestore[]>('solicitudes', MOCK_INITIAL_SOLICITUDES);
+  let targetSol = cachedSols.find((s) => s.id === params.solicitudId) || null;
+
+  try {
+    const snap = await getDoc(doc(db, COL_SOLICITUDES, params.solicitudId));
+    if (snap.exists()) {
+      targetSol = { id: snap.id, ...(snap.data() as Omit<SolicitudTransporteFirestore, 'id'>) };
+    }
+  } catch {}
+
+  if (!targetSol) {
+    throw new Error('No se encontró la publicación de viaje compartido.');
+  }
+  if (!targetSol.viajeCompartido) {
+    throw new Error('Esta solicitud es privada y no fue publicada como Viaje Compartido.');
+  }
+  if (isSolicitudExpired(targetSol)) {
+    throw new Error('Esta publicación de viaje compartido ya expiró.');
+  }
+  if (
+    targetSol.estado === 'completado' ||
+    targetSol.estado === 'cancelado' ||
+    targetSol.estado === 'anulado'
+  ) {
+    throw new Error(`Este viaje ya se encuentra ${targetSol.estado}.`);
+  }
+  if (targetSol.viajanteId && targetSol.viajanteId !== params.viajanteId) {
+    throw new Error(`Este viaje compartido ya fue vinculado por ${targetSol.viajanteNombre || 'otro viajante'}.`);
+  }
+
+  const analysis = analyzeOptimalPickupOrder({
+    pasajeroNombre: targetSol.nombrePasajero,
+    pasajeroOrigen: targetSol.origen,
+    pasajeroCoords: targetSol.origenCoords,
+    viajanteNombre: params.viajanteNombre,
+    viajanteOrigen: params.viajanteOrigen,
+    viajanteCoords: params.viajanteCoords,
+    destino: targetSol.destino,
+    destinoCoords: targetSol.destinoCoords,
+    driverCoords: params.driverCoords || null,
+  });
+
+  const now = Date.now();
+  const solPatch: Partial<SolicitudTransporteFirestore> = {
+    viajanteId: params.viajanteId,
+    viajanteNombre: params.viajanteNombre,
+    viajanteTelefono: params.viajanteTelefono || '',
+    viajanteOrigen: params.viajanteOrigen,
+    viajanteDestino: params.viajanteDestino || targetSol.destino,
+    viajanteCoords: params.viajanteCoords || null,
+    viajanteLinkedAt: now,
+    viajeProgramadoId: params.viajeProgramadoId || null,
+    ordenRecogidaSugerido: analysis.ordenSugerido,
+    razonOrdenRecogida: analysis.razon,
+    ahorroEstimadoKm: analysis.ahorroEstimadoKm,
+  };
+
+  setCached(
+    'solicitudes',
+    cachedSols.map((s) => (s.id === params.solicitudId ? { ...s, ...solPatch } : s))
+  );
+
+  try {
+    solicitudesBroadcastChannel?.postMessage({
+      type: 'UPDATE_SOLICITUD',
+      solicitudId: params.solicitudId,
+      patch: solPatch,
+    });
+  } catch {}
+
+  if (typeof window !== 'undefined') {
+    try {
+      window.dispatchEvent(
+        new CustomEvent('uppa-solicitudes-local-sync', {
+          detail: { solicitudId: params.solicitudId, patch: solPatch },
+        })
+      );
+    } catch {}
+  }
+
+  try {
+    await ensureFirebaseAuthSession();
+    await updateDoc(doc(db, COL_SOLICITUDES, params.solicitudId), {
+      ...solPatch,
+      actualizadoEn: serverTimestamp(),
+    });
+    notifyFirestoreSyncHealthy(`${COL_SOLICITUDES}/${params.solicitudId}`);
+  } catch (err) {
+    console.warn('Firestore vincularViajeCompartido solicitud update notice:', err);
+    reportFirestorePermissionIssue(err, OperationType.UPDATE, `${COL_SOLICITUDES}/${params.solicitudId}`);
+  }
+
+  // Si usó un Viaje Programado, marcarlo como emparejado
+  if (params.viajeProgramadoId) {
+    const vpPatch: Partial<ViajeProgramadoFirestore> = {
+      estado: 'emparejado',
+      solicitudVinculadaId: params.solicitudId,
+      pasajeroVinculadoNombre: targetSol.nombrePasajero,
+      actualizadoEn: now,
+    };
+    try {
+      const prevVp = getCached<ViajeProgramadoFirestore[]>('viajes_programados', []);
+      setCached(
+        'viajes_programados',
+        prevVp.map((v) => (v.id === params.viajeProgramadoId ? { ...v, ...vpPatch } : v))
+      );
+      viajesProgramadosBroadcastChannel?.postMessage({
+        type: 'UPDATE_VIAJE_PROGRAMADO',
+        viajeId: params.viajeProgramadoId,
+        patch: vpPatch,
+      });
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('uppa-viajes-programados-local-sync', {
+            detail: { viajeId: params.viajeProgramadoId, patch: vpPatch },
+          })
+        );
+      }
+      await updateDoc(doc(db, COL_VIAJES_PROGRAMADOS, params.viajeProgramadoId), vpPatch);
+    } catch {}
+  }
+
+  triggerInAppPushNotification(
+    '🤝 ¡Viaje Compartido Vinculado!',
+    `${params.viajanteNombre} se sumó al viaje de ${targetSol.nombrePasajero}. Orden óptimo: 1° buscar a ${analysis.primerPunto.nombre} ➔ 2° ${analysis.segundoPunto.nombre}.`,
+    'transporte',
+    { solicitudId: params.solicitudId, viajanteId: params.viajanteId }
+  );
+
+  return { ...targetSol, ...solPatch };
+}
+
 
 

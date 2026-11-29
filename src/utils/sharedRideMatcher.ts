@@ -1,0 +1,427 @@
+import { SolicitudTransporteFirestore, ViajeProgramadoFirestore } from '../types';
+import { getDistanceKm } from './geolocation';
+
+const SPANISH_DAYS = [
+  'Domingo',
+  'Lunes',
+  'Martes',
+  'Miércoles',
+  'Jueves',
+  'Viernes',
+  'Sábado',
+] as const;
+
+const STOP_WORDS = new Set([
+  'de',
+  'del',
+  'la',
+  'las',
+  'el',
+  'los',
+  'a',
+  'al',
+  'en',
+  'por',
+  'para',
+  'con',
+  'sin',
+  'y',
+  'o',
+  'hacia',
+  'desde',
+  'hasta',
+  'av',
+  'avenida',
+  'calle',
+  'ruta',
+  'km',
+  'parada',
+  'estacion',
+]);
+
+// Puntos de referencia reales del corredor Zárate - Campana - Escobar - Luján para estimar geometría si no hay coords de destino
+const KNOWN_CORRIDOR_ANCHORS: { keywords: string[]; lat: number; lng: number; label: string }[] = [
+  { keywords: ['terminal zarate', 'zarate terminal', 'terminal de zarate'], lat: -34.097511, lng: -59.037037, label: 'Terminal Zárate' },
+  { keywords: ['zarate', 'justa lima', 'bingo zarate', 'lavalle', 'mitre'], lat: -34.0985, lng: -59.028, label: 'Zárate Centro' },
+  { keywords: ['malvinas', 'vigalondo'], lat: -34.2096, lng: -58.9426, label: 'Barrio Malvinas' },
+  { keywords: ['mcdonald', 'panamericana', 'colectora'], lat: -34.1914, lng: -58.9447, label: 'Panamericana / Colectora Sur' },
+  { keywords: ['las acacias', 'acacias'], lat: -34.197458, lng: -58.960362, label: 'Las Acacias Campana' },
+  { keywords: ['campana', 'plaza eduardo costa', 'rocca', 'varela'], lat: -34.1683, lng: -58.9592, label: 'Campana Centro' },
+  { keywords: ['pioneros', 'los pioneros'], lat: -34.249091, lng: -58.965126, label: 'Los Pioneros' },
+  { keywords: ['cardales', 'los cardales'], lat: -34.324743, lng: -58.990136, label: 'Cardales' },
+  { keywords: ['open door'], lat: -34.486057, lng: -59.081136, label: 'Open Door' },
+  { keywords: ['lujan', 'basilica', 'terminal lujan'], lat: -34.560195, lng: -59.120343, label: 'Luján' },
+  { keywords: ['maschwitz', 'ingeniero maschwitz'], lat: -34.384, lng: -58.742, label: 'Ing. Maschwitz' },
+  { keywords: ['garin'], lat: -34.418, lng: -58.738, label: 'Garín' },
+  { keywords: ['escobar', 'tapia de cruz', 'belen de escobar'], lat: -34.349842, lng: -58.795861, label: 'Escobar' },
+  { keywords: ['retiro', 'capital', 'caba', 'buenos aires', 'obelisco'], lat: -34.591, lng: -58.374, label: 'CABA / Retiro' },
+  { keywords: ['pilar'], lat: -34.458, lng: -58.914, label: 'Pilar' },
+];
+
+export function normalizeTextForMatch(text?: string | null): string {
+  if (!text) return '';
+  return text
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function tokenizeLocation(text?: string | null): string[] {
+  const norm = normalizeTextForMatch(text);
+  if (!norm) return [];
+  return Array.from(
+    new Set(norm.split(' ').filter((w) => w.length >= 2 && !STOP_WORDS.has(w)))
+  );
+}
+
+export function computeTextSimilarity(a?: string | null, b?: string | null): number {
+  const normA = normalizeTextForMatch(a);
+  const normB = normalizeTextForMatch(b);
+  if (!normA || !normB) return 0;
+  if (normA === normB) return 1;
+  if (normA.includes(normB) || normB.includes(normA)) return 0.9;
+
+  const tokensA = tokenizeLocation(a);
+  const tokensB = tokenizeLocation(b);
+  if (tokensA.length === 0 || tokensB.length === 0) return 0;
+
+  let matches = 0;
+  for (const ta of tokensA) {
+    if (
+      tokensB.some(
+        (tb) => tb === ta || (ta.length >= 4 && tb.length >= 4 && (tb.includes(ta) || ta.includes(tb)))
+      )
+    ) {
+      matches += 1;
+    }
+  }
+  const unionSize = new Set([...tokensA, ...tokensB]).size;
+  return unionSize > 0 ? Math.min(1, (matches * 1.25) / unionSize) : 0;
+}
+
+export function inferCoordsFromLocationText(
+  text?: string | null
+): { lat: number; lng: number } | null {
+  const norm = normalizeTextForMatch(text);
+  if (!norm) return null;
+  for (const anchor of KNOWN_CORRIDOR_ANCHORS) {
+    if (anchor.keywords.some((kw) => norm.includes(kw))) {
+      return { lat: anchor.lat, lng: anchor.lng };
+    }
+  }
+  return null;
+}
+
+export function getSpanishDayOfWeek(dateStr?: string | null): string {
+  if (!dateStr) return SPANISH_DAYS[new Date().getDay()];
+  const parts = dateStr.trim().split('-').map(Number);
+  if (parts.length === 3 && !parts.some(Number.isNaN)) {
+    const dt = new Date(parts[0], parts[1] - 1, parts[2], 12, 0, 0);
+    if (!Number.isNaN(dt.getTime())) {
+      return SPANISH_DAYS[dt.getDay()];
+    }
+  }
+  return SPANISH_DAYS[new Date().getDay()];
+}
+
+export function getTodayIsoDate(): string {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+export function getCurrentHHmm(): string {
+  const d = new Date();
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+function parseMinutesFromHHmm(hora?: string | null): number | null {
+  if (!hora) return null;
+  const [hStr, mStr] = hora.trim().split(':');
+  const h = Number(hStr);
+  const m = Number(mStr);
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return null;
+  return h * 60 + m;
+}
+
+function resolveSolicitudTimestampMs(sol: SolicitudTransporteFirestore): number {
+  const raw = sol.fechaSolicitud;
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) return raw;
+  if (raw && typeof raw === 'object') {
+    if (typeof raw.seconds === 'number') return raw.seconds * 1000;
+    if (typeof raw.toMillis === 'function') {
+      try {
+        return raw.toMillis();
+      } catch {}
+    }
+  }
+  return Date.now();
+}
+
+export interface SharedRideMatchResult {
+  score: number; // 0..100
+  nivel: 'alta' | 'media' | 'baja';
+  razones: string[];
+  origenSimilitud: number;
+  destinoSimilitud: number;
+  distanciaEntreOrigenesKm: number | null;
+  coincidenciaHorario: string;
+}
+
+/**
+ * Calcula similitud real entre una publicación "Viaje Compartido" de un Pasajero
+ * y un Viaje Programado en segundo plano de un Viajante.
+ */
+export function computeSharedRideMatch(
+  solicitud: SolicitudTransporteFirestore,
+  viajeProgramado: ViajeProgramadoFirestore
+): SharedRideMatchResult {
+  const razones: string[] = [];
+
+  // 1. Similitud de Destino (peso 45 pts)
+  const destSim = computeTextSimilarity(solicitud.destino, viajeProgramado.destino);
+  let destPts = Math.round(destSim * 45);
+  const solDestCoords = solicitud.destinoCoords || inferCoordsFromLocationText(solicitud.destino);
+  const vpDestCoords = viajeProgramado.destinoCoords || inferCoordsFromLocationText(viajeProgramado.destino);
+  if (solDestCoords && vpDestCoords) {
+    const destDistKm = getDistanceKm(solDestCoords.lat, solDestCoords.lng, vpDestCoords.lat, vpDestCoords.lng);
+    if (destDistKm <= 2) destPts = Math.max(destPts, 42);
+    else if (destDistKm <= 5) destPts = Math.max(destPts, 32);
+    else if (destDistKm <= 10) destPts = Math.max(destPts, 20);
+  }
+  if (destPts >= 32) {
+    razones.push('Destino altamente compatible');
+  } else if (destPts >= 18) {
+    razones.push('Destino en corredor similar');
+  }
+
+  // 2. Similitud / Cercanía de Origen (peso 30 pts)
+  const origSim = computeTextSimilarity(solicitud.origen, viajeProgramado.origen);
+  let origPts = Math.round(origSim * 25);
+  let distanciaEntreOrigenesKm: number | null = null;
+  const solOrigCoords = solicitud.origenCoords || inferCoordsFromLocationText(solicitud.origen);
+  const vpOrigCoords = viajeProgramado.origenCoords || inferCoordsFromLocationText(viajeProgramado.origen);
+
+  if (solOrigCoords && vpOrigCoords) {
+    distanciaEntreOrigenesKm = Number(
+      getDistanceKm(solOrigCoords.lat, solOrigCoords.lng, vpOrigCoords.lat, vpOrigCoords.lng).toFixed(2)
+    );
+    if (distanciaEntreOrigenesKm <= 1.2) {
+      origPts = Math.max(origPts, 30);
+      razones.push(`Orígenes muy cercanos (${distanciaEntreOrigenesKm < 1 ? `${Math.round(distanciaEntreOrigenesKm * 1000)} m` : `${distanciaEntreOrigenesKm} km`})`);
+    } else if (distanciaEntreOrigenesKm <= 3.5) {
+      origPts = Math.max(origPts, 23);
+      razones.push(`Orígenes a ${distanciaEntreOrigenesKm} km`);
+    } else if (distanciaEntreOrigenesKm <= 8) {
+      origPts = Math.max(origPts, 15);
+    }
+  } else if (origSim >= 0.5) {
+    razones.push('Zona de partida coincidente');
+  }
+
+  // 3. Similitud de Fecha, Día y Hora (peso 25 pts)
+  const solDateObj = new Date(resolveSolicitudTimestampMs(solicitud));
+  const solFecha =
+    solicitud.viajeCompartidoFecha ||
+    `${solDateObj.getFullYear()}-${String(solDateObj.getMonth() + 1).padStart(2, '0')}-${String(
+      solDateObj.getDate()
+    ).padStart(2, '0')}`;
+  const solHora =
+    solicitud.viajeCompartidoHora ||
+    `${String(solDateObj.getHours()).padStart(2, '0')}:${String(solDateObj.getMinutes()).padStart(2, '0')}`;
+  const solDia = getSpanishDayOfWeek(solFecha);
+
+  let schedulePts = 0;
+  let coincidenciaHorario = 'Horario distinto';
+
+  const sameDate = Boolean(viajeProgramado.fecha && solFecha === viajeProgramado.fecha);
+  const sameDayOfWeek =
+    Boolean(viajeProgramado.diaSemana) &&
+    viajeProgramado.diaSemana.toLowerCase() === solDia.toLowerCase();
+
+  if (sameDate) {
+    schedulePts += 13;
+    coincidenciaHorario = `Mismo día (${viajeProgramado.diaSemana} ${viajeProgramado.fecha})`;
+    razones.push(`Coincide fecha (${viajeProgramado.fecha})`);
+  } else if (sameDayOfWeek) {
+    schedulePts += 8;
+    coincidenciaHorario = `Mismo día de semana (${viajeProgramado.diaSemana})`;
+    razones.push(`Mismo día (${viajeProgramado.diaSemana})`);
+  }
+
+  const vpMins = parseMinutesFromHHmm(viajeProgramado.hora);
+  const solMins = parseMinutesFromHHmm(solHora);
+  if (vpMins !== null && solMins !== null) {
+    const diffMins = Math.abs(vpMins - solMins);
+    if (diffMins <= 30) {
+      schedulePts += 12;
+      razones.push(`Franja horaria exacta (${viajeProgramado.hora})`);
+    } else if (diffMins <= 90) {
+      schedulePts += 8;
+      razones.push(`Horario cercano (±${diffMins} min)`);
+    } else if (diffMins <= 180) {
+      schedulePts += 4;
+    }
+  }
+
+  const rawScore = Math.max(0, Math.min(100, destPts + origPts + schedulePts));
+  const nivel: 'alta' | 'media' | 'baja' =
+    rawScore >= 65 ? 'alta' : rawScore >= 38 ? 'media' : 'baja';
+
+  if (razones.length === 0) {
+    razones.push('Posible tramo compartido en zona Zárate ↔ Campana');
+  }
+
+  return {
+    score: rawScore,
+    nivel,
+    razones,
+    origenSimilitud: Math.round(origSim * 100),
+    destinoSimilitud: Math.round(destSim * 100),
+    distanciaEntreOrigenesKm,
+    coincidenciaHorario,
+  };
+}
+
+export interface PickupOrderAnalysis {
+  ordenSugerido: 'pasajero_primero' | 'viajante_primero';
+  primerPunto: {
+    rol: 'pasajero' | 'viajante';
+    nombre: string;
+    origen: string;
+  };
+  segundoPunto: {
+    rol: 'pasajero' | 'viajante';
+    nombre: string;
+    origen: string;
+  };
+  distanciaEntrePuntosKm: number | null;
+  ahorroEstimadoKm: number;
+  usandoGpsChofer: boolean;
+  razon: string;
+}
+
+/**
+ * Analiza ubicaciones reales (Pasajero, Viajante, Destino y GPS del Chofer si existe)
+ * para determinar a quién ir a buscar primero y minimizar desvíos/km del vehículo.
+ */
+export function analyzeOptimalPickupOrder(params: {
+  pasajeroNombre: string;
+  pasajeroOrigen: string;
+  pasajeroCoords?: { lat: number; lng: number } | null;
+  viajanteNombre: string;
+  viajanteOrigen: string;
+  viajanteCoords?: { lat: number; lng: number } | null;
+  destino: string;
+  destinoCoords?: { lat: number; lng: number } | null;
+  driverCoords?: { lat: number; lng: number } | null;
+}): PickupOrderAnalysis {
+  const pCoords = params.pasajeroCoords || inferCoordsFromLocationText(params.pasajeroOrigen);
+  const vCoords = params.viajanteCoords || inferCoordsFromLocationText(params.viajanteOrigen);
+  const dCoords = params.destinoCoords || inferCoordsFromLocationText(params.destino);
+  const choferCoords = params.driverCoords || null;
+
+  const distanciaEntrePuntosKm =
+    pCoords && vCoords
+      ? Number(getDistanceKm(pCoords.lat, pCoords.lng, vCoords.lat, vCoords.lng).toFixed(2))
+      : null;
+
+  // Caso 1: Tenemos coordenadas del chofer + ambos pasajeros (cálculo exacto de ruta total)
+  if (choferCoords && pCoords && vCoords) {
+    const legCtoP = getDistanceKm(choferCoords.lat, choferCoords.lng, pCoords.lat, pCoords.lng);
+    const legCtoV = getDistanceKm(choferCoords.lat, choferCoords.lng, vCoords.lat, vCoords.lng);
+    const legPtoV = getDistanceKm(pCoords.lat, pCoords.lng, vCoords.lat, vCoords.lng);
+    const legPtoD = dCoords ? getDistanceKm(pCoords.lat, pCoords.lng, dCoords.lat, dCoords.lng) : 0;
+    const legVtoD = dCoords ? getDistanceKm(vCoords.lat, vCoords.lng, dCoords.lat, dCoords.lng) : 0;
+
+    // Opción A: Chofer -> Pasajero -> Viajante (-> Destino)
+    const totalPasajeroPrimero = legCtoP + legPtoV + legVtoD;
+    // Opción B: Chofer -> Viajante -> Pasajero (-> Destino)
+    const totalViajantePrimero = legCtoV + legPtoV + legPtoD;
+
+    const ordenSugerido: 'pasajero_primero' | 'viajante_primero' =
+      totalPasajeroPrimero <= totalViajantePrimero ? 'pasajero_primero' : 'viajante_primero';
+    const ahorroKm = Number(Math.abs(totalPasajeroPrimero - totalViajantePrimero).toFixed(2));
+
+    const primer =
+      ordenSugerido === 'pasajero_primero'
+        ? { rol: 'pasajero' as const, nombre: params.pasajeroNombre, origen: params.pasajeroOrigen }
+        : { rol: 'viajante' as const, nombre: params.viajanteNombre, origen: params.viajanteOrigen };
+    const segundo =
+      ordenSugerido === 'pasajero_primero'
+        ? { rol: 'viajante' as const, nombre: params.viajanteNombre, origen: params.viajanteOrigen }
+        : { rol: 'pasajero' as const, nombre: params.pasajeroNombre, origen: params.pasajeroOrigen };
+
+    return {
+      ordenSugerido,
+      primerPunto: primer,
+      segundoPunto: segundo,
+      distanciaEntrePuntosKm,
+      ahorroEstimadoKm: ahorroKm,
+      usandoGpsChofer: true,
+      razon: `Según el GPS del móvil y el rumbo hacia ${params.destino}, conviene buscar primero a ${primer.nombre} (${primer.origen}) y luego pasar por ${segundo.nombre} (${segundo.origen})${ahorroKm > 0 ? `, ahorrando ${ahorroKm} km de recorrido` : ''}.`,
+    };
+  }
+
+  // Caso 2: Tenemos coordenadas de ambos y del destino (o inferido de corredor):
+  // Quien esté más lejos del destino va primero, recogiendo al segundo de paso hacia el destino.
+  if (pCoords && vCoords && dCoords) {
+    const pToDest = getDistanceKm(pCoords.lat, pCoords.lng, dCoords.lat, dCoords.lng);
+    const vToDest = getDistanceKm(vCoords.lat, vCoords.lng, dCoords.lat, dCoords.lng);
+    const pToV = getDistanceKm(pCoords.lat, pCoords.lng, vCoords.lat, vCoords.lng);
+
+    const routePasajeroPrimero = pToV + vToDest;
+    const routeViajantePrimero = pToV + pToDest;
+
+    const ordenSugerido: 'pasajero_primero' | 'viajante_primero' =
+      routePasajeroPrimero <= routeViajantePrimero ? 'pasajero_primero' : 'viajante_primero';
+    const ahorroKm = Number(Math.abs(routePasajeroPrimero - routeViajantePrimero).toFixed(2));
+
+    const primer =
+      ordenSugerido === 'pasajero_primero'
+        ? { rol: 'pasajero' as const, nombre: params.pasajeroNombre, origen: params.pasajeroOrigen }
+        : { rol: 'viajante' as const, nombre: params.viajanteNombre, origen: params.viajanteOrigen };
+    const segundo =
+      ordenSugerido === 'pasajero_primero'
+        ? { rol: 'viajante' as const, nombre: params.viajanteNombre, origen: params.viajanteOrigen }
+        : { rol: 'pasajero' as const, nombre: params.pasajeroNombre, origen: params.pasajeroOrigen };
+
+    return {
+      ordenSugerido,
+      primerPunto: primer,
+      segundoPunto: segundo,
+      distanciaEntrePuntosKm,
+      ahorroEstimadoKm: ahorroKm,
+      usandoGpsChofer: false,
+      razon: `${primer.nombre} se encuentra en un punto previo hacia ${params.destino} (${Math.max(pToDest, vToDest).toFixed(1)} km del destino vs ${Math.min(pToDest, vToDest).toFixed(1)} km). Buscarlo primero permite levantar a ${segundo.nombre} de paso y evitar ${ahorroKm > 0 ? `${ahorroKm} km de desvío` : 'retrocesos'}.`,
+    };
+  }
+
+  // Caso 3: Coordenadas parciales o solo direcciones textuales -> comparar distancia a punto de origen principal
+  // Si solo el viajante tiene coords y están en ruta previa o mismo origen, priorizamos al pasajero titular del código salvo ventaja clara
+  const primer = {
+    rol: 'pasajero' as const,
+    nombre: params.pasajeroNombre,
+    origen: params.pasajeroOrigen,
+  };
+  const segundo = {
+    rol: 'viajante' as const,
+    nombre: params.viajanteNombre,
+    origen: params.viajanteOrigen,
+  };
+
+  return {
+    ordenSugerido: 'pasajero_primero',
+    primerPunto: primer,
+    segundoPunto: segundo,
+    distanciaEntrePuntosKm,
+    ahorroEstimadoKm: 0,
+    usandoGpsChofer: false,
+    razon: `Conviene buscar primero a ${params.pasajeroNombre} (titular de la solicitud y del código de abordaje) en ${params.pasajeroOrigen} y luego sumar a ${params.viajanteNombre} en ${params.viajanteOrigen} rumbo a ${params.destino}.`,
+  };
+}

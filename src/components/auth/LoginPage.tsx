@@ -43,7 +43,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
-  const [role, setRole] = useState<'pasajero' | 'chofer_moto' | 'chofer_auto'>('pasajero');
+  const [role, setRole] = useState<'pasajero' | 'viajante' | 'chofer_moto' | 'chofer_auto'>('pasajero');
   const [phone, setPhone] = useState('');
   const [barrio, setBarrio] = useState('');
 
@@ -382,9 +382,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
                         <span>Función en la Comunidad</span>
                         <span className="text-[10px] text-[#FFF19A] font-semibold font-mono">Obligatoria</span>
                       </label>
-                      <div className="grid grid-cols-3 gap-2">
+                      <div className="grid grid-cols-2 gap-2">
                         {[
                           { id: 'pasajero' as const, label: 'Pasajero', sub: 'Vecino / Usuario', icon: '🚶', activeCls: 'border-[#FFF19A] bg-[#FFF19A] text-[#101114]' },
+                          { id: 'viajante' as const, label: 'Viajante', sub: 'Viaje Compartido', icon: '🤝', activeCls: 'border-sky-300 bg-sky-300 text-[#101114]' },
                           { id: 'chofer_moto' as const, label: 'Moto Taxi', sub: 'Chofer Moto', icon: '🏍️', activeCls: 'border-[#B7F36B] bg-[#B7F36B] text-[#101114]' },
                           { id: 'chofer_auto' as const, label: 'Auto Taxi', sub: 'Chofer Auto', icon: '🚕', activeCls: 'border-[#FFF19A] bg-[#FFF19A] text-[#101114]' },
                         ].map((r) => {

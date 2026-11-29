@@ -26,6 +26,7 @@ import {
   Zap,
   ChevronDown,
   ChevronUp,
+  Users,
 } from 'lucide-react';
 import {
   setDriverDisponibilidad,
@@ -82,7 +83,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [regPassword, setRegPassword] = useState('');
   const [regPhone, setRegPhone] = useState('');
   const [regBarrio, setRegBarrio] = useState('');
-  const [regRole, setRegRole] = useState<'pasajero' | 'chofer_moto' | 'chofer_auto'>('pasajero');
+  const [regRole, setRegRole] = useState<'pasajero' | 'viajante' | 'chofer_moto' | 'chofer_auto'>('pasajero');
   const [showRegPassword, setShowRegPassword] = useState(false);
 
   // Login state
@@ -206,6 +207,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const isNonDriverRole =
     effectiveAppRole === 'admin' ||
     currentRol === 'administrador' ||
+    currentRol === 'viajante' ||
+    effectiveAppRole === 'viajante' ||
     (currentRol === 'pasajero' && !effectiveEsChofer);
 
   const isDriverUser = Boolean(
@@ -219,24 +222,28 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   );
 
   const handleSelectRoleInProfile = async (
-    nextRol: 'pasajero' | 'chofer_moto' | 'chofer_auto'
+    nextRol: 'pasajero' | 'viajante' | 'chofer_moto' | 'chofer_auto'
   ) => {
+    const currentlyViajante = currentRol === 'viajante' || effectiveAppRole === 'viajante';
     const currentlyPasajero =
       !isDriverUser &&
+      !currentlyViajante &&
       currentRol !== 'chofer_moto' &&
       currentRol !== 'chofer_auto' &&
       effectiveAppRole !== 'driver';
     const alreadyInTargetMode =
       nextRol === 'pasajero'
         ? currentlyPasajero
+        : nextRol === 'viajante'
+        ? currentlyViajante
         : currentRol === nextRol && effectiveEsChofer && effectiveAppRole === 'driver';
     if (alreadyInTargetMode || isSwitchingRole) return;
 
     const isChofer = nextRol === 'chofer_moto' || nextRol === 'chofer_auto';
 
-    // Si está en rol Pasajero y quiere pasar a Auto Taxi o Moto Taxi,
+    // Si está en rol Pasajero o Viajante y quiere pasar a Auto Taxi o Moto Taxi,
     // enviarlo directamente a "Habilitación de Chofer" solo si no tiene un abono vigente activo.
-    if (isChofer && currentlyPasajero && !isHabilitado && onOpenPublishTaxi) {
+    if (isChofer && !isDriverUser && !isHabilitado && onOpenPublishTaxi) {
       onClose();
       onOpenPublishTaxi(nextRol === 'chofer_moto' ? 'moto' : 'auto');
       return;
@@ -249,10 +256,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       const updated = await switchUserRole(nextRol);
       const tipoVehiculo: 'moto' | 'auto' | null =
         nextRol === 'chofer_moto' ? 'moto' : nextRol === 'chofer_auto' ? 'auto' : null;
+      const appRole = isChofer ? 'driver' : nextRol === 'viajante' ? 'viajante' : 'passenger';
       const mergedFallback: User = updated || {
         ...currentUser,
         rol: nextRol,
-        role: isChofer ? 'driver' : 'passenger',
+        role: appRole,
         esChofer: isChofer,
         tipoVehiculo,
       };
@@ -268,6 +276,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setSuccessMessage(
         nextRol === 'pasajero'
           ? '¡Rol cambiado a Pasajero sin cerrar sesión! Ya estás operando en modo usuario.'
+          : nextRol === 'viajante'
+          ? '¡Rol cambiado a Viajante! Ya podés ver viajes compartidos publicados, agendar en 2° plano y emparejar viajes.'
           : nextRol === 'chofer_moto'
           ? '¡Rol cambiado a Prestador (Moto Taxi)! Toda la lógica de chofer está activa sin salir de tu cuenta.'
           : '¡Rol cambiado a Prestador (Auto Taxi)! Toda la lógica de chofer está activa sin salir de tu cuenta.'
@@ -835,7 +845,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 <label className="block text-xs font-bold text-white mb-1.5">
                   ¿Qué tipo de perfil deseas crear?
                 </label>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   <button
                     type="button"
                     onClick={() => setRegRole('pasajero')}
@@ -849,7 +859,24 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     <UserIcon className={`w-4 h-4 mb-1 ${regRole === 'pasajero' ? 'text-[#101114]' : 'text-[#FFF19A]'}`} />
                     <div className="text-[11px] font-black">Pasajero</div>
                     <div className={`text-[9.5px] ${regRole === 'pasajero' ? 'text-[#101114]/80' : 'text-[#9299A5]'}`}>
-                      Vecino / Usuario
+                      Pedir viajes
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setRegRole('viajante')}
+                    title="Crear perfil como Viajante para compartir viajes y gastos"
+                    className={`p-2.5 rounded-xl border-2 text-left transition-all cursor-pointer ${
+                      regRole === 'viajante'
+                        ? 'bg-[#38BDF8] border-white/25 text-[#101114]'
+                        : 'bg-[#101114] border-white/15 text-[#9299A5] hover:text-white'
+                    }`}
+                  >
+                    <Users className={`w-4 h-4 mb-1 ${regRole === 'viajante' ? 'text-[#101114]' : 'text-[#38BDF8]'}`} />
+                    <div className="text-[11px] font-black">Viajante</div>
+                    <div className={`text-[9.5px] ${regRole === 'viajante' ? 'text-[#101114]/80' : 'text-[#9299A5]'}`}>
+                      Viaje Compartido
                     </div>
                   </button>
 
@@ -1147,21 +1174,26 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                         ? 'Auto Taxi'
                         : currentRol === 'chofer_moto'
                         ? 'Moto Taxi'
+                        : currentRol === 'viajante' || effectiveAppRole === 'viajante'
+                        ? 'Viajante'
                         : 'Pasajero'}
                     </span>
                   </div>
 
                   <p className="text-[11px] text-[#9299A5] leading-snug">
-                    Tanto <strong className="text-[#FFF19A]">Auto Taxi</strong> como <strong className="text-[#FFF19A]">Moto Taxi</strong> pueden cambiar a <strong className="text-white">Pasajero</strong>. Si estás en <strong className="text-white">Pasajero</strong>, al tocar <strong className="text-[#B7F36B]">Auto Taxi</strong> o <strong className="text-[#B7F36B]">Moto Taxi</strong> ingresarás directo a <strong className="text-[#B7F36B]">Habilitación de Chofer</strong>.
+                    Cambiá entre <strong className="text-white">Pasajero</strong>,{' '}
+                    <strong className="text-[#38BDF8]">Viajante</strong> (ver y emparejar viajes compartidos),{' '}
+                    <strong className="text-[#B7F36B]">Auto Taxi</strong> y{' '}
+                    <strong className="text-[#B7F36B]">Moto Taxi</strong> sin cerrar sesión.
                   </p>
 
-                  <div className="grid grid-cols-3 gap-2 pt-0.5">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-0.5">
                     <button
                       type="button"
                       disabled={isSwitchingRole}
                       onClick={() => handleSelectRoleInProfile('pasajero')}
                       className={`p-2.5 rounded-xl border-2 text-center flex flex-col items-center justify-center gap-1 transition-all cursor-pointer disabled:opacity-60 ${
-                        currentRol === 'pasajero' || (!currentRol?.includes('chofer') && effectiveAppRole !== 'driver')
+                        (currentRol === 'pasajero' || (!currentRol?.includes('chofer') && currentRol !== 'viajante' && effectiveAppRole !== 'viajante' && effectiveAppRole !== 'driver'))
                           ? 'bg-[#FFF19A] text-[#101114] border-[#101114] shadow-[0_0_0_2px_#FFF19A]'
                           : 'bg-[#202329] text-white border-white/15 hover:border-[#FFF19A]/60'
                       }`}
@@ -1169,6 +1201,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       <UserIcon className="w-4 h-4" />
                       <span className="text-[11px] font-black leading-tight">Pasajero</span>
                       <span className="text-[9px] opacity-80 leading-tight">Pedir viajes</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={isSwitchingRole}
+                      onClick={() => handleSelectRoleInProfile('viajante')}
+                      className={`p-2.5 rounded-xl border-2 text-center flex flex-col items-center justify-center gap-1 transition-all cursor-pointer disabled:opacity-60 ${
+                        currentRol === 'viajante' || effectiveAppRole === 'viajante'
+                          ? 'bg-[#38BDF8] text-[#101114] border-[#101114] shadow-[0_0_0_2px_#38BDF8]'
+                          : 'bg-[#202329] text-white border-white/15 hover:border-[#38BDF8]/60'
+                      }`}
+                    >
+                      <Users className="w-4 h-4" />
+                      <span className="text-[11px] font-black leading-tight">Viajante</span>
+                      <span className="text-[9px] opacity-80 leading-tight">Compartir viaje</span>
                     </button>
 
                     <button
