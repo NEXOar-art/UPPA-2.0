@@ -867,26 +867,45 @@ export default function App() {
       currentUser?.name ||
       '';
 
-    if (nextState === 'desocupado' && !targetSolicitudId) {
+    if (nextState === 'desocupado') {
       const myIds = new Set(
-        [currentUser?.id, currentUser?.uid, driverSession?.driverId].filter(Boolean) as string[]
+        [currentUser?.id, currentUser?.uid, driverSession?.driverId, userHabilitacionRecord?.driverId].filter(Boolean) as string[]
       );
       const myNames = new Set(
         [currentUser?.name, currentUser?.nombre, driverSession?.driverName, userHabilitacionRecord?.driverName]
           .filter(Boolean)
           .map((n) => String(n).trim().toLowerCase())
       );
-      const unvalidatedAcceptedRide = solicitudesList.find((s) => {
+      const blockingRide = solicitudesList.find((s) => {
         if (s.estado !== 'aceptado' && s.estado !== 'en_camino') return false;
+        if (targetSolicitudId && s.id === targetSolicitudId) return true;
         const matchDriver =
           (s.choferId && myIds.has(s.choferId)) ||
           (s.choferNombre && myNames.has(s.choferNombre.trim().toLowerCase()));
-        return matchDriver && !s.codigoValidado;
+        return matchDriver;
       });
-      if (unvalidatedAcceptedRide) {
-        showToast('Ingresá y validá el código del pasajero en Taxis & Motos antes de finalizar el viaje.');
-        setActiveTab('taxi');
-        return;
+      if (blockingRide) {
+        if (!targetSolicitudId) {
+          showToast('Tenés un viaje activo en curso. Usá el botón "FINALIZAR Y PASAR A DISPONIBLE" al concluir el viaje.');
+          setActiveTab('taxi');
+          return;
+        }
+        if (!blockingRide.codigoValidado) {
+          showToast('Ingresá y validá el código del pasajero en Taxis & Motos antes de finalizar el viaje.');
+          setActiveTab('taxi');
+          return;
+        }
+        if (
+          blockingRide.viajeCompartido &&
+          blockingRide.viajanteId &&
+          !blockingRide.viajanteSubioVehiculo
+        ) {
+          showToast(
+            'Viaje Compartido Programado: esperá a que el Viajante presione "SUBIR AL VEHICULO" para avanzar y finalizar.'
+          );
+          setActiveTab('taxi');
+          return;
+        }
       }
     }
 
@@ -904,10 +923,10 @@ export default function App() {
       userHabilitacionRecord?.whatsapp,
     ].filter(Boolean) as string[];
 
-    // Si el prestador aprieta "desocupado", finaliza automáticamente cualquier viaje en curso
+    // Si el prestador finaliza el viaje (o pasa a desocupado sin viaje bloqueante), sincroniza y libera en todas las secciones
     if (nextState === 'desocupado') {
       try {
-        await finalizarViajeDeChofer(driverId, driverName, targetSolicitudId);
+        await finalizarViajeDeChofer(driverId, driverName, targetSolicitudId, keys);
       } catch (err) {
         console.warn('Error al finalizar viaje automático:', err);
       }
@@ -919,12 +938,13 @@ export default function App() {
           : 'auto';
       await anunciarVehiculoDesocupado(driverId, driverName, vType);
       setActiveTrackingPassenger(null);
+      setActiveMapGlassRideId(null);
     }
 
     keys.forEach((k) => {
       setDriverDisponibilidad(k, nextState);
     });
-    syncDriverDisponibilidadToFirestore(keys, nextState).catch(() => {});
+    await syncDriverDisponibilidadToFirestore(keys, nextState).catch(() => {});
     setDriverDisponibilidadState(nextState);
 
     showToast(
@@ -954,6 +974,7 @@ export default function App() {
   useEffect(() => {
     const handleViajeFinalizado = () => {
       setActiveTrackingPassenger(null);
+      setActiveMapGlassRideId(null);
       setDriverDisponibilidadState('desocupado');
     };
     window.addEventListener('uppa-viaje-finalizado', handleViajeFinalizado);
@@ -2577,7 +2598,7 @@ export default function App() {
   ]);
 
   const myLiveActiveSolicitud = useMemo(() => {
-    const now = Date.now();
+    if (isDriverUser || isViajanteProfile) return null;
     const getTs = (s: SolicitudTransporteFirestore) => {
       if (typeof s.fechaAceptado === 'number') return s.fechaAceptado;
       if (typeof s.fechaSolicitud === 'number') return s.fechaSolicitud;
@@ -2588,7 +2609,7 @@ export default function App() {
       if (sol.estado === 'cancelado' || sol.estado === 'expirada' || sol.estado === 'anulado' || sol.estado === 'completado') {
         return false;
       }
-      if (isSolicitudExpired(sol, now)) return false;
+      if (isSolicitudExpired(sol, requestNowTick)) return false;
       // Tarjeta de viaje activo exclusiva para el pasajero que creó el viaje
       const isMyPassengerRide =
         (currentUser.id && sol.pasajeroId === currentUser.id) ||
@@ -2608,14 +2629,18 @@ export default function App() {
       return getTs(b) - getTs(a);
     });
     return sorted[0] || null;
-  }, [solicitudesList, currentUser.id, currentUser.uid]);
+  }, [solicitudesList, currentUser.id, currentUser.uid, isDriverUser, isViajanteProfile, requestNowTick]);
 
-  // Solicitudes pendientes activas para alarma global en todas las secciones para prestadores
+  // Solicitudes pendientes activas para alarma global en todas las secciones para prestadores disponibles
   const activePendingTransportRequests = useMemo(() => {
     return solicitudesList.filter(
       (sol) => sol.estado === 'pendiente' && !isSolicitudExpired(sol, requestNowTick)
     );
   }, [solicitudesList, requestNowTick]);
+
+  // Cuando el prestador está OCUPADO o realizando un viaje activo, no puede recibir alertas de nuevos pedidos hasta finalizar el viaje
+  const isDriverBlockedForNewRequests =
+    !isDriverUser || driverDisponibilidad === 'ocupado' || Boolean(myDriverActiveRide);
 
   const [isDriverAlarmMuted, setIsDriverAlarmMuted] = useState(false);
   const [isDriverAlarmRinging, setIsDriverAlarmRinging] = useState(false);
@@ -2629,7 +2654,7 @@ export default function App() {
       }
     });
 
-    if (!isDriverUser || activePendingTransportRequests.length === 0) {
+    if (isDriverBlockedForNewRequests || activePendingTransportRequests.length === 0) {
       stopDriverRequestAlarm();
       setIsDriverAlarmRinging(false);
       setIsDriverAlarmMuted(false);
@@ -2651,7 +2676,7 @@ export default function App() {
         setIsDriverAlarmRinging(false);
       });
     }
-  }, [isDriverUser, activePendingTransportRequests]);
+  }, [isDriverBlockedForNewRequests, activePendingTransportRequests]);
 
   useEffect(() => {
     return () => {
@@ -2682,7 +2707,12 @@ export default function App() {
 
   // Viaje finalizado del pasajero pendiente de calificación (últimas 3 horas, uno por cada viaje finalizado)
   const unratedCompletedPassengerRide = useMemo(() => {
-    if (isDriverUser || currentUser.role === 'admin' || currentUser.rol === 'administrador') {
+    if (
+      isDriverUser ||
+      isViajanteProfile ||
+      currentUser.role === 'admin' ||
+      currentUser.rol === 'administrador'
+    ) {
       return null;
     }
     const cutoff = requestNowTick - 3 * 60 * 60 * 1000;
@@ -2709,6 +2739,7 @@ export default function App() {
     return candidates[0] || null;
   }, [
     isDriverUser,
+    isViajanteProfile,
     currentUser.role,
     currentUser.rol,
     currentUser.id,
@@ -3323,7 +3354,7 @@ export default function App() {
             </span>
           </button>
 
-          {isDriverUser && activePendingTransportRequests.length > 0 && (
+          {!isDriverBlockedForNewRequests && activePendingTransportRequests.length > 0 && (
             <button
               type="button"
               onClick={() => {
@@ -3827,10 +3858,11 @@ export default function App() {
                         </label>
                         <select
                           value={driverDisponibilidad}
+                          disabled={Boolean(myDriverActiveRide)}
                           onChange={(e) => {
                             handleSetDriverDisponibilidad(e.target.value as 'desocupado' | 'ocupado');
                           }}
-                          className="w-full min-h-[44px] bg-[#202329] border border-white/15 hover:border-[#FFF19A] rounded-xl px-3 py-2 text-xs text-white font-bold focus:outline-none focus:border-[#FFF19A] transition-colors cursor-pointer"
+                          className="w-full min-h-[44px] bg-[#202329] border border-white/15 hover:border-[#FFF19A] disabled:opacity-60 disabled:cursor-not-allowed rounded-xl px-3 py-2 text-xs text-white font-bold focus:outline-none focus:border-[#FFF19A] transition-colors cursor-pointer"
                         >
                           <option value="desocupado">DISPONIBLE (Listo para recibir viajes)</option>
                           <option value="ocupado">OCUPADO (En viaje activo con pasajero)</option>
@@ -3840,15 +3872,29 @@ export default function App() {
                       {driverDisponibilidad === 'ocupado' ? (
                         <button
                           type="button"
+                          disabled={Boolean(myDriverActiveRide)}
                           onClick={() => {
+                            if (myDriverActiveRide) {
+                              setIsProfileDropdownOpen(false);
+                              setActiveTab('taxi');
+                              return;
+                            }
                             handleSetDriverDisponibilidad('desocupado');
                             setIsProfileDropdownOpen(false);
                           }}
-                          title="Pasar a Disponible"
-                          className="w-full min-h-[44px] py-2.5 px-3 rounded-xl bg-[#B7F36B] hover:brightness-95 text-[#101114] border-2 border-[#101114] font-black text-xs flex items-center justify-center gap-2 active:scale-95 transition-all cursor-pointer"
+                          title={
+                            myDriverActiveRide
+                              ? 'Tenés un viaje activo: usá FINALIZAR Y PASAR A DISPONIBLE desde Taxis & Motos'
+                              : 'Pasar a Disponible'
+                          }
+                          className="w-full min-h-[44px] py-2.5 px-3 rounded-xl bg-[#B7F36B] hover:brightness-95 disabled:opacity-55 disabled:cursor-not-allowed text-[#101114] border-2 border-[#101114] font-black text-xs flex items-center justify-center gap-2 active:scale-95 transition-all cursor-pointer"
                         >
                           <CheckCircle2 className="w-4 h-4 text-[#101114] stroke-[2.5]" />
-                          <span>Colocar DISPONIBLE</span>
+                          <span>
+                            {myDriverActiveRide
+                              ? 'OCUPADO · Finalizá desde Taxis & Motos'
+                              : 'Colocar DISPONIBLE'}
+                          </span>
                         </button>
                       ) : (
                         <button
@@ -3866,7 +3912,17 @@ export default function App() {
                       )}
 
                       <p className="text-[10px] text-[#9299A5] leading-tight">
-                        Al colocar <strong className="text-white">Disponible</strong>, toda la comunidad en <em>Taxis & Motos</em> sabrá de inmediato que estás listo para viajar.
+                        {myDriverActiveRide ? (
+                          <>
+                            Mientras tenés un viaje activo permanecés en{' '}
+                            <strong className="text-[#FFF19A]">OCUPADO</strong> de forma exclusiva hasta presionar{' '}
+                            <strong className="text-[#B7F36B]">FINALIZAR Y PASAR A DISPONIBLE</strong>.
+                          </>
+                        ) : (
+                          <>
+                            Al colocar <strong className="text-white">Disponible</strong>, toda la comunidad en <em>Taxis &amp; Motos</em> sabrá de inmediato que estás listo para viajar.
+                          </>
+                        )}
                       </p>
                     </div>
                   )}
@@ -3945,8 +4001,8 @@ export default function App() {
         </div>
       </header>
 
-      {/* Alarma Global en TODAS las secciones para Prestadores: Pasajero Solicitando Transporte */}
-      {isDriverUser && activePendingTransportRequests.length > 0 && (() => {
+      {/* Alarma Global en TODAS las secciones para Prestadores disponibles: Pasajero Solicitando Transporte */}
+      {!isDriverBlockedForNewRequests && activePendingTransportRequests.length > 0 && (() => {
         const latestPending = activePendingTransportRequests[0];
         const pendingCount = activePendingTransportRequests.length;
         const soundActive = isDriverAlarmRinging && !isDriverAlarmMuted;
@@ -4047,6 +4103,7 @@ export default function App() {
           activationCode={userHabilitacionRecord?.activationCode || driverSession?.activationCode}
           disponibilidad={driverDisponibilidad}
           hasUnvalidatedRide={myUnvalidatedDriverRide}
+          hasActiveRide={Boolean(myDriverActiveRide)}
           onToggleDisponibilidad={handleToggleDriverDisponibilidad}
           onCenterMap={() => setActiveTab('map')}
           onOpenRenewModal={() => handleRequestPrestarServicio('transfer')}
@@ -4120,6 +4177,7 @@ export default function App() {
                 driverDisponibilidad={driverDisponibilidad}
                 onToggleDriverDisponibilidad={handleToggleDriverDisponibilidad}
                 hasUnvalidatedRide={myUnvalidatedDriverRide}
+                hasActiveRide={Boolean(myDriverActiveRide)}
                 activeTrackingTaxi={liveActiveTrackingTaxi}
                 onClearTrackingTaxi={() => setActiveTrackingTaxi(null)}
                 onOpenPedirTransporte={handleRequestPedirTransporte}
@@ -4399,7 +4457,7 @@ export default function App() {
                 busActivity24h={busActivity24h}
                 allEvents={eventsWithStreet}
                 recentChatMessages={communityChatList}
-                pendingRequestsCount={activePendingTransportRequests.length}
+                pendingRequestsCount={isDriverBlockedForNewRequests ? 0 : activePendingTransportRequests.length}
                 userLocation={userLocation}
                 hasActivePassengerTracking={Boolean(liveActiveTrackingPassenger)}
                 isExternalMenuOpen={isHeaderMenuOpen || isProfileDropdownOpen}
@@ -4642,14 +4700,14 @@ export default function App() {
               className={`p-2 rounded-xl transition-all relative flex items-center -space-x-1 border ${
                 activeTab === 'taxi'
                   ? 'bg-[#B7F36B] border-[#B7F36B] text-[#101114] shadow-[0_0_10px_rgba(183,243,107,0.35)]'
-                  : isDriverUser && activePendingTransportRequests.length > 0
+                  : !isDriverBlockedForNewRequests && activePendingTransportRequests.length > 0
                   ? 'bg-red-500/20 border-red-400 text-red-200 shadow-[0_0_12px_rgba(239,68,68,0.55)] animate-pulse'
                   : 'bg-[#202329] border-white/20 text-[#9299A5] group-hover:text-[#FFF19A] group-hover:border-[#FFF19A] group-hover:shadow-[0_0_10px_rgba(255,241,154,0.45)]'
               }`}
             >
               <Bike className="w-4 h-4" />
               <Car className="w-4 h-4" />
-              {isDriverUser && activePendingTransportRequests.length > 0 && (
+              {!isDriverBlockedForNewRequests && activePendingTransportRequests.length > 0 && (
                 <span className="absolute -top-1 -right-1 px-1 py-0.2 rounded-full bg-red-500 text-white font-black text-[8.5px] min-w-3.5 text-center border border-[#101114] shadow-[0_0_8px_#ef4444]">
                   {activePendingTransportRequests.length}
                 </span>

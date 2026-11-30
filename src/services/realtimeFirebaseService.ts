@@ -1691,8 +1691,17 @@ export function subscribeToSolicitudesTransporte(
   }
 
   const handleLocalWindowSync = (event: Event) => {
-    const custom = event as CustomEvent<{ solicitudId?: string; patch?: Partial<SolicitudTransporteFirestore> }>;
-    if (custom.detail?.solicitudId && custom.detail.patch) {
+    const custom = event as CustomEvent<{
+      solicitud?: SolicitudTransporteFirestore;
+      solicitudId?: string;
+      patch?: Partial<SolicitudTransporteFirestore>;
+    }>;
+    if (custom.detail?.solicitud) {
+      const incoming = custom.detail.solicitud;
+      currentSolicitudes = [incoming, ...currentSolicitudes.filter((s) => s.id !== incoming.id)];
+      setCached('solicitudes', currentSolicitudes);
+      callback(currentSolicitudes);
+    } else if (custom.detail?.solicitudId && custom.detail.patch) {
       currentSolicitudes = currentSolicitudes.map((s) =>
         s.id === custom.detail.solicitudId ? { ...s, ...custom.detail.patch } : s
       );
@@ -1793,6 +1802,8 @@ export async function crearSolicitudTransporte(data: {
     ordenRecogidaSugerido: null,
     razonOrdenRecogida: null,
     ahorroEstimadoKm: null,
+    viajanteSubioVehiculo: false,
+    viajanteSubioVehiculoEn: null,
   };
 
   // 1. Guardar de inmediato en caché local
@@ -1801,13 +1812,23 @@ export async function crearSolicitudTransporte(data: {
     setCached('solicitudes', [nuevaSolicitud, ...cached.filter((s) => s.id !== localId)]);
   } catch {}
 
-  // 2. Broadcast a otras pestañas
+  // 2. Broadcast a otras pestañas y misma ventana
   try {
     solicitudesBroadcastChannel?.postMessage({
       type: 'NEW_SOLICITUD',
       solicitud: nuevaSolicitud,
     });
   } catch {}
+
+  if (typeof window !== 'undefined') {
+    try {
+      window.dispatchEvent(
+        new CustomEvent('uppa-solicitudes-local-sync', {
+          detail: { solicitud: nuevaSolicitud },
+        })
+      );
+    } catch {}
+  }
 
   // 3. Notificación push interna
   try {
@@ -1886,6 +1907,19 @@ export async function aceptarSolicitudTransporte(
     }
   }
 
+  // Verificar que el prestador no tenga otro viaje activo en curso (solo puede hacer un viaje a la vez hasta finalizar)
+  const normChoferName = (choferNombre || '').trim().toLowerCase();
+  const anotherActiveRide = cached.find((s) => {
+    if (s.id === solicitudId) return false;
+    if (s.estado !== 'aceptado' && s.estado !== 'en_camino') return false;
+    const matchId = Boolean(choferId && s.choferId === choferId);
+    const matchName = Boolean(normChoferName && s.choferNombre?.trim().toLowerCase() === normChoferName);
+    return matchId || matchName;
+  });
+  if (anotherActiveRide) {
+    throw new Error('Ya tenés un viaje activo en curso. Finalizalo con "FINALIZAR Y PASAR A DISPONIBLE" antes de aceptar otro.');
+  }
+
   const now = Date.now();
   // Se genera automáticamente un código alfanumérico que solo verá el pasajero solicitante
   const codigoSeguridad = existing?.codigoSeguridad || generarCodigoSeguridadViaje();
@@ -1934,6 +1968,16 @@ export async function aceptarSolicitudTransporte(
       patch,
     });
   } catch {}
+
+  if (typeof window !== 'undefined') {
+    try {
+      window.dispatchEvent(
+        new CustomEvent('uppa-solicitudes-local-sync', {
+          detail: { solicitudId, patch },
+        })
+      );
+    } catch {}
+  }
 
   // SEGURIDAD: NO incluir el código de abordaje en el push global (el pasajero lo ve exclusivamente en su tarjeta privada)
   triggerInAppPushNotification(
@@ -2133,6 +2177,16 @@ export async function validarCodigoSeguridadViaje(
       });
     } catch {}
 
+    if (typeof window !== 'undefined') {
+      try {
+        window.dispatchEvent(
+          new CustomEvent('uppa-solicitudes-local-sync', {
+            detail: { solicitudId, patch },
+          })
+        );
+      } catch {}
+    }
+
     triggerInAppPushNotification(
       '🔐 ¡Código Correcto!',
       `El chofer validó tu código de seguridad. ¡Buen viaje!`,
@@ -2232,9 +2286,20 @@ export async function anularViajePorCodigo(
     });
   } catch {}
 
-  // Liberar al chofer para que vuelva a figurar DESOCUPADO en la red
-  if (sol?.choferId) setDriverDisponibilidad(sol.choferId, 'desocupado');
-  if (sol?.choferNombre) setDriverDisponibilidad(sol.choferNombre, 'desocupado');
+  if (typeof window !== 'undefined') {
+    try {
+      window.dispatchEvent(
+        new CustomEvent('uppa-solicitudes-local-sync', {
+          detail: { solicitudId, patch },
+        })
+      );
+    } catch {}
+  }
+
+  // Liberar al chofer para que vuelva a figurar DESOCUPADO en toda la red
+  const freeKeys = [sol?.choferId, sol?.choferNombre, sol?.choferTelefono].filter(Boolean) as string[];
+  freeKeys.forEach((k) => setDriverDisponibilidad(k, 'desocupado'));
+  syncDriverDisponibilidadToFirestore(freeKeys, 'desocupado').catch(() => {});
 
   triggerInAppPushNotification(
     '❌ Viaje Anulado',
@@ -2537,17 +2602,26 @@ export async function actualizarEstadoSolicitud(
 export async function finalizarViajeDeChofer(
   choferId: string,
   choferNombre?: string,
-  solicitudId?: string
+  solicitudId?: string,
+  extraIdentifiers?: (string | undefined | null)[]
 ): Promise<{ finishedCount: number; finishedIds: string[] }> {
   const cached = getCached<SolicitudTransporteFirestore[]>('solicitudes', MOCK_INITIAL_SOLICITUDES);
   const normChoferNombre = choferNombre ? choferNombre.toLowerCase().trim() : '';
+  const extraIdSet = new Set(
+    (extraIdentifiers || [])
+      .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+      .map((v) => v.trim())
+  );
+  const extraNormSet = new Set(Array.from(extraIdSet).map((v) => v.toLowerCase()));
 
   // Buscar solicitudes activas aceptadas asignadas a este chofer (o por ID explícito)
   const matching = cached.filter((s) => {
     if (solicitudId && s.id === solicitudId && s.estado !== 'completado') return true;
     if (s.estado !== 'aceptado' && s.estado !== 'en_camino') return false;
     if (choferId && s.choferId === choferId) return true;
+    if (s.choferId && extraIdSet.has(s.choferId)) return true;
     if (normChoferNombre && s.choferNombre && s.choferNombre.toLowerCase().trim() === normChoferNombre) return true;
+    if (s.choferNombre && extraNormSet.has(s.choferNombre.toLowerCase().trim())) return true;
     return false;
   });
 
@@ -2578,9 +2652,11 @@ export async function finalizarViajeDeChofer(
     }
   }
 
+  const finishedItems: SolicitudTransporteFirestore[] = [...matching];
+
   // Broadcast y persistencia para cada solicitud completada
   for (const targetId of targetIds) {
-    const item = matching.find((m) => m.id === targetId);
+    let item = matching.find((m) => m.id === targetId);
     try {
       solicitudesBroadcastChannel?.postMessage({
         type: 'UPDATE_SOLICITUD',
@@ -2588,6 +2664,16 @@ export async function finalizarViajeDeChofer(
         patch,
       });
     } catch {}
+
+    if (typeof window !== 'undefined') {
+      try {
+        window.dispatchEvent(
+          new CustomEvent('uppa-solicitudes-local-sync', {
+            detail: { solicitudId: targetId, patch },
+          })
+        );
+      } catch {}
+    }
 
     triggerInAppPushNotification(
       '🏁 ¡Viaje Completado!',
@@ -2599,6 +2685,15 @@ export async function finalizarViajeDeChofer(
     try {
       await ensureFirebaseAuthSession();
       const docRef = doc(db, COL_SOLICITUDES, targetId);
+      if (!item) {
+        try {
+          const snap = await getDoc(docRef);
+          if (snap.exists()) {
+            item = { id: snap.id, ...(snap.data() as Omit<SolicitudTransporteFirestore, 'id'>) };
+            finishedItems.push(item);
+          }
+        } catch {}
+      }
       await updateDoc(docRef, {
         ...patch,
         actualizadoEn: serverTimestamp(),
@@ -2610,7 +2705,80 @@ export async function finalizarViajeDeChofer(
     }
   }
 
-  // Notificar al evento local en ventana para limpiar navegación de chofer en vivo
+  // Limpiar / completar los Viajes Programados vinculados del Viajante para que desaparezcan y no se mezclen con viajes futuros
+  try {
+    const cachedVp = getCached<ViajeProgramadoFirestore[]>('viajes_programados', []);
+    const linkedVpIdsToClear = new Set<string>();
+    const linkedViajanteIds = new Set<string>();
+
+    finishedItems.forEach((sol) => {
+      if (sol.viajeProgramadoId) linkedVpIdsToClear.add(sol.viajeProgramadoId);
+      if (sol.viajanteId) linkedViajanteIds.add(sol.viajanteId);
+    });
+
+    cachedVp.forEach((vp) => {
+      if (vp.estado === 'completado' || vp.estado === 'cancelado') return;
+      if (
+        (vp.solicitudVinculadaId && targetIds.has(vp.solicitudVinculadaId)) ||
+        linkedVpIdsToClear.has(vp.id) ||
+        (vp.estado === 'emparejado' && linkedViajanteIds.has(vp.viajanteId))
+      ) {
+        linkedVpIdsToClear.add(vp.id);
+      }
+    });
+
+    // También verificar en Firestore viajes emparejados vinculados por solicitudVinculadaId
+    try {
+      await ensureFirebaseAuthSession();
+      for (const targetId of targetIds) {
+        const q = query(
+          collection(db, COL_VIAJES_PROGRAMADOS),
+          where('solicitudVinculadaId', '==', targetId)
+        );
+        const snap = await getDocs(q);
+        snap.forEach((d) => linkedVpIdsToClear.add(d.id));
+      }
+    } catch {}
+
+    if (linkedVpIdsToClear.size > 0) {
+      const vpPatch: Partial<ViajeProgramadoFirestore> = {
+        estado: 'completado',
+        actualizadoEn: now,
+      };
+      const updatedVpList = cachedVp.map((vp) =>
+        linkedVpIdsToClear.has(vp.id) ? { ...vp, ...vpPatch } : vp
+      );
+      setCached('viajes_programados', updatedVpList);
+
+      for (const vpId of linkedVpIdsToClear) {
+        try {
+          viajesProgramadosBroadcastChannel?.postMessage({
+            type: 'UPDATE_VIAJE_PROGRAMADO',
+            viajeId: vpId,
+            patch: vpPatch,
+          });
+        } catch {}
+
+        if (typeof window !== 'undefined') {
+          try {
+            window.dispatchEvent(
+              new CustomEvent('uppa-viajes-programados-local-sync', {
+                detail: { viajeId: vpId, patch: vpPatch },
+              })
+            );
+          } catch {}
+        }
+
+        try {
+          await updateDoc(doc(db, COL_VIAJES_PROGRAMADOS, vpId), vpPatch);
+        } catch {}
+      }
+    }
+  } catch (cleanupErr) {
+    console.warn('Error al limpiar viajes_programados al finalizar viaje:', cleanupErr);
+  }
+
+  // Notificar al evento local en ventana para limpiar navegación de chofer y estado de viaje programado en vivo
   if (typeof window !== 'undefined') {
     try {
       window.dispatchEvent(
@@ -2621,9 +2789,19 @@ export async function finalizarViajeDeChofer(
     } catch {}
   }
 
-  // Actualizar disponibilidad a desocupado
-  if (choferId) setDriverDisponibilidad(choferId, 'desocupado');
-  if (choferNombre) setDriverDisponibilidad(choferNombre, 'desocupado');
+  // Actualizar disponibilidad a DISPONIBLE ('desocupado') en caché, BroadcastChannel, todas las secciones y Firestore
+  const allFreeKeys = Array.from(
+    new Set(
+      [
+        choferId,
+        choferNombre,
+        ...(extraIdentifiers || []),
+        ...finishedItems.flatMap((it) => [it.choferId, it.choferNombre, it.choferTelefono]),
+      ].filter((k): k is string => typeof k === 'string' && k.trim().length > 0)
+    )
+  );
+  allFreeKeys.forEach((k) => setDriverDisponibilidad(k, 'desocupado'));
+  await syncDriverDisponibilidadToFirestore(allFreeKeys, 'desocupado').catch(() => {});
 
   return { finishedCount: targetIds.size, finishedIds };
 }
@@ -3978,6 +4156,86 @@ export function subscribeToConnectedUsersPresence(
 // VIAJES PROGRAMADOS EN SEGUNDO PLANO & VIAJE COMPARTIDO (ROL VIAJANTE)
 // ============================================================================
 
+export const VIAJE_PROGRAMADO_TIMEOUT_MS = 20 * 60 * 1000; // 20 minutos desde que el Viajante lo guardó
+
+export function resolveViajeProgramadoCreatedMs(vp: ViajeProgramadoFirestore): number {
+  const raw = vp.creadoEn;
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) return raw;
+  if (raw && typeof (raw as { seconds?: unknown }).seconds === 'number') {
+    return (raw as { seconds: number }).seconds * 1000;
+  }
+  const upd = vp.actualizadoEn;
+  if (typeof upd === 'number' && Number.isFinite(upd) && upd > 0) return upd;
+  return 0;
+}
+
+export function isViajeProgramadoExpired(
+  vp: ViajeProgramadoFirestore,
+  nowMs: number = Date.now()
+): boolean {
+  if (vp.estado === 'cancelado' || vp.estado === 'completado') return true;
+  const createdMs = resolveViajeProgramadoCreatedMs(vp);
+  if (!createdMs) return false;
+  return nowMs - createdMs >= VIAJE_PROGRAMADO_TIMEOUT_MS;
+}
+
+export function getViajeProgramadoRemainingSeconds(
+  vp: ViajeProgramadoFirestore,
+  nowMs: number = Date.now()
+): number {
+  const createdMs = resolveViajeProgramadoCreatedMs(vp);
+  if (!createdMs) return 20 * 60;
+  return Math.max(0, Math.ceil((createdMs + VIAJE_PROGRAMADO_TIMEOUT_MS - nowMs) / 1000));
+}
+
+async function purgeExpiredViajesProgramados(
+  list: ViajeProgramadoFirestore[]
+): Promise<ViajeProgramadoFirestore[]> {
+  const now = Date.now();
+  const expiredIds = list
+    .filter((vp) => vp.estado !== 'cancelado' && vp.estado !== 'completado' && isViajeProgramadoExpired(vp, now))
+    .map((vp) => vp.id);
+
+  if (expiredIds.length === 0) return list;
+
+  const expiredSet = new Set(expiredIds);
+  const patch: Partial<ViajeProgramadoFirestore> = {
+    estado: 'cancelado',
+    actualizadoEn: now,
+  };
+  const updatedList = list.map((vp) => (expiredSet.has(vp.id) ? { ...vp, ...patch } : vp));
+  try {
+    setCached('viajes_programados', updatedList);
+  } catch {}
+
+  for (const viajeId of expiredIds) {
+    try {
+      viajesProgramadosBroadcastChannel?.postMessage({
+        type: 'UPDATE_VIAJE_PROGRAMADO',
+        viajeId,
+        patch,
+      });
+    } catch {}
+
+    if (typeof window !== 'undefined') {
+      try {
+        window.dispatchEvent(
+          new CustomEvent('uppa-viajes-programados-local-sync', {
+            detail: { viajeId, patch },
+          })
+        );
+      } catch {}
+    }
+
+    try {
+      await ensureFirebaseAuthSession();
+      await updateDoc(doc(db, COL_VIAJES_PROGRAMADOS, viajeId), { ...patch });
+    } catch {}
+  }
+
+  return updatedList;
+}
+
 const viajesProgramadosBroadcastChannel =
   typeof window !== 'undefined' && 'BroadcastChannel' in window
     ? new BroadcastChannel('uppa_viajes_programados')
@@ -3995,6 +4253,21 @@ export function subscribeToViajesProgramados(
     setCached('viajes_programados', next);
     callback(next);
   };
+
+  purgeExpiredViajesProgramados(currentViajes)
+    .then((cleaned) => {
+      if (cleaned !== currentViajes) emit(cleaned);
+    })
+    .catch(() => {});
+
+  const expirySweepTimer = setInterval(() => {
+    const latest = getCached<ViajeProgramadoFirestore[]>('viajes_programados', currentViajes);
+    purgeExpiredViajesProgramados(latest)
+      .then((cleaned) => {
+        if (cleaned !== latest) emit(cleaned);
+      })
+      .catch(() => {});
+  }, 30000);
 
   const handleBroadcast = (event: MessageEvent) => {
     const prev = getCached<ViajeProgramadoFirestore[]>('viajes_programados', currentViajes);
@@ -4047,6 +4320,11 @@ export function subscribeToViajesProgramados(
             ...(d.data() as Omit<ViajeProgramadoFirestore, 'id'>),
           }));
           emit(list);
+          purgeExpiredViajesProgramados(list)
+            .then((cleaned) => {
+              if (cleaned !== list) emit(cleaned);
+            })
+            .catch(() => {});
         },
         (err) => {
           console.warn('Firestore viajes_programados onSnapshot fallback:', err);
@@ -4059,6 +4337,7 @@ export function subscribeToViajesProgramados(
   );
 
   return () => {
+    clearInterval(expirySweepTimer);
     if (viajesProgramadosBroadcastChannel) {
       viajesProgramadosBroadcastChannel.removeEventListener('message', handleBroadcast);
     }
@@ -4266,6 +4545,8 @@ export async function vincularViajeCompartido(params: {
     ordenRecogidaSugerido: analysis.ordenSugerido,
     razonOrdenRecogida: analysis.razon,
     ahorroEstimadoKm: analysis.ahorroEstimadoKm,
+    viajanteSubioVehiculo: false,
+    viajanteSubioVehiculoEn: null,
   };
 
   setCached(
@@ -4341,6 +4622,90 @@ export async function vincularViajeCompartido(params: {
   );
 
   return { ...targetSol, ...solPatch };
+}
+
+/**
+ * Registra que el Viajante presionó "SUBIR AL VEHICULO", cumpliendo el ítem
+ * "Viaje Compartido" en el proceso del viaje para habilitar el avance de los siguientes pasos.
+ */
+export async function registrarViajanteSubioVehiculo(
+  solicitudId: string,
+  viajanteId?: string
+): Promise<SolicitudTransporteFirestore | null> {
+  if (!solicitudId) return null;
+  const cachedSols = getCached<SolicitudTransporteFirestore[]>('solicitudes', MOCK_INITIAL_SOLICITUDES);
+  let targetSol = cachedSols.find((s) => s.id === solicitudId) || null;
+
+  try {
+    const snap = await getDoc(doc(db, COL_SOLICITUDES, solicitudId));
+    if (snap.exists()) {
+      targetSol = { id: snap.id, ...(snap.data() as Omit<SolicitudTransporteFirestore, 'id'>) };
+    }
+  } catch {}
+
+  if (!targetSol) {
+    throw new Error('No se encontró la solicitud de viaje compartido.');
+  }
+  if (
+    targetSol.estado === 'completado' ||
+    targetSol.estado === 'cancelado' ||
+    targetSol.estado === 'anulado'
+  ) {
+    throw new Error(`El viaje ya se encuentra ${targetSol.estado}.`);
+  }
+  if (viajanteId && targetSol.viajanteId && targetSol.viajanteId !== viajanteId) {
+    throw new Error('Solo el Viajante vinculado a este viaje puede confirmar el abordaje.');
+  }
+
+  const now = Date.now();
+  const patch: Partial<SolicitudTransporteFirestore> = {
+    viajanteSubioVehiculo: true,
+    viajanteSubioVehiculoEn: now,
+  };
+
+  setCached(
+    'solicitudes',
+    cachedSols.map((s) => (s.id === solicitudId ? { ...s, ...patch } : s))
+  );
+
+  try {
+    solicitudesBroadcastChannel?.postMessage({
+      type: 'UPDATE_SOLICITUD',
+      solicitudId,
+      patch,
+    });
+  } catch {}
+
+  if (typeof window !== 'undefined') {
+    try {
+      window.dispatchEvent(
+        new CustomEvent('uppa-solicitudes-local-sync', {
+          detail: { solicitudId, patch },
+        })
+      );
+    } catch {}
+  }
+
+  try {
+    await ensureFirebaseAuthSession();
+    await updateDoc(doc(db, COL_SOLICITUDES, solicitudId), {
+      ...patch,
+      actualizadoEn: serverTimestamp(),
+    });
+    notifyFirestoreSyncHealthy(`${COL_SOLICITUDES}/${solicitudId}`);
+  } catch (err) {
+    console.warn('Firestore registrarViajanteSubioVehiculo notice:', err);
+    reportFirestorePermissionIssue(err, OperationType.UPDATE, `${COL_SOLICITUDES}/${solicitudId}`);
+  }
+
+  triggerInAppPushNotification(
+    '🚘 ¡Viajante a bordo!',
+    `${targetSol.viajanteNombre || 'El Viajante'} subió al vehículo. Se completó el ítem "Viaje Compartido" y continúa el recorrido.`,
+    'transporte',
+    { solicitudId, viajanteId: targetSol.viajanteId }
+  );
+
+  return { ...targetSol, ...patch };
 }
 
 

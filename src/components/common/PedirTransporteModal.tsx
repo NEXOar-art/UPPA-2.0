@@ -3,6 +3,7 @@ import { SolicitudTransporteFirestore, ViajeProgramadoFirestore } from '../../ty
 import {
   crearSolicitudTransporte,
   subscribeToViajesProgramados,
+  isViajeProgramadoExpired,
 } from '../../services/realtimeFirebaseService';
 import {
   computeSharedRideMatch,
@@ -88,8 +89,12 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
 
   const backgroundMatchInfo = useMemo(() => {
     if (!viajeCompartido || !destino.trim()) return null;
+    const nowMs = Date.now();
     const activeBg = viajesProgramados.filter(
-      (v) => v.estado === 'activo' && v.publicadoSegundoPlano !== false
+      (v) =>
+        v.estado === 'activo' &&
+        v.publicadoSegundoPlano !== false &&
+        !isViajeProgramadoExpired(v, nowMs)
     );
     if (activeBg.length === 0) return null;
 

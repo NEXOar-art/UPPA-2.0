@@ -294,6 +294,8 @@ export interface SolicitudTransporteFirestore {
   ordenRecogidaSugerido?: 'pasajero_primero' | 'viajante_primero' | null;
   razonOrdenRecogida?: string | null;
   ahorroEstimadoKm?: number | null;
+  viajanteSubioVehiculo?: boolean;
+  viajanteSubioVehiculoEn?: number | null;
 }
 
 export interface ViajeProgramadoFirestore {

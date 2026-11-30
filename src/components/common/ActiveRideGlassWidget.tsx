@@ -19,6 +19,7 @@ import {
   Flag,
   Clock,
   Radio,
+  Users,
 } from 'lucide-react';
 
 export interface ActiveRideGlassWidgetProps {
@@ -26,6 +27,7 @@ export interface ActiveRideGlassWidgetProps {
   matchedDriver?: TaxiListing | null;
   userLocation?: { lat: number; lng: number; address?: string } | null;
   isDriverViewer?: boolean;
+  isViajanteViewer?: boolean;
   nowTimestamp?: number;
   onLocateOnMap?: () => void;
   onOpenTaxiTab?: () => void;
@@ -37,6 +39,16 @@ const PROGRESS_STEPS = [
   { id: 'searching', label: 'Buscando unidad' },
   { id: 'found', label: 'Unidad asignada' },
   { id: 'en_route', label: 'En camino' },
+  { id: 'arriving', label: 'GPS / Llegando' },
+  { id: 'started', label: 'Viaje en curso' },
+  { id: 'finished', label: 'Viaje finalizado' },
+] as const;
+
+const SHARED_PROGRESS_STEPS = [
+  { id: 'searching', label: 'Buscando unidad' },
+  { id: 'found', label: 'Unidad asignada' },
+  { id: 'en_route', label: 'En camino' },
+  { id: 'shared_boarding', label: 'Viaje Compartido' },
   { id: 'arriving', label: 'GPS / Llegando' },
   { id: 'started', label: 'Viaje en curso' },
   { id: 'finished', label: 'Viaje finalizado' },
@@ -71,6 +83,7 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
   matchedDriver,
   userLocation,
   isDriverViewer = false,
+  isViajanteViewer = false,
   nowTimestamp,
   onLocateOnMap,
   onOpenTaxiTab,
@@ -121,10 +134,17 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
     };
   }, [solicitud.origenCoords, userLocation, matchedDriver, isMoto]);
 
-  const isTripInTransit = Boolean(solicitud.codigoValidado) && solicitud.estado !== 'completado';
+  const isSharedRideWithViajante = Boolean(solicitud.viajeCompartido && solicitud.viajanteId);
+  const isViajanteBoarded = Boolean(solicitud.viajanteSubioVehiculo);
+  const activeSteps = isSharedRideWithViajante ? SHARED_PROGRESS_STEPS : PROGRESS_STEPS;
+
+  const isTripInTransit =
+    Boolean(solicitud.codigoValidado) &&
+    solicitud.estado !== 'completado' &&
+    (!isSharedRideWithViajante || isViajanteBoarded);
   const isWaitingForPassengerPickup =
     (solicitud.estado === 'aceptado' || solicitud.estado === 'en_camino') &&
-    !solicitud.codigoValidado;
+    (!solicitud.codigoValidado || (isSharedRideWithViajante && !isViajanteBoarded));
 
   const elapsedSeconds = useMemo(() => {
     const anchorMs =
@@ -134,10 +154,23 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
     return Math.max(0, Math.floor((effectiveNow - anchorMs) / 1000));
   }, [effectiveNow, solicitud.estado, solicitud.fechaAceptado, solicitud.fechaSolicitud]);
 
-  // Real 6-step intelligent progress index (0..5)
-  // Paso 5 (index 4 - Viaje en curso): activo con GPS o código validado.
-  // Paso 6 (index 5 - Viaje finalizado): SOLO queda completo cuando el prestador aprieta FINALIZAR Y PASAR A DESOCUPADO.
+  // Progreso real (6 pasos normal, 7 pasos con Viaje Compartido).
+  // En Viaje Compartido con Viajante: el ítem "Viaje Compartido" (index 3) solo se cumple
+  // cuando el Viajante aprieta "SUBIR AL VEHICULO"; recién ahí avanza a los siguientes ítems.
   const currentStepIndex = useMemo(() => {
+    if (isSharedRideWithViajante) {
+      if (solicitud.estado === 'completado') return 6;
+      if (!isViajanteBoarded) {
+        if (solicitud.estado === 'aceptado' || solicitud.estado === 'en_camino') {
+          return 3; // Ítem "Viaje Compartido" pendiente de que suba el Viajante
+        }
+        return 0;
+      }
+      if (solicitud.codigoValidado) return 6; // "Viaje en curso" activo, esperando finalizar
+      if (solicitud.gpsActivadoChofer) return 5;
+      return 4; // Ya subió el Viajante -> avanza a "GPS / Llegando"
+    }
+
     if (solicitud.estado === 'completado') return 5;
     if (solicitud.codigoValidado) return 5; // Paso 5 completado, esperando que el chofer finalice al llegar
     if (solicitud.gpsActivadoChofer) return 4;
@@ -147,7 +180,15 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
       return 1; // Conductor encontrado
     }
     return 0; // Buscando unidad
-  }, [solicitud.estado, solicitud.codigoValidado, solicitud.gpsActivadoChofer, isNear, matchedDriver]);
+  }, [
+    isSharedRideWithViajante,
+    isViajanteBoarded,
+    solicitud.estado,
+    solicitud.codigoValidado,
+    solicitud.gpsActivadoChofer,
+    isNear,
+    matchedDriver,
+  ]);
 
   // Trigger subtle micro-sound when progress advances or match happens
   const prevStepRef = useRef<number>(currentStepIndex);
@@ -200,6 +241,8 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
       ? 'Buscando móvil'
       : solicitud.estado === 'completado'
       ? 'Finalizado'
+      : isSharedRideWithViajante && !isViajanteBoarded
+      ? 'Programado · Subida Viajante'
       : isTripInTransit
       ? 'Viaje en transcurso'
       : solicitud.gpsActivadoChofer
@@ -223,9 +266,11 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
   const progressPercent =
     solicitud.estado === 'completado'
       ? 100
+      : isSharedRideWithViajante && !isViajanteBoarded
+      ? Math.round((3 / activeSteps.length) * 100)
       : isTripInTransit
       ? 88
-      : Math.round(((currentStepIndex + 1) / PROGRESS_STEPS.length) * 100);
+      : Math.round(((currentStepIndex + 1) / activeSteps.length) * 100);
 
   return (
     <motion.div
@@ -245,8 +290,19 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
             className="w-5 h-5"
           />
           <div className="min-w-0">
-            <div className="text-[10px] font-black uppercase tracking-wider text-[#9299A5] leading-none flex items-center gap-1.5">
-              <span>{isDriverViewer ? 'Servicio en transcurso' : 'Viaje en transcurso'}</span>
+            <div className="text-[10px] font-black uppercase tracking-wider text-[#9299A5] leading-none flex items-center gap-1.5 flex-wrap">
+              <span>
+                {isDriverViewer
+                  ? 'Servicio en transcurso'
+                  : isViajanteViewer
+                  ? 'Viaje Compartido'
+                  : 'Viaje en transcurso'}
+              </span>
+              {isSharedRideWithViajante && solicitud.estado !== 'completado' && (
+                <span className="px-1.5 py-0.2 rounded bg-sky-400/20 border border-sky-300/60 text-sky-300 text-[9px] font-black">
+                  PROGRAMADO
+                </span>
+              )}
               {solicitud.estado !== 'completado' && (
                 <span className="inline-flex items-center gap-0.5 text-[#FFF19A] font-mono">
                   <Clock className="w-2.5 h-2.5" />
@@ -397,8 +453,9 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
         </div>
       )}
 
-      {/* Código de Viaje para el Pasajero al concretarse la asignación */}
+      {/* Código de Viaje para el Pasajero al concretarse la asignación (nunca visible al chofer ni viajante) */}
       {!isDriverViewer &&
+        !isViajanteViewer &&
         (solicitud.estado === 'aceptado' || solicitud.estado === 'en_camino') &&
         solicitud.codigoSeguridad && (
           <div
@@ -457,24 +514,52 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
           </div>
         )}
 
-      {/* Indicador de Viaje Compartido vinculado con Viajante y orden óptimo de recogida */}
-      {solicitud.viajeCompartido && solicitud.viajanteId && (
-        <div className="rounded-2xl bg-[#38BDF8]/12 border border-[#38BDF8]/60 px-3 py-2.5 space-y-1.5 uppa-card-enter">
+      {/* Indicador de Viaje Compartido Programado (visible para Prestador, Pasajero y Viajante hasta finalizar) */}
+      {isSharedRideWithViajante && (
+        <div
+          className={`rounded-2xl border px-3 py-2.5 space-y-1.5 uppa-card-enter ${
+            isViajanteBoarded
+              ? 'bg-[#B7F36B]/12 border-[#B7F36B]/60'
+              : 'bg-sky-500/12 border-sky-400/60'
+          }`}
+        >
           <div className="flex items-center justify-between gap-2 flex-wrap">
-            <span className="text-[10.5px] font-black uppercase tracking-wider text-[#38BDF8] flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 shrink-0" />
-              <span>Viaje Compartido Vinculado</span>
+            <span
+              className={`text-[10.5px] font-black uppercase tracking-wider flex items-center gap-1.5 ${
+                isViajanteBoarded ? 'text-[#B7F36B]' : 'text-sky-300'
+              }`}
+            >
+              <Users className="w-3.5 h-3.5 shrink-0" />
+              <span>Viaje Compartido</span>
             </span>
-            <span className="px-2 py-0.5 rounded bg-[#38BDF8] text-[#101114] text-[9.5px] font-black uppercase">
-              Gastos divididos
-            </span>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {solicitud.estado !== 'completado' && (
+                <span className="px-2 py-0.5 rounded bg-sky-300 text-[#101114] text-[9.5px] font-black uppercase">
+                  Programado
+                </span>
+              )}
+              <span
+                className={`px-2 py-0.5 rounded text-[9.5px] font-black uppercase ${
+                  isViajanteBoarded
+                    ? 'bg-[#B7F36B] text-[#101114]'
+                    : 'bg-[#FFF19A] text-[#101114]'
+                }`}
+              >
+                {isViajanteBoarded ? 'Viajante a bordo ✓' : 'Esperando subida Viajante'}
+              </span>
+            </div>
           </div>
           <p className="text-[11px] text-white font-semibold leading-snug">
-            Viajante sumado: <strong className="text-[#38BDF8]">{solicitud.viajanteNombre}</strong>
+            Viajante sumado: <strong className="text-sky-300">{solicitud.viajanteNombre}</strong>
             {solicitud.viajanteOrigen ? ` (${solicitud.viajanteOrigen})` : ''}
           </p>
+          <p className="text-[10px] leading-snug text-white/85">
+            {isViajanteBoarded
+              ? 'Ítem "Viaje Compartido" cumplido · El proceso continúa como Programado hasta que el chofer finalice el viaje.'
+              : 'El proceso figura como Programado para prestador y pasajero. Recién cuando el Viajante presione "SUBIR AL VEHICULO" se cumplirá el ítem "Viaje Compartido" y avanzarán los siguientes pasos.'}
+          </p>
           {solicitud.ordenRecogidaSugerido && (
-            <div className="p-2 rounded-xl bg-[#101114]/85 border border-[#38BDF8]/35 text-[10.5px] space-y-0.5">
+            <div className="p-2 rounded-xl bg-[#101114]/85 border border-sky-400/35 text-[10.5px] space-y-0.5">
               <div className="font-black text-[#FFF19A]">
                 1° Buscar primero a:{' '}
                 <span className="text-white">
@@ -483,7 +568,7 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
                     : `${solicitud.nombrePasajero} (Pasajero)`}
                 </span>{' '}
                 ➔ 2°{' '}
-                <span className="text-[#38BDF8]">
+                <span className="text-sky-300">
                   {solicitud.ordenRecogidaSugerido === 'viajante_primero'
                     ? `${solicitud.nombrePasajero} (Pasajero)`
                     : `${solicitud.viajanteNombre} (Viajante)`}
@@ -636,14 +721,14 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
         </div>
       )}
 
-      {/* Barra de Progreso Inteligente (6 pasos con animación y check verde) */}
+      {/* Barra de Progreso Inteligente (6 pasos normal / 7 pasos en Viaje Compartido) */}
       <div className="space-y-2">
         <div className="flex items-center justify-between text-[10px] font-bold">
           <span className="text-[#FFF19A]">
-            {PROGRESS_STEPS[currentStepIndex]?.label}
+            {activeSteps[currentStepIndex]?.label}
           </span>
           <span className="font-mono text-[#9299A5] tabular-nums">
-            Paso {currentStepIndex + 1}/{PROGRESS_STEPS.length} · {progressPercent}%
+            Paso {currentStepIndex + 1}/{activeSteps.length} · {progressPercent}%
           </span>
         </div>
 
@@ -658,15 +743,36 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
 
         {/* Step checklist */}
         <div className={`grid ${compact ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-3'} gap-1.5 pt-0.5`}>
-          {PROGRESS_STEPS.map((step, idx) => {
-            const isCompleted =
-              idx < currentStepIndex ||
-              (idx === 4 && (Boolean(solicitud.gpsActivadoChofer) || Boolean(solicitud.codigoValidado))) ||
-              (idx === 5 && solicitud.estado === 'completado');
-            const isCurrent =
-              idx === currentStepIndex &&
-              !(idx === 4 && (Boolean(solicitud.gpsActivadoChofer) || Boolean(solicitud.codigoValidado))) &&
-              !(idx === 5 && solicitud.estado === 'completado');
+          {activeSteps.map((step, idx) => {
+            let isCompleted = false;
+            let isCurrent = false;
+
+            if (isSharedRideWithViajante) {
+              if (solicitud.estado === 'completado') {
+                isCompleted = true;
+                isCurrent = false;
+              } else if (!isViajanteBoarded) {
+                isCompleted = idx < currentStepIndex;
+                isCurrent = idx === currentStepIndex;
+              } else {
+                isCompleted =
+                  idx < currentStepIndex ||
+                  (idx === 5 && (Boolean(solicitud.gpsActivadoChofer) || Boolean(solicitud.codigoValidado)));
+                isCurrent =
+                  idx === currentStepIndex &&
+                  !(idx === 5 && (Boolean(solicitud.gpsActivadoChofer) || Boolean(solicitud.codigoValidado)));
+              }
+            } else {
+              isCompleted =
+                idx < currentStepIndex ||
+                (idx === 4 && (Boolean(solicitud.gpsActivadoChofer) || Boolean(solicitud.codigoValidado))) ||
+                (idx === 5 && solicitud.estado === 'completado');
+              isCurrent =
+                idx === currentStepIndex &&
+                !(idx === 4 && (Boolean(solicitud.gpsActivadoChofer) || Boolean(solicitud.codigoValidado))) &&
+                !(idx === 5 && solicitud.estado === 'completado');
+            }
+
             return (
               <div
                 key={step.id}
@@ -674,7 +780,9 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
                   isCompleted
                     ? 'bg-[#B7F36B]/15 border-[#B7F36B]/50 text-[#B7F36B] font-bold'
                     : isCurrent
-                    ? 'bg-[#FFF19A]/15 border-[#FFF19A]/70 text-white font-black'
+                    ? step.id === 'shared_boarding'
+                      ? 'bg-sky-400/20 border-sky-300 text-white font-black'
+                      : 'bg-[#FFF19A]/15 border-[#FFF19A]/70 text-white font-black'
                     : 'bg-white/[0.03] border-white/10 text-[#9299A5]'
                 }`}
               >
@@ -683,7 +791,9 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
                     isCompleted
                       ? 'bg-[#B7F36B] text-[#101114] uppa-check-pop'
                       : isCurrent
-                      ? 'bg-[#FFF19A] text-[#101114] animate-pulse'
+                      ? step.id === 'shared_boarding'
+                        ? 'bg-sky-300 text-[#101114] animate-pulse'
+                        : 'bg-[#FFF19A] text-[#101114] animate-pulse'
                       : 'bg-white/10 text-[#9299A5]'
                   }`}
                 >

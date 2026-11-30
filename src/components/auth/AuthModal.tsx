@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { User } from '../../types';
+import { User, SolicitudTransporteFirestore } from '../../types';
 import { useAuth } from '../../context/AuthContext';
 import { auth } from '../../config/firebase';
 import { updateUserDocument } from '../../services/firestoreService';
@@ -31,8 +31,8 @@ import {
 import {
   setDriverDisponibilidad,
   subscribeToDriversDisponibilidad,
-  finalizarViajeDeChofer,
-  anunciarVehiculoDesocupado,
+  subscribeToSolicitudesTransporte,
+  syncDriverDisponibilidadToFirestore,
 } from '../../services/realtimeFirebaseService';
 import { getActiveDriverSession } from '../../services/driverActivationService';
 
@@ -166,9 +166,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   const currentUid = authUser?.uid || currentUser?.uid || currentUser?.id || '';
 
+  const [hasActiveDriverRide, setHasActiveDriverRide] = useState(false);
+
   useEffect(() => {
     if (!isOpen) return;
-    const unsub = subscribeToDriversDisponibilidad((map) => {
+    const unsubDisp = subscribeToDriversDisponibilidad((map) => {
       const keys = [
         currentUid,
         authUser?.uid,
@@ -190,7 +192,29 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       }
       setDriverDisponibilidadState('desocupado');
     });
-    return () => unsub();
+
+    const unsubSol = subscribeToSolicitudesTransporte((list) => {
+      const myIds = new Set(
+        [currentUid, authUser?.uid, currentUser?.uid, currentUser?.id].filter(Boolean) as string[]
+      );
+      const myNames = new Set(
+        [authUser?.nombre, currentUser?.name, currentUser?.nombre]
+          .filter(Boolean)
+          .map((n) => String(n).trim().toLowerCase())
+      );
+      const active = list.some((s: SolicitudTransporteFirestore) => {
+        if (s.estado !== 'aceptado' && s.estado !== 'en_camino') return false;
+        const matchId = Boolean(s.choferId && myIds.has(s.choferId));
+        const matchName = Boolean(s.choferNombre && myNames.has(s.choferNombre.trim().toLowerCase()));
+        return matchId || matchName;
+      });
+      setHasActiveDriverRide(active);
+    });
+
+    return () => {
+      unsubDisp();
+      unsubSol();
+    };
   }, [isOpen, currentUid, authUser, currentUser]);
 
   if (!isOpen) return null;
@@ -290,15 +314,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
   };
 
-  const handleToggleDriverDisponibilidad = async () => {
-    const nextState = driverDisponibilidad === 'ocupado' ? 'desocupado' : 'ocupado';
-    const dId = currentUid || authUser?.uid || currentUser?.uid || currentUser?.id || '';
-    const dName = currentUser?.nombre || currentUser?.name || authUser?.nombre || '';
-    if (nextState === 'desocupado') {
-      try {
-        await finalizarViajeDeChofer(dId, dName);
-      } catch {}
-      await anunciarVehiculoDesocupado(dId, dName);
+  const applyDriverDisponibilidad = async (nextState: 'desocupado' | 'ocupado') => {
+    if (nextState === 'desocupado' && hasActiveDriverRide) {
+      setAuthError(
+        'Tenés un viaje activo en curso. Para volver a DISPONIBLE debés usar el botón "FINALIZAR Y PASAR A DISPONIBLE" en Taxis & Motos al concluir el viaje.'
+      );
+      return;
     }
     const keys = [
       currentUid,
@@ -315,7 +336,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     keys.forEach((k) => {
       setDriverDisponibilidad(k, nextState);
     });
+    syncDriverDisponibilidadToFirestore(keys, nextState).catch(() => {});
     setDriverDisponibilidadState(nextState);
+  };
+
+  const handleToggleDriverDisponibilidad = async () => {
+    const nextState = driverDisponibilidad === 'ocupado' ? 'desocupado' : 'ocupado';
+    await applyDriverDisponibilidad(nextState);
   };
 
   const handleRegisterProfile = async (e: React.FormEvent) => {
@@ -1294,33 +1321,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                             Estado para la comunidad:
                           </label>
                           <select
-                            value={driverDisponibilidad}
-                            onChange={async (e) => {
-                              const next = e.target.value as 'desocupado' | 'ocupado';
-                              if (next === 'desocupado') {
-                                const dId = currentUid || authUser?.uid || currentUser?.uid || currentUser?.id || '';
-                                const dName = currentUser?.nombre || currentUser?.name || authUser?.nombre || '';
-                                try {
-                                  await finalizarViajeDeChofer(dId, dName);
-                                } catch {}
-                                await anunciarVehiculoDesocupado(dId, dName);
-                              }
-                              const keys = [
-                                currentUid,
-                                authUser?.uid,
-                                currentUser?.uid,
-                                currentUser?.id,
-                                authUser?.nombre,
-                                currentUser?.name,
-                                currentUser?.nombre,
-                                authUser?.phone,
-                                currentUser?.phone,
-                              ].filter(Boolean) as string[];
-                              keys.forEach((k) => setDriverDisponibilidad(k, next));
-                              setDriverDisponibilidadState(next);
+                            value={hasActiveDriverRide ? 'ocupado' : driverDisponibilidad}
+                            disabled={hasActiveDriverRide}
+                            onChange={(e) => {
+                              applyDriverDisponibilidad(e.target.value as 'desocupado' | 'ocupado');
                             }}
                             aria-label="Cambiar disponibilidad de conductor"
-                            className="bg-[#202329] border border-white/20 rounded-xl px-2.5 min-h-[38px] text-xs text-white font-bold cursor-pointer"
+                            className="bg-[#202329] border border-white/20 rounded-xl px-2.5 min-h-[38px] text-xs text-white font-bold cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed"
                           >
                             <option value="desocupado">🟢 DISPONIBLE</option>
                             <option value="ocupado">🟡 OCUPADO (En viaje activo)</option>
@@ -1331,17 +1338,27 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       <div className="shrink-0 pt-1 sm:pt-0">
                         <button
                           type="button"
+                          disabled={hasActiveDriverRide}
                           onClick={handleToggleDriverDisponibilidad}
-                          className={`w-full sm:w-auto px-4 min-h-[44px] rounded-xl text-xs font-black flex items-center justify-center gap-2 transition-all cursor-pointer ${
-                            driverDisponibilidad === 'ocupado' ? 'uppa-cta-green' : 'uppa-cta-yellow'
+                          className={`w-full sm:w-auto px-4 min-h-[44px] rounded-xl text-xs font-black flex items-center justify-center gap-2 transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer ${
+                            driverDisponibilidad === 'ocupado' || hasActiveDriverRide
+                              ? 'uppa-cta-green'
+                              : 'uppa-cta-yellow'
                           }`}
                           title={
-                            driverDisponibilidad === 'ocupado'
-                              ? 'Pasar a estado Disponible al terminar el viaje'
+                            hasActiveDriverRide
+                              ? 'Tenés un viaje activo. Finalizalo desde Taxis & Motos con "FINALIZAR Y PASAR A DISPONIBLE"'
+                              : driverDisponibilidad === 'ocupado'
+                              ? 'Pasar a estado Disponible'
                               : 'Marcar estado como Ocupado'
                           }
                         >
-                          {driverDisponibilidad === 'ocupado' ? (
+                          {hasActiveDriverRide ? (
+                            <>
+                              <Zap className="w-4 h-4" />
+                              <span>OCUPADO (En viaje)</span>
+                            </>
+                          ) : driverDisponibilidad === 'ocupado' ? (
                             <>
                               <CheckCircle2 className="w-4 h-4 stroke-[3]" />
                               <span>Colocar DISPONIBLE</span>
