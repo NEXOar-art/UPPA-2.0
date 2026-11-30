@@ -679,6 +679,33 @@ button:not(:disabled):active,
   animation: uppa-code-popup-blink 0.95s ease-in-out infinite;
 }
 
+@keyframes uppa-subir-vehiculo-blink {
+  0%, 100% {
+    background-color: #B7F36B;
+    border-color: #FFFFFF;
+    box-shadow:
+      0 3px 0 #0A0B0D,
+      0 0 0 0 rgba(183, 243, 107, 0.85),
+      0 0 22px 4px rgba(183, 243, 107, 0.65);
+    filter: brightness(1.06);
+    transform: scale(1.015);
+  }
+  50% {
+    background-color: #FFF19A;
+    border-color: #101114;
+    box-shadow:
+      0 3px 0 #0A0B0D,
+      0 0 0 7px rgba(255, 241, 154, 0),
+      0 0 26px 5px rgba(255, 241, 154, 0.72);
+    filter: brightness(1.12);
+    transform: scale(0.99);
+  }
+}
+
+.uppa-subir-vehiculo-titilando {
+  animation: uppa-subir-vehiculo-blink 0.85s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .uppa-vehicle-approach-track,
   .uppa-road-scroll,
@@ -691,7 +718,8 @@ button:not(:disabled):active,
   .uppa-check-pop,
   .uppa-calificar-destello,
   .uppa-calificar-destello::after,
-  .uppa-code-popup-titilando {
+  .uppa-code-popup-titilando,
+  .uppa-subir-vehiculo-titilando {
     animation: none !important;
   }
   button:not(:disabled):active,

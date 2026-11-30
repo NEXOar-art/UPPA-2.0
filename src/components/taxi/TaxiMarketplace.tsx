@@ -2387,8 +2387,16 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                                   disabled={boardingSolicitudId === sol.id}
                                   onClick={() => handleViajanteBoardVehicle(sol)}
                                   title="Confirmar que subiste al vehículo para cumplir el ítem Viaje Compartido y avanzar con el viaje"
-                                  className="w-full min-h-[46px] py-2.5 px-4 rounded-2xl uppa-cta-green font-black text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer transition-all duration-200 hover:brightness-110 hover:-translate-y-0.5 hover:shadow-[0_0_22px_rgba(183,243,107,0.55)] active:translate-y-0 disabled:opacity-50"
+                                  className={`w-full min-h-[46px] py-2.5 px-4 rounded-2xl uppa-cta-green font-black text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer transition-all duration-200 hover:brightness-110 hover:-translate-y-0.5 hover:shadow-[0_0_24px_rgba(183,243,107,0.75)] active:translate-y-0 disabled:opacity-50 ${
+                                    boardingSolicitudId === sol.id ? '' : 'uppa-subir-vehiculo-titilando'
+                                  }`}
                                 >
+                                  {boardingSolicitudId !== sol.id && (
+                                    <span className="relative flex h-2.5 w-2.5 shrink-0">
+                                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#101114] opacity-75" />
+                                      <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-[#101114]" />
+                                    </span>
+                                  )}
                                   <Car className="w-4 h-4 shrink-0" />
                                   <span>
                                     {boardingSolicitudId === sol.id
