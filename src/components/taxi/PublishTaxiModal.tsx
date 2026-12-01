@@ -6,6 +6,7 @@ import {
 } from '../../services/driverActivationService';
 import { solicitarHabilitacionChofer } from '../../services/realtimeFirebaseService';
 import { calculateDriverSafetyIndex } from '../../utils/driverSafety';
+import { isValidDni, normalizeDni } from '../../utils/dniPrivacy';
 import { playMicroSound } from '../../utils/soundEffects';
 import { PoliticasTransporteModal } from './PoliticasTransporteModal';
 import {
@@ -156,6 +157,7 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
   // Transfer Step Form
   const [selectedHours, setSelectedHours] = useState<number>(12);
   const [driverName, setDriverName] = useState('');
+  const [driverDni, setDriverDni] = useState('');
   const [whatsapp, setWhatsapp] = useState('');
   const [vehicleType, setVehicleType] = useState<'auto' | 'moto'>('auto');
   const [vehicleModel, setVehicleModel] = useState('');
@@ -225,6 +227,7 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
           ? currentUserName.trim()
           : '';
       setDriverName(validDefaultName);
+      setDriverDni('');
       setWhatsapp(currentUserPhone || '');
       setVehicleType(initialVehicleType || 'auto');
       setVehicleModel('');
@@ -336,6 +339,10 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
       setErrorMsg('Por favor ingresá tu nombre o apodo para el servicio.');
       return;
     }
+    if (!isValidDni(driverDni)) {
+      setErrorMsg('Ingresá un DNI válido (7 a 9 dígitos) para validar tu registro de chofer.');
+      return;
+    }
     if (cleanWhatsapp.length < 8) {
       setErrorMsg('Ingresá un número de WhatsApp válido (mínimo 8 dígitos, ej: 3487 55-2190).');
       return;
@@ -412,6 +419,7 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
       const createdHab = await solicitarHabilitacionChofer({
         driverId: currentUserId || `usr-driver-${Date.now()}`,
         driverName: driverName.trim(),
+        dni: normalizeDni(driverDni),
         vehicleType,
         vehicleModel: vehicleModel.trim(),
         patente: cleanPatente,
@@ -627,6 +635,10 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
                   <span className="font-bold text-white">{driverName}</span>
                 </div>
                 <div className="flex justify-between text-white">
+                  <span className="text-[#9299A5]">DNI (privado):</span>
+                  <span className="font-mono font-bold text-[#FFF19A]">{normalizeDni(driverDni)}</span>
+                </div>
+                <div className="flex justify-between text-white">
                   <span className="text-[#9299A5]">Vehículo:</span>
                   <span className="font-bold text-[#B7F36B]">
                     {vehicleType === 'moto' ? 'Moto Taxi' : 'Auto Taxi'} ({vehicleModel})
@@ -789,6 +801,10 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
                   <div className="p-2 rounded-xl bg-[#202329] border border-white/5">
                     <span className="text-[#9299A5] block text-[10px]">Nombre / Apodo</span>
                     <strong className="text-white">{driverName.trim()}</strong>
+                  </div>
+                  <div className="p-2 rounded-xl bg-[#202329] border border-white/5">
+                    <span className="text-[#9299A5] block text-[10px]">DNI (Privado hasta aceptar viaje)</span>
+                    <strong className="text-[#FFF19A] font-mono">{normalizeDni(driverDni)}</strong>
                   </div>
                   <div className="p-2 rounded-xl bg-[#202329] border border-white/5">
                     <span className="text-[#9299A5] block text-[10px]">WhatsApp de Contacto</span>
@@ -1010,6 +1026,22 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
                 </div>
 
                 <div>
+                  <label className="block text-[11px] font-bold text-white mb-1">
+                    DNI del Chofer * <span className="text-[10px] font-normal text-[#9299A5]">(Privado)</span>
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    required
+                    maxLength={10}
+                    value={driverDni}
+                    onChange={(e) => setDriverDni(normalizeDni(e.target.value))}
+                    placeholder="Ej: 35123456"
+                    className="w-full min-h-[42px] bg-[#101114] border-2 border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder-[#9299A5] focus:outline-none focus:border-[#FFF19A] font-mono"
+                  />
+                </div>
+
+                <div>
                   <label className="block text-[11px] font-bold text-white mb-1">WhatsApp de Contacto *</label>
                   <input
                     type="tel"
@@ -1047,7 +1079,7 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
                   />
                 </div>
 
-                <div className="sm:col-span-2">
+                <div>
                   <label className="block text-[11px] font-bold text-white mb-1">Zona Habitual</label>
                   <input
                     type="text"
@@ -1057,6 +1089,13 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
                     className="w-full min-h-[42px] bg-[#101114] border-2 border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder-[#9299A5] focus:outline-none focus:border-[#FFF19A]"
                   />
                 </div>
+              </div>
+
+              <div className="px-3 py-2 rounded-xl bg-[#101114] border border-white/10 text-[10.5px] text-[#9299A5] flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-[#B7F36B] shrink-0" />
+                <span>
+                  Tu <strong className="text-white">DNI</strong> permanece oculto para el público y solo lo verán el pasajero y el viajante cuando aceptes su viaje.
+                </span>
               </div>
 
               {/* Confort y Capacidad del Servicio */}

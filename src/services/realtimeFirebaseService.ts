@@ -43,6 +43,7 @@ import {
   saveActiveDriverSession,
   ActiveDriverSession,
 } from './driverActivationService';
+import { normalizeDni } from '../utils/dniPrivacy';
 import {
   computeEventExpiresAtMs,
   isReporteExpired,
@@ -1754,6 +1755,7 @@ export function subscribeToSolicitudesTransporte(
 export async function crearSolicitudTransporte(data: {
   pasajeroId: string;
   nombrePasajero: string;
+  pasajeroDni?: string;
   telefonoPasajero?: string;
   origen: string;
   destino: string;
@@ -1769,11 +1771,13 @@ export async function crearSolicitudTransporte(data: {
   const localId = `sol-${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
   const now = Date.now();
   const expiresAt = now + SOLICITUD_TIMEOUT_MS; // 12 minutos
+  const cleanPasajeroDni = normalizeDni(data.pasajeroDni);
 
   const nuevaSolicitud: SolicitudTransporteFirestore = {
     id: localId,
     pasajeroId: data.pasajeroId,
     nombrePasajero: data.nombrePasajero,
+    ...(cleanPasajeroDni ? { pasajeroDni: cleanPasajeroDni } : {}),
     telefonoPasajero: data.telefonoPasajero || '',
     origen: data.origen,
     destino: data.destino,
@@ -1783,6 +1787,7 @@ export async function crearSolicitudTransporte(data: {
     tipoVehiculoRequerido: data.tipoVehiculoRequerido,
     choferId: null,
     choferNombre: null,
+    choferDni: null,
     choferTelefono: null,
     fechaSolicitud: now,
     expiresAt,
@@ -1793,6 +1798,7 @@ export async function crearSolicitudTransporte(data: {
     viajeCompartidoHora: data.viajeCompartidoHora || '',
     viajanteId: null,
     viajanteNombre: null,
+    viajanteDni: null,
     viajanteTelefono: null,
     viajanteOrigen: null,
     viajanteDestino: null,
@@ -1878,7 +1884,8 @@ export async function aceptarSolicitudTransporte(
   choferId: string,
   choferNombre: string,
   choferTelefono: string,
-  choferCoords?: { lat: number; lng: number } | null
+  choferCoords?: { lat: number; lng: number } | null,
+  choferDni?: string | null
 ): Promise<SolicitudTransporteFirestore | null> {
   const cached = getCached<SolicitudTransporteFirestore[]>('solicitudes', MOCK_INITIAL_SOLICITUDES);
   let existing = cached.find((s) => s.id === solicitudId);
@@ -1920,6 +1927,24 @@ export async function aceptarSolicitudTransporte(
     throw new Error('Ya tenés un viaje activo en curso. Finalizalo con "FINALIZAR Y PASAR A DISPONIBLE" antes de aceptar otro.');
   }
 
+  let resolvedChoferDni = normalizeDni(choferDni);
+  if (!resolvedChoferDni) {
+    try {
+      const habs = getCached<HabilitacionChofer[]>('habilitaciones', MOCK_INITIAL_HABILITACIONES);
+      const cleanPhoneSuffix = (choferTelefono || '').replace(/\D/g, '').slice(-8);
+      const matchingHab = habs.find((h) => {
+        if (!h.dni) return false;
+        if (choferId && h.driverId === choferId) return true;
+        if (normChoferName && h.driverName?.trim().toLowerCase() === normChoferName) return true;
+        const hPhoneSuffix = (h.whatsapp || '').replace(/\D/g, '').slice(-8);
+        return Boolean(cleanPhoneSuffix.length >= 8 && hPhoneSuffix === cleanPhoneSuffix);
+      });
+      if (matchingHab?.dni) {
+        resolvedChoferDni = normalizeDni(matchingHab.dni);
+      }
+    } catch {}
+  }
+
   const now = Date.now();
   // Se genera automáticamente un código alfanumérico que solo verá el pasajero solicitante
   const codigoSeguridad = existing?.codigoSeguridad || generarCodigoSeguridadViaje();
@@ -1948,6 +1973,7 @@ export async function aceptarSolicitudTransporte(
     estado: 'aceptado' as const,
     choferId,
     choferNombre,
+    choferDni: resolvedChoferDni || null,
     choferTelefono,
     fechaAceptado: now,
     codigoSeguridad,
@@ -3006,6 +3032,7 @@ export const HABILITACION_PENDIENTE_TIMEOUT_MS = 25 * 60 * 1000; // Referencia h
 export async function solicitarHabilitacionChofer(data: {
   driverId: string;
   driverName: string;
+  dni?: string;
   vehicleType: 'moto' | 'auto';
   vehicleModel: string;
   whatsapp: string;
@@ -3124,10 +3151,12 @@ export async function solicitarHabilitacionChofer(data: {
       ? data.indiceSeguridad
       : Math.round((completedCount / totalCount) * 100);
 
+  const cleanDni = normalizeDni(data.dni);
   const newHab: HabilitacionChofer = {
     id: localId,
     driverId: effectiveDriverId,
     driverName: safeDriverName,
+    ...(cleanDni ? { dni: cleanDni } : {}),
     vehicleType: data.vehicleType,
     vehicleModel: (data.vehicleModel || '').trim() || (data.vehicleType === 'moto' ? 'Moto Taxi UPPA' : 'Auto Taxi UPPA'),
     patente: cleanPatente,
@@ -4351,7 +4380,9 @@ export function subscribeToViajesProgramados(
 export async function crearViajeProgramado(data: {
   viajanteId: string;
   viajanteNombre: string;
+  viajanteDni?: string;
   viajanteTelefono?: string;
+  direccionEspera?: string;
   origen: string;
   destino: string;
   origenCoords?: { lat: number; lng: number } | null;
@@ -4365,6 +4396,8 @@ export async function crearViajeProgramado(data: {
   const localId = `vp-${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
   const now = Date.now();
   const diaSemana = (data.diaSemana || getSpanishDayOfWeek(data.fecha)).trim();
+  const cleanViajanteDni = normalizeDni(data.viajanteDni);
+  const resolvedWaitingAddress = (data.direccionEspera || data.origen || '').trim();
 
   const authUid = await ensureFirebaseAuthSession().catch(() => null);
 
@@ -4372,9 +4405,11 @@ export async function crearViajeProgramado(data: {
     id: localId,
     viajanteId: data.viajanteId,
     authUid: authUid || null,
-    viajanteNombre: data.viajanteNombre,
+    viajanteNombre: data.viajanteNombre.trim(),
+    ...(cleanViajanteDni ? { viajanteDni: cleanViajanteDni } : {}),
     viajanteTelefono: data.viajanteTelefono || '',
-    origen: data.origen.trim(),
+    direccionEspera: resolvedWaitingAddress,
+    origen: resolvedWaitingAddress,
     destino: data.destino.trim(),
     origenCoords: data.origenCoords || null,
     destinoCoords: data.destinoCoords || null,
@@ -4483,6 +4518,7 @@ export async function vincularViajeCompartido(params: {
   solicitudId: string;
   viajanteId: string;
   viajanteNombre: string;
+  viajanteDni?: string;
   viajanteTelefono?: string;
   viajanteOrigen: string;
   viajanteDestino?: string;
@@ -4520,6 +4556,17 @@ export async function vincularViajeCompartido(params: {
     throw new Error(`Este viaje compartido ya fue vinculado por ${targetSol.viajanteNombre || 'otro viajante'}.`);
   }
 
+  let resolvedViajanteDni = normalizeDni(params.viajanteDni);
+  if (!resolvedViajanteDni && params.viajeProgramadoId) {
+    try {
+      const prevVp = getCached<ViajeProgramadoFirestore[]>('viajes_programados', []);
+      const matchingVp = prevVp.find((v) => v.id === params.viajeProgramadoId);
+      if (matchingVp?.viajanteDni) {
+        resolvedViajanteDni = normalizeDni(matchingVp.viajanteDni);
+      }
+    } catch {}
+  }
+
   const analysis = analyzeOptimalPickupOrder({
     pasajeroNombre: targetSol.nombrePasajero,
     pasajeroOrigen: targetSol.origen,
@@ -4536,6 +4583,7 @@ export async function vincularViajeCompartido(params: {
   const solPatch: Partial<SolicitudTransporteFirestore> = {
     viajanteId: params.viajanteId,
     viajanteNombre: params.viajanteNombre,
+    viajanteDni: resolvedViajanteDni || null,
     viajanteTelefono: params.viajanteTelefono || '',
     viajanteOrigen: params.viajanteOrigen,
     viajanteDestino: params.viajanteDestino || targetSol.destino,

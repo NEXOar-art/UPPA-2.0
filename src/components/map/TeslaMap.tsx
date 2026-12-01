@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import { TransitRoute, MapEvent, LiveBus, TaxiListing, BusStop, EventType, SolicitudTransporteFirestore, BusDirection, CorridorId } from '../../types';
 import { UserLocation, getDistanceKm, isCoordinateAddress } from '../../utils/geolocation';
+import { getVisibleDnisForSolicitud, formatDniDisplay } from '../../utils/dniPrivacy';
 import {
   calculateRealBusSpeed,
   calculateRealBusHeading,
@@ -4698,6 +4699,31 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                       {passengerTrajectoryInfo.solicitud.tipoVehiculoRequerido === 'moto' ? 'Moto Taxi' : 'Auto Taxi'}
                     </span>
                   </div>
+
+                  {(() => {
+                    const hudDniFlags = getVisibleDnisForSolicitud(passengerTrajectoryInfo.solicitud, {
+                      isPasajero: false,
+                      isAcceptedChofer: true,
+                      isLinkedViajante: false,
+                    });
+                    if (!hudDniFlags.canShowAnyDni) return null;
+                    return (
+                      <div className="flex items-center gap-1.5 flex-wrap pb-1 border-b border-white/10">
+                        {hudDniFlags.showPasajeroDni && passengerTrajectoryInfo.solicitud.pasajeroDni && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#202329] border border-[#B7F36B]/40 text-[10px] font-mono font-bold text-white">
+                            <ShieldCheck className="w-3 h-3 text-[#B7F36B] shrink-0" />
+                            <span>Pasajero DNI {formatDniDisplay(passengerTrajectoryInfo.solicitud.pasajeroDni)}</span>
+                          </span>
+                        )}
+                        {hudDniFlags.showViajanteDni && passengerTrajectoryInfo.solicitud.viajanteDni && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#202329] border border-sky-400/40 text-[10px] font-mono font-bold text-sky-200">
+                            <ShieldCheck className="w-3 h-3 text-sky-300 shrink-0" />
+                            <span>Viajante DNI {formatDniDisplay(passengerTrajectoryInfo.solicitud.viajanteDni)}</span>
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   <div className="flex items-start gap-2 text-white">
                     <span className="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full bg-[#B7F36B] shrink-0 mt-1" />

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { SolicitudTransporteFirestore, TaxiListing } from '../../types';
 import { getDistanceKm } from '../../utils/geolocation';
+import { getVisibleDnisForSolicitud, formatDniDisplay } from '../../utils/dniPrivacy';
 import { playMicroSound } from '../../utils/soundEffects';
 import { LottieMicroIcon } from './LottieMicroIcon';
 import {
@@ -20,6 +21,7 @@ import {
   Clock,
   Radio,
   Users,
+  ShieldCheck,
 } from 'lucide-react';
 
 export interface ActiveRideGlassWidgetProps {
@@ -513,6 +515,52 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
             )}
           </div>
         )}
+
+      {/* Identidades Verificadas por DNI (Estricto: solo participantes del viaje aceptado) */}
+      {(() => {
+        const dniFlags = getVisibleDnisForSolicitud(solicitud, {
+          isPasajero: !isDriverViewer && !isViajanteViewer,
+          isAcceptedChofer: Boolean(isDriverViewer),
+          isLinkedViajante: Boolean(isViajanteViewer),
+        });
+        if (!dniFlags.canShowAnyDni) return null;
+        return (
+          <div className="rounded-2xl bg-[#101114]/85 border border-[#B7F36B]/45 px-3 py-2 space-y-1.5 uppa-card-enter">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <span className="text-[10px] font-black uppercase tracking-wider text-[#B7F36B] flex items-center gap-1.5">
+                <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                <span>Identidades Verificadas (Solo participantes)</span>
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 text-[10.5px]">
+              {dniFlags.showPasajeroDni && solicitud.pasajeroDni && (
+                <div className="px-2 py-1 rounded-lg bg-[#202329] border border-white/10">
+                  <span className="text-[9.5px] text-[#9299A5] block">Pasajero</span>
+                  <span className="font-mono font-black text-white">
+                    DNI {formatDniDisplay(solicitud.pasajeroDni)}
+                  </span>
+                </div>
+              )}
+              {dniFlags.showChoferDni && solicitud.choferDni && (
+                <div className="px-2 py-1 rounded-lg bg-[#202329] border border-white/10">
+                  <span className="text-[9.5px] text-[#9299A5] block">Prestador</span>
+                  <span className="font-mono font-black text-[#FFF19A]">
+                    DNI {formatDniDisplay(solicitud.choferDni)}
+                  </span>
+                </div>
+              )}
+              {dniFlags.showViajanteDni && solicitud.viajanteDni && (
+                <div className="px-2 py-1 rounded-lg bg-[#202329] border border-sky-400/35">
+                  <span className="text-[9.5px] text-sky-300 block">Viajante</span>
+                  <span className="font-mono font-black text-white">
+                    DNI {formatDniDisplay(solicitud.viajanteDni)}
+                  </span>
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Indicador de Viaje Compartido Programado (visible para Prestador, Pasajero y Viajante hasta finalizar) */}
       {isSharedRideWithViajante && (

@@ -10,6 +10,7 @@ import {
   getCurrentHHmm,
   getTodayIsoDate,
 } from '../../utils/sharedRideMatcher';
+import { isValidDni, normalizeDni } from '../../utils/dniPrivacy';
 import {
   X,
   Zap,
@@ -21,6 +22,7 @@ import {
   Clock,
   CheckCircle2,
   ShieldAlert,
+  ShieldCheck,
   Users,
   Sparkles,
 } from 'lucide-react';
@@ -54,7 +56,12 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
   const [destino, setDestino] = useState('');
   const [tipoVehiculo, setTipoVehiculo] = useState<'moto' | 'auto'>('moto');
   const [telefono, setTelefono] = useState(currentUserPhone || '');
-  const [nombre, setNombre] = useState(currentUserName !== 'Pasajero' ? currentUserName : '');
+  const [nombre, setNombre] = useState(
+    currentUserName && currentUserName !== 'Pasajero' && currentUserName !== 'Comunidad UPPA'
+      ? currentUserName
+      : ''
+  );
+  const [dni, setDni] = useState('');
   const [aceptaPoliticas, setAceptaPoliticas] = useState(false);
   const [viajeCompartido, setViajeCompartido] = useState(false);
   const [viajesProgramados, setViajesProgramados] = useState<ViajeProgramadoFirestore[]>([]);
@@ -77,7 +84,12 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
     if (isOpen && !prevIsOpenRef.current) {
       setOrigen(initialOrigin || '');
       setDestino('');
-      setNombre(currentUserName && currentUserName !== 'Pasajero' ? currentUserName : '');
+      setNombre(
+        currentUserName && currentUserName !== 'Pasajero' && currentUserName !== 'Comunidad UPPA'
+          ? currentUserName
+          : ''
+      );
+      setDni('');
       setTelefono(currentUserPhone || '');
       setErrorMsg('');
       setSuccessMsg(null);
@@ -146,6 +158,14 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
       setErrorMsg('Ingresá el punto hacia donde vas en el campo "¿Hacia dónde vas? (Destino)".');
       return;
     }
+    if (nombre.trim().length < 2) {
+      setErrorMsg('Ingresá tu nombre completo para mayor seguridad del viaje.');
+      return;
+    }
+    if (!isValidDni(dni)) {
+      setErrorMsg('Ingresá un DNI válido (7 a 9 dígitos). Solo lo verá el participante que acepte tu viaje.');
+      return;
+    }
     if (!aceptaPoliticas) {
       setErrorMsg('Debés aceptar la "Política & Descargo" para poder emitir el pedido de transporte alternativo.');
       return;
@@ -155,7 +175,8 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
     try {
       const solicitud = await crearSolicitudTransporte({
         pasajeroId: currentUserId || `usr-${Date.now()}`,
-        nombrePasajero: nombre.trim() || 'Pasajero UPPA',
+        nombrePasajero: nombre.trim(),
+        pasajeroDni: normalizeDni(dni),
         telefonoPasajero: telefono.trim(),
         origen: origen.trim(),
         destino: destino.trim(),
@@ -244,9 +265,9 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
         <div className="my-3 p-3 rounded-2xl bg-[#101114] border border-[#FFF19A]/35 text-xs flex items-start gap-2.5">
           <Clock className="w-4 h-4 text-[#FFF19A] shrink-0 mt-0.5" />
           <div className="space-y-0.5 leading-relaxed">
-            <span className="font-bold text-[#FFF19A]">Temporizador de 12 minutos para aceptación:</span>
+            <span className="font-bold text-[#FFF19A]">Privacidad de Identidad &amp; Temporizador de 12 min:</span>
             <p className="text-[11px] text-[#9299A5]">
-              Tu solicitud se emite a choferes habilitados de Zárate y Campana por <strong className="text-white">12 minutos</strong>. Tu ubicación GPS exacta y código de abordaje quedan protegidos hasta que un prestador acepte tu viaje.
+              Tu solicitud dura <strong className="text-white">12 minutos</strong>. Tu <strong className="text-white">DNI, GPS y código</strong> quedan ocultos al público y solo son visibles para el prestador (y Viajante en viajes compartidos) cuando aceptan el viaje.
             </p>
           </div>
         </div>
@@ -358,18 +379,47 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <div>
-              <label className="block text-[11px] font-semibold text-white mb-1">
-                Tu Nombre
-              </label>
-              <input
-                type="text"
-                value={nombre}
-                onChange={(e) => setNombre(e.target.value)}
-                placeholder="Ej: Laura"
-                className="w-full min-h-[44px] bg-[#101114] border border-white/15 rounded-xl px-3 py-2 text-xs text-white placeholder-[#9299A5] focus:outline-none focus:border-[#FFF19A]"
-              />
+          <div className="p-3 rounded-2xl bg-[#101114] border border-white/15 space-y-2.5">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <span className="text-[11px] font-black text-[#B7F36B] uppercase tracking-wider flex items-center gap-1.5">
+                <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                <span>Datos Personales (Seguridad)</span>
+              </span>
+              <span className="text-[10px] text-[#9299A5]">
+                DNI visible solo al aceptar el viaje
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[11px] font-semibold text-white mb-1">
+                  Nombre completo *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={nombre}
+                  onChange={(e) => setNombre(e.target.value)}
+                  placeholder="Ej: Laura Gómez"
+                  className="w-full min-h-[42px] bg-[#202329] border border-white/15 rounded-xl px-3 py-2 text-xs text-white placeholder-[#9299A5] focus:outline-none focus:border-[#FFF19A]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-white mb-1">
+                  DNI *
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  required
+                  maxLength={10}
+                  value={dni}
+                  onChange={(e) => setDni(normalizeDni(e.target.value))}
+                  placeholder="Ej: 38456789"
+                  className="w-full min-h-[42px] bg-[#202329] border border-white/15 rounded-xl px-3 py-2 text-xs text-white font-mono placeholder-[#9299A5] focus:outline-none focus:border-[#FFF19A]"
+                />
+              </div>
             </div>
 
             <div>
@@ -381,7 +431,7 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
                 value={telefono}
                 onChange={(e) => setTelefono(e.target.value)}
                 placeholder="Ej: 3489 123456"
-                className="w-full min-h-[44px] bg-[#101114] border border-white/15 rounded-xl px-3 py-2 text-xs text-white placeholder-[#9299A5] focus:outline-none focus:border-[#FFF19A] font-mono"
+                className="w-full min-h-[42px] bg-[#202329] border border-white/15 rounded-xl px-3 py-2 text-xs text-white placeholder-[#9299A5] focus:outline-none focus:border-[#FFF19A] font-mono"
               />
             </div>
           </div>
@@ -501,10 +551,23 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
           <div className="pt-1">
             <button
               type="submit"
-              disabled={isLoading || !!successMsg || !aceptaPoliticas || !origen.trim() || !destino.trim()}
+              disabled={
+                isLoading ||
+                !!successMsg ||
+                !aceptaPoliticas ||
+                !origen.trim() ||
+                !destino.trim() ||
+                nombre.trim().length < 2 ||
+                !isValidDni(dni)
+              }
               title="Emitir pedido de viaje"
               className={`w-full h-12 font-extrabold text-xs uppercase tracking-wider rounded-2xl flex items-center justify-center gap-2 transition-all ${
-                !aceptaPoliticas || !origen.trim() || !destino.trim() || isLoading
+                !aceptaPoliticas ||
+                !origen.trim() ||
+                !destino.trim() ||
+                nombre.trim().length < 2 ||
+                !isValidDni(dni) ||
+                isLoading
                   ? 'bg-[#101114] text-[#9299A5] border border-white/10 cursor-not-allowed opacity-60'
                   : 'uppa-cta-yellow cursor-pointer'
               }`}

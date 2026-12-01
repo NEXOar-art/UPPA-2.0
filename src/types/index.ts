@@ -179,6 +179,7 @@ export interface HabilitacionChofer {
   id: string;
   driverId: string;
   driverName: string;
+  dni?: string;
   vehicleType: 'moto' | 'auto';
   vehicleModel: string;
   whatsapp: string;
@@ -260,6 +261,7 @@ export interface SolicitudTransporteFirestore {
   id: string;
   pasajeroId: string;
   nombrePasajero: string;
+  pasajeroDni?: string;
   telefonoPasajero?: string;
   origen: string;
   destino: string;
@@ -270,6 +272,7 @@ export interface SolicitudTransporteFirestore {
   tipoVehiculoRequerido: 'moto' | 'auto';
   choferId: string | null;
   choferNombre?: string | null;
+  choferDni?: string | null;
   choferTelefono?: string | null;
   codigoSeguridad?: string; // Código alfanumérico generado al aceptar, visible solo para el pasajero
   codigoValidado?: boolean; // True cuando el chofer ingresa el código correcto al subir al vehículo
@@ -291,6 +294,7 @@ export interface SolicitudTransporteFirestore {
   viajeCompartidoHora?: string;
   viajanteId?: string | null;
   viajanteNombre?: string | null;
+  viajanteDni?: string | null;
   viajanteTelefono?: string | null;
   viajanteOrigen?: string | null;
   viajanteDestino?: string | null;
@@ -309,7 +313,9 @@ export interface ViajeProgramadoFirestore {
   viajanteId: string;
   authUid?: string | null;
   viajanteNombre: string;
+  viajanteDni?: string;
   viajanteTelefono?: string;
+  direccionEspera?: string;
   origen: string;
   destino: string;
   origenCoords?: { lat: number; lng: number } | null;

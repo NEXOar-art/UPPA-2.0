@@ -162,11 +162,16 @@ service cloud.firestore {
     }
 
     // --- 4. Solicitudes de Transporte Colaborativo (Taxis & Motos) ---
+    function isValidOptionalDni(val) {
+      return val == null || (val is string && (val.size() == 0 || (val.size() >= 7 && val.size() <= 20)));
+    }
+
     function isValidSolicitudCreate() {
       let d = request.resource.data;
       return isValidString(d.nombrePasajero, 1, 100) &&
              isValidString(d.origen, 1, 250) &&
              isValidString(d.destino, 1, 250) &&
+             (!('pasajeroDni' in d) || isValidOptionalDni(d.pasajeroDni)) &&
              d.tipoVehiculoRequerido in ['moto', 'auto'] &&
              d.estado == 'pendiente';
     }
@@ -196,6 +201,8 @@ service cloud.firestore {
       let d = request.resource.data;
       return isValidString(d.viajanteId, 1, 128) &&
              isValidString(d.viajanteNombre, 1, 100) &&
+             (!('viajanteDni' in d) || isValidOptionalDni(d.viajanteDni)) &&
+             (!('direccionEspera' in d) || isValidString(d.direccionEspera, 1, 250)) &&
              isValidString(d.origen, 1, 250) &&
              isValidString(d.destino, 1, 250) &&
              isValidString(d.fecha, 4, 20) &&
@@ -231,6 +238,7 @@ service cloud.firestore {
     function isValidHabilitacionCreate() {
       let d = request.resource.data;
       return isValidString(d.driverName, 1, 100) &&
+             (!('dni' in d) || isValidOptionalDni(d.dni)) &&
              d.vehicleType in ['moto', 'auto'] &&
              isValidString(d.whatsapp, 6, 30) &&
              d.estado in ['pendiente', 'activo'];

@@ -43,6 +43,12 @@ import {
   getCurrentHHmm,
 } from '../../utils/sharedRideMatcher';
 import {
+  isValidDni,
+  normalizeDni,
+  getVisibleDnisForSolicitud,
+  formatDniDisplay,
+} from '../../utils/dniPrivacy';
+import {
   Car,
   Bike,
   MessageCircle,
@@ -141,6 +147,12 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
 
   // Modal de pedido de transporte alternativo (solo para pasajeros)
   const [isRequestRideOpen, setIsRequestRideOpen] = useState(false);
+  const [reqNombre, setReqNombre] = useState(() =>
+    currentUserName && currentUserName !== 'Pasajero' && currentUserName !== 'Comunidad UPPA'
+      ? currentUserName
+      : ''
+  );
+  const [reqDni, setReqDni] = useState('');
   const [reqOrigin, setReqOrigin] = useState('');
   const [reqDestination, setReqDestination] = useState('');
   const [reqType, setReqType] = useState<'moto' | 'auto'>('auto');
@@ -155,6 +167,12 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
 
   // Estado para Viajante: formulario de viaje programado en 2° plano + vinculación
   const [isScheduleFormOpen, setIsScheduleFormOpen] = useState(true);
+  const [vpNombre, setVpNombre] = useState<string>(() =>
+    currentUserName && currentUserName !== 'Pasajero' && currentUserName !== 'Comunidad UPPA'
+      ? currentUserName
+      : ''
+  );
+  const [vpDni, setVpDni] = useState<string>('');
   const [vpFecha, setVpFecha] = useState<string>(() => getTodayIsoDate());
   const [vpHora, setVpHora] = useState<string>(() => getCurrentHHmm());
   const [vpOrigen, setVpOrigen] = useState<string>('');
@@ -166,6 +184,8 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
   const [linkingSolicitudId, setLinkingSolicitudId] = useState<string | null>(null);
   const [boardingSolicitudId, setBoardingSolicitudId] = useState<string | null>(null);
   const [viajanteOrigenOverride, setViajanteOrigenOverride] = useState<Record<string, string>>({});
+  const [viajanteLinkNombreMap, setViajanteLinkNombreMap] = useState<Record<string, string>>({});
+  const [viajanteLinkDniMap, setViajanteLinkDniMap] = useState<Record<string, string>>({});
   const [vpAceptaPoliticas, setVpAceptaPoliticas] = useState<boolean>(false);
   const [viajanteLinkAceptaMap, setViajanteLinkAceptaMap] = useState<Record<string, boolean>>({});
 
@@ -204,7 +224,15 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
     if (currentUserPhone && !vpPhone) {
       setVpPhone(currentUserPhone);
     }
-  }, [currentUserPhone, reqPhone, vpPhone]);
+    if (
+      currentUserName &&
+      currentUserName !== 'Pasajero' &&
+      currentUserName !== 'Comunidad UPPA'
+    ) {
+      if (!reqNombre) setReqNombre(currentUserName);
+      if (!vpNombre) setVpNombre(currentUserName);
+    }
+  }, [currentUserPhone, reqPhone, vpPhone, currentUserName, reqNombre, vpNombre]);
 
   // Ticker de 1 segundo para contadores de vigencia (12 min / 16 min)
   const [nowTimestamp, setNowTimestamp] = useState<number>(Date.now());
@@ -1051,6 +1079,14 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
       return;
     }
     if (!reqOrigin.trim() || !reqDestination.trim() || isSubmittingRide) return;
+    if (reqNombre.trim().length < 2) {
+      showActionError('Ingresá tu nombre completo para mayor seguridad del viaje.');
+      return;
+    }
+    if (!isValidDni(reqDni)) {
+      showActionError('Ingresá un DNI válido (7 a 9 dígitos). Solo se mostrará al aceptar el viaje.');
+      return;
+    }
     if (!aceptaPoliticasRide) {
       showActionError('Debés aceptar la Política & Descargo para emitir el pedido.');
       return;
@@ -1060,7 +1096,8 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
     try {
       await crearSolicitudTransporte({
         pasajeroId: currentUserId,
-        nombrePasajero: currentUserName,
+        nombrePasajero: reqNombre.trim(),
+        pasajeroDni: normalizeDni(reqDni),
         telefonoPasajero: reqPhone.trim() || currentUserPhone || '',
         origen: reqOrigin.trim(),
         destino: reqDestination.trim(),
@@ -1072,6 +1109,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
       });
       setIsRequestRideOpen(false);
       setAceptaPoliticasRide(false);
+      setReqDni('');
       const wasShared = reqViajeCompartido;
       setReqViajeCompartido(false);
       setRideSuccessNotice(
@@ -1090,8 +1128,16 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
   const handleCreateViajeProgramado = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isViajanteLogueado) return;
-    if (!vpFecha || !vpHora || !vpOrigen.trim() || !vpDestino.trim()) {
-      showActionError('Completá fecha, hora, origen y destino para agendar tu viaje programado.');
+    if (vpNombre.trim().length < 2) {
+      showActionError('Ingresá tu nombre completo como Viajante.');
+      return;
+    }
+    if (!isValidDni(vpDni)) {
+      showActionError('Ingresá un DNI válido (7 a 9 dígitos). Solo será visible cuando el viaje compartido sea aceptado.');
+      return;
+    }
+    if (!vpFecha || !vpHora || vpOrigen.trim().length < 3 || !vpDestino.trim()) {
+      showActionError('Completá fecha, hora, dirección donde esperás el transporte y destino.');
       return;
     }
     if (!vpAceptaPoliticas) {
@@ -1102,8 +1148,10 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
     try {
       await crearViajeProgramado({
         viajanteId: currentUserId,
-        viajanteNombre: currentUserName,
+        viajanteNombre: vpNombre.trim(),
+        viajanteDni: normalizeDni(vpDni),
         viajanteTelefono: vpPhone.trim() || currentUserPhone || '',
+        direccionEspera: vpOrigen.trim(),
         origen: vpOrigen.trim(),
         destino: vpDestino.trim(),
         origenCoords: userLocation ? { lat: userLocation.lat, lng: userLocation.lng } : null,
@@ -1133,9 +1181,26 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
     sol: SolicitudTransporteFirestore,
     viajanteOrigen: string,
     viajanteCoords: { lat: number; lng: number } | null,
-    viajeProgramadoId?: string | null
+    viajeProgramadoId?: string | null,
+    overrideNombre?: string,
+    overrideDni?: string
   ) => {
     if (!isViajanteLogueado || linkingSolicitudId) return;
+    const resolvedNombre = (overrideNombre || vpNombre || currentUserName || '').trim();
+    const resolvedDni = normalizeDni(
+      overrideDni ||
+        vpDni ||
+        myViajesProgramados.find((v) => v.id === viajeProgramadoId)?.viajanteDni ||
+        myViajesProgramados.find((v) => Boolean(v.viajanteDni))?.viajanteDni
+    );
+    if (resolvedNombre.length < 2) {
+      showActionError('Ingresá tu nombre completo para aceptar el Viaje Compartido.');
+      return;
+    }
+    if (!isValidDni(resolvedDni)) {
+      showActionError('Ingresá tu DNI (7 a 9 dígitos) para aceptar el Viaje Compartido. Solo los participantes lo verán al aceptarse el viaje.');
+      return;
+    }
     if (!viajanteLinkAceptaMap[sol.id]) {
       showActionError('Debés aceptar obligatoriamente la Política & Descargo antes de vincular el Viaje Compartido.');
       return;
@@ -1152,7 +1217,8 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
       const updated = await vincularViajeCompartido({
         solicitudId: sol.id,
         viajanteId: currentUserId,
-        viajanteNombre: currentUserName,
+        viajanteNombre: resolvedNombre,
+        viajanteDni: resolvedDni,
         viajanteTelefono: vpPhone.trim() || currentUserPhone || '',
         viajanteOrigen: viajanteOrigen || vpOrigen || userLocation?.address || 'Campana Centro',
         viajanteDestino: sol.destino,
@@ -1170,7 +1236,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
       playMicroSound('ride_accepted');
       const firstPickupName =
         updated.ordenRecogidaSugerido === 'viajante_primero'
-          ? updated.viajanteNombre || currentUserName
+          ? updated.viajanteNombre || resolvedNombre
           : updated.nombrePasajero;
       setRideSuccessNotice(
         `¡Viaje Compartido vinculado! Orden eficiente sugerido: 1° Ir a buscar a ${firstPickupName}.`
@@ -2253,7 +2319,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
 
                             <div className="text-[11px] space-y-1">
                               <p className="truncate text-[#FFF19A] font-semibold">
-                                🔒 Recogida GPS y WhatsApp visibles al aceptar
+                                🔒 DNI, GPS y WhatsApp visibles solo al aceptar
                               </p>
                               <p className="text-white font-bold">🏁 Destino: {sol.destino}</p>
                               {sol.viajeCompartido && (
@@ -2431,6 +2497,15 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                             </div>
                           )}
 
+                          {!isDriverAssigned && (
+                            <div className="p-2.5 rounded-xl bg-[#101114] border border-white/15 text-[11px] text-[#9299A5] flex items-center gap-2">
+                              <Lock className="w-3.5 h-3.5 text-[#FFF19A] shrink-0" />
+                              <span>
+                                Los <strong className="text-white">DNI</strong> de los participantes permanecen ocultos hasta que un prestador acepte este viaje compartido.
+                              </span>
+                            </div>
+                          )}
+
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                             <div className="p-2.5 rounded-xl bg-[#101114] border border-white/10">
                               <span className="text-[10px] font-bold uppercase text-[#9299A5] block">Pasajero</span>
@@ -2441,7 +2516,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                               <span className="text-[10px] font-bold uppercase text-[#9299A5] block">Destino Común</span>
                               <span className="font-black text-[#FFF19A]">{sol.destino}</span>
                               <p className="text-[11px] text-[#9299A5] mt-0.5">
-                                Tu partida: {sol.viajanteOrigen || 'Confirmada'}
+                                Punto de espera: {sol.viajanteOrigen || 'Confirmada'}
                               </p>
                             </div>
                           </div>
@@ -2513,6 +2588,49 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                     </div>
 
                     <form onSubmit={handleCreateViajeProgramado} className="space-y-3">
+                      <div className="p-3 rounded-2xl bg-[#101114] border border-white/15 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <span className="text-[10.5px] font-black text-[#B7F36B] uppercase tracking-wider flex items-center gap-1.5">
+                            <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                            <span>Datos Personales del Viajante</span>
+                          </span>
+                          <span className="text-[10px] text-[#9299A5]">
+                            DNI oculto hasta aceptar viaje compartido
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <div>
+                            <label className="block text-[10.5px] font-bold text-white mb-1">
+                              Nombre del Viajante *
+                            </label>
+                            <input
+                              type="text"
+                              required
+                              value={vpNombre}
+                              onChange={(e) => setVpNombre(e.target.value)}
+                              placeholder="Ej: Lucas Fernández"
+                              className="w-full min-h-[40px] px-3 rounded-xl bg-[#202329] border border-white/15 text-xs text-white placeholder-[#9299A5] focus:outline-none focus:border-[#FFF19A]"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10.5px] font-bold text-white mb-1">
+                              DNI del Viajante *
+                            </label>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              required
+                              maxLength={10}
+                              value={vpDni}
+                              onChange={(e) => setVpDni(normalizeDni(e.target.value))}
+                              placeholder="Ej: 39123456"
+                              className="w-full min-h-[40px] px-3 rounded-xl bg-[#202329] border border-white/15 text-xs text-white font-mono placeholder-[#9299A5] focus:outline-none focus:border-[#FFF19A]"
+                            />
+                          </div>
+                        </div>
+                      </div>
+
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                         <div>
                           <label className="block text-[10.5px] font-bold text-[#9299A5] mb-1">Fecha</label>
@@ -2544,13 +2662,15 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         <div>
-                          <div className="flex items-center justify-between mb-1">
-                            <label className="text-[10.5px] font-bold text-[#9299A5]">Tu Origen (Partida)</label>
+                          <div className="flex items-center justify-between mb-1 gap-1">
+                            <label className="text-[10.5px] font-bold text-white">
+                              Dirección donde esperás el transporte *
+                            </label>
                             {userLocation?.address && (
                               <button
                                 type="button"
                                 onClick={() => setVpOrigen(userLocation.address || '')}
-                                className="text-[10px] font-bold text-[#B7F36B] hover:underline cursor-pointer"
+                                className="text-[10px] font-bold text-[#B7F36B] hover:underline cursor-pointer shrink-0"
                               >
                                 Usar GPS
                               </button>
@@ -2561,12 +2681,12 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                             required
                             value={vpOrigen}
                             onChange={(e) => setVpOrigen(e.target.value)}
-                            placeholder="Ej: Plaza Costa, Campana"
+                            placeholder="Ej: Av. Rocca 450 esq. 25 de Mayo, Campana"
                             className="w-full min-h-[40px] px-3 rounded-xl bg-[#101114] border border-white/15 text-xs text-white placeholder-[#9299A5] focus:outline-none focus:border-[#FFF19A]"
                           />
                         </div>
                         <div>
-                          <label className="block text-[10.5px] font-bold text-[#9299A5] mb-1">Tu Destino</label>
+                          <label className="block text-[10.5px] font-bold text-white mb-1">Tu Destino *</label>
                           <input
                             type="text"
                             required
@@ -2650,7 +2770,14 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
 
                       <button
                         type="submit"
-                        disabled={isSavingViajeProg || !vpAceptaPoliticas || !vpOrigen.trim() || !vpDestino.trim()}
+                        disabled={
+                          isSavingViajeProg ||
+                          !vpAceptaPoliticas ||
+                          vpNombre.trim().length < 2 ||
+                          !isValidDni(vpDni) ||
+                          vpOrigen.trim().length < 3 ||
+                          !vpDestino.trim()
+                        }
                         className="w-full min-h-[42px] rounded-xl uppa-cta-yellow font-black text-xs flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                       >
                         <Calendar className="w-4 h-4" />
@@ -2711,7 +2838,10 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                                     </span>
                                   </div>
                                   <p className="text-[11px] text-white truncate">
-                                    {vp.origen} ➔ {vp.destino}
+                                    📍 {vp.direccionEspera || vp.origen} ➔ {vp.destino}
+                                  </p>
+                                  <p className="text-[10px] text-[#9299A5] truncate">
+                                    Viajante: {vp.viajanteNombre} · {vp.viajanteDni ? 'DNI verificado (privado)' : 'Sin DNI'}
                                   </p>
                                 </div>
                                 <button
@@ -2798,13 +2928,56 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                                 </div>
                               )}
 
+                              <div className="p-2 rounded-xl bg-[#202329]/80 border border-white/10 text-[10.5px] text-[#9299A5] flex items-center gap-1.5">
+                                <Lock className="w-3 h-3 text-[#FFF19A] shrink-0" />
+                                <span>
+                                  Identidades por DNI protegidas hasta que vos y el prestador acepten el viaje.
+                                </span>
+                              </div>
+
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                                <div>
+                                  <label className="block text-[10px] font-bold text-[#9299A5] mb-1">
+                                    Tu Nombre *
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={viajanteLinkNombreMap[sol.id] ?? bestMatch?.vp.viajanteNombre ?? vpNombre}
+                                    onChange={(e) =>
+                                      setViajanteLinkNombreMap((prev) => ({ ...prev, [sol.id]: e.target.value }))
+                                    }
+                                    placeholder="Nombre completo"
+                                    className="w-full min-h-[34px] px-2.5 rounded-lg bg-[#202329] border border-white/15 text-[11px] text-white focus:outline-none focus:border-[#B7F36B]"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-[10px] font-bold text-[#9299A5] mb-1">
+                                    Tu DNI *
+                                  </label>
+                                  <input
+                                    type="text"
+                                    inputMode="numeric"
+                                    maxLength={10}
+                                    value={viajanteLinkDniMap[sol.id] ?? bestMatch?.vp.viajanteDni ?? vpDni}
+                                    onChange={(e) =>
+                                      setViajanteLinkDniMap((prev) => ({
+                                        ...prev,
+                                        [sol.id]: normalizeDni(e.target.value),
+                                      }))
+                                    }
+                                    placeholder="Ej: 39123456"
+                                    className="w-full min-h-[34px] px-2.5 rounded-lg bg-[#202329] border border-white/15 text-[11px] text-white font-mono focus:outline-none focus:border-[#B7F36B]"
+                                  />
+                                </div>
+                              </div>
+
                               <div>
                                 <label className="block text-[10px] font-bold text-[#9299A5] mb-1">
-                                  Tu punto de recogida para el análisis de ruta:
+                                  Dirección donde estarás esperando el transporte:
                                 </label>
                                 <input
                                   type="text"
-                                  value={viajanteOrigenOverride[sol.id] ?? vOriginText}
+                                  value={viajanteOrigenOverride[sol.id] ?? bestMatch?.vp.direccionEspera ?? vOriginText}
                                   onChange={(e) =>
                                     setViajanteOrigenOverride((prev) => ({ ...prev, [sol.id]: e.target.value }))
                                   }
@@ -2868,32 +3041,61 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                               </label>
                             </div>
 
-                            <button
-                              type="button"
-                              disabled={linkingSolicitudId === sol.id || !viajanteLinkAceptaMap[sol.id]}
-                              onClick={() => {
-                                const fallbackActiveVp = myViajesProgramados.filter(
-                                  (v) => v.estado === 'activo'
-                                );
-                                const vpIdToLink =
-                                  bestMatch?.vp.id ||
-                                  (fallbackActiveVp.length === 1 ? fallbackActiveVp[0].id : null);
-                                handleLinkSharedRide(
-                                  sol,
-                                  viajanteOrigenOverride[sol.id] ?? vOriginText,
-                                  vCoords,
-                                  vpIdToLink
-                                );
-                              }}
-                              className="w-full min-h-[42px] py-2 px-3 rounded-xl uppa-cta-green font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-                            >
-                              <Users className="w-4 h-4" />
-                              <span>
-                                {linkingSolicitudId === sol.id
-                                  ? 'Vinculando Viaje Compartido...'
-                                  : 'Aceptar y Vincular Viaje Compartido'}
-                              </span>
-                            </button>
+                            {(() => {
+                              const resolvedLinkName = (
+                                viajanteLinkNombreMap[sol.id] ??
+                                bestMatch?.vp.viajanteNombre ??
+                                vpNombre
+                              ).trim();
+                              const resolvedLinkDni = normalizeDni(
+                                viajanteLinkDniMap[sol.id] ??
+                                  bestMatch?.vp.viajanteDni ??
+                                  vpDni ??
+                                  myViajesProgramados.find((v) => Boolean(v.viajanteDni))?.viajanteDni
+                              );
+                              const resolvedWaitingAddr = (
+                                viajanteOrigenOverride[sol.id] ??
+                                bestMatch?.vp.direccionEspera ??
+                                vOriginText
+                              ).trim();
+                              const canLink =
+                                linkingSolicitudId !== sol.id &&
+                                Boolean(viajanteLinkAceptaMap[sol.id]) &&
+                                resolvedLinkName.length >= 2 &&
+                                isValidDni(resolvedLinkDni) &&
+                                resolvedWaitingAddr.length >= 3;
+
+                              return (
+                                <button
+                                  type="button"
+                                  disabled={!canLink}
+                                  onClick={() => {
+                                    const fallbackActiveVp = myViajesProgramados.filter(
+                                      (v) => v.estado === 'activo'
+                                    );
+                                    const vpIdToLink =
+                                      bestMatch?.vp.id ||
+                                      (fallbackActiveVp.length === 1 ? fallbackActiveVp[0].id : null);
+                                    handleLinkSharedRide(
+                                      sol,
+                                      resolvedWaitingAddr,
+                                      vCoords,
+                                      vpIdToLink,
+                                      resolvedLinkName,
+                                      resolvedLinkDni
+                                    );
+                                  }}
+                                  className="w-full min-h-[42px] py-2 px-3 rounded-xl uppa-cta-green font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                                >
+                                  <Users className="w-4 h-4" />
+                                  <span>
+                                    {linkingSolicitudId === sol.id
+                                      ? 'Vinculando Viaje Compartido...'
+                                      : 'Aceptar y Vincular Viaje Compartido'}
+                                  </span>
+                                </button>
+                              );
+                            })()}
                           </div>
                         );
                       })}
@@ -2983,6 +3185,12 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                           </div>
                           <p className="text-[11px] text-white">📍 Origen: {sol.origen}</p>
                           <p className="text-[11px] text-[#9299A5]">🏁 Destino: {sol.destino}</p>
+                          {sol.estado === 'pendiente' && (
+                            <p className="text-[10.5px] text-[#9299A5] mt-1 flex items-center gap-1.5">
+                              <Lock className="w-3 h-3 text-[#FFF19A] shrink-0" />
+                              <span>Tu DNI queda oculto hasta que un prestador acepte el viaje.</span>
+                            </p>
+                          )}
 
                           {/* Bloque de Viajante Vinculado + Orden Sugerido para compartir gastos */}
                           {sol.viajeCompartido && (
@@ -3883,18 +4091,61 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                 />
               </div>
 
-              <div>
-                <label className="text-xs font-bold text-white flex items-center gap-1.5 mb-1">
-                  <Phone className="w-3.5 h-3.5 text-[#B7F36B]" />
-                  <span>Tu WhatsApp (solo lo verá el chofer que acepte)</span>
-                </label>
-                <input
-                  type="tel"
-                  value={reqPhone}
-                  onChange={(e) => setReqPhone(e.target.value)}
-                  placeholder="Ej: 3489 123456"
-                  className="w-full min-h-[42px] px-3 rounded-xl bg-[#101114] border-2 border-white/10 text-xs text-white font-mono placeholder-[#9299A5] focus:outline-none focus:border-[#FFF19A] transition-colors"
-                />
+              <div className="p-3 rounded-2xl bg-[#101114] border border-white/15 space-y-2.5">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="text-[11px] font-black text-[#B7F36B] uppercase tracking-wider flex items-center gap-1.5">
+                    <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                    <span>Datos Personales (Seguridad)</span>
+                  </span>
+                  <span className="text-[10px] text-[#9299A5]">
+                    DNI visible solo al aceptar el viaje
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-xs font-bold text-white block mb-1">
+                      Nombre completo *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={reqNombre}
+                      onChange={(e) => setReqNombre(e.target.value)}
+                      placeholder="Ej: Laura Gómez"
+                      className="w-full min-h-[42px] px-3 rounded-xl bg-[#202329] border-2 border-white/10 text-xs text-white placeholder-[#9299A5] focus:outline-none focus:border-[#FFF19A] transition-colors"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-white block mb-1">
+                      DNI *
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      required
+                      maxLength={10}
+                      value={reqDni}
+                      onChange={(e) => setReqDni(normalizeDni(e.target.value))}
+                      placeholder="Ej: 38456789"
+                      className="w-full min-h-[42px] px-3 rounded-xl bg-[#202329] border-2 border-white/10 text-xs text-white font-mono placeholder-[#9299A5] focus:outline-none focus:border-[#FFF19A] transition-colors"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-xs font-bold text-white flex items-center gap-1.5 mb-1">
+                    <Phone className="w-3.5 h-3.5 text-[#B7F36B]" />
+                    <span>Tu WhatsApp (solo lo verá el chofer que acepte)</span>
+                  </label>
+                  <input
+                    type="tel"
+                    value={reqPhone}
+                    onChange={(e) => setReqPhone(e.target.value)}
+                    placeholder="Ej: 3489 123456"
+                    className="w-full min-h-[42px] px-3 rounded-xl bg-[#202329] border-2 border-white/10 text-xs text-white font-mono placeholder-[#9299A5] focus:outline-none focus:border-[#FFF19A] transition-colors"
+                  />
+                </div>
               </div>
 
               <div>
@@ -4000,7 +4251,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                 <div className="space-y-0.5 leading-relaxed">
                   <span className="font-black text-[#FFF19A]">Privacidad & Temporizador de 12 minutos:</span>
                   <p>
-                    Tu GPS y WhatsApp se comparten únicamente con el chofer que acepte tu viaje, y recibirás tu Código de Viaje para verificar tu móvil.
+                    Tu DNI, GPS y WhatsApp permanecen ocultos al público y se muestran únicamente a los participantes que acepten tu viaje.
                   </p>
                 </div>
               </div>
@@ -4038,10 +4289,22 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
 
               <button
                 type="submit"
-                disabled={isSubmittingRide || !aceptaPoliticasRide || !reqOrigin.trim() || !reqDestination.trim()}
+                disabled={
+                  isSubmittingRide ||
+                  !aceptaPoliticasRide ||
+                  !reqOrigin.trim() ||
+                  !reqDestination.trim() ||
+                  reqNombre.trim().length < 2 ||
+                  !isValidDni(reqDni)
+                }
                 title="Emitir pedido de transporte alternativo en vivo"
                 className={`w-full min-h-[46px] rounded-xl font-black text-xs flex items-center justify-center gap-2 transition-all ${
-                  !aceptaPoliticasRide || !reqOrigin.trim() || !reqDestination.trim() || isSubmittingRide
+                  !aceptaPoliticasRide ||
+                  !reqOrigin.trim() ||
+                  !reqDestination.trim() ||
+                  reqNombre.trim().length < 2 ||
+                  !isValidDni(reqDni) ||
+                  isSubmittingRide
                     ? 'bg-[#101114] text-[#9299A5] border border-white/10 cursor-not-allowed opacity-60'
                     : 'uppa-cta-yellow cursor-pointer'
                 }`}
