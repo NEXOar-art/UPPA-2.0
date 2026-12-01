@@ -29,6 +29,9 @@ export interface UserProfile {
   emailVerificado?: boolean;
   esChofer?: boolean;
   tipoVehiculo?: 'moto' | 'auto' | 'micro' | null;
+  aceptaPoliticas?: boolean;
+  fechaAceptacionPoliticas?: string;
+  politicasVersion?: string;
 }
 
 export const USERS_COLLECTION = 'users';
@@ -55,6 +58,9 @@ export async function getUserDocument(uid: string): Promise<UserProfile | null> 
         emailVerificado: data.emailVerificado ?? false,
         esChofer: data.esChofer ?? false,
         tipoVehiculo: data.tipoVehiculo || null,
+        aceptaPoliticas: data.aceptaPoliticas ?? undefined,
+        fechaAceptacionPoliticas: data.fechaAceptacionPoliticas ?? undefined,
+        politicasVersion: data.politicasVersion ?? undefined,
       } as UserProfile;
     }
 
@@ -76,6 +82,9 @@ export async function createUserDocument(
     tipoVehiculo?: string | null;
     emailVerificado?: boolean;
     telefono?: string;
+    aceptaPoliticas?: boolean;
+    fechaAceptacionPoliticas?: string;
+    politicasVersion?: string;
   }
 ): Promise<UserProfile> {
   const path = `${USUARIOS_COLLECTION}/${uid}`;
@@ -93,6 +102,9 @@ export async function createUserDocument(
       emailVerificado: data.emailVerificado ?? false,
       esChofer: data.esChofer ?? false,
       tipoVehiculo: (data.tipoVehiculo as any) || null,
+      ...(data.aceptaPoliticas !== undefined ? { aceptaPoliticas: data.aceptaPoliticas } : {}),
+      ...(data.fechaAceptacionPoliticas ? { fechaAceptacionPoliticas: data.fechaAceptacionPoliticas } : {}),
+      ...(data.politicasVersion ? { politicasVersion: data.politicasVersion } : {}),
     };
 
     // Save in 'usuarios' (spec schema)
@@ -108,6 +120,9 @@ export async function createUserDocument(
       fotoPerfil: fullProfile.avatarUrl,
       telefono: data.phone || data.telefono || '',
       barrio: data.barrio || 'Zárate ↔ Campana',
+      ...(data.aceptaPoliticas !== undefined ? { aceptaPoliticas: data.aceptaPoliticas } : {}),
+      ...(data.fechaAceptacionPoliticas ? { fechaAceptacionPoliticas: data.fechaAceptacionPoliticas } : {}),
+      ...(data.politicasVersion ? { politicasVersion: data.politicasVersion } : {}),
       ultimaConexion: serverTimestamp(),
       fechaRegistro: serverTimestamp(),
     };
@@ -141,6 +156,9 @@ export async function createUserDocument(
       emailVerificado: data.emailVerificado ?? false,
       esChofer: data.esChofer ?? false,
       tipoVehiculo: (data.tipoVehiculo as any) || null,
+      ...(data.aceptaPoliticas !== undefined ? { aceptaPoliticas: data.aceptaPoliticas } : {}),
+      ...(data.fechaAceptacionPoliticas ? { fechaAceptacionPoliticas: data.fechaAceptacionPoliticas } : {}),
+      ...(data.politicasVersion ? { politicasVersion: data.politicasVersion } : {}),
     };
   }
 }
@@ -176,6 +194,11 @@ export async function updateUserDocument(
       if (partial.rol !== undefined) uPatch.rol = partial.rol;
       if (partial.esChofer !== undefined) uPatch.esChofer = partial.esChofer;
       if (partial.tipoVehiculo !== undefined) uPatch.tipoVehiculo = partial.tipoVehiculo;
+      if (partial.aceptaPoliticas !== undefined) uPatch.aceptaPoliticas = partial.aceptaPoliticas;
+      if (partial.fechaAceptacionPoliticas !== undefined) {
+        uPatch.fechaAceptacionPoliticas = partial.fechaAceptacionPoliticas;
+      }
+      if (partial.politicasVersion !== undefined) uPatch.politicasVersion = partial.politicasVersion;
       if (Object.keys(uPatch).length > 0) {
         uPatch.ultimaConexion = serverTimestamp();
         await setDoc(docRefU, uPatch, { merge: true });

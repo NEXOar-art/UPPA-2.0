@@ -1,19 +1,23 @@
 import React from 'react';
-import { ShieldCheck, X, FileText, AlertTriangle, Check } from 'lucide-react';
+import { ShieldCheck, X, AlertTriangle, Check } from 'lucide-react';
+
+export const UPPA_POLITICAS_VERSION = '2026-12-01';
 
 interface PoliticasTransporteModalProps {
   isOpen: boolean;
   onClose: () => void;
+  onAccept?: () => void;
 }
 
 export const PoliticasTransporteModal: React.FC<PoliticasTransporteModalProps> = ({
   isOpen,
   onClose,
+  onAccept,
 }) => {
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-5 bg-black/85 backdrop-blur-sm animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-5 bg-black/85 backdrop-blur-sm animate-in fade-in duration-200">
       <div className="w-full max-w-2xl bg-[#202329] border-2 border-white/20 rounded-3xl text-white shadow-[0_8px_0_rgba(0,0,0,0.65)] relative flex flex-col max-h-[90vh] overflow-hidden">
         {/* Top Accent Stripe */}
         <div className="h-1.5 bg-[#FFF19A] w-full shrink-0" />
@@ -27,14 +31,14 @@ export const PoliticasTransporteModal: React.FC<PoliticasTransporteModalProps> =
             <div>
               <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="text-sm sm:text-base font-extrabold text-white tracking-tight font-display">
-                  POLÍTICAS DE USO Y DESCARGO DE RESPONSABILIDAD
+                  POLÍTICA Y DESCARGO DE RESPONSABILIDAD DE UPPA
                 </h2>
                 <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#FFF19A]/15 text-[#FFF19A] border border-[#FFF19A]/40">
-                  UPPA Transporte Colaborativo
+                  Versión {UPPA_POLITICAS_VERSION}
                 </span>
               </div>
               <p className="text-[11px] text-[#9299A5] mt-0.5">
-                Última actualización: <strong className="text-[#FFF19A]">25/10/2026</strong>
+                Última actualización: <strong className="text-[#FFF19A]">01/12/2026</strong>
               </p>
             </div>
           </div>
@@ -43,7 +47,7 @@ export const PoliticasTransporteModal: React.FC<PoliticasTransporteModalProps> =
             type="button"
             onClick={onClose}
             className="w-10 h-10 rounded-xl bg-[#202329] hover:bg-white/10 border border-white/15 text-[#9299A5] hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
-            title="Cerrar políticas de uso y descargo"
+            title="Cerrar política y descargo de responsabilidad"
           >
             <X className="w-4 h-4" />
           </button>
@@ -53,381 +57,377 @@ export const PoliticasTransporteModal: React.FC<PoliticasTransporteModalProps> =
         <div className="px-4 py-2.5 bg-[#101114]/90 border-b border-white/10 text-[#FFF19A] text-xs flex items-center gap-2 shrink-0">
           <AlertTriangle className="w-4 h-4 text-[#FFF19A] shrink-0" />
           <p className="text-[11px] leading-snug text-[#9299A5]">
-            El uso de UPPA implica la <strong className="text-white">aceptación total</strong> de las siguientes políticas, condiciones y descargos de responsabilidad.
+            El registro y el uso de UPPA en cualquier rol implican la <strong className="text-white">lectura y aceptación obligatoria</strong> de la presente Política y Descargo de Responsabilidad.
           </p>
         </div>
 
-        {/* Scrollable Content with all 30 points */}
+        {/* Scrollable Content with all 24 points + Final Disclaimer */}
         <div className="p-4 sm:p-6 overflow-y-auto space-y-3 text-xs sm:text-[13px] text-[#9299A5] leading-relaxed font-normal bg-[#101114]/50">
-          {/* Point 1 */}
-          <div className="p-3 rounded-xl bg-[#202329] border border-white/10">
-            <h4 className="font-bold text-white text-xs sm:text-sm mb-1 flex items-center gap-1.5">
+          {/* 1 */}
+          <div className="p-3 rounded-xl bg-[#202329] border border-white/10 space-y-1.5">
+            <h4 className="font-bold text-white text-xs sm:text-sm flex items-center gap-1.5">
               <span className="text-[#FFF19A] font-mono">1.</span> Naturaleza de la Plataforma
             </h4>
             <p className="text-[#9299A5] text-xs leading-relaxed">
-              UPPA actúa únicamente como una plataforma de contacto entre usuarios que solicitan transporte y personas que ofrecen servicios de traslado. UPPA no presta servicios de transporte propios ni opera vehículos.
+              UPPA es una plataforma digital colaborativa cuyo objetivo es facilitar el contacto entre personas que necesitan trasladarse, personas que ofrecen transporte y usuarios que desean compartir viajes, gastos o trayectos.
+            </p>
+            <p className="text-[#9299A5] text-xs leading-relaxed">
+              UPPA actúa exclusivamente como intermediaria tecnológica para facilitar la comunicación entre usuarios y no presta servicios de transporte, logística, mensajería ni viajes propios.
             </p>
           </div>
 
-          {/* Point 2 */}
-          <div className="p-3 rounded-xl bg-[#202329] border border-white/10">
-            <h4 className="font-bold text-white text-xs sm:text-sm mb-1 flex items-center gap-1.5">
-              <span className="text-[#FFF19A] font-mono">2.</span> Responsabilidad del Prestador
+          {/* 2 */}
+          <div className="p-3 rounded-xl bg-[#202329] border border-white/10 space-y-2">
+            <h4 className="font-bold text-white text-xs sm:text-sm flex items-center gap-1.5">
+              <span className="text-[#FFF19A] font-mono">2.</span> Roles de la Plataforma
             </h4>
             <p className="text-[#9299A5] text-xs leading-relaxed">
-              Cada conductor, motociclista o propietario del vehículo es el único responsable de la prestación del servicio ofrecido, incluyendo horarios, tarifas, recorridos, seguridad y calidad del servicio.
+              Dentro de UPPA podrán participar los siguientes roles:
             </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+              <div className="p-2 rounded-lg bg-[#101114] border border-white/10">
+                <strong className="text-white block">Pasajero</strong>
+                <span className="text-[11px] text-[#9299A5]">Usuario que solicita, reserva o coordina un traslado.</span>
+              </div>
+              <div className="p-2 rounded-lg bg-[#101114] border border-white/10">
+                <strong className="text-white block">Conductor</strong>
+                <span className="text-[11px] text-[#9299A5]">Usuario que ofrece transporte mediante automóvil u otro vehículo habilitado.</span>
+              </div>
+              <div className="p-2 rounded-lg bg-[#101114] border border-white/10">
+                <strong className="text-white block">Motociclista</strong>
+                <span className="text-[11px] text-[#9299A5]">Usuario que ofrece transporte utilizando motocicletas u otros vehículos similares.</span>
+              </div>
+              <div className="p-2 rounded-lg bg-[#101114] border border-white/10">
+                <strong className="text-[#B7F36B] block">Viajante</strong>
+                <span className="text-[11px] text-[#9299A5]">Usuario que publica, ofrece o busca viajes compartidos con fines de movilidad colaborativa, pudiendo compartir gastos, trayectos, asientos disponibles o coordinar desplazamientos con otros usuarios.</span>
+              </div>
+              <div className="p-2 rounded-lg bg-[#101114] border border-white/10 sm:col-span-2">
+                <strong className="text-[#FFF19A] block">Transportista o Prestador</strong>
+                <span className="text-[11px] text-[#9299A5]">Usuario que realiza traslados de personas, paquetes, encomiendas o mercaderías bajo su exclusiva responsabilidad.</span>
+              </div>
+            </div>
           </div>
 
-          {/* Point 3 */}
-          <div className="p-3 rounded-xl bg-[#202329] border border-white/10">
-            <h4 className="font-bold text-white text-xs sm:text-sm mb-1 flex items-center gap-1.5">
-              <span className="text-[#FFF19A] font-mono">3.</span> Verificación de Identidad
+          {/* 3 */}
+          <div className="p-3 rounded-xl bg-[#202329] border border-white/10 space-y-1.5">
+            <h4 className="font-bold text-white text-xs sm:text-sm flex items-center gap-1.5">
+              <span className="text-[#FFF19A] font-mono">3.</span> Independencia de los Usuarios
             </h4>
             <p className="text-[#9299A5] text-xs leading-relaxed">
-              Se recomienda a los usuarios verificar la identidad del prestador antes de iniciar cualquier viaje. UPPA no garantiza la autenticidad, veracidad o actualización de la información proporcionada por terceros.
+              Todos los usuarios actúan de manera independiente.
+            </p>
+            <p className="text-[#9299A5] text-xs leading-relaxed">
+              UPPA no posee relación laboral, comercial, societaria, contractual ni de dependencia con conductores, motociclistas, viajantes, transportistas, pasajeros o cualquier otro usuario registrado.
             </p>
           </div>
 
-          {/* Point 4 */}
-          <div className="p-3 rounded-xl bg-[#202329] border border-white/10">
-            <h4 className="font-bold text-white text-xs sm:text-sm mb-1 flex items-center gap-1.5">
-              <span className="text-[#FFF19A] font-mono">4.</span> Estado del Vehículo
+          {/* 4 */}
+          <div className="p-3 rounded-xl bg-[#202329] border border-white/10 space-y-1.5">
+            <h4 className="font-bold text-white text-xs sm:text-sm flex items-center gap-1.5">
+              <span className="text-[#FFF19A] font-mono">4.</span> Responsabilidad del Prestador o Viajante
             </h4>
             <p className="text-[#9299A5] text-xs leading-relaxed">
-              UPPA no inspecciona, certifica ni garantiza el estado mecánico, técnico, sanitario o legal de los vehículos ofrecidos en la plataforma.
+              Cada conductor, motociclista, transportista o viajante es el único responsable de:
             </p>
-          </div>
-
-          {/* Point 5 */}
-          <div className="p-3 rounded-xl bg-[#202329] border border-white/10">
-            <h4 className="font-bold text-white text-xs sm:text-sm mb-1 flex items-center gap-1.5">
-              <span className="text-[#FFF19A] font-mono">5.</span> Licencias y Habilitaciones
-            </h4>
-            <p className="text-[#9299A5] text-xs leading-relaxed">
-              Es responsabilidad exclusiva del prestador contar con las licencias, seguros, permisos y habilitaciones exigidas por la legislación vigente.
-            </p>
-          </div>
-
-          {/* Point 6 */}
-          <div className="p-3 rounded-xl bg-[#202329] border border-white/10">
-            <h4 className="font-bold text-white text-xs sm:text-sm mb-1 flex items-center gap-1.5">
-              <span className="text-[#FFF19A] font-mono">6.</span> Disponibilidad del Servicio
-            </h4>
-            <p className="text-[#9299A5] text-xs leading-relaxed">
-              La publicación de un viaje o servicio no garantiza su disponibilidad efectiva ni la aceptación automática por parte de los prestadores.
-            </p>
-          </div>
-
-          {/* Point 7 */}
-          <div className="p-3 rounded-xl bg-[#202329] border border-white/10">
-            <h4 className="font-bold text-white text-xs sm:text-sm mb-1 flex items-center gap-1.5">
-              <span className="text-[#FFF19A] font-mono">7.</span> Cancelaciones
-            </h4>
-            <p className="text-[#9299A5] text-xs leading-relaxed">
-              UPPA no será responsable por cancelaciones realizadas por conductores, motociclistas o pasajeros antes o durante la prestación del servicio.
-            </p>
-          </div>
-
-          {/* Point 8 */}
-          <div className="p-3 rounded-xl bg-[#202329] border border-white/10">
-            <h4 className="font-bold text-white text-xs sm:text-sm mb-1 flex items-center gap-1.5">
-              <span className="text-[#FFF19A] font-mono">8.</span> Retrasos
-            </h4>
-            <p className="text-[#9299A5] text-xs leading-relaxed">
-              UPPA no responde por retrasos ocasionados por tránsito, condiciones climáticas, problemas mecánicos, desvíos u otras circunstancias ajenas a la plataforma.
-            </p>
-          </div>
-
-          {/* Point 9 */}
-          <div className="p-3 rounded-xl bg-[#202329] border border-white/10">
-            <h4 className="font-bold text-white text-xs sm:text-sm mb-1 flex items-center gap-1.5">
-              <span className="text-[#FFF19A] font-mono">9.</span> Inasistencia del Prestador
-            </h4>
-            <p className="text-[#9299A5] text-xs leading-relaxed">
-              Si el conductor o motociclista no se presenta en el lugar y horario acordados, la responsabilidad será exclusivamente del prestador.
-            </p>
-          </div>
-
-          {/* Point 10 */}
-          <div className="p-3 rounded-xl bg-[#202329] border border-white/10">
-            <h4 className="font-bold text-white text-xs sm:text-sm mb-1 flex items-center gap-1.5">
-              <span className="text-[#FFF19A] font-mono">10.</span> Devoluciones y Reembolsos
-            </h4>
-            <p className="text-[#9299A5] text-xs leading-relaxed">
-              Toda devolución, reintegro, compensación económica o reclamo por pagos efectuados deberá resolverse directamente entre el usuario y el prestador del servicio.
-            </p>
-          </div>
-
-          {/* Point 11 */}
-          <div className="p-3 rounded-xl bg-[#202329] border border-white/10">
-            <h4 className="font-bold text-white text-xs sm:text-sm mb-1 flex items-center gap-1.5">
-              <span className="text-[#FFF19A] font-mono">11.</span> Pagos entre Usuarios
-            </h4>
-            <p className="text-[#9299A5] text-xs leading-relaxed">
-              Los acuerdos de pago, tarifas, adelantos, transferencias o cualquier operación económica son responsabilidad exclusiva de las partes involucradas.
-            </p>
-          </div>
-
-          {/* Point 12 */}
-          <div className="p-3 rounded-xl bg-[#202329] border border-white/10">
-            <h4 className="font-bold text-white text-xs sm:text-sm mb-1 flex items-center gap-1.5">
-              <span className="text-[#FFF19A] font-mono">12.</span> Seguridad Personal
-            </h4>
-            <p className="text-[#9299A5] text-xs leading-relaxed">
-              Cada usuario utiliza los servicios publicados bajo su propia responsabilidad. Se recomienda compartir la ubicación, los datos del vehículo y del conductor con familiares o personas de confianza.
-            </p>
-          </div>
-
-          {/* Point 13 */}
-          <div className="p-3 rounded-xl bg-[#202329] border border-white/10">
-            <h4 className="font-bold text-white text-xs sm:text-sm mb-1 flex items-center gap-1.5">
-              <span className="text-[#FFF19A] font-mono">13.</span> Objetos Perdidos
-            </h4>
-            <p className="text-[#9299A5] text-xs leading-relaxed">
-              UPPA no se responsabiliza por objetos olvidados, perdidos, robados o dañados durante el viaje.
-            </p>
-          </div>
-
-          {/* Point 14 */}
-          <div className="p-3 rounded-xl bg-[#202329] border border-white/10">
-            <h4 className="font-bold text-white text-xs sm:text-sm mb-1 flex items-center gap-1.5">
-              <span className="text-[#FFF19A] font-mono">14.</span> Daños Personales
-            </h4>
-            <p className="text-[#9299A5] text-xs leading-relaxed">
-              UPPA no será responsable por lesiones, daños físicos o accidentes ocurridos durante el desarrollo del viaje.
-            </p>
-          </div>
-
-          {/* Point 15 */}
-          <div className="p-3 rounded-xl bg-[#202329] border border-white/10">
-            <h4 className="font-bold text-white text-xs sm:text-sm mb-1 flex items-center gap-1.5">
-              <span className="text-[#FFF19A] font-mono">15.</span> Daños Materiales
-            </h4>
-            <p className="text-[#9299A5] text-xs leading-relaxed">
-              Cualquier daño ocasionado a vehículos, equipajes o pertenencias deberá resolverse entre las partes involucradas.
-            </p>
-          </div>
-
-          {/* Point 16 */}
-          <div className="p-3 rounded-xl bg-[#202329] border border-white/10">
-            <h4 className="font-bold text-white text-xs sm:text-sm mb-1 flex items-center gap-1.5">
-              <span className="text-[#FFF19A] font-mono">16.</span> Conducta de los Usuarios
-            </h4>
-            <p className="text-[#9299A5] text-xs leading-relaxed">
-              Todos los usuarios deberán mantener un comportamiento respetuoso, responsable y acorde a las normas de convivencia durante las comunicaciones y viajes.
-            </p>
-          </div>
-
-          {/* Point 17 */}
-          <div className="p-3 rounded-xl bg-[#202329] border border-white/10">
-            <h4 className="font-bold text-white text-xs sm:text-sm mb-1 flex items-center gap-1.5">
-              <span className="text-[#FFF19A] font-mono">17.</span> Información Publicada
-            </h4>
-            <p className="text-[#9299A5] text-xs leading-relaxed">
-              Cada usuario es responsable de la exactitud, legalidad y actualización de la información que comparte dentro de la plataforma.
-            </p>
-          </div>
-
-          {/* Point 18 */}
-          <div className="p-3 rounded-xl bg-[#202329] border border-white/10">
-            <h4 className="font-bold text-white text-xs sm:text-sm mb-1 flex items-center gap-1.5">
-              <span className="text-[#FFF19A] font-mono">18.</span> Uso Indebido de la Plataforma
-            </h4>
-            <p className="text-[#9299A5] text-xs leading-relaxed">
-              Está prohibido utilizar UPPA para actividades ilícitas, fraudulentas, violentas, discriminatorias o contrarias a la legislación vigente.
-            </p>
-          </div>
-
-          {/* Point 19 */}
-          <div className="p-3 rounded-xl bg-[#202329] border border-white/10">
-            <h4 className="font-bold text-white text-xs sm:text-sm mb-1 flex items-center gap-1.5">
-              <span className="text-[#FFF19A] font-mono">19.</span> Menores de Edad
-            </h4>
-            <p className="text-[#9299A5] text-xs leading-relaxed">
-              Los menores de edad deberán utilizar los servicios bajo la supervisión y autorización de sus padres, madres o tutores legales.
-            </p>
-          </div>
-
-          {/* Point 20 */}
-          <div className="p-3 rounded-xl bg-[#202329] border border-white/10">
-            <h4 className="font-bold text-white text-xs sm:text-sm mb-1 flex items-center gap-1.5">
-              <span className="text-[#FFF19A] font-mono">20.</span> Transporte de Mercancías
-            </h4>
-            <p className="text-[#9299A5] text-xs leading-relaxed">
-              UPPA no garantiza ni supervisa el traslado de paquetes, encomiendas, documentos, mercaderías o cualquier otro tipo de carga.
-            </p>
-          </div>
-
-          {/* Point 21 */}
-          <div className="p-3 rounded-xl bg-[#202329] border border-white/10">
-            <h4 className="font-bold text-white text-xs sm:text-sm mb-1 flex items-center gap-1.5">
-              <span className="text-[#FFF19A] font-mono">21.</span> Seguro del Viaje
-            </h4>
-            <p className="text-[#9299A5] text-xs leading-relaxed">
-              UPPA no proporciona seguros para pasajeros, conductores, vehículos, equipajes ni mercancías transportadas.
-            </p>
-          </div>
-
-          {/* Point 22 */}
-          <div className="p-3 rounded-xl bg-[#202329] border border-white/10">
-            <h4 className="font-bold text-white text-xs sm:text-sm mb-1 flex items-center gap-1.5">
-              <span className="text-[#FFF19A] font-mono">22.</span> Conflictos entre Usuarios
-            </h4>
-            <p className="text-[#9299A5] text-xs leading-relaxed">
-              Las controversias, reclamos, denuncias o desacuerdos deberán ser resueltos directamente entre las partes involucradas.
-            </p>
-          </div>
-
-          {/* Point 23 */}
-          <div className="p-3 rounded-xl bg-[#202329] border border-white/10">
-            <h4 className="font-bold text-white text-xs sm:text-sm mb-1 flex items-center gap-1.5">
-              <span className="text-[#FFF19A] font-mono">23.</span> Exclusión de Garantías
-            </h4>
-            <p className="text-[#9299A5] text-xs leading-relaxed">
-              UPPA no garantiza puntualidad, disponibilidad, calidad, continuidad, seguridad, estado de los vehículos ni satisfacción respecto de los servicios publicados por terceros.
-            </p>
-          </div>
-
-          {/* Point 24 */}
-          <div className="p-3 rounded-xl bg-[#202329] border border-white/10">
-            <h4 className="font-bold text-white text-xs sm:text-sm mb-1 flex items-center gap-1.5">
-              <span className="text-[#FFF19A] font-mono">24.</span> Uso Bajo Riesgo Propio
-            </h4>
-            <p className="text-[#9299A5] text-xs leading-relaxed">
-              Todo usuario acepta que utiliza UPPA bajo su propia responsabilidad y asume los riesgos inherentes a la contratación de servicios ofrecidos por terceros.
-            </p>
-          </div>
-
-          {/* Point 25 */}
-          <div className="p-3 rounded-xl bg-[#202329] border border-white/10">
-            <h4 className="font-bold text-white text-xs sm:text-sm mb-1 flex items-center gap-1.5">
-              <span className="text-[#FFF19A] font-mono">25.</span> Derecho de Suspensión
-            </h4>
-            <p className="text-[#9299A5] text-xs leading-relaxed">
-              UPPA podrá suspender, restringir o eliminar cuentas, publicaciones o accesos que incumplan estas políticas o representen un riesgo para la comunidad.
-            </p>
-          </div>
-
-          {/* Point 26 */}
-          <div className="p-3 rounded-xl bg-[#202329] border border-white/10">
-            <h4 className="font-bold text-white text-xs sm:text-sm mb-1 flex items-center gap-1.5">
-              <span className="text-[#FFF19A] font-mono">26.</span> Protección de Datos
-            </h4>
-            <p className="text-[#9299A5] text-xs leading-relaxed">
-              Los datos compartidos por los usuarios serán utilizados con la finalidad de facilitar la comunicación y coordinación entre pasajeros y prestadores.
-            </p>
-          </div>
-
-          {/* Point 27 */}
-          <div className="p-3 rounded-xl bg-[#202329] border border-white/10">
-            <h4 className="font-bold text-white text-xs sm:text-sm mb-1 flex items-center gap-1.5">
-              <span className="text-[#FFF19A] font-mono">27.</span> Modificaciones de las Políticas
-            </h4>
-            <p className="text-[#9299A5] text-xs leading-relaxed">
-              UPPA podrá modificar estas políticas en cualquier momento. La continuidad en el uso de la plataforma implicará la aceptación de las nuevas condiciones.
-            </p>
-          </div>
-
-          {/* Point 28 */}
-          <div className="p-3 rounded-xl bg-[#202329] border border-white/10">
-            <h4 className="font-bold text-white text-xs sm:text-sm mb-1 flex items-center gap-1.5">
-              <span className="text-[#FFF19A] font-mono">28.</span> Aceptación de las Condiciones
-            </h4>
-            <p className="text-[#9299A5] text-xs leading-relaxed">
-              Al registrarse, acceder o utilizar UPPA, el usuario declara haber leído, comprendido y aceptado íntegramente estas políticas y condiciones de uso.
-            </p>
-          </div>
-
-          {/* Point 29 */}
-          <div className="p-3.5 rounded-xl bg-rose-950/30 border-2 border-rose-400/40">
-            <h4 className="font-bold text-white text-xs sm:text-sm mb-1.5 flex items-center gap-1.5">
-              <span className="text-rose-400 font-mono">29.</span> Exención General de Responsabilidad
-            </h4>
-            <p className="text-[#9299A5] text-xs mb-2">UPPA no será responsable por:</p>
-            <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px] text-white/90 pl-2">
-              <li className="flex items-start gap-1.5">
-                <span className="text-[#FFF19A] mt-0.5">•</span>
-                <span>Accidentes de tránsito.</span>
-              </li>
-              <li className="flex items-start gap-1.5">
-                <span className="text-[#FFF19A] mt-0.5">•</span>
-                <span>Robos, hurtos o pérdidas.</span>
-              </li>
-              <li className="flex items-start gap-1.5">
-                <span className="text-[#FFF19A] mt-0.5">•</span>
-                <span>Agresiones físicas, verbales o psicológicas.</span>
-              </li>
-              <li className="flex items-start gap-1.5">
-                <span className="text-[#FFF19A] mt-0.5">•</span>
-                <span>Incumplimientos de horarios.</span>
-              </li>
-              <li className="flex items-start gap-1.5">
-                <span className="text-[#FFF19A] mt-0.5">•</span>
-                <span>Ausencia del conductor o pasajero.</span>
-              </li>
-              <li className="flex items-start gap-1.5">
-                <span className="text-[#FFF19A] mt-0.5">•</span>
-                <span>Cobros indebidos o conflictos de pago.</span>
-              </li>
-              <li className="flex items-start gap-1.5">
-                <span className="text-[#FFF19A] mt-0.5">•</span>
-                <span>Daños materiales o personales.</span>
-              </li>
-              <li className="flex items-start gap-1.5">
-                <span className="text-[#FFF19A] mt-0.5">•</span>
-                <span>Problemas mecánicos de los vehículos.</span>
-              </li>
-              <li className="flex items-start gap-1.5">
-                <span className="text-[#FFF19A] mt-0.5">•</span>
-                <span>Infracciones de tránsito cometidas por los conductores.</span>
-              </li>
-              <li className="flex items-start gap-1.5">
-                <span className="text-[#FFF19A] mt-0.5">•</span>
-                <span>Pérdidas económicas directas o indirectas.</span>
-              </li>
-              <li className="flex items-start gap-1.5">
-                <span className="text-[#FFF19A] mt-0.5">•</span>
-                <span>Cancelaciones de viajes.</span>
-              </li>
-              <li className="flex items-start gap-1.5">
-                <span className="text-[#FFF19A] mt-0.5">•</span>
-                <span>Errores en la información suministrada por los usuarios.</span>
-              </li>
-              <li className="flex items-start gap-1.5 sm:col-span-2">
-                <span className="text-[#FFF19A] mt-0.5">•</span>
-                <span>Cualquier inconveniente derivado de acuerdos realizados entre usuarios y prestadores.</span>
-              </li>
+            <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1 text-[11px] text-white/90 pl-1">
+              <li>• La información publicada.</li>
+              <li>• La disponibilidad ofrecida.</li>
+              <li>• Las tarifas acordadas.</li>
+              <li>• Los horarios.</li>
+              <li>• Los recorridos.</li>
+              <li>• El estado del vehículo utilizado.</li>
+              <li>• El cumplimiento de la normativa vigente.</li>
+              <li>• La calidad y seguridad del servicio brindado.</li>
             </ul>
           </div>
 
-          {/* Point 30 */}
-          <div className="p-3.5 rounded-xl bg-[#202329] border-2 border-[#FFF19A]/45">
-            <h4 className="font-bold text-[#FFF19A] text-xs sm:text-sm mb-1.5 flex items-center gap-1.5">
-              <span className="text-[#FFF19A] font-mono">30.</span> Descargo Final de Responsabilidad
+          {/* 5 */}
+          <div className="p-3 rounded-xl bg-[#202329] border border-white/10 space-y-1.5">
+            <h4 className="font-bold text-white text-xs sm:text-sm flex items-center gap-1.5">
+              <span className="text-[#FFF19A] font-mono">5.</span> Verificación de Identidad
             </h4>
-            <p className="text-[#9299A5] text-xs leading-relaxed mb-2">
-              UPPA es únicamente una plataforma colaborativa de conexión entre personas que buscan transporte y personas que lo ofrecen. La plataforma no presta servicios de transporte, no emplea conductores, no controla los vehículos ni interviene en los acuerdos realizados entre las partes.
+            <p className="text-[#9299A5] text-xs leading-relaxed">
+              UPPA podrá solicitar información para mejorar la seguridad de la comunidad, pero no garantiza la identidad, antecedentes, conducta, historial, capacidad legal o veracidad de la información proporcionada por los usuarios.
             </p>
             <p className="text-[#9299A5] text-xs leading-relaxed">
-              Toda contratación, coordinación, pago, cancelación, recorrido, viaje o prestación efectuada a través de la plataforma será responsabilidad exclusiva del usuario y del prestador. Al utilizar UPPA, el usuario acepta expresamente liberar a la plataforma, sus desarrolladores, administradores y colaboradores de cualquier responsabilidad derivada de incidentes, daños, reclamos, perjuicios o conflictos que pudieran surgir entre las partes. <span className="text-base align-middle">🚗🏍️📍</span>
+              Cada usuario deberá verificar por sus propios medios la identidad de las personas con las que interactúe.
             </p>
+          </div>
+
+          {/* 6 */}
+          <div className="p-3 rounded-xl bg-[#202329] border border-white/10 space-y-1.5">
+            <h4 className="font-bold text-white text-xs sm:text-sm flex items-center gap-1.5">
+              <span className="text-[#FFF19A] font-mono">6.</span> Estado del Vehículo
+            </h4>
+            <p className="text-[#9299A5] text-xs leading-relaxed">UPPA no inspecciona, certifica ni garantiza:</p>
+            <ul className="grid grid-cols-2 sm:grid-cols-3 gap-1 text-[11px] text-white/90 pl-1">
+              <li>• Estado mecánico.</li>
+              <li>• Estado técnico.</li>
+              <li>• Condiciones sanitarias.</li>
+              <li>• Cobertura de seguros.</li>
+              <li>• Documentación legal.</li>
+              <li>• Habilitaciones para circular.</li>
+            </ul>
+          </div>
+
+          {/* 7 */}
+          <div className="p-3 rounded-xl bg-[#202329] border border-white/10 space-y-1.5">
+            <h4 className="font-bold text-white text-xs sm:text-sm flex items-center gap-1.5">
+              <span className="text-[#FFF19A] font-mono">7.</span> Licencias y Habilitaciones
+            </h4>
+            <p className="text-[#9299A5] text-xs leading-relaxed">
+              Es responsabilidad exclusiva de cada conductor, motociclista, viajante o transportista contar con:
+            </p>
+            <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1 text-[11px] text-white/90 pl-1">
+              <li>• Licencia de conducir vigente.</li>
+              <li>• Seguro obligatorio.</li>
+              <li>• Documentación legal requerida.</li>
+              <li>• Habilitaciones exigidas por la legislación local.</li>
+            </ul>
+          </div>
+
+          {/* 8 */}
+          <div className="p-3 rounded-xl bg-[#202329] border border-white/10 space-y-1.5">
+            <h4 className="font-bold text-white text-xs sm:text-sm flex items-center gap-1.5">
+              <span className="text-[#FFF19A] font-mono">8.</span> Acuerdos Entre Usuarios
+            </h4>
+            <p className="text-[#9299A5] text-xs leading-relaxed">
+              Toda coordinación realizada mediante la plataforma constituye un acuerdo privado entre usuarios. UPPA no participa ni interviene en:
+            </p>
+            <ul className="grid grid-cols-2 sm:grid-cols-3 gap-1 text-[11px] text-white/90 pl-1">
+              <li>• Negociaciones.</li>
+              <li>• Tarifas.</li>
+              <li>• Pagos.</li>
+              <li>• Reembolsos.</li>
+              <li>• Comisiones entre particulares.</li>
+              <li>• Compartición de gastos.</li>
+              <li>• Acuerdos de viaje.</li>
+            </ul>
+          </div>
+
+          {/* 9 */}
+          <div className="p-3 rounded-xl bg-[#202329] border border-white/10 space-y-1.5">
+            <h4 className="font-bold text-white text-xs sm:text-sm flex items-center gap-1.5">
+              <span className="text-[#FFF19A] font-mono">9.</span> Disponibilidad del Servicio
+            </h4>
+            <p className="text-[#9299A5] text-xs leading-relaxed">
+              La publicación de un viaje, traslado o recorrido no garantiza:
+            </p>
+            <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1 text-[11px] text-white/90 pl-1">
+              <li>• Disponibilidad efectiva.</li>
+              <li>• Confirmación automática.</li>
+              <li>• Prestación del servicio.</li>
+              <li>• Cumplimiento del recorrido publicado.</li>
+            </ul>
+          </div>
+
+          {/* 10 */}
+          <div className="p-3 rounded-xl bg-[#202329] border border-white/10 space-y-1.5">
+            <h4 className="font-bold text-white text-xs sm:text-sm flex items-center gap-1.5">
+              <span className="text-[#FFF19A] font-mono">10.</span> Cancelaciones y Modificaciones
+            </h4>
+            <p className="text-[#9299A5] text-xs leading-relaxed">UPPA no será responsable por:</p>
+            <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1 text-[11px] text-white/90 pl-1">
+              <li>• Cancelaciones.</li>
+              <li>• Cambios de itinerario.</li>
+              <li>• Reprogramaciones.</li>
+              <li>• Ausencias.</li>
+              <li>• Modificaciones de horarios.</li>
+              <li>• Alteraciones de precios acordados entre usuarios.</li>
+            </ul>
+          </div>
+
+          {/* 11 */}
+          <div className="p-3 rounded-xl bg-[#202329] border border-white/10 space-y-1.5">
+            <h4 className="font-bold text-white text-xs sm:text-sm flex items-center gap-1.5">
+              <span className="text-[#FFF19A] font-mono">11.</span> Pagos
+            </h4>
+            <p className="text-[#9299A5] text-xs leading-relaxed">
+              Todos los pagos realizados dentro o fuera de la plataforma son responsabilidad exclusiva de las partes intervinientes.
+            </p>
+            <p className="text-[#9299A5] text-xs leading-relaxed">
+              UPPA no actúa como entidad financiera, procesador de pagos ni garante de operaciones económicas.
+            </p>
+          </div>
+
+          {/* 12 */}
+          <div className="p-3 rounded-xl bg-[#202329] border border-white/10 space-y-1.5">
+            <h4 className="font-bold text-white text-xs sm:text-sm flex items-center gap-1.5">
+              <span className="text-[#FFF19A] font-mono">12.</span> Transporte Compartido y Viajes Colaborativos
+            </h4>
+            <p className="text-[#9299A5] text-xs leading-relaxed">
+              Los viajes publicados por los usuarios bajo la modalidad de viaje compartido o colaborativo constituyen acuerdos privados entre particulares. UPPA no garantiza:
+            </p>
+            <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1 text-[11px] text-white/90 pl-1">
+              <li>• La realización efectiva del viaje.</li>
+              <li>• La puntualidad.</li>
+              <li>• La seguridad.</li>
+              <li>• La cantidad de pasajeros.</li>
+              <li>• El cumplimiento total del recorrido publicado.</li>
+            </ul>
+          </div>
+
+          {/* 13 */}
+          <div className="p-3 rounded-xl bg-[#202329] border border-white/10 space-y-1.5">
+            <h4 className="font-bold text-white text-xs sm:text-sm flex items-center gap-1.5">
+              <span className="text-[#FFF19A] font-mono">13.</span> Seguridad Personal
+            </h4>
+            <p className="text-[#9299A5] text-xs leading-relaxed">
+              Todo usuario utiliza la plataforma bajo su exclusiva responsabilidad y asume los riesgos inherentes a los traslados y encuentros presenciales coordinados con terceros. Se recomienda compartir la ubicación en tiempo real, los datos del vehículo, el código de viaje y la identidad del conductor o viajante con personas de confianza antes de iniciar cada trayecto.
+            </p>
+          </div>
+
+          {/* 14 */}
+          <div className="p-3 rounded-xl bg-[#202329] border border-white/10 space-y-1.5">
+            <h4 className="font-bold text-white text-xs sm:text-sm flex items-center gap-1.5">
+              <span className="text-[#FFF19A] font-mono">14.</span> Objetos Perdidos y Equipaje
+            </h4>
+            <p className="text-[#9299A5] text-xs leading-relaxed">
+              UPPA no se responsabiliza por objetos olvidados, extraviados, hurtados, robados o dañados durante el traslado o en cualquiera de los vehículos publicados. Cada usuario es responsable del cuidado de sus pertenencias personales y equipaje.
+            </p>
+          </div>
+
+          {/* 15 */}
+          <div className="p-3 rounded-xl bg-[#202329] border border-white/10 space-y-1.5">
+            <h4 className="font-bold text-white text-xs sm:text-sm flex items-center gap-1.5">
+              <span className="text-[#FFF19A] font-mono">15.</span> Daños Personales y Materiales
+            </h4>
+            <p className="text-[#9299A5] text-xs leading-relaxed">
+              UPPA no será responsable por lesiones, accidentes de tránsito, perjuicios físicos o emocionales, ni por daños materiales ocasionados a vehículos, equipajes, mercaderías o pertenencias de terceros. Cualquier reclamo deberá resolverse directamente entre las partes involucradas y sus respectivas compañías aseguradoras.
+            </p>
+          </div>
+
+          {/* 16 */}
+          <div className="p-3 rounded-xl bg-[#202329] border border-white/10 space-y-1.5">
+            <h4 className="font-bold text-white text-xs sm:text-sm flex items-center gap-1.5">
+              <span className="text-[#FFF19A] font-mono">16.</span> Conducta de los Usuarios
+            </h4>
+            <p className="text-[#9299A5] text-xs leading-relaxed">
+              Todos los pasajeros, conductores, motociclistas, viajantes y transportistas deberán mantener un trato respetuoso, responsable y acorde a las normas de convivencia durante toda comunicación, coordinación y desarrollo del viaje.
+            </p>
+          </div>
+
+          {/* 17 */}
+          <div className="p-3 rounded-xl bg-[#202329] border border-white/10 space-y-1.5">
+            <h4 className="font-bold text-white text-xs sm:text-sm flex items-center gap-1.5">
+              <span className="text-[#FFF19A] font-mono">17.</span> Información Publicada y Datos del Trayecto
+            </h4>
+            <p className="text-[#9299A5] text-xs leading-relaxed">
+              Cada usuario es el único responsable por la exactitud, veracidad, legalidad y actualización de los datos de perfil, ubicaciones, horarios, viajes programados, paradas, reportes comunitarios y comentarios publicados dentro de la plataforma.
+            </p>
+          </div>
+
+          {/* 18 */}
+          <div className="p-3 rounded-xl bg-[#202329] border border-white/10 space-y-1.5">
+            <h4 className="font-bold text-white text-xs sm:text-sm flex items-center gap-1.5">
+              <span className="text-[#FFF19A] font-mono">18.</span> Uso Indebido de la Plataforma
+            </h4>
+            <p className="text-[#9299A5] text-xs leading-relaxed">
+              Queda estrictamente prohibido utilizar UPPA para actividades ilícitas, fraudulentas, acosadoras, violentas, discriminatorias, suplantación de identidad o cualquier conducta contraria a la legislación vigente y a la buena fe comunitaria.
+            </p>
+          </div>
+
+          {/* 19 */}
+          <div className="p-3 rounded-xl bg-[#202329] border border-white/10 space-y-1.5">
+            <h4 className="font-bold text-white text-xs sm:text-sm flex items-center gap-1.5">
+              <span className="text-[#FFF19A] font-mono">19.</span> Menores de Edad
+            </h4>
+            <p className="text-[#9299A5] text-xs leading-relaxed">
+              Los menores de edad no pueden operar como prestadores ni viajantes independientes y solo podrán utilizar los servicios bajo estricta autorización, supervisión y responsabilidad de sus padres, madres o tutores legales.
+            </p>
+          </div>
+
+          {/* 20 */}
+          <div className="p-3 rounded-xl bg-[#202329] border border-white/10 space-y-1.5">
+            <h4 className="font-bold text-white text-xs sm:text-sm flex items-center gap-1.5">
+              <span className="text-[#FFF19A] font-mono">20.</span> Transporte de Paquetes y Mercaderías
+            </h4>
+            <p className="text-[#9299A5] text-xs leading-relaxed">
+              UPPA no inspecciona, supervisa ni garantiza el traslado de paquetes, encomiendas, documentación o mercaderías coordinado entre usuarios y transportistas. Las partes asumen plena responsabilidad legal por el contenido lícito de lo transportado.
+            </p>
+          </div>
+
+          {/* 21 */}
+          <div className="p-3 rounded-xl bg-[#202329] border border-white/10 space-y-1.5">
+            <h4 className="font-bold text-white text-xs sm:text-sm flex items-center gap-1.5">
+              <span className="text-[#FFF19A] font-mono">21.</span> Seguros y Coberturas
+            </h4>
+            <p className="text-[#9299A5] text-xs leading-relaxed">
+              UPPA no otorga ni contrata pólizas de seguro para pasajeros, conductores, motociclistas, viajantes, vehículos ni cargas transportadas. La contratación y vigencia de los seguros obligatorios corresponde exclusivamente a quien opera el vehículo.
+            </p>
+          </div>
+
+          {/* 22 */}
+          <div className="p-3 rounded-xl bg-[#202329] border border-white/10 space-y-1.5">
+            <h4 className="font-bold text-white text-xs sm:text-sm flex items-center gap-1.5">
+              <span className="text-[#FFF19A] font-mono">22.</span> Conflictos entre Usuarios
+            </h4>
+            <p className="text-[#9299A5] text-xs leading-relaxed">
+              Toda controversia, reclamo económico, disputa por gastos compartidos, denuncia o desacuerdo surgido antes, durante o después de un viaje deberá ser resuelto exclusivamente de forma directa entre las partes intervinientes.
+            </p>
+          </div>
+
+          {/* 23 */}
+          <div className="p-3 rounded-xl bg-[#202329] border border-white/10 space-y-1.5">
+            <h4 className="font-bold text-white text-xs sm:text-sm flex items-center gap-1.5">
+              <span className="text-[#FFF19A] font-mono">23.</span> Derecho de Suspensión, Privacidad y Modificaciones
+            </h4>
+            <p className="text-[#9299A5] text-xs leading-relaxed">
+              UPPA podrá suspender, restringir o eliminar cuentas o publicaciones que incumplan estas políticas o pongan en riesgo a la comunidad. Los datos ingresados se emplean exclusivamente para facilitar la coordinación entre usuarios. UPPA podrá actualizar esta política en cualquier momento, rigiendo la versión vigente al momento de cada uso.
+            </p>
+          </div>
+
+          {/* 24 */}
+          <div className="p-3.5 rounded-xl bg-rose-950/30 border-2 border-rose-400/40 space-y-2">
+            <h4 className="font-bold text-white text-xs sm:text-sm flex items-center gap-1.5">
+              <span className="text-rose-400 font-mono">24.</span> Exención General de Responsabilidad y Aceptación Obligatoria
+            </h4>
+            <p className="text-[#9299A5] text-xs leading-relaxed">
+              Al registrarse, solicitar transporte, ofrecer servicio como prestador o participar como viajante, el usuario acepta obligatoriamente esta política y declara que UPPA no será responsable por:
+            </p>
+            <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px] text-white/90 pl-1">
+              <li>• Accidentes de tránsito, retrasos o cortes de ruta.</li>
+              <li>• Robos, hurtos, daños personales o materiales.</li>
+              <li>• Ausencias, cancelaciones o cambios de itinerario.</li>
+              <li>• Infracciones, falta de seguros o fallas mecánicas.</li>
+              <li>• Cobros indebidos, reembolsos o conflictos de pago.</li>
+              <li>• Desacuerdos en viajes compartidos o datos falsos.</li>
+            </ul>
+          </div>
+
+          {/* DESCARGO FINAL DE RESPONSABILIDAD */}
+          <div className="p-4 rounded-xl bg-[#202329] border-2 border-[#FFF19A]/50 space-y-2">
+            <h4 className="font-black text-[#FFF19A] text-xs sm:text-sm uppercase tracking-wide">
+              DESCARGO FINAL DE RESPONSABILIDAD
+            </h4>
+            <p className="text-[#9299A5] text-xs leading-relaxed">
+              UPPA es únicamente una herramienta tecnológica de conexión colaborativa entre pasajeros, conductores, motociclistas, viajantes y transportistas. La plataforma no presta servicios de transporte, no emplea choferes, no fiscaliza vehículos ni interviene en acuerdos económicos o de reparto de gastos entre particulares.
+            </p>
+            <p className="text-[#9299A5] text-xs leading-relaxed">
+              Toda solicitud de traslado, publicación de viaje programado, vinculación de viaje compartido o prestación de servicio se realiza bajo exclusiva responsabilidad de sus participantes, quienes liberan expresamente a UPPA, sus desarrolladores y administradores de cualquier reclamo, daño o perjuicio derivado del uso de la plataforma.
+            </p>
+            <div className="pt-2 border-t border-white/10 text-[11px] font-bold text-white text-center">
+              🚗 Automóvil • 🏍️ Motocicleta • 👥 Viajes Compartidos • 📍 Movilidad Colaborativa • 🤝 Comunidad UPPA
+            </div>
           </div>
         </div>
 
         {/* Modal Footer */}
         <div className="p-3 sm:p-4 border-t border-white/10 bg-[#101114] flex items-center justify-between gap-3 shrink-0">
           <span className="text-[11px] text-[#9299A5] hidden sm:inline">
-            Documento de Términos y Descargo oficial UPPA
+            Documento oficial · Política y Descargo de Responsabilidad UPPA
           </span>
           <button
             type="button"
-            onClick={onClose}
-            title="Confirmar lectura y aceptar las políticas de uso de UPPA"
+            onClick={() => {
+              onAccept?.();
+              onClose();
+            }}
+            title="Confirmar lectura y aceptar la Política y Descargo de UPPA"
             className="w-full sm:w-auto px-5 min-h-[44px] rounded-xl uppa-cta-yellow text-xs flex items-center justify-center gap-2 cursor-pointer ml-auto"
           >
             <Check className="w-4 h-4 stroke-[3]" />
-            <span>Entendido y Acepto las Políticas</span>
+            <span>Entendido y Acepto la Política &amp; Descargo</span>
           </button>
         </div>
       </div>

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback, lazy, Suspense } from 'react';
 import {
   MOCK_ROUTES,
   MOCK_EVENTS,
@@ -24,7 +24,6 @@ import {
   HabilitacionChofer,
   SolicitudTransporteFirestore,
   CalificacionChoferFirestore,
-  BusStop,
   CorridorId,
   BusDirection,
 } from './types';
@@ -42,30 +41,68 @@ import { recordGpsSample, calculateRealBusHeading } from './utils/busSpeedEstima
 import { computeEventExpiresAtMs, isMapEventExpired } from './utils/eventExpiration';
 import { TeslaMap } from './components/map/TeslaMap';
 import { EventBottomSheet } from './components/map/EventBottomSheet';
-import { ReportEventModal } from './components/map/ReportEventModal';
-import { TaxiMarketplace } from './components/taxi/TaxiMarketplace';
-import { PublishTaxiModal } from './components/taxi/PublishTaxiModal';
-import { CommunityChat } from './components/chat/CommunityChat';
-import { AdminPanel } from './components/admin/AdminPanel';
-import { TrainScheduleSection } from './components/train/TrainScheduleSection';
 import { AdBanner } from './components/ads/AdBanner';
-import { ContactAdModal } from './components/ads/ContactAdModal';
-import { PublicApiModal } from './components/api/PublicApiModal';
-import { AuthModal } from './components/auth/AuthModal';
-import { LoginPage } from './components/auth/LoginPage';
-import { LocationPermissionModal } from './components/auth/LocationPermissionModal';
 import { DriverConnectionBar } from './components/driver/DriverConnectionBar';
 import { SplashScreen } from './components/splash/SplashScreen';
-import { PedirTransporteModal } from './components/common/PedirTransporteModal';
-import { MobilityBottomSheet } from './components/common/MobilityBottomSheet';
-import { TicketConsultaModal } from './components/common/TicketConsultaModal';
+import { Linea228LiveContainer } from './components/common/Linea228LiveContainer';
 import { ActiveRideGlassWidget } from './components/common/ActiveRideGlassWidget';
 import { PassengerCodeAlertPopup } from './components/common/PassengerCodeAlertPopup';
-import { SectionInfoSheetModal, AppSectionId } from './components/common/SectionInfoSheetModal';
-import { ShareQrModal } from './components/common/ShareQrModal';
-import { CalificarChoferModal } from './components/taxi/CalificarChoferModal';
+import type { AppSectionId } from './components/common/SectionInfoSheetModal';
 import { ZARATE_LUJAN_ROUTE_ID, isZarateLujanEvent } from './data/zarateLujanRoute';
 import { ZARATE_ESCOBAR_ROUTE_ID, isZarateEscobarEvent } from './data/zarateEscobarRoute';
+
+const TaxiMarketplace = lazy(() =>
+  import('./components/taxi/TaxiMarketplace').then((m) => ({ default: m.TaxiMarketplace }))
+);
+const CommunityChat = lazy(() =>
+  import('./components/chat/CommunityChat').then((m) => ({ default: m.CommunityChat }))
+);
+const AdminPanel = lazy(() =>
+  import('./components/admin/AdminPanel').then((m) => ({ default: m.AdminPanel }))
+);
+const TrainScheduleSection = lazy(() =>
+  import('./components/train/TrainScheduleSection').then((m) => ({ default: m.TrainScheduleSection }))
+);
+const ReportEventModal = lazy(() =>
+  import('./components/map/ReportEventModal').then((m) => ({ default: m.ReportEventModal }))
+);
+const PedirTransporteModal = lazy(() =>
+  import('./components/common/PedirTransporteModal').then((m) => ({ default: m.PedirTransporteModal }))
+);
+const PublishTaxiModal = lazy(() =>
+  import('./components/taxi/PublishTaxiModal').then((m) => ({ default: m.PublishTaxiModal }))
+);
+const ContactAdModal = lazy(() =>
+  import('./components/ads/ContactAdModal').then((m) => ({ default: m.ContactAdModal }))
+);
+const PublicApiModal = lazy(() =>
+  import('./components/api/PublicApiModal').then((m) => ({ default: m.PublicApiModal }))
+);
+const AuthModal = lazy(() =>
+  import('./components/auth/AuthModal').then((m) => ({ default: m.AuthModal }))
+);
+const LoginPage = lazy(() =>
+  import('./components/auth/LoginPage').then((m) => ({ default: m.LoginPage }))
+);
+const LocationPermissionModal = lazy(() =>
+  import('./components/auth/LocationPermissionModal').then((m) => ({
+    default: m.LocationPermissionModal,
+  }))
+);
+const TicketConsultaModal = lazy(() =>
+  import('./components/common/TicketConsultaModal').then((m) => ({ default: m.TicketConsultaModal }))
+);
+const SectionInfoSheetModal = lazy(() =>
+  import('./components/common/SectionInfoSheetModal').then((m) => ({
+    default: m.SectionInfoSheetModal,
+  }))
+);
+const ShareQrModal = lazy(() =>
+  import('./components/common/ShareQrModal').then((m) => ({ default: m.ShareQrModal }))
+);
+const CalificarChoferModal = lazy(() =>
+  import('./components/taxi/CalificarChoferModal').then((m) => ({ default: m.CalificarChoferModal }))
+);
 import { useAuth } from './context/AuthContext';
 import {
   playMicroSound,
@@ -101,9 +138,6 @@ import {
   getMessageTimestampMs,
   subscribeToRankingChoferes,
   subscribeToConnectedUsersPresence,
-  BusLocationActivityPoint,
-  subscribeToBusActivity24h,
-  appendBusLocationActivityPoint,
 } from './services/realtimeFirebaseService';
 import { ensureFirebaseAuthSession } from './config/firebase';
 
@@ -117,7 +151,6 @@ import {
   Radio,
   Clock,
   Sparkles,
-  Navigation,
   LogOut,
   Bus,
   Database,
@@ -132,7 +165,6 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
-  Maximize2,
   Ticket,
   Info,
   AlertTriangle,
@@ -143,6 +175,8 @@ import {
   Volume2,
   VolumeX,
   TrainFront,
+  Megaphone,
+  EyeOff,
 } from 'lucide-react';
 
 function GlobalHoverTooltip() {
@@ -179,19 +213,26 @@ function GlobalHoverTooltip() {
       setTooltip(null);
     };
 
-    document.addEventListener('mouseover', (e) => {
+    const handleMouseOver = (e: MouseEvent) => {
       if (canHover) showForElement(e.target);
-    }, { passive: true });
-    document.addEventListener('focusin', (e) => showForElement(e.target), { passive: true });
-    document.addEventListener('mouseout', (e) => {
+    };
+    const handleFocusIn = (e: FocusEvent) => showForElement(e.target);
+    const handleMouseOut = (e: MouseEvent) => {
       if (!currentEl) return;
       const related = e.relatedTarget as Element | null;
       if (!related || !currentEl.contains(related)) hide();
-    }, { passive: true });
+    };
+
+    document.addEventListener('mouseover', handleMouseOver, { passive: true });
+    document.addEventListener('focusin', handleFocusIn, { passive: true });
+    document.addEventListener('mouseout', handleMouseOut, { passive: true });
     document.addEventListener('pointerdown', hide, { passive: true });
     window.addEventListener('scroll', hide, { passive: true, capture: true });
 
     return () => {
+      document.removeEventListener('mouseover', handleMouseOver);
+      document.removeEventListener('focusin', handleFocusIn);
+      document.removeEventListener('mouseout', handleMouseOut);
       document.removeEventListener('pointerdown', hide);
       window.removeEventListener('scroll', hide, true);
     };
@@ -385,7 +426,6 @@ export default function App() {
   // Global State
   const [routes, setRoutes] = useState<TransitRoute[]>(MOCK_ROUTES);
   const [events, setEvents] = useState<MapEvent[]>([]);
-  const [busActivity24h, setBusActivity24h] = useState<BusLocationActivityPoint[]>([]);
   const [liveBuses, setLiveBuses] = useState<LiveBus[]>(MOCK_LIVE_BUSES);
   // Prestadores de Servicio Habilitados 100% Reales (sin datos simulados)
   const [taxis, setTaxis] = useState<TaxiListing[]>([]);
@@ -400,6 +440,13 @@ export default function App() {
         a.id === 'ad-cv-ats'
     )
   );
+  const [isAdBannerEnabled, setIsAdBannerEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('uppa_ad_banner_enabled') !== 'false';
+    } catch {
+      return true;
+    }
+  });
 
   // User & Driver Geolocation state
   const [userLocation, setUserLocation] = useState<UserLocation | null>(null);
@@ -1013,7 +1060,7 @@ export default function App() {
     });
   }, []);
   const [activeTrackingTaxi, setActiveTrackingTaxi] = useState<TaxiListing | null>(null);
-  const [focusedStopOnMap, setFocusedStopOnMap] = useState<BusStop | null>(null);
+  const [isStopsPanelOpen, setIsStopsPanelOpen] = useState(false);
   const [isHeaderMenuOpen, setIsHeaderMenuOpen] = useState(false);
   const [isHeaderMenuHovered, setIsHeaderMenuHovered] = useState(false);
   const headerMenuRef = useRef<HTMLDivElement>(null);
@@ -1409,21 +1456,25 @@ export default function App() {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [isHeaderMenuOpen, isProfileDropdownOpen]);
 
-  // Al desplegar "Más opciones" (3 puntos) o "Mi Perfil", ocultar automáticamente el panel "Opciones de transporte"
+  // Al desplegar "Más opciones" (3 puntos) o "Mi Perfil", ocultar automáticamente el panel flotante Línea 228
   useEffect(() => {
     if (isHeaderMenuOpen || isProfileDropdownOpen) {
-      window.dispatchEvent(new CustomEvent('uppa-minimize-bottom-sheet'));
+      window.dispatchEvent(new CustomEvent('uppa-map-hide-controls'));
     }
   }, [isHeaderMenuOpen, isProfileDropdownOpen]);
 
-  // Limpieza periódica de eventos push en pantalla al vencer su exposición (4.5s chat / 7s reportes)
+  // Limpieza periódica de eventos push en pantalla solo cuando hay eventos activos
   useEffect(() => {
+    if (screenPushEvents.length === 0) return;
     const cleaner = setInterval(() => {
       const now = Date.now();
-      setScreenPushEvents((prev) => prev.filter((ev) => (ev.exposureExpiresAt || 0) > now));
+      setScreenPushEvents((prev) => {
+        const filtered = prev.filter((ev) => (ev.exposureExpiresAt || 0) > now);
+        return filtered.length === prev.length ? prev : filtered;
+      });
     }, 250);
     return () => clearInterval(cleaner);
-  }, []);
+  }, [screenPushEvents.length > 0]);
 
   // Subscribe to real-time Firestore reports and push notifications
   useEffect(() => {
@@ -1436,10 +1487,6 @@ export default function App() {
       });
       setSelectedEvent((prev) => (prev && isMapEventExpired(prev, now) ? null : prev));
     }, 5000);
-
-    const unsubBusActivity24h = subscribeToBusActivity24h((points) => {
-      setBusActivity24h(points);
-    });
 
     const unsubReportes = subscribeToReportes((reps) => {
       const realReports = (reps || []).filter(isRealCommunityReport);
@@ -1637,7 +1684,6 @@ export default function App() {
 
     return () => {
       clearInterval(expiredEventsCleaner);
-      unsubBusActivity24h();
       unsubReportes();
       unsubHabs();
       unsubNotif();
@@ -1825,8 +1871,9 @@ export default function App() {
     events
   );
 
-  // Simulated live buses movement
+  // Simulated live buses movement (solo mientras el mapa está visible para ahorrar CPU en otras pestañas)
   useEffect(() => {
+    if (activeTab !== 'map') return;
     const interval = setInterval(() => {
       setLiveBuses((prev) =>
         prev.map((bus) => {
@@ -1844,7 +1891,7 @@ export default function App() {
     }, 4500);
 
     return () => clearInterval(interval);
-  }, []);
+  }, [activeTab]);
 
   const lastReverseGeocodeRef = useRef<{
     lat: number;
@@ -2144,6 +2191,11 @@ export default function App() {
     });
   }, [events, resolvedEventStreets]);
 
+  const busLocationEvents = useMemo(
+    () => eventsWithStreet.filter((e) => e.type === 'bus_location'),
+    [eventsWithStreet]
+  );
+
   const selectedEventWithStreet = useMemo(() => {
     if (!selectedEvent) return null;
     const matched = eventsWithStreet.find((e) => e.id === selectedEvent.id);
@@ -2204,12 +2256,6 @@ export default function App() {
         : 'hacia_malvinas';
 
     if (newEventData.type === 'bus_location') {
-      appendBusLocationActivityPoint({
-        id: created.id,
-        direction: resolvedDir,
-        corridor: resolvedCorridor,
-        createdAtMs,
-      });
       const dirText = isZl
         ? resolvedDir === 'hacia_zarate'
           ? 'De Luján hacia Zárate'
@@ -3962,6 +4008,19 @@ export default function App() {
 
                     <button
                       type="button"
+                      onClick={() => {
+                        setIsProfileDropdownOpen(false);
+                        setActiveTab('admin');
+                      }}
+                      title="Abrir login del Panel de Administración UPPA"
+                      className="w-full min-h-[44px] text-left px-3 py-2 rounded-xl text-xs font-bold text-[#FFF19A] hover:bg-[#101114] border border-[#FFF19A]/25 flex items-center gap-2 transition-all cursor-pointer"
+                    >
+                      <Shield className="w-4 h-4 text-[#FFF19A]" />
+                      <span>Panel Admin (Ingresar)</span>
+                    </button>
+
+                    <button
+                      type="button"
                       onClick={async () => {
                         setIsProfileDropdownOpen(false);
                         await firebaseLogout();
@@ -4184,8 +4243,9 @@ export default function App() {
                 onAddEvent={handleCreateEvent}
                 currentUserName={currentUser.name}
                 currentUserId={currentUser.id}
-                focusedStop={focusedStopOnMap}
                 hideTopBarButtons={isHeaderMenuOpen || isHeaderMenuHovered || isProfileDropdownOpen}
+                isStopsPanelOpen={isStopsPanelOpen}
+                onSetIsStopsPanelOpen={setIsStopsPanelOpen}
                 activeTrackingPassenger={liveActiveTrackingPassenger}
                 onClearTrackingPassenger={() => setActiveTrackingPassenger(null)}
                 onFinalizePassengerRide={async (solicitudId) => {
@@ -4438,36 +4498,18 @@ export default function App() {
                 </div>
               )}
 
-            {/* Cabify-Inspired Mobility Bottom Sheet (Panel inferior con scrolling web hacia arriba) */}
+            {/* Contenedor Línea 228 encima del banner (oculto por defecto para dejar el mapa limpio; aparece al tocar la pantalla o Mapa) */}
             <div className="absolute bottom-2 left-0 right-0 z-30 pointer-events-none">
-              <MobilityBottomSheet
-                userName={currentUser.name || 'Pasajero'}
-                onOpenPedirTransporte={handleRequestPedirTransporte}
-                onOpenTaxis={() => setActiveTab('taxi')}
-                onOpenPrestarServicio={() => handleRequestPrestarServicio('transfer')}
-                onOpenViajante={() => handleSwitchRoleInSession('viajante')}
-                isViajanteActive={isViajanteProfile}
+              <Linea228LiveContainer
                 onOpenChat={() => setActiveTab('chat')}
-                onSelectStop={(stop) => {
-                  setFocusedStopOnMap(stop);
-                  showToast(`Parada #${stop.sequence}: ${stop.name}`);
-                }}
-                unreadChatCount={communityChatList.length}
-                busEvents={eventsWithStreet.filter((e) => e.type === 'bus_location')}
-                busActivity24h={busActivity24h}
+                busEvents={busLocationEvents}
                 allEvents={eventsWithStreet}
                 recentChatMessages={communityChatList}
                 pendingRequestsCount={isDriverBlockedForNewRequests ? 0 : activePendingTransportRequests.length}
                 userLocation={userLocation}
                 hasActivePassengerTracking={Boolean(liveActiveTrackingPassenger)}
                 isExternalMenuOpen={isHeaderMenuOpen || isProfileDropdownOpen}
-                onRequestCloseExternalMenus={() => {
-                  setIsHeaderMenuOpen(false);
-                  setIsHeaderMenuHovered(false);
-                  setIsProfileDropdownOpen(false);
-                }}
                 activeCorridor={activeCorridor}
-                onChangeCorridor={handleChangeCorridor}
               />
             </div>
 
@@ -4486,77 +4528,109 @@ export default function App() {
         )}
 
         {activeTab === 'taxi' && (
-          <TaxiMarketplace
-            taxis={marketplaceTaxis}
-            currentUserId={currentUser.id}
-            currentUserName={currentUser.name}
-            currentUserPhone={currentUser.phone}
-            currentUserRole={
-              isDriverUser
-                ? currentUser.rol || 'driver'
-                : isViajanteProfile
-                ? 'viajante'
-                : isPasajeroProfile
-                ? 'passenger'
-                : currentUser.role
+          <Suspense
+            fallback={
+              <div className="flex-1 w-full h-full flex items-center justify-center bg-[#101114] text-[#9299A5] text-xs font-bold">
+                Cargando Taxis, Motos &amp; Viaje Compartido...
+              </div>
             }
-            isDriverHabilitado={isDriverHabilitado}
-            isPasajeroProfile={isPasajeroProfile}
-            isViajanteProfile={isViajanteProfile}
-            onRequirePasajeroRole={() => {
-              showToast(
-                'Para pedir transporte alternativo tu perfil debe estar en "Pasajero". Cambiá tu rol a Pasajero en tu perfil.'
-              );
-              if (isLoggedIn) {
-                setIsProfileDropdownOpen(true);
-              } else {
-                setIsAuthModalOpen(true);
+          >
+            <TaxiMarketplace
+              taxis={marketplaceTaxis}
+              currentUserId={currentUser.id}
+              currentUserName={currentUser.name}
+              currentUserPhone={currentUser.phone}
+              currentUserRole={
+                isDriverUser
+                  ? currentUser.rol || 'driver'
+                  : isViajanteProfile
+                  ? 'viajante'
+                  : isPasajeroProfile
+                  ? 'passenger'
+                  : currentUser.role
               }
-            }}
-            userLocation={userLocation}
-            onOpenInfo={() => setSectionInfoModal('taxi')}
-            onOpenPublishModal={(tab) => handleRequestPrestarServicio(tab || 'transfer')}
-            onSelectTaxiOnMap={(taxi) => {
-              setActiveTrackingTaxi(taxi);
-              setActiveTab('map');
-              showToast(`Trazando trayectoria con ${taxi.driverName}`);
-            }}
-            onLocatePassengerOnMap={(solicitud) => {
-              setActiveTrackingPassenger(solicitud);
-              setActiveTab('map');
-              showToast(`📍 Ubicación de ${solicitud.nombrePasajero} habilitada en GPS`);
-            }}
-          />
+              isDriverHabilitado={isDriverHabilitado}
+              isPasajeroProfile={isPasajeroProfile}
+              isViajanteProfile={isViajanteProfile}
+              onRequirePasajeroRole={() => {
+                showToast(
+                  'Para pedir transporte alternativo tu perfil debe estar en "Pasajero". Cambiá tu rol a Pasajero en tu perfil.'
+                );
+                if (isLoggedIn) {
+                  setIsProfileDropdownOpen(true);
+                } else {
+                  setIsAuthModalOpen(true);
+                }
+              }}
+              userLocation={userLocation}
+              onOpenInfo={() => setSectionInfoModal('taxi')}
+              onOpenPublishModal={(tab) => handleRequestPrestarServicio(tab || 'transfer')}
+              onSelectTaxiOnMap={(taxi) => {
+                setActiveTrackingTaxi(taxi);
+                setActiveTab('map');
+                showToast(`Trazando trayectoria con ${taxi.driverName}`);
+              }}
+              onLocatePassengerOnMap={(solicitud) => {
+                setActiveTrackingPassenger(solicitud);
+                setActiveTab('map');
+                showToast(`📍 Ubicación de ${solicitud.nombrePasajero} habilitada en GPS`);
+              }}
+            />
+          </Suspense>
         )}
 
         {activeTab === 'chat' && (
-          <CommunityChat
-            currentUser={currentUser}
-            activeCorridor={activeCorridor}
-            activeContextEvent={contextEventForChat}
-            onClearContextEvent={() => setContextEventForChat(null)}
-            onOpenInfo={() => setSectionInfoModal('chat')}
-          />
+          <Suspense
+            fallback={
+              <div className="flex-1 w-full h-full flex items-center justify-center bg-[#101114] text-[#9299A5] text-xs font-bold">
+                Cargando Chat Comunitario...
+              </div>
+            }
+          >
+            <CommunityChat
+              currentUser={currentUser}
+              activeCorridor={activeCorridor}
+              activeContextEvent={contextEventForChat}
+              onClearContextEvent={() => setContextEventForChat(null)}
+              onOpenInfo={() => setSectionInfoModal('chat')}
+            />
+          </Suspense>
         )}
 
         {activeTab === 'admin' && (
-          <AdminPanel
-            events={eventsWithStreet}
-            ads={ads}
-            taxis={taxis}
-            onDeleteEvent={handleDeleteEvent}
-            onVerifyEvent={handleVerifyEvent}
-            onBroadcastAlert={handleBroadcastAlert}
-            currentUser={currentUser}
-          />
+          <Suspense
+            fallback={
+              <div className="flex-1 w-full h-full flex items-center justify-center bg-[#101114] text-[#9299A5] text-xs font-bold">
+                Cargando Panel Administrador...
+              </div>
+            }
+          >
+            <AdminPanel
+              events={eventsWithStreet}
+              ads={ads}
+              taxis={taxis}
+              onDeleteEvent={handleDeleteEvent}
+              onVerifyEvent={handleVerifyEvent}
+              onBroadcastAlert={handleBroadcastAlert}
+              currentUser={currentUser}
+            />
+          </Suspense>
         )}
 
         {activeTab === 'tren' && (
           <div className="flex-1 w-full h-full overflow-y-auto">
-            <TrainScheduleSection
-              initialStationId={selectedTrainStation}
-              onBackToMap={() => setActiveTab('map')}
-            />
+            <Suspense
+              fallback={
+                <div className="w-full h-full flex items-center justify-center bg-[#101114] text-[#9299A5] text-xs font-bold">
+                  Cargando Horarios de Tren...
+                </div>
+              }
+            >
+              <TrainScheduleSection
+                initialStationId={selectedTrainStation}
+                onBackToMap={() => setActiveTab('map')}
+              />
+            </Suspense>
           </div>
         )}
       </main>
@@ -4607,410 +4681,502 @@ export default function App() {
         </div>
       )}
 
-      {/* Footer Advertising Banner */}
-      <AdBanner ads={ads} onOpenContactModal={() => setIsContactAdOpen(true)} />
+      {/* Footer Advertising Banner (habilitado/deshabilitado desde el panel inferior) */}
+      {isAdBannerEnabled && (
+        <AdBanner
+          ads={ads}
+          onOpenContactModal={() => setIsContactAdOpen(true)}
+          onDismiss={() => {
+            setIsAdBannerEnabled(false);
+            try {
+              localStorage.setItem('uppa_ad_banner_enabled', 'false');
+            } catch {}
+            showToast('Banner publicitario ocultado para ampliar el mapa');
+          }}
+        />
+      )}
 
-      {/* Barra de Navegación Inferior — Android-First Tap Targets */}
-      <nav className="shrink-0 bg-[#101114] border-t-2 border-white/15 px-1 py-1.5 z-40 safe-area-pb">
-        <div className="max-w-2xl mx-auto flex items-center justify-between gap-0.5 sm:gap-1">
-          {/* Tab 1: Mapa */}
+      {/* Barra de Navegación Inferior — Fija permanentemente (solo texto principal debajo de cada icono) */}
+      <nav className="shrink-0 bg-[#101114] border-t-2 border-white/15 px-1.5 sm:px-3 py-1.5 sm:py-2 z-40 safe-area-pb">
+        <div className="max-w-5xl mx-auto grid grid-cols-4 sm:grid-cols-8 gap-1 sm:gap-2">
+          {/* 1. Mapa (abre Línea 228 y cambia de recorrido al tocarlo cuando ya estás en el mapa) */}
           <button
+            type="button"
             onClick={() => {
               playMicroSound('ui_tap');
-              setActiveTab('map');
-            }}
-            title="Mapa en vivo"
-            aria-label="Mapa en vivo"
-            className={`flex-1 min-w-0 min-h-[48px] py-1 px-0.5 rounded-xl flex items-center justify-center transition-all cursor-pointer group active:scale-95 ${
-              activeTab === 'map'
-                ? 'text-[#FFF19A]'
-                : 'text-[#9299A5] hover:text-white'
-            }`}
-          >
-            <div
-              className={`p-2 rounded-xl transition-all border ${
-                activeTab === 'map'
-                  ? 'bg-[#FFF19A] border-[#FFF19A] text-[#101114] shadow-[0_0_10px_rgba(255,241,154,0.35)]'
-                  : 'bg-[#202329] border-white/20 text-[#9299A5] group-hover:text-[#FFF19A] group-hover:border-[#FFF19A] group-hover:shadow-[0_0_10px_rgba(255,241,154,0.45)]'
-              }`}
-            >
-              <Bus className="w-[18px] h-[18px]" />
-            </div>
-          </button>
-
-          {/* Botón 2: Mi ubicación */}
-          <button
-            onClick={() => {
-              playMicroSound('ui_tap');
-              setActiveTab('map');
-              if (!userLocation) {
-                setIsLocationModalOpen(true);
-              } else {
-                window.dispatchEvent(new CustomEvent('uppa-map-locate-me'));
-                showToast('Centrando en tu ubicación GPS');
+              setIsStopsPanelOpen(false);
+              if (activeTab !== 'map') {
+                setActiveTab('map');
+                setTimeout(() => {
+                  window.dispatchEvent(new CustomEvent('uppa-linea228-open-from-map-btn'));
+                  window.dispatchEvent(new CustomEvent('uppa-map-show-controls'));
+                }, 60);
+                showToast(
+                  activeCorridor === 'zarate-lujan'
+                    ? 'Mapa activo: Zárate ↔ Luján'
+                    : activeCorridor === 'zarate-escobar'
+                    ? 'Mapa activo: Zárate ↔ Escobar'
+                    : 'Mapa activo: Zárate ↔ Campana'
+                );
+                return;
               }
-            }}
-            className="flex-1 min-w-0 min-h-[48px] py-1 px-0.5 rounded-xl flex items-center justify-center transition-all cursor-pointer text-[#9299A5] hover:text-white group active:scale-95"
-            title="Mi ubicación GPS"
-            aria-label="Mi ubicación GPS"
-          >
-            <div className="p-2 rounded-xl bg-[#202329] border border-white/20 group-hover:border-[#FFF19A] group-hover:shadow-[0_0_10px_rgba(255,241,154,0.45)] text-[#B7F36B] transition-all">
-              <Navigation className="w-[18px] h-[18px]" />
-            </div>
-          </button>
-
-          {/* Botón 3: Enfocar */}
-          <button
-            onClick={() => {
-              playMicroSound('ui_tap');
-              setActiveTab('map');
-              window.dispatchEvent(new CustomEvent('uppa-map-fit-route'));
+              const nextCorridor: CorridorId =
+                activeCorridor === 'zarate-campana'
+                  ? 'zarate-lujan'
+                  : activeCorridor === 'zarate-lujan'
+                  ? 'zarate-escobar'
+                  : 'zarate-campana';
+              handleChangeCorridor(nextCorridor);
+              setTimeout(() => {
+                window.dispatchEvent(new CustomEvent('uppa-map-fit-route'));
+                window.dispatchEvent(new CustomEvent('uppa-linea228-open-from-map-btn'));
+                window.dispatchEvent(new CustomEvent('uppa-map-show-controls'));
+              }, 60);
               showToast(
-                activeCorridor === 'zarate-lujan'
-                  ? 'Enfocando traza completa Zárate ↔ Luján'
-                  : activeCorridor === 'zarate-escobar'
-                  ? 'Enfocando traza completa Zárate ↔ Escobar'
-                  : 'Enfocando traza completa Malvinas ↔ Zárate'
+                nextCorridor === 'zarate-lujan'
+                  ? 'Recorrido cambiado a: Zárate ↔ Luján'
+                  : nextCorridor === 'zarate-escobar'
+                  ? 'Recorrido cambiado a: Zárate ↔ Escobar'
+                  : 'Recorrido cambiado a: Zárate ↔ Campana'
               );
             }}
-            className="flex-1 min-w-0 min-h-[48px] py-1 px-0.5 rounded-xl flex items-center justify-center transition-all cursor-pointer text-[#9299A5] hover:text-white group active:scale-95"
-            title="Enfocar recorrido"
-            aria-label="Enfocar recorrido"
+            title="Ir al mapa o tocar nuevamente para cambiar de recorrido"
+            aria-label="Mapa"
+            className={`min-w-0 min-h-[52px] sm:min-h-[58px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 ${
+              activeTab === 'map'
+                ? 'bg-[#FFF19A] border-[#FFF19A] text-[#101114] shadow-[0_0_12px_rgba(255,241,154,0.3)]'
+                : 'bg-[#202329] border-white/15 text-white hover:border-[#FFF19A]'
+            }`}
           >
-            <div className="p-2 rounded-xl bg-[#202329] border border-white/20 group-hover:border-[#FFF19A] group-hover:shadow-[0_0_10px_rgba(255,241,154,0.45)] text-white group-hover:text-[#FFF19A] transition-all">
-              <Maximize2 className="w-[18px] h-[18px]" />
-            </div>
+            <Bus className="w-5 h-5 shrink-0" />
+            <span className="text-[10.5px] sm:text-xs font-black leading-tight whitespace-nowrap shrink-0">
+              Mapa
+            </span>
           </button>
 
-          {/* Tab 4: Taxi & Motos */}
+          {/* 2. Taxis & Motos */}
           <button
+            type="button"
             onClick={() => {
               playMicroSound('ui_tap');
+              setIsStopsPanelOpen(false);
               setActiveTab('taxi');
             }}
-            title="Taxis & Motos"
+            title="Pedir Auto/Moto o ver vehículos disponibles"
             aria-label="Taxis & Motos"
-            className={`flex-1 min-w-0 min-h-[48px] py-1 px-0.5 rounded-xl flex items-center justify-center transition-all cursor-pointer group active:scale-95 ${
-              activeTab === 'taxi'
-                ? 'text-[#B7F36B]'
-                : 'text-[#9299A5] hover:text-white'
+            className={`relative min-w-0 min-h-[52px] sm:min-h-[58px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 ${
+              activeTab === 'taxi' && !isViajanteProfile
+                ? 'bg-[#B7F36B] border-[#B7F36B] text-[#101114] shadow-[0_0_12px_rgba(183,243,107,0.35)]'
+                : !isDriverBlockedForNewRequests && activePendingTransportRequests.length > 0
+                ? 'bg-red-500/20 border-red-400 text-red-100 shadow-[0_0_12px_rgba(239,68,68,0.5)] animate-pulse'
+                : 'bg-[#202329] border-white/15 text-white hover:border-[#B7F36B]'
             }`}
           >
-            <div
-              className={`p-2 rounded-xl transition-all relative flex items-center -space-x-1 border ${
-                activeTab === 'taxi'
-                  ? 'bg-[#B7F36B] border-[#B7F36B] text-[#101114] shadow-[0_0_10px_rgba(183,243,107,0.35)]'
-                  : !isDriverBlockedForNewRequests && activePendingTransportRequests.length > 0
-                  ? 'bg-red-500/20 border-red-400 text-red-200 shadow-[0_0_12px_rgba(239,68,68,0.55)] animate-pulse'
-                  : 'bg-[#202329] border-white/20 text-[#9299A5] group-hover:text-[#FFF19A] group-hover:border-[#FFF19A] group-hover:shadow-[0_0_10px_rgba(255,241,154,0.45)]'
-              }`}
-            >
+            <div className="flex items-center -space-x-1 shrink-0">
               <Bike className="w-4 h-4" />
               <Car className="w-4 h-4" />
-              {!isDriverBlockedForNewRequests && activePendingTransportRequests.length > 0 && (
-                <span className="absolute -top-1 -right-1 px-1 py-0.2 rounded-full bg-red-500 text-white font-black text-[8.5px] min-w-3.5 text-center border border-[#101114] shadow-[0_0_8px_#ef4444]">
-                  {activePendingTransportRequests.length}
-                </span>
-              )}
             </div>
+            <span className="text-[10.5px] sm:text-xs font-black leading-tight whitespace-nowrap shrink-0">
+              Taxis &amp; Motos
+            </span>
+            {!isDriverBlockedForNewRequests && activePendingTransportRequests.length > 0 && (
+              <span className="absolute top-1 right-1 px-1.5 py-0.2 rounded-full bg-red-500 text-white font-black text-[9px] min-w-4 text-center border border-[#101114]">
+                {activePendingTransportRequests.length}
+              </span>
+            )}
           </button>
 
-          {/* Tab 5: Chat Comunitario */}
+          {/* 3. Viajante (al lado de Taxis & Motos) */}
           <button
+            type="button"
             onClick={() => {
               playMicroSound('ui_tap');
+              setIsStopsPanelOpen(false);
+              handleSwitchRoleInSession('viajante');
+              setActiveTab('taxi');
+            }}
+            title="Activar rol Viajante para ver y agendar viajes compartidos"
+            aria-label="Viajante"
+            className={`min-w-0 min-h-[52px] sm:min-h-[58px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 ${
+              isViajanteProfile && activeTab === 'taxi'
+                ? 'bg-[#38BDF8] border-[#38BDF8] text-[#101114] shadow-[0_0_12px_rgba(56,189,248,0.4)]'
+                : 'bg-[#202329] border-sky-400/35 text-sky-200 hover:border-[#38BDF8]'
+            }`}
+          >
+            <Users className="w-5 h-5 shrink-0" />
+            <span className="text-[10.5px] sm:text-xs font-black leading-tight whitespace-nowrap shrink-0">
+              Viajante
+            </span>
+          </button>
+
+          {/* 4. Chat */}
+          <button
+            type="button"
+            onClick={() => {
+              playMicroSound('ui_tap');
+              setIsStopsPanelOpen(false);
               setActiveTab('chat');
             }}
-            title="Chat comunitario"
-            aria-label="Chat comunitario"
-            className={`flex-1 min-w-0 min-h-[48px] py-1 px-0.5 rounded-xl flex items-center justify-center transition-all cursor-pointer relative group active:scale-95 ${
+            title="Abrir chat comunitario por recorrido"
+            aria-label="Chat"
+            className={`relative min-w-0 min-h-[52px] sm:min-h-[58px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 ${
               activeTab === 'chat'
-                ? 'text-[#FFF19A]'
-                : 'text-[#9299A5] hover:text-white'
+                ? 'bg-[#FFF19A] border-[#FFF19A] text-[#101114] shadow-[0_0_12px_rgba(255,241,154,0.3)]'
+                : 'bg-[#202329] border-white/15 text-white hover:border-[#FFF19A]'
             }`}
           >
-            <div
-              className={`p-2 rounded-xl transition-all relative border ${
-                activeTab === 'chat'
-                  ? 'bg-[#FFF19A] border-[#FFF19A] text-[#101114] shadow-[0_0_10px_rgba(255,241,154,0.35)]'
-                  : 'bg-[#202329] border-white/20 text-[#9299A5] group-hover:text-[#FFF19A] group-hover:border-[#FFF19A] group-hover:shadow-[0_0_10px_rgba(255,241,154,0.45)]'
-              }`}
-            >
-              <MessageSquare className="w-[18px] h-[18px]" />
-              {communityChatList.length > 0 && (
-                <span className="absolute -top-1 -right-1 px-1 py-0.2 rounded-full bg-[#B7F36B] text-[#101114] font-black text-[8.5px] min-w-3.5 text-center border border-[#101114]">
-                  {communityChatList.length}
-                </span>
-              )}
-            </div>
+            <MessageSquare className="w-5 h-5 shrink-0" />
+            <span className="text-[10.5px] sm:text-xs font-black leading-tight whitespace-nowrap shrink-0">
+              Chat
+            </span>
+            {communityChatList.length > 0 && (
+              <span className="absolute top-1 right-1 px-1.5 py-0.2 rounded-full bg-[#B7F36B] text-[#101114] font-black text-[9px] min-w-4 text-center border border-[#101114]">
+                {communityChatList.length}
+              </span>
+            )}
           </button>
 
-          {/* Tab 6: Ticket de consulta */}
+          {/* 5. Ticket */}
           <button
             type="button"
             onClick={() => {
               playMicroSound('ui_tap');
+              setIsStopsPanelOpen(false);
               setIsTicketModalOpen(true);
             }}
-            title="Ticket de consulta"
-            aria-label="Ticket de consulta"
-            className={`flex-1 min-w-0 min-h-[48px] py-1 px-0.5 rounded-xl flex items-center justify-center transition-all cursor-pointer group active:scale-95 ${
+            title="Enviar ticket de consulta o soporte"
+            aria-label="Ticket"
+            className={`min-w-0 min-h-[52px] sm:min-h-[58px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 ${
               isTicketModalOpen
-                ? 'text-[#FFF19A]'
-                : 'text-[#9299A5] hover:text-white'
+                ? 'bg-[#FFF19A] border-[#FFF19A] text-[#101114] shadow-[0_0_12px_rgba(255,241,154,0.3)]'
+                : 'bg-[#202329] border-white/15 text-white hover:border-[#FFF19A]'
             }`}
           >
-            <div
-              className={`p-2 rounded-xl transition-all border ${
-                isTicketModalOpen
-                  ? 'bg-[#FFF19A] border-[#FFF19A] text-[#101114] shadow-[0_0_10px_rgba(255,241,154,0.35)]'
-                  : 'bg-[#202329] border-white/20 text-[#9299A5] group-hover:text-[#FFF19A] group-hover:border-[#FFF19A] group-hover:shadow-[0_0_10px_rgba(255,241,154,0.45)]'
-              }`}
-            >
-              <Ticket className="w-[18px] h-[18px]" />
-            </div>
+            <Ticket className="w-5 h-5 shrink-0" />
+            <span className="text-[10.5px] sm:text-xs font-black leading-tight whitespace-nowrap shrink-0">
+              Ticket
+            </span>
           </button>
 
-          {/* Botón Compartir QR (solo icono, sin texto, entre Ticket y Admin) */}
+          {/* 6. Paradas (al lado de Compartir QR) */}
           <button
             type="button"
             onClick={() => {
               playMicroSound('ui_tap');
-              setIsShareQrModalOpen(true);
+              setActiveTab('map');
+              setIsStopsPanelOpen((prev) => !prev);
             }}
-            title="Compartir QR"
-            aria-label="Compartir QR"
-            className="flex-1 min-w-0 min-h-[48px] py-1 px-0.5 rounded-xl flex items-center justify-center transition-all cursor-pointer group active:scale-95"
-          >
-            <div
-              className={`p-2 rounded-xl transition-all border ${
-                isShareQrModalOpen
-                  ? 'bg-[#B7F36B] border-[#B7F36B] text-[#101114] shadow-[0_0_12px_rgba(183,243,107,0.45)]'
-                  : 'bg-[#202329] border-[#B7F36B]/45 text-[#B7F36B] group-hover:border-[#B7F36B] group-hover:shadow-[0_0_12px_rgba(183,243,107,0.45)]'
-              }`}
-            >
-              <QrCode className="w-[18px] h-[18px]" />
-            </div>
-          </button>
-
-          {/* Tab 7: Admin */}
-          <button
-            onClick={() => {
-              playMicroSound('ui_tap');
-              setActiveTab('admin');
-            }}
-            title="Panel Admin"
-            aria-label="Panel Admin"
-            className={`flex-1 min-w-0 min-h-[48px] py-1 px-0.5 rounded-xl flex items-center justify-center transition-all cursor-pointer group active:scale-95 ${
-              activeTab === 'admin'
-                ? 'text-[#FFF19A]'
-                : 'text-[#9299A5] hover:text-white'
+            title="Ver paradas y guía GPS del recorrido actual"
+            aria-label="Paradas"
+            className={`min-w-0 min-h-[52px] sm:min-h-[58px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 ${
+              isStopsPanelOpen && activeTab === 'map'
+                ? 'bg-[#FFF19A] border-[#FFF19A] text-[#101114] shadow-[0_0_12px_rgba(255,241,154,0.35)]'
+                : 'bg-[#202329] border-white/15 text-white hover:border-[#FFF19A]'
             }`}
           >
-            <div
-              className={`p-2 rounded-xl transition-all border ${
-                activeTab === 'admin'
-                  ? 'bg-[#FFF19A] border-[#FFF19A] text-[#101114] shadow-[0_0_10px_rgba(255,241,154,0.35)]'
-                  : 'bg-[#202329] border-white/20 text-[#9299A5] group-hover:text-[#FFF19A] group-hover:border-[#FFF19A] group-hover:shadow-[0_0_10px_rgba(255,241,154,0.45)]'
-              }`}
-            >
-              <Shield className="w-[18px] h-[18px]" />
-            </div>
+            <MapPin className="w-5 h-5 shrink-0" />
+            <span className="text-[10.5px] sm:text-xs font-black leading-tight whitespace-nowrap shrink-0">
+              Paradas
+            </span>
+          </button>
+
+          {/* 7. Compartir QR */}
+          <button
+            type="button"
+            onClick={() => {
+              playMicroSound('ui_tap');
+              setIsStopsPanelOpen(false);
+              setIsShareQrModalOpen(true);
+            }}
+            title="Compartir enlace y código QR de UPPA"
+            aria-label="Compartir QR"
+            className={`min-w-0 min-h-[52px] sm:min-h-[58px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 ${
+              isShareQrModalOpen
+                ? 'bg-[#B7F36B] border-[#B7F36B] text-[#101114] shadow-[0_0_12px_rgba(183,243,107,0.45)]'
+                : 'bg-[#202329] border-[#B7F36B]/45 text-[#B7F36B] hover:border-[#B7F36B]'
+            }`}
+          >
+            <QrCode className="w-5 h-5 shrink-0" />
+            <span className="text-[10.5px] sm:text-xs font-black leading-tight whitespace-nowrap shrink-0">
+              Compartir QR
+            </span>
+          </button>
+
+          {/* 8. Publicidad (habilitar o deshabilitar el banner publicitario) */}
+          <button
+            type="button"
+            onClick={() => {
+              playMicroSound('ui_tap');
+              const next = !isAdBannerEnabled;
+              setIsAdBannerEnabled(next);
+              try {
+                localStorage.setItem('uppa_ad_banner_enabled', String(next));
+              } catch {}
+              showToast(
+                next
+                  ? 'Banner publicitario habilitado'
+                  : 'Banner publicitario deshabilitado para ver mejor el mapa'
+              );
+            }}
+            aria-pressed={isAdBannerEnabled}
+            title={
+              isAdBannerEnabled
+                ? 'Deshabilitar banner publicitario para ver mejor el mapa'
+                : 'Habilitar banner publicitario'
+            }
+            aria-label={isAdBannerEnabled ? 'Ocultar publicidad' : 'Mostrar publicidad'}
+            className={`min-w-0 min-h-[52px] sm:min-h-[58px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 ${
+              isAdBannerEnabled
+                ? 'bg-[#FFF19A]/15 border-[#FFF19A]/55 text-[#FFF19A] hover:border-[#FFF19A]'
+                : 'bg-[#202329] border-white/15 text-[#9299A5] hover:border-[#FFF19A]/50 hover:text-white'
+            }`}
+          >
+            {isAdBannerEnabled ? (
+              <Megaphone className="w-5 h-5 shrink-0" />
+            ) : (
+              <EyeOff className="w-5 h-5 shrink-0" />
+            )}
+            <span className="text-[10.5px] sm:text-xs font-black leading-tight whitespace-nowrap shrink-0">
+              Publicidad
+            </span>
           </button>
         </div>
       </nav>
 
       {/* Location Modal */}
-      <LocationPermissionModal
-        isOpen={isLocationModalOpen}
-        userRole={currentUser.role}
-        userName={currentUser.name}
-        onLocationGranted={handleLocationGranted}
-        onDismiss={() => setIsLocationModalOpen(false)}
-      />
-
-      {/* Modals */}
-      <ReportEventModal
-        isOpen={isReportModalOpen}
-        onClose={() => setIsReportModalOpen(false)}
-        onSubmit={handleCreateEvent}
-        routes={routes}
-        initialLat={userLocation?.lat || -34.1683}
-        initialLng={userLocation?.lng || -58.9592}
-        userLocation={userLocation}
-        currentUserName={currentUser.name}
-        currentUserId={currentUser.id}
-        activeCorridor={activeCorridor}
-      />
-
-      <PedirTransporteModal
-        isOpen={isPedirTransporteOpen}
-        onClose={() => setIsPedirTransporteOpen(false)}
-        currentUserId={currentUser.id}
-        currentUserName={currentUser.name}
-        currentUserPhone={currentUser.phone}
-        initialOrigin={userLocation?.address || 'Campana Centro (Plaza Eduardo Costa)'}
-        userLocation={userLocation}
-        onOpenTaxiTab={() => setActiveTab('taxi')}
-        onSuccess={() => {
-          showToast('¡Aviso emitido! Solo los choferes disponibles recibirán tu solicitud.');
-          setActiveTab('taxi');
-        }}
-      />
-
-      <PublishTaxiModal
-        isOpen={isPublishTaxiOpen}
-        initialTab={publishTaxiInitialTab}
-        initialVehicleType={publishTaxiInitialVehicle}
-        onClose={() => setIsPublishTaxiOpen(false)}
-        onSubmit={handlePublishTaxi}
-        onActivateDriverSession={(session) => {
-          playMicroSound('payment_done');
-          setManualPasajeroOverride(false);
-          try {
-            localStorage.removeItem('uppa_manual_pasajero_override');
-          } catch {}
-          setDriverSession(session);
-          setCurrentUser((prev) => ({
-            ...prev,
-            role: 'driver',
-            rol: session.vehicleType === 'moto' ? 'chofer_moto' : 'chofer_auto',
-            esChofer: true,
-            tipoVehiculo: session.vehicleType,
-            name: session.driverName,
-            phone: session.whatsapp,
-          }));
-          setIsDriverOnline(true);
-          showToast(`¡Servicio de Chofer Habilitado! Temporizador de ${session.hoursPaid}h activo.`);
-        }}
-        currentUserId={currentUser.id}
-        currentUserName={currentUser.name}
-        currentUserPhone={currentUser.phone}
-        activePaidEndsAt={hasActivePaidDriverHabilitacion ? driverPaidEndsAt : 0}
-        hasPendingHabilitacion={hasPendingPaidHabilitacion}
-      />
-
-      <ContactAdModal
-        isOpen={isContactAdOpen}
-        onClose={() => setIsContactAdOpen(false)}
-        onSubmitInquiry={(data) =>
-          showToast(`Solicitud para "${data.businessName}" registrada. WhatsApp: 3489686939`)
-        }
-      />
-
-      <PublicApiModal
-        isOpen={isApiModalOpen}
-        onClose={() => setIsApiModalOpen(false)}
-        routes={routes}
-        events={eventsWithStreet}
-        taxis={taxis}
-      />
-
-      <TicketConsultaModal
-        isOpen={isTicketModalOpen}
-        onClose={() => setIsTicketModalOpen(false)}
-        currentUserName={currentUser.name}
-        currentUserEmail={currentUser.email}
-        currentUserRole={currentUser.rol || currentUser.role}
-        onSubmitted={() =>
-          showToast('Ticket listo para enviar a uppatransportecolaborativo@gmail.com')
-        }
-      />
-
-      <SectionInfoSheetModal
-        isOpen={Boolean(sectionInfoModal)}
-        initialSection={sectionInfoModal || 'map'}
-        onClose={() => setSectionInfoModal(null)}
-      />
-
-      <ShareQrModal
-        isOpen={isShareQrModalOpen}
-        onClose={() => setIsShareQrModalOpen(false)}
-        onCopied={(msg) => showToast(msg)}
-      />
-
-      {mapCalificarTarget && (
-        <CalificarChoferModal
-          isOpen={Boolean(mapCalificarTarget)}
-          onClose={() => setMapCalificarTarget(null)}
-          driverId={mapCalificarTarget.driverId}
-          driverName={mapCalificarTarget.driverName}
-          pasajeroId={currentUser.id}
-          pasajeroNombre={currentUser.name}
-          solicitudId={mapCalificarTarget.solicitudId}
-          origen={mapCalificarTarget.origen}
-          destino={mapCalificarTarget.destino}
-          onSuccess={() => {
-            markSolicitudAsRated(
-              mapCalificarTarget.solicitudId,
-              mapCalificarTarget.driverId,
-              mapCalificarTarget.driverName
-            );
-            showToast(`¡Calificación enviada para ${mapCalificarTarget.driverName}! Ranking actualizado.`);
-          }}
-        />
+      {isLocationModalOpen && (
+        <Suspense fallback={null}>
+          <LocationPermissionModal
+            isOpen={isLocationModalOpen}
+            userRole={currentUser.role}
+            userName={currentUser.name}
+            onLocationGranted={handleLocationGranted}
+            onDismiss={() => setIsLocationModalOpen(false)}
+          />
+        </Suspense>
       )}
 
-      <AuthModal
-        isOpen={isAuthModalOpen}
-        onClose={() => {
-          setIsAuthModalOpen(false);
-          setAuthModalDefaultMode(undefined);
-        }}
-        currentUser={currentUser}
-        defaultMode={authModalDefaultMode}
-        focusEmailVerificationTick={emailVerificationFocusTick}
-        isHabilitado={hasActivePaidDriverHabilitacion}
-        onOpenPublishTaxi={(vehicleType) => {
-          handleRequestPrestarServicio('transfer', vehicleType);
-        }}
-        onUpdateUser={(updated) => {
-          const roleChanged =
-            updated.role !== currentUser.role || updated.rol !== currentUser.rol;
-          if (updated.rol === 'viajante' || updated.role === 'viajante') {
-            setSessionModeOverride('viajante');
-            setManualPasajeroOverride(true);
-            try {
-              localStorage.setItem('uppa_session_mode_override', 'viajante');
-              localStorage.setItem('uppa_manual_pasajero_override', '1');
-            } catch {}
-          } else if (updated.rol === 'pasajero' && !updated.esChofer) {
-            setSessionModeOverride('pasajero');
-            setManualPasajeroOverride(true);
-            try {
-              localStorage.setItem('uppa_session_mode_override', 'pasajero');
-              localStorage.setItem('uppa_manual_pasajero_override', '1');
-            } catch {}
-          } else if (
-            updated.esChofer ||
-            updated.rol === 'chofer_moto' ||
-            updated.rol === 'chofer_auto' ||
-            updated.role === 'driver' ||
-            updated.role === 'admin'
-          ) {
-            setSessionModeOverride(null);
-            setManualPasajeroOverride(false);
-            try {
-              localStorage.removeItem('uppa_session_mode_override');
-              localStorage.removeItem('uppa_manual_pasajero_override');
-            } catch {}
-          }
-          setCurrentUser(updated);
-          if (roleChanged && !userLocation) setIsLocationModalOpen(true);
-          if (updated.rol === 'viajante' || updated.role === 'viajante') {
-            setActiveTab('taxi');
-          }
-          showToast(
-            updated.esChofer || updated.rol?.includes('chofer')
-              ? `Rol activo: Prestador (${updated.tipoVehiculo === 'moto' ? 'Moto Taxi' : 'Auto Taxi'})`
-              : updated.rol === 'viajante' || updated.role === 'viajante'
-              ? 'Rol activo: Viajante · Viaje Compartido'
-              : updated.role === 'admin'
-              ? 'Rol activo: Administrador UPPA'
-              : 'Rol activo: Pasajero'
-          );
-        }}
-      />
+      {/* Modals (carga diferida bajo demanda) */}
+      {isReportModalOpen && (
+        <Suspense fallback={null}>
+          <ReportEventModal
+            isOpen={isReportModalOpen}
+            onClose={() => setIsReportModalOpen(false)}
+            onSubmit={handleCreateEvent}
+            routes={routes}
+            initialLat={userLocation?.lat || -34.1683}
+            initialLng={userLocation?.lng || -58.9592}
+            userLocation={userLocation}
+            currentUserName={currentUser.name}
+            currentUserId={currentUser.id}
+            activeCorridor={activeCorridor}
+          />
+        </Suspense>
+      )}
+
+      {isPedirTransporteOpen && (
+        <Suspense fallback={null}>
+          <PedirTransporteModal
+            isOpen={isPedirTransporteOpen}
+            onClose={() => setIsPedirTransporteOpen(false)}
+            currentUserId={currentUser.id}
+            currentUserName={currentUser.name}
+            currentUserPhone={currentUser.phone}
+            initialOrigin={userLocation?.address || 'Campana Centro (Plaza Eduardo Costa)'}
+            userLocation={userLocation}
+            onOpenTaxiTab={() => setActiveTab('taxi')}
+            onSuccess={() => {
+              showToast('¡Aviso emitido! Solo los choferes disponibles recibirán tu solicitud.');
+              setActiveTab('taxi');
+            }}
+          />
+        </Suspense>
+      )}
+
+      {isPublishTaxiOpen && (
+        <Suspense fallback={null}>
+          <PublishTaxiModal
+            isOpen={isPublishTaxiOpen}
+            initialTab={publishTaxiInitialTab}
+            initialVehicleType={publishTaxiInitialVehicle}
+            onClose={() => setIsPublishTaxiOpen(false)}
+            onSubmit={handlePublishTaxi}
+            onActivateDriverSession={(session) => {
+              playMicroSound('payment_done');
+              setManualPasajeroOverride(false);
+              try {
+                localStorage.removeItem('uppa_manual_pasajero_override');
+              } catch {}
+              setDriverSession(session);
+              setCurrentUser((prev) => ({
+                ...prev,
+                role: 'driver',
+                rol: session.vehicleType === 'moto' ? 'chofer_moto' : 'chofer_auto',
+                esChofer: true,
+                tipoVehiculo: session.vehicleType,
+                name: session.driverName,
+                phone: session.whatsapp,
+              }));
+              setIsDriverOnline(true);
+              showToast(`¡Servicio de Chofer Habilitado! Temporizador de ${session.hoursPaid}h activo.`);
+            }}
+            currentUserId={currentUser.id}
+            currentUserName={currentUser.name}
+            currentUserPhone={currentUser.phone}
+            activePaidEndsAt={hasActivePaidDriverHabilitacion ? driverPaidEndsAt : 0}
+            hasPendingHabilitacion={hasPendingPaidHabilitacion}
+          />
+        </Suspense>
+      )}
+
+      {isContactAdOpen && (
+        <Suspense fallback={null}>
+          <ContactAdModal
+            isOpen={isContactAdOpen}
+            onClose={() => setIsContactAdOpen(false)}
+            onSubmitInquiry={(data) =>
+              showToast(`Solicitud para "${data.businessName}" registrada. WhatsApp: 3489686939`)
+            }
+          />
+        </Suspense>
+      )}
+
+      {isApiModalOpen && (
+        <Suspense fallback={null}>
+          <PublicApiModal
+            isOpen={isApiModalOpen}
+            onClose={() => setIsApiModalOpen(false)}
+            routes={routes}
+            events={eventsWithStreet}
+            taxis={taxis}
+          />
+        </Suspense>
+      )}
+
+      {isTicketModalOpen && (
+        <Suspense fallback={null}>
+          <TicketConsultaModal
+            isOpen={isTicketModalOpen}
+            onClose={() => setIsTicketModalOpen(false)}
+            currentUserName={currentUser.name}
+            currentUserEmail={currentUser.email}
+            currentUserRole={currentUser.rol || currentUser.role}
+            onSubmitted={() =>
+              showToast('Ticket listo para enviar a uppatransportecolaborativo@gmail.com')
+            }
+          />
+        </Suspense>
+      )}
+
+      {sectionInfoModal && (
+        <Suspense fallback={null}>
+          <SectionInfoSheetModal
+            isOpen={Boolean(sectionInfoModal)}
+            initialSection={sectionInfoModal || 'map'}
+            onClose={() => setSectionInfoModal(null)}
+          />
+        </Suspense>
+      )}
+
+      {isShareQrModalOpen && (
+        <Suspense fallback={null}>
+          <ShareQrModal
+            isOpen={isShareQrModalOpen}
+            onClose={() => setIsShareQrModalOpen(false)}
+            onCopied={(msg) => showToast(msg)}
+          />
+        </Suspense>
+      )}
+
+      {mapCalificarTarget && (
+        <Suspense fallback={null}>
+          <CalificarChoferModal
+            isOpen={Boolean(mapCalificarTarget)}
+            onClose={() => setMapCalificarTarget(null)}
+            driverId={mapCalificarTarget.driverId}
+            driverName={mapCalificarTarget.driverName}
+            pasajeroId={currentUser.id}
+            pasajeroNombre={currentUser.name}
+            solicitudId={mapCalificarTarget.solicitudId}
+            origen={mapCalificarTarget.origen}
+            destino={mapCalificarTarget.destino}
+            onSuccess={() => {
+              markSolicitudAsRated(
+                mapCalificarTarget.solicitudId,
+                mapCalificarTarget.driverId,
+                mapCalificarTarget.driverName
+              );
+              showToast(`¡Calificación enviada para ${mapCalificarTarget.driverName}! Ranking actualizado.`);
+            }}
+          />
+        </Suspense>
+      )}
+
+      {isAuthModalOpen && (
+        <Suspense fallback={null}>
+          <AuthModal
+            isOpen={isAuthModalOpen}
+            onClose={() => {
+              setIsAuthModalOpen(false);
+              setAuthModalDefaultMode(undefined);
+            }}
+            currentUser={currentUser}
+            defaultMode={authModalDefaultMode}
+            focusEmailVerificationTick={emailVerificationFocusTick}
+            isHabilitado={hasActivePaidDriverHabilitacion}
+            onOpenPublishTaxi={(vehicleType) => {
+              handleRequestPrestarServicio('transfer', vehicleType);
+            }}
+            onOpenAdminPanel={() => setActiveTab('admin')}
+            onUpdateUser={(updated) => {
+              const roleChanged =
+                updated.role !== currentUser.role || updated.rol !== currentUser.rol;
+              if (updated.rol === 'viajante' || updated.role === 'viajante') {
+                setSessionModeOverride('viajante');
+                setManualPasajeroOverride(true);
+                try {
+                  localStorage.setItem('uppa_session_mode_override', 'viajante');
+                  localStorage.setItem('uppa_manual_pasajero_override', '1');
+                } catch {}
+              } else if (updated.rol === 'pasajero' && !updated.esChofer) {
+                setSessionModeOverride('pasajero');
+                setManualPasajeroOverride(true);
+                try {
+                  localStorage.setItem('uppa_session_mode_override', 'pasajero');
+                  localStorage.setItem('uppa_manual_pasajero_override', '1');
+                } catch {}
+              } else if (
+                updated.esChofer ||
+                updated.rol === 'chofer_moto' ||
+                updated.rol === 'chofer_auto' ||
+                updated.role === 'driver' ||
+                updated.role === 'admin'
+              ) {
+                setSessionModeOverride(null);
+                setManualPasajeroOverride(false);
+                try {
+                  localStorage.removeItem('uppa_session_mode_override');
+                  localStorage.removeItem('uppa_manual_pasajero_override');
+                } catch {}
+              }
+              setCurrentUser(updated);
+              if (roleChanged && !userLocation) setIsLocationModalOpen(true);
+              if (updated.rol === 'viajante' || updated.role === 'viajante') {
+                setActiveTab('taxi');
+              }
+              showToast(
+                updated.esChofer || updated.rol?.includes('chofer')
+                  ? `Rol activo: Prestador (${updated.tipoVehiculo === 'moto' ? 'Moto Taxi' : 'Auto Taxi'})`
+                  : updated.rol === 'viajante' || updated.role === 'viajante'
+                  ? 'Rol activo: Viajante · Viaje Compartido'
+                  : updated.role === 'admin'
+                  ? 'Rol activo: Administrador UPPA'
+                  : 'Rol activo: Pasajero'
+              );
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* Non-blocking Login / Register Modal for optional account access */}
       {isLoginModalOpen && (
@@ -5023,22 +5189,30 @@ export default function App() {
             >
               <X className="w-5 h-5" />
             </button>
-            <LoginPage
-              onLogin={(user) => {
-                setIsAdminPinUnlocked(false);
-                try {
-                  sessionStorage.removeItem('uppa_admin_unlocked');
-                } catch {}
-                setCurrentUser(user);
-                setIsLoggedIn(true);
-                setIsLoginModalOpen(false);
-                showToast(`¡Hola, ${user.name}!`);
-              }}
-              onExploreGuest={() => {
-                setIsLoginModalOpen(false);
-                showToast('Modo libre activo');
-              }}
-            />
+            <Suspense
+              fallback={
+                <div className="p-10 text-center text-xs font-bold text-[#9299A5]">
+                  Cargando acceso...
+                </div>
+              }
+            >
+              <LoginPage
+                onLogin={(user) => {
+                  setIsAdminPinUnlocked(false);
+                  try {
+                    sessionStorage.removeItem('uppa_admin_unlocked');
+                  } catch {}
+                  setCurrentUser(user);
+                  setIsLoggedIn(true);
+                  setIsLoginModalOpen(false);
+                  showToast(`¡Hola, ${user.name}!`);
+                }}
+                onExploreGuest={() => {
+                  setIsLoginModalOpen(false);
+                  showToast('Modo libre activo');
+                }}
+              />
+            </Suspense>
           </div>
         </div>
       )}

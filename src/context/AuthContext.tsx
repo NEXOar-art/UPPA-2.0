@@ -27,6 +27,9 @@ interface RegisterExtraData {
   barrio?: string;
   tipoVehiculo?: 'moto' | 'auto' | 'micro' | null;
   esChofer?: boolean;
+  aceptaPoliticas?: boolean;
+  fechaAceptacionPoliticas?: string;
+  politicasVersion?: string;
 }
 
 interface AuthContextType {
@@ -50,7 +53,16 @@ interface AuthContextType {
     extraData?: RegisterExtraData
   ) => Promise<User>;
   loginWithEmail: (email: string, pass?: string) => Promise<User>;
-  loginWithGoogle: (credential?: string, email?: string, name?: string) => Promise<User>;
+  loginWithGoogle: (
+    credential?: string,
+    email?: string,
+    name?: string,
+    policyMeta?: {
+      aceptaPoliticas?: boolean;
+      fechaAceptacionPoliticas?: string;
+      politicasVersion?: string;
+    }
+  ) => Promise<User>;
   logout: () => Promise<void>;
   resetPassword: (email: string) => Promise<void>;
   sendVerificationEmail: () => Promise<boolean>;
@@ -205,6 +217,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 emailVerificado: Boolean(fbUser.emailVerified || fsDoc.emailVerificado),
                 estado: fsDoc.estado || 'activo',
                 fechaRegistro: fsDoc.fechaRegistro || new Date().toISOString(),
+                aceptaPoliticas: fsDoc.aceptaPoliticas,
+                fechaAceptacionPoliticas: fsDoc.fechaAceptacionPoliticas,
+                politicasVersion: fsDoc.politicasVersion,
               };
 
               if (fbUser.emailVerified && !fsDoc.emailVerificado) {
@@ -437,6 +452,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       const selectedRol = (requestedRole as any) || 'pasajero';
+      const acceptedPoliciesAt = extraData?.fechaAceptacionPoliticas || new Date().toISOString();
+      const acceptedPoliciesVersion = extraData?.politicasVersion || '2026-12-01';
+      const acceptedPoliciesFlag = extraData?.aceptaPoliticas ?? true;
 
       if (usedResilientFallback) {
         // Fallback local cuando Email/Password no está habilitado en consola Firebase
@@ -449,6 +467,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           barrio: extraData?.barrio,
           tipoVehiculo,
           esChofer: isChofer,
+          aceptaPoliticas: acceptedPoliciesFlag,
+          fechaAceptacionPoliticas: acceptedPoliciesAt,
+          politicasVersion: acceptedPoliciesVersion,
         });
         const anonUid = (await ensureFirebaseAuthSession()) || '';
         const effectiveUid = anonUid || registered.uid || registered.id;
@@ -466,6 +487,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           phone: extraData?.phone || registered.phone || '',
           barrio: extraData?.barrio || registered.barrio || 'Campana Centro',
           emailVerificado: true,
+          aceptaPoliticas: acceptedPoliciesFlag,
+          fechaAceptacionPoliticas: acceptedPoliciesAt,
+          politicasVersion: acceptedPoliciesVersion,
         };
 
         await createUserDocument(effectiveUid, {
@@ -479,6 +503,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           esChofer: isChofer,
           tipoVehiculo,
           emailVerificado: true,
+          aceptaPoliticas: acceptedPoliciesFlag,
+          fechaAceptacionPoliticas: acceptedPoliciesAt,
+          politicasVersion: acceptedPoliciesVersion,
         }).catch(() => {});
 
         if (selectedRol === 'chofer_moto' || selectedRol === 'chofer_auto') {
@@ -511,6 +538,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         tipoVehiculo,
         esChofer: isChofer,
         emailVerificado: fbVerified,
+        aceptaPoliticas: acceptedPoliciesFlag,
+        fechaAceptacionPoliticas: acceptedPoliciesAt,
+        politicasVersion: acceptedPoliciesVersion,
       });
 
       const finalUser: User = {
@@ -530,6 +560,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         activo: true,
         fechaRegistro: new Date().toISOString(),
         emailVerificado: fbVerified,
+        aceptaPoliticas: acceptedPoliciesFlag,
+        fechaAceptacionPoliticas: acceptedPoliciesAt,
+        politicasVersion: acceptedPoliciesVersion,
       };
 
       await createUserDocument(fbUid, {
@@ -543,6 +576,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         esChofer: isChofer,
         tipoVehiculo,
         emailVerificado: fbVerified,
+        aceptaPoliticas: acceptedPoliciesFlag,
+        fechaAceptacionPoliticas: acceptedPoliciesAt,
+        politicasVersion: acceptedPoliciesVersion,
       }).catch(() => {});
 
       if (selectedRol === 'chofer_moto' || selectedRol === 'chofer_auto') {
@@ -710,6 +746,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         activo: true,
         fechaRegistro: fsDoc?.fechaRegistro || syncedLocal?.fechaRegistro || new Date().toISOString(),
         emailVerificado: Boolean(fbVerified || fsDoc?.emailVerificado),
+        aceptaPoliticas: fsDoc?.aceptaPoliticas ?? syncedLocal?.aceptaPoliticas,
+        fechaAceptacionPoliticas: fsDoc?.fechaAceptacionPoliticas ?? syncedLocal?.fechaAceptacionPoliticas,
+        politicasVersion: fsDoc?.politicasVersion ?? syncedLocal?.politicasVersion,
       };
 
       setUser(finalUser);
@@ -724,7 +763,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const loginWithGoogle = async (credential?: string, email?: string, name?: string): Promise<User> => {
+  const loginWithGoogle = async (
+    credential?: string,
+    email?: string,
+    name?: string,
+    policyMeta?: {
+      aceptaPoliticas?: boolean;
+      fechaAceptacionPoliticas?: string;
+      politicasVersion?: string;
+    }
+  ): Promise<User> => {
     setAuthError(null);
     setAuthNotice(null);
 
@@ -789,7 +837,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         fbUid = (await ensureFirebaseAuthSession()) || '';
       }
 
-      const logged = await authService.googleLogin(credential, fbEmail, fbName);
+      const logged = await authService.googleLogin(credential, fbEmail, fbName, policyMeta);
       const effectiveUid = fbUid || logged.uid || logged.id;
 
       // Leer primero Firestore para NO sobrescribir rol/vehículo/barrio de un usuario ya registrado
@@ -805,6 +853,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           (effectiveRol === 'chofer_moto' || effectiveRol === 'chofer_auto' || effectiveRol === 'chofer_micro')
       );
       const resolvedName = existingFsDoc?.nombre || fbName || logged.name || fbEmail.split('@')[0] || 'Usuario Google';
+      const resolvedAceptaPoliticas =
+        existingFsDoc?.aceptaPoliticas ??
+        logged.aceptaPoliticas ??
+        (policyMeta?.aceptaPoliticas !== undefined ? policyMeta.aceptaPoliticas : undefined);
+      const resolvedFechaPoliticas =
+        existingFsDoc?.fechaAceptacionPoliticas ??
+        logged.fechaAceptacionPoliticas ??
+        policyMeta?.fechaAceptacionPoliticas;
+      const resolvedVersionPoliticas =
+        existingFsDoc?.politicasVersion ??
+        logged.politicasVersion ??
+        policyMeta?.politicasVersion;
 
       try {
         if (!existingFsDoc) {
@@ -818,11 +878,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             tipoVehiculo: logged.tipoVehiculo ?? null,
             avatarUrl: fbPhoto || logged.avatarUrl,
             emailVerificado: true,
+            ...(resolvedAceptaPoliticas !== undefined ? { aceptaPoliticas: resolvedAceptaPoliticas } : {}),
+            ...(resolvedFechaPoliticas ? { fechaAceptacionPoliticas: resolvedFechaPoliticas } : {}),
+            ...(resolvedVersionPoliticas ? { politicasVersion: resolvedVersionPoliticas } : {}),
           });
         } else {
           await updateUserDocument(effectiveUid, {
             emailVerificado: true,
             ...(fbPhoto && !existingFsDoc.avatarUrl ? { avatarUrl: fbPhoto } : {}),
+            ...(!existingFsDoc.aceptaPoliticas && policyMeta?.aceptaPoliticas
+              ? {
+                  aceptaPoliticas: true,
+                  fechaAceptacionPoliticas: policyMeta.fechaAceptacionPoliticas || new Date().toISOString(),
+                  politicasVersion: policyMeta.politicasVersion || '2026-12-01',
+                }
+              : {}),
           });
         }
       } catch {}
@@ -837,6 +907,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         phone: existingFsDoc?.phone || logged.phone,
         barrio: existingFsDoc?.barrio || logged.barrio,
         emailVerificado: true,
+        ...(resolvedAceptaPoliticas !== undefined ? { aceptaPoliticas: resolvedAceptaPoliticas } : {}),
+        ...(resolvedFechaPoliticas ? { fechaAceptacionPoliticas: resolvedFechaPoliticas } : {}),
+        ...(resolvedVersionPoliticas ? { politicasVersion: resolvedVersionPoliticas } : {}),
       });
 
       const finalUser: User = {
@@ -856,6 +929,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         emailVerificado: true,
         estado: existingFsDoc?.estado || 'activo',
         fechaRegistro: existingFsDoc?.fechaRegistro || logged.fechaRegistro || new Date().toISOString(),
+        aceptaPoliticas: resolvedAceptaPoliticas,
+        fechaAceptacionPoliticas: resolvedFechaPoliticas,
+        politicasVersion: resolvedVersionPoliticas,
       };
 
       setUser(finalUser);

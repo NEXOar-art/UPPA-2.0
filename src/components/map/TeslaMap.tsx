@@ -158,13 +158,14 @@ interface TeslaMapProps {
   onAddEvent?: (event: Omit<MapEvent, 'id' | 'confirmations' | 'confirmedByUserIds' | 'reportedAt'>) => void;
   currentUserName?: string;
   currentUserId?: string;
-  focusedStop?: BusStop | null;
   hideTopBarButtons?: boolean;
   onOpenTrainSection?: (stationId: string) => void;
   onUpdateUserLocation?: (loc: UserLocation) => void;
   onRequestActivateGps?: () => void;
   activeCorridor?: CorridorId;
   onChangeCorridor?: (corridor: CorridorId) => void;
+  isStopsPanelOpen?: boolean;
+  onSetIsStopsPanelOpen?: (open: boolean) => void;
 }
 
 export const TRANSIT_EVENT_TYPES: {
@@ -332,13 +333,14 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
   onAddEvent,
   currentUserName,
   currentUserId,
-  focusedStop,
   hideTopBarButtons = false,
   onOpenTrainSection,
   onUpdateUserLocation,
   onRequestActivateGps,
   activeCorridor,
   onChangeCorridor,
+  isStopsPanelOpen: controlledStopsPanelOpen,
+  onSetIsStopsPanelOpen,
 }) => {
   const currentCorridor: CorridorId =
     activeCorridor ??
@@ -427,7 +429,16 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
     moving: true,
     other: true,
   });
-  const [isStopsPanelOpen, setIsStopsPanelOpen] = useState(false);
+  const [internalStopsPanelOpen, setInternalStopsPanelOpen] = useState(false);
+  const isStopsPanelOpen = controlledStopsPanelOpen ?? internalStopsPanelOpen;
+  const setIsStopsPanelOpen = (next: boolean | ((prev: boolean) => boolean)) => {
+    const resolved = typeof next === 'function' ? next(isStopsPanelOpen) : next;
+    if (onSetIsStopsPanelOpen) {
+      onSetIsStopsPanelOpen(resolved);
+    } else {
+      setInternalStopsPanelOpen(resolved);
+    }
+  };
   const [isEventsPanelOpen, setIsEventsPanelOpen] = useState(false);
   const [stopSearchQuery, setStopSearchQuery] = useState('');
   const [eventCustomNote, setEventCustomNote] = useState('');
@@ -442,14 +453,17 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
   const userLocationRef = useRef<UserLocation | null | undefined>(userLocation);
   userLocationRef.current = userLocation;
 
-  // Live 1-second ticker para expiración estricta de 1 minuto en "Ubicación de colectivo ahora"
+  // Live ticker: 1s cuando hay alertas activas de colectivo (cuenta regresiva 60s); 30s en reposo para evitar re-renders innecesarios del mapa
+  const hasActiveBusLocationEvent = events.some((ev) => ev.type === 'bus_location');
   const [nowTimestamp, setNowTimestamp] = useState<number>(Date.now());
   useEffect(() => {
+    setNowTimestamp(Date.now());
+    const intervalMs = hasActiveBusLocationEvent ? 1000 : 30000;
     const timer = setInterval(() => {
       setNowTimestamp(Date.now());
-    }, 1000);
+    }, intervalMs);
     return () => clearInterval(timer);
-  }, []);
+  }, [hasActiveBusLocationEvent]);
 
   const nowDateForTrain = new Date(nowTimestamp);
   const trainMinuteBucket = `${nowDateForTrain.getFullYear()}-${nowDateForTrain.getMonth()}-${nowDateForTrain.getDate()}-${nowDateForTrain.getHours()}-${nowDateForTrain.getMinutes()}`;
@@ -498,23 +512,9 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
     } catch {}
   };
 
-  // Focus on a stop when requested from bottom sheet
-  useEffect(() => {
-    if (!focusedStop || !mapInstanceRef.current) return;
-    mapInstanceRef.current.flyTo([focusedStop.lat, focusedStop.lng], 16, {
-      animate: true,
-      duration: 1.2,
-    });
-    const matchedRoute = routes.find((r) => r.id === 'route-zarate-malvinas') || routes[0];
-    if (matchedRoute) {
-      setSelectedStop({ stop: focusedStop, route: matchedRoute });
-      scheduleHideTimerRef.current(8000);
-      speakStopAnnouncement(focusedStop, 'select');
-    }
-  }, [focusedStop, routes]);
-
-  // Auto-hide cards logic: 3.5 seconds of exposure, waking up on touch/hover, staying while interacting
-  const [areCardsVisible, setAreCardsVisible] = useState(true);
+  // Auto-hide cards logic: hidden by default so the map is clean; appears for 5 seconds on touch/click
+  const [areCardsVisible, setAreCardsVisible] = useState(false);
+  const [isLinea228Visible, setIsLinea228Visible] = useState(false);
   const [isHoveringCards, setIsHoveringCards] = useState(false);
   const hideTimerRef = useRef<NodeJS.Timeout | null>(null);
 
@@ -530,7 +530,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
   const passengerAlarmUntilRef = useRef<number>(0);
   const scheduleHideTimerRef = useRef<(customDurationMs?: number) => void>(() => {});
   const resetHideTimerRef = useRef<() => void>(() => {});
-  const scheduleHideTimer = (customDurationMs: number = 3500) => {
+  const scheduleHideTimer = (customDurationMs: number = 5000) => {
     setAreCardsVisible(true);
 
     if (hideTimerRef.current) {
@@ -553,7 +553,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       }
     }, effectiveDurationMs);
   };
-  const resetHideTimer = () => scheduleHideTimer(3500);
+  const resetHideTimer = () => scheduleHideTimer(5000);
   scheduleHideTimerRef.current = scheduleHideTimer;
   resetHideTimerRef.current = resetHideTimer;
 
@@ -577,6 +577,14 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
     const handleShowControls = () => {
       resetHideTimerRef.current();
     };
+    const handleHideControls = () => {
+      if (hideTimerRef.current) {
+        clearTimeout(hideTimerRef.current);
+        hideTimerRef.current = null;
+      }
+      setIsHoveringCards(false);
+      setAreCardsVisible(false);
+    };
     const handleHoverControls = (e: Event) => {
       const custom = e as CustomEvent<{ hovering: boolean }>;
       const hovering = Boolean(custom.detail?.hovering);
@@ -591,11 +599,19 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
         resetHideTimerRef.current();
       }
     };
+    const handleLinea228Visibility = (e: Event) => {
+      const custom = e as CustomEvent<{ visible?: boolean }>;
+      setIsLinea228Visible(Boolean(custom.detail?.visible));
+    };
     window.addEventListener('uppa-map-show-controls', handleShowControls);
+    window.addEventListener('uppa-map-hide-controls', handleHideControls);
     window.addEventListener('uppa-map-hover-controls', handleHoverControls);
+    window.addEventListener('uppa-linea228-visibility', handleLinea228Visibility);
     return () => {
       window.removeEventListener('uppa-map-show-controls', handleShowControls);
+      window.removeEventListener('uppa-map-hide-controls', handleHideControls);
       window.removeEventListener('uppa-map-hover-controls', handleHoverControls);
+      window.removeEventListener('uppa-linea228-visibility', handleLinea228Visibility);
     };
   }, []);
 
@@ -941,6 +957,34 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
     coordinates: LINEA_228_COORDINATES,
     stops: LINEA_228_STOPS,
   };
+  const corridorStopsList: BusStop[] =
+    currentCorridor === 'zarate-lujan'
+      ? ZARATE_LUJAN_STOPS
+      : currentCorridor === 'zarate-escobar'
+      ? ZARATE_ESCOBAR_STOPS
+      : LINEA_228_STOPS;
+  const corridorStopRoute: TransitRoute =
+    currentCorridor === 'zarate-lujan'
+      ? routes.find((r) => r.id === ZARATE_LUJAN_ROUTE_ID) || {
+          ...totalRoute,
+          id: ZARATE_LUJAN_ROUTE_ID,
+          name: 'Línea 228 · Zárate ↔ Luján',
+          shortName: 'Zárate - Luján',
+          color: ZARATE_LUJAN_ROUTE_COLOR,
+          coordinates: ZARATE_LUJAN_COORDINATES,
+          stops: ZARATE_LUJAN_STOPS,
+        }
+      : currentCorridor === 'zarate-escobar'
+      ? routes.find((r) => r.id === ZARATE_ESCOBAR_ROUTE_ID) || {
+          ...totalRoute,
+          id: ZARATE_ESCOBAR_ROUTE_ID,
+          name: 'Línea 228 · Zárate ↔ Escobar',
+          shortName: 'Zárate - Escobar',
+          color: ZARATE_ESCOBAR_ROUTE_COLOR,
+          coordinates: ZARATE_ESCOBAR_COORDINATES,
+          stops: ZARATE_ESCOBAR_STOPS,
+        }
+      : totalRoute;
   const activeRoute = totalRoute;
   const nearestBus = liveBuses[0];
 
@@ -2860,7 +2904,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
     }
 
     setIsPassengerHudMinimized(false);
-    window.dispatchEvent(new CustomEvent('uppa-minimize-bottom-sheet'));
+    window.dispatchEvent(new CustomEvent('uppa-map-hide-controls'));
     passengerAlarmUntilRef.current = Date.now() + 10000;
     scheduleHideTimerRef.current(10000);
     const stopAlarm = startPassengerApproachAlarm(10000);
@@ -3274,119 +3318,6 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
             <span className="pointer-events-none opacity-0 group-hover/stopsbtn:opacity-100 transition-opacity duration-150 absolute top-full left-1/2 -translate-x-1/2 mt-1.5 px-2 py-0.5 rounded-md bg-[#101114]/95 border border-[#FFF19A]/70 text-[#FFF19A] text-[10px] font-black whitespace-nowrap shadow-lg z-50">
               Zárate-Campana
             </span>
-          )}
-
-          {/* Desplegable de Paradas con información y buscador */}
-          {isStopsPanelOpen && (
-            <div
-              className="absolute top-full mt-2 right-0 w-[calc(100vw-1.5rem)] max-w-sm sm:w-92 max-h-[68vh] rounded-2xl bg-[#202329] border-2 border-white/15 shadow-[4px_4px_0px_#101114] p-3.5 z-40 flex flex-col animate-in fade-in slide-in-from-top-2 duration-150"
-            >
-              <div className="flex items-center justify-between pb-2.5 border-b border-white/10 shrink-0">
-                <div className="flex items-center gap-2">
-                  <span className="text-base">🚏</span>
-                  <h3 className="text-xs font-black text-white">Paradas Línea 228</h3>
-                  <span className="px-1.5 py-0.5 rounded-md bg-[#101114] border border-white/15 text-[#FFF19A] text-[10px] font-mono font-bold">
-                    {LINEA_228_STOPS.length}
-                  </span>
-                </div>
-                <button
-                  onClick={() => setIsStopsPanelOpen(false)}
-                  title="Cerrar"
-                  className="w-8 h-8 rounded-lg bg-[#101114] border border-white/10 hover:border-[#FFF19A] text-[#9299A5] hover:text-white flex items-center justify-center cursor-pointer transition-colors"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              {/* Buscador de paradas */}
-              <div className="pt-2.5 pb-2.5 shrink-0">
-                <div className="relative">
-                  <Search className="w-3.5 h-3.5 text-[#9299A5] absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    placeholder="Buscar por calle o barrio..."
-                    value={stopSearchQuery}
-                    onChange={(e) => setStopSearchQuery(e.target.value)}
-                    className="w-full min-h-[40px] pl-9 pr-3 py-1.5 rounded-xl bg-[#101114] border border-white/15 text-xs text-white placeholder-[#9299A5] focus:outline-none focus:border-[#FFF19A]"
-                  />
-                </div>
-              </div>
-
-              {/* Lista scrollable de paradas */}
-              <div className="overflow-y-auto space-y-2 pr-1 flex-1 max-h-[50vh]">
-                {LINEA_228_STOPS.filter(
-                  (s) =>
-                    s.name.toLowerCase().includes(stopSearchQuery.toLowerCase()) ||
-                    s.zone.toLowerCase().includes(stopSearchQuery.toLowerCase()) ||
-                    (s.description && s.description.toLowerCase().includes(stopSearchQuery.toLowerCase()))
-                ).map((stop) => {
-                  const isMcDonalds = stop.name.toLowerCase().includes('mcdonald');
-                  return (
-                    <div
-                      key={stop.id}
-                      className={`p-3 rounded-xl border transition-all text-xs ${
-                        isMcDonalds
-                          ? 'bg-[#101114] border-[#FFF19A]/50'
-                          : 'bg-[#101114] hover:border-white/25 border-white/10'
-                      }`}
-                    >
-                      <div className="flex items-start justify-between gap-1.5">
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="px-1.5 py-0.5 rounded bg-[#202329] text-[#FFF19A] font-mono text-[9.5px] font-black border border-white/10">
-                              #{stop.sequence}
-                            </span>
-                            <span className="text-[10px] text-[#9299A5] font-mono">
-                              {stop.zone}
-                            </span>
-                          </div>
-                          <h4 className="font-extrabold text-white text-[12px] mt-1 leading-snug">
-                            {stop.name}
-                          </h4>
-                          {stop.description && (
-                            <p className="text-[10px] text-[#9299A5] mt-0.5 line-clamp-1">
-                              {stop.description}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Botón Llevarme a esta ubicación */}
-                      <div className="mt-2.5 flex items-center gap-2">
-                        <button
-                          onClick={() => {
-                            if (mapInstanceRef.current) {
-                              mapInstanceRef.current.flyTo([stop.lat, stop.lng], 16, { animate: true });
-                            }
-                            handleCalculateStopTrajectory(stop, totalRoute);
-                            setIsStopsPanelOpen(false);
-                          }}
-                          className="flex-1 min-h-[40px] py-1.5 px-2.5 rounded-xl bg-[#B7F36B] hover:brightness-95 text-[#101114] border border-[#101114] font-black text-[11px] flex items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer"
-                          title="Guía GPS"
-                        >
-                          <Navigation className="w-3.5 h-3.5 text-[#101114]" />
-                          <span>Llevarme a esta ubicación</span>
-                        </button>
-
-                        <button
-                          onClick={() => {
-                            if (mapInstanceRef.current) {
-                              mapInstanceRef.current.flyTo([stop.lat, stop.lng], 16, { animate: true });
-                            }
-                            setSelectedStop({ stop, route: totalRoute });
-                            setIsStopsPanelOpen(false);
-                          }}
-                          className="min-h-[40px] min-w-[40px] p-2 rounded-xl bg-[#202329] border border-white/15 hover:border-[#FFF19A] text-[#FFF19A] flex items-center justify-center cursor-pointer"
-                          title="Centrar parada"
-                        >
-                          <MapPin className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
           )}
         </div>
 
@@ -3947,6 +3878,180 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
           title="Reportar evento"
         >
           <span className="leading-none select-none">⚠️</span>
+        </button>
+      </div>
+
+      {/* Contenedor Independiente de Paradas del Recorrido Activo (activado desde el panel inferior o Filtros) */}
+      {isStopsPanelOpen && (
+        <div className="fixed inset-0 z-[64] flex items-start justify-center pt-4 sm:pt-8 px-3 pointer-events-none">
+          <div
+            onClick={() => setIsStopsPanelOpen(false)}
+            className="fixed inset-0 bg-black/75 backdrop-blur-sm pointer-events-auto transition-opacity"
+          />
+          <div
+            onMouseEnter={handleCardMouseEnter}
+            onMouseLeave={handleCardMouseLeave}
+            className="relative pointer-events-auto w-full max-w-md max-h-[78vh] rounded-3xl bg-[#202329] border-2 border-[#FFF19A]/45 shadow-[6px_6px_0px_#101114] p-4 z-50 flex flex-col animate-in fade-in slide-in-from-top-3 duration-200"
+          >
+            <div className="flex items-center justify-between pb-2.5 border-b border-white/10 shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="text-lg shrink-0">🚏</span>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="text-sm font-black text-white">Paradas Línea 228</h3>
+                    <span className="px-1.5 py-0.5 rounded-md bg-[#101114] border border-white/15 text-[#FFF19A] text-[10px] font-mono font-bold tabular-nums">
+                      {corridorStopsList.length}
+                    </span>
+                  </div>
+                  <p className="text-[11px] font-bold text-[#9299A5] truncate">
+                    Recorrido:{' '}
+                    <span className="text-[#FFF19A]">
+                      {currentCorridor === 'zarate-lujan'
+                        ? 'Zárate ↔ Luján'
+                        : currentCorridor === 'zarate-escobar'
+                        ? 'Zárate ↔ Escobar'
+                        : 'Zárate ↔ Campana'}
+                    </span>
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsStopsPanelOpen(false)}
+                title="Cerrar lista de paradas"
+                className="w-9 h-9 rounded-xl bg-[#101114] border border-white/15 hover:border-[#FFF19A] text-[#9299A5] hover:text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="pt-2.5 pb-2.5 shrink-0">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-[#9299A5] absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  placeholder="Buscar por calle o barrio..."
+                  value={stopSearchQuery}
+                  onChange={(e) => setStopSearchQuery(e.target.value)}
+                  className="w-full min-h-[42px] pl-9 pr-3 py-1.5 rounded-xl bg-[#101114] border border-white/15 text-xs text-white placeholder-[#9299A5] focus:outline-none focus:border-[#FFF19A]"
+                />
+              </div>
+            </div>
+
+            <div className="overflow-y-auto space-y-2 pr-1 flex-1 max-h-[54vh]">
+              {corridorStopsList
+                .filter(
+                  (s) =>
+                    s.name.toLowerCase().includes(stopSearchQuery.toLowerCase()) ||
+                    (s.zone || '').toLowerCase().includes(stopSearchQuery.toLowerCase()) ||
+                    (s.description && s.description.toLowerCase().includes(stopSearchQuery.toLowerCase()))
+                )
+                .map((stop) => {
+                  const isMcDonalds = stop.name.toLowerCase().includes('mcdonald');
+                  return (
+                    <div
+                      key={stop.id}
+                      className={`p-3 rounded-xl border transition-all text-xs ${
+                        isMcDonalds
+                          ? 'bg-[#101114] border-[#FFF19A]/50'
+                          : 'bg-[#101114] hover:border-white/25 border-white/10'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-1.5">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="px-1.5 py-0.5 rounded bg-[#202329] text-[#FFF19A] font-mono text-[9.5px] font-black border border-white/10 tabular-nums">
+                              #{stop.sequence}
+                            </span>
+                            <span className="text-[10px] text-[#9299A5] font-mono">
+                              {stop.zone}
+                            </span>
+                          </div>
+                          <h4 className="font-extrabold text-white text-[12px] mt-1 leading-snug">
+                            {stop.name}
+                          </h4>
+                          {stop.description && (
+                            <p className="text-[10px] text-[#9299A5] mt-0.5 line-clamp-1">
+                              {stop.description}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="mt-2.5 flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (mapInstanceRef.current) {
+                              mapInstanceRef.current.flyTo([stop.lat, stop.lng], 16, { animate: true });
+                            }
+                            handleCalculateStopTrajectory(stop, corridorStopRoute);
+                            setIsStopsPanelOpen(false);
+                          }}
+                          className="flex-1 min-h-[40px] py-1.5 px-2.5 rounded-xl bg-[#B7F36B] hover:brightness-95 text-[#101114] border border-[#101114] font-black text-[11px] flex items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer"
+                          title="Guía GPS"
+                        >
+                          <Navigation className="w-3.5 h-3.5 text-[#101114]" />
+                          <span>Llevarme a esta ubicación</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (mapInstanceRef.current) {
+                              mapInstanceRef.current.flyTo([stop.lat, stop.lng], 16, { animate: true });
+                            }
+                            setSelectedStop({ stop, route: corridorStopRoute });
+                            setIsStopsPanelOpen(false);
+                          }}
+                          className="min-h-[40px] min-w-[40px] p-2 rounded-xl bg-[#202329] border border-white/15 hover:border-[#FFF19A] text-[#FFF19A] flex items-center justify-center cursor-pointer"
+                          title="Centrar parada"
+                        >
+                          <MapPin className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Botones Pequeños Fijos en la Parte Inferior Izquierda del Mapa (sin texto; desaparecen al activarse Línea 228) */}
+      <div
+        className={`absolute bottom-3 left-3 z-[44] flex flex-col gap-1.5 transition-all duration-200 ${
+          isLinea228Visible
+            ? 'opacity-0 scale-90 pointer-events-none'
+            : 'opacity-100 scale-100 pointer-events-auto'
+        }`}
+      >
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            playMicroSound('ui_tap');
+            handleLocateMe();
+          }}
+          title="Mi Ubicación GPS"
+          aria-label="Mi Ubicación GPS"
+          className="w-10 h-10 rounded-xl bg-[#101114]/92 backdrop-blur-md hover:bg-[#202329] border-2 border-[#B7F36B]/75 hover:border-[#B7F36B] text-[#B7F36B] shadow-[2px_2px_0px_#101114] flex items-center justify-center active:scale-95 transition-all cursor-pointer"
+        >
+          <Navigation className="w-4 h-4 shrink-0" />
+        </button>
+
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            playMicroSound('ui_tap');
+            handleFitEntireRoute();
+          }}
+          title="Enfocar Recorrido"
+          aria-label="Enfocar Recorrido"
+          className="w-10 h-10 rounded-xl bg-[#101114]/92 backdrop-blur-md hover:bg-[#202329] border-2 border-[#FFF19A]/75 hover:border-[#FFF19A] text-[#FFF19A] shadow-[2px_2px_0px_#101114] flex items-center justify-center active:scale-95 transition-all cursor-pointer"
+        >
+          <Maximize2 className="w-4 h-4 shrink-0" />
         </button>
       </div>
 

@@ -1,9 +1,7 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, lazy, Suspense } from 'react';
 import gsap from 'gsap';
 import { motion } from 'motion/react';
 import { AdListing } from '../../types';
-import { AdBanner3DStage } from './AdBanner3DStage';
-import { AdFlyerCarouselModal } from './AdFlyerCarouselModal';
 import { LottieMicroIcon } from '../common/LottieMicroIcon';
 import { playMicroSound } from '../../utils/soundEffects';
 import {
@@ -15,9 +13,17 @@ import {
   Maximize2,
 } from 'lucide-react';
 
+const AdBanner3DStage = lazy(() =>
+  import('./AdBanner3DStage').then((m) => ({ default: m.AdBanner3DStage }))
+);
+const AdFlyerCarouselModal = lazy(() =>
+  import('./AdFlyerCarouselModal').then((m) => ({ default: m.AdFlyerCarouselModal }))
+);
+
 interface AdBannerProps {
   ads: AdListing[];
   onOpenContactModal: () => void;
+  onDismiss?: () => void;
 }
 
 const isSafeExternalUrl = (raw?: string): string => {
@@ -27,7 +33,7 @@ const isSafeExternalUrl = (raw?: string): string => {
   return '#';
 };
 
-export const AdBanner: React.FC<AdBannerProps> = ({ ads, onOpenContactModal }) => {
+export const AdBanner: React.FC<AdBannerProps> = ({ ads, onOpenContactModal, onDismiss }) => {
   const [isDismissed, setIsDismissed] = useState(false);
   const [isCompact, setIsCompact] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
@@ -174,12 +180,14 @@ export const AdBanner: React.FC<AdBannerProps> = ({ ads, onOpenContactModal }) =
       className="w-full bg-[#101114] border-t-2 border-[#FFF19A]/25 relative overflow-hidden z-20 transition-all select-none"
       title="Auspicios locales en vivo: pasá el cursor para pausar y hacé clic en la miniatura para ver los flyers en carrusel"
     >
-      {/* Fondo 3D interactivo (Three.js + React Three Fiber) detrás de las tarjetas */}
-      <AdBanner3DStage
-        isHovered={isTrackHovered}
-        pointerX={pointer.x}
-        pointerY={pointer.y}
-      />
+      {/* Fondo 3D interactivo (Three.js + React Three Fiber, carga diferida) detrás de las tarjetas */}
+      <Suspense fallback={null}>
+        <AdBanner3DStage
+          isHovered={isTrackHovered}
+          pointerX={pointer.x}
+          pointerY={pointer.y}
+        />
+      </Suspense>
 
       {/* Línea superior luminosa sutil */}
       <div className="absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-[#FFF19A]/65 to-transparent z-10 pointer-events-none" />
@@ -249,6 +257,8 @@ export const AdBanner: React.FC<AdBannerProps> = ({ ads, onOpenContactModal }) =
                     <img
                       src={ad.flyerUrl || ad.imageUrl || 'https://images.unsplash.com/photo-1513104890138-7c749659a591?auto=format&fit=crop&w=300&q=80'}
                       alt={`Flyer ${ad.businessName}`}
+                      loading="lazy"
+                      decoding="async"
                       className="w-full h-full object-cover object-center group-hover/thumb:scale-105 transition-transform duration-300"
                     />
                     <span className="absolute bottom-0 right-0 w-3.5 h-3.5 bg-[#FFF19A] text-[#101114] flex items-center justify-center group-hover/thumb:bg-white transition-colors">
@@ -340,11 +350,15 @@ export const AdBanner: React.FC<AdBannerProps> = ({ ads, onOpenContactModal }) =
             type="button"
             onClick={() => {
               playMicroSound('ui_tap');
-              setIsDismissed(true);
+              if (onDismiss) {
+                onDismiss();
+              } else {
+                setIsDismissed(true);
+              }
             }}
             className="w-8 h-8 rounded-lg text-[#9299A5] hover:text-white hover:bg-[#202329] flex items-center justify-center transition-colors cursor-pointer"
-            title="Cerrar banner"
-            aria-label="Cerrar banner"
+            title="Deshabilitar banner publicitario para ver mejor el mapa"
+            aria-label="Cerrar banner publicitario"
           >
             <X className="w-4 h-4" />
           </button>
@@ -352,11 +366,15 @@ export const AdBanner: React.FC<AdBannerProps> = ({ ads, onOpenContactModal }) =
       </div>
     </div>
 
-    <AdFlyerCarouselModal
-      ads={activeAds}
-      initialAdId={selectedFlyerAdId}
-      onClose={() => setSelectedFlyerAdId(null)}
-    />
+    {selectedFlyerAdId && (
+      <Suspense fallback={null}>
+        <AdFlyerCarouselModal
+          ads={activeAds}
+          initialAdId={selectedFlyerAdId}
+          onClose={() => setSelectedFlyerAdId(null)}
+        />
+      </Suspense>
+    )}
     </>
   );
 };

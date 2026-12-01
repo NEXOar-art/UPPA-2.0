@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { X, Plus, Trash2, ArrowRight, Shield, Globe, AlertCircle, RefreshCw } from 'lucide-react';
+import { X, Plus, Trash2, ArrowRight, Shield, Globe, AlertCircle, RefreshCw, ShieldAlert } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { User } from '../../types';
+import { PoliticasTransporteModal, UPPA_POLITICAS_VERSION } from '../taxi/PoliticasTransporteModal';
 
 export interface SavedGoogleAccount {
   email: string;
@@ -14,6 +15,7 @@ interface GoogleAccountChooserModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSuccess: (user: User) => void;
+  requirePolicyAcceptance?: boolean;
 }
 
 const STORAGE_SAVED_ACCOUNTS_KEY = 'uppa_google_saved_accounts';
@@ -23,6 +25,7 @@ export const GoogleAccountChooserModal: React.FC<GoogleAccountChooserModalProps>
   isOpen,
   onClose,
   onSuccess,
+  requirePolicyAcceptance = false,
 }) => {
   const { loginWithGoogle } = useAuth();
 
@@ -33,6 +36,8 @@ export const GoogleAccountChooserModal: React.FC<GoogleAccountChooserModalProps>
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [popupNotice, setPopupNotice] = useState<string | null>(null);
+  const [aceptaPoliticas, setAceptaPoliticas] = useState(false);
+  const [isPoliticasOpen, setIsPoliticasOpen] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -42,6 +47,7 @@ export const GoogleAccountChooserModal: React.FC<GoogleAccountChooserModalProps>
     setIsLoading(false);
     setNewEmail('');
     setNewName('');
+    setAceptaPoliticas(false);
 
     try {
       const stored = localStorage.getItem(STORAGE_SAVED_ACCOUNTS_KEY);
@@ -89,13 +95,35 @@ export const GoogleAccountChooserModal: React.FC<GoogleAccountChooserModalProps>
     } catch {}
   };
 
+  const mustCheckPolicy = requirePolicyAcceptance || isAddingNew || savedAccounts.length === 0;
+
+  const ensurePolicyAccepted = (): boolean => {
+    if (mustCheckPolicy && !aceptaPoliticas) {
+      setErrorMessage('Debés marcar la casilla obligatoria de "Política & Descargo" para poder continuar.');
+      return false;
+    }
+    return true;
+  };
+
+  const getPolicyMeta = () => ({
+    aceptaPoliticas: true,
+    fechaAceptacionPoliticas: new Date().toISOString(),
+    politicasVersion: UPPA_POLITICAS_VERSION,
+  });
+
   const handleOfficialGooglePopup = async () => {
+    if (!ensurePolicyAccepted()) return;
     setIsLoading(true);
     setErrorMessage(null);
     setPopupNotice(null);
 
     try {
-      const user = await loginWithGoogle();
+      const user = await loginWithGoogle(
+        undefined,
+        undefined,
+        undefined,
+        mustCheckPolicy ? getPolicyMeta() : undefined
+      );
 
       if (user && user.email) {
         saveAccountToHistory({
@@ -132,11 +160,17 @@ export const GoogleAccountChooserModal: React.FC<GoogleAccountChooserModalProps>
   };
 
   const handleSelectAccount = async (account: SavedGoogleAccount) => {
+    if (!ensurePolicyAccepted()) return;
     setIsLoading(true);
     setErrorMessage(null);
     setPopupNotice(null);
     try {
-      const user = await loginWithGoogle(undefined, account.email, account.name);
+      const user = await loginWithGoogle(
+        undefined,
+        account.email,
+        account.name,
+        mustCheckPolicy ? getPolicyMeta() : undefined
+      );
       saveAccountToHistory({
         ...account,
         name: user.name || account.name,
@@ -164,9 +198,16 @@ export const GoogleAccountChooserModal: React.FC<GoogleAccountChooserModalProps>
       return;
     }
 
+    if (!ensurePolicyAccepted()) return;
+
     setIsLoading(true);
     try {
-      const user = await loginWithGoogle(undefined, cleanEmail, cleanName);
+      const user = await loginWithGoogle(
+        undefined,
+        cleanEmail,
+        cleanName,
+        getPolicyMeta()
+      );
       saveAccountToHistory({
         email: cleanEmail,
         name: user.name || cleanName,
@@ -214,11 +255,53 @@ export const GoogleAccountChooserModal: React.FC<GoogleAccountChooserModalProps>
 
         {/* Body */}
         <div className="p-6 overflow-y-auto space-y-4">
+          {mustCheckPolicy && (
+            <div
+              className={`p-3 rounded-2xl border-2 transition-all ${
+                aceptaPoliticas
+                  ? 'bg-[#101114] border-[#FFF19A]'
+                  : 'bg-[#101114] border-white/15 hover:border-[#FFF19A]/40'
+              }`}
+            >
+              <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={aceptaPoliticas}
+                  onChange={(e) => {
+                    setAceptaPoliticas(e.target.checked);
+                    if (e.target.checked && errorMessage?.includes('Política')) {
+                      setErrorMessage(null);
+                    }
+                  }}
+                  className="mt-0.5 w-4 h-4 accent-[#FFF19A] cursor-pointer"
+                />
+                <div className="text-[11.5px] leading-snug text-[#9299A5]">
+                  <span className="text-white">Acepto obligatoriamente la </span>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setIsPoliticasOpen(true);
+                    }}
+                    className="font-bold text-[#FFF19A] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <ShieldAlert className="w-3.5 h-3.5 text-[#FFF19A]" />
+                    <span>Política &amp; Descargo</span>
+                  </button>
+                  <span className="block text-[10px] text-[#9299A5] mt-0.5">
+                    Requerido en el registro para validar tu cuenta en UPPA.
+                  </span>
+                </div>
+              </label>
+            </div>
+          )}
+
           {/* Acceso principal con Google OAuth oficial */}
           <button
             type="button"
             onClick={handleOfficialGooglePopup}
-            disabled={isLoading}
+            disabled={isLoading || (mustCheckPolicy && !aceptaPoliticas)}
             title="Iniciar sesión con el selector oficial de Google OAuth"
             className="w-full min-h-[46px] px-3 rounded-xl uppa-cta-yellow text-xs font-black flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50"
           >
@@ -343,7 +426,7 @@ export const GoogleAccountChooserModal: React.FC<GoogleAccountChooserModalProps>
               <div className="pt-1 flex flex-col gap-2">
                 <button
                   type="submit"
-                  disabled={isLoading}
+                  disabled={isLoading || (mustCheckPolicy && !aceptaPoliticas)}
                   title="Ingresar a UPPA con este correo de Google"
                   className="w-full min-h-[44px] bg-[#101114] hover:bg-white/10 border-2 border-[#FFF19A]/50 text-[#FFF19A] font-black text-xs rounded-xl flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50"
                 >
@@ -379,6 +462,15 @@ export const GoogleAccountChooserModal: React.FC<GoogleAccountChooserModalProps>
           </div>
         </div>
       </div>
+
+      <PoliticasTransporteModal
+        isOpen={isPoliticasOpen}
+        onClose={() => setIsPoliticasOpen(false)}
+        onAccept={() => {
+          setAceptaPoliticas(true);
+          if (errorMessage?.includes('Política')) setErrorMessage(null);
+        }}
+      />
     </div>
   );
 };

@@ -166,10 +166,13 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
   const [linkingSolicitudId, setLinkingSolicitudId] = useState<string | null>(null);
   const [boardingSolicitudId, setBoardingSolicitudId] = useState<string | null>(null);
   const [viajanteOrigenOverride, setViajanteOrigenOverride] = useState<Record<string, string>>({});
+  const [vpAceptaPoliticas, setVpAceptaPoliticas] = useState<boolean>(false);
+  const [viajanteLinkAceptaMap, setViajanteLinkAceptaMap] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     const handleTripFinishedReset = () => {
       setViajanteOrigenOverride({});
+      setViajanteLinkAceptaMap({});
       setLinkingSolicitudId(null);
       setBoardingSolicitudId(null);
     };
@@ -1091,6 +1094,10 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
       showActionError('Completá fecha, hora, origen y destino para agendar tu viaje programado.');
       return;
     }
+    if (!vpAceptaPoliticas) {
+      showActionError('Debés leer y aceptar obligatoriamente la Política & Descargo para guardar tu viaje.');
+      return;
+    }
     setIsSavingViajeProg(true);
     try {
       await crearViajeProgramado({
@@ -1107,6 +1114,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
       });
       setVpDestino('');
       setVpNotas('');
+      setVpAceptaPoliticas(false);
       playMicroSound('payment_done');
       setRideSuccessNotice(
         vpPublicarSegundoPlano
@@ -1128,6 +1136,10 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
     viajeProgramadoId?: string | null
   ) => {
     if (!isViajanteLogueado || linkingSolicitudId) return;
+    if (!viajanteLinkAceptaMap[sol.id]) {
+      showActionError('Debés aceptar obligatoriamente la Política & Descargo antes de vincular el Viaje Compartido.');
+      return;
+    }
     setLinkingSolicitudId(sol.id);
     try {
       const matchedDriverObj =
@@ -1154,6 +1166,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
         showActionError('No se pudo vincular el Viaje Compartido (puede que ya haya sido tomado).');
         return;
       }
+      setViajanteLinkAceptaMap((prev) => ({ ...prev, [sol.id]: false }));
       playMicroSound('ride_accepted');
       const firstPickupName =
         updated.ordenRecogidaSugerido === 'viajante_primero'
@@ -1643,6 +1656,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                       onRequirePasajeroRole?.();
                       return;
                     }
+                    setAceptaPoliticasRide(false);
                     setIsRequestRideOpen(true);
                   }}
                   className="min-h-[42px] px-3.5 py-2 rounded-xl uppa-cta-yellow font-black text-xs flex items-center gap-1.5 transition-all cursor-pointer"
@@ -1665,26 +1679,31 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
             )}
 
             {isViajanteLogueado && (
-              <button
-                type="button"
-                onClick={() => setIsScheduleFormOpen((prev) => !prev)}
-                className="min-h-[42px] px-3.5 py-2 rounded-xl uppa-cta-green font-black text-xs flex items-center gap-1.5 transition-all cursor-pointer"
-                title="Agendar un viaje programado en segundo plano para emparejamiento inteligente"
-              >
-                <Calendar className="w-4 h-4" />
-                <span>{isScheduleFormOpen ? 'Ocultar Agenda' : 'Agendar Viaje'}</span>
-              </button>
-            )}
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setVpAceptaPoliticas(false);
+                    setIsScheduleFormOpen((prev) => !prev);
+                  }}
+                  className="min-h-[42px] px-3.5 py-2 rounded-xl uppa-cta-green font-black text-xs flex items-center gap-1.5 transition-all cursor-pointer"
+                  title="Agendar un viaje programado en segundo plano para emparejamiento inteligente"
+                >
+                  <Calendar className="w-4 h-4" />
+                  <span>{isScheduleFormOpen ? 'Ocultar Agenda' : 'Agendar Viaje'}</span>
+                </button>
 
-            <button
-              type="button"
-              onClick={() => setIsPoliticasOpen(true)}
-              className="min-h-[42px] px-3.5 py-2 rounded-xl border-2 border-[#FFF19A]/50 bg-[#101114] hover:border-[#FFF19A] text-[#FFF19A] text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer"
-              title="Ver Políticas de Uso y Descargo de Responsabilidad"
-            >
-              <ShieldAlert className="w-4 h-4" />
-              <span>Políticas & Descargo</span>
-            </button>
+                <button
+                  type="button"
+                  onClick={() => setIsPoliticasOpen(true)}
+                  className="min-h-[42px] px-3.5 py-2 rounded-xl border-2 border-[#FFF19A]/50 bg-[#101114] hover:border-[#FFF19A] text-[#FFF19A] text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer"
+                  title="Ver Política y Descargo de Responsabilidad"
+                >
+                  <ShieldAlert className="w-4 h-4" />
+                  <span>Políticas &amp; Descargo</span>
+                </button>
+              </>
+            )}
           </div>
         </div>
 
@@ -2594,9 +2613,44 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                         </span>
                       </label>
 
+                      <div
+                        className={`p-3 rounded-xl border transition-all ${
+                          vpAceptaPoliticas
+                            ? 'bg-[#101114] border-[#FFF19A]'
+                            : 'bg-[#101114] border-white/15 hover:border-[#FFF19A]/40'
+                        }`}
+                      >
+                        <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={vpAceptaPoliticas}
+                            onChange={(e) => setVpAceptaPoliticas(e.target.checked)}
+                            className="mt-0.5 w-4 h-4 accent-[#FFF19A] cursor-pointer"
+                          />
+                          <div className="text-xs text-[#9299A5] leading-snug">
+                            <span className="text-white">He leído y acepto obligatoriamente la </span>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                setIsPoliticasOpen(true);
+                              }}
+                              className="font-bold text-[#FFF19A] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <ShieldAlert className="w-3.5 h-3.5 text-[#FFF19A]" />
+                              <span>Política &amp; Descargo</span>
+                            </button>
+                            <span className="block text-[10px] text-[#9299A5] mt-0.5">
+                              Obligatorio cada vez que agendás o publicás un viaje como Viajante.
+                            </span>
+                          </div>
+                        </label>
+                      </div>
+
                       <button
                         type="submit"
-                        disabled={isSavingViajeProg || !vpOrigen.trim() || !vpDestino.trim()}
+                        disabled={isSavingViajeProg || !vpAceptaPoliticas || !vpOrigen.trim() || !vpDestino.trim()}
                         className="w-full min-h-[42px] rounded-xl uppa-cta-yellow font-black text-xs flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                       >
                         <Calendar className="w-4 h-4" />
@@ -2776,9 +2830,47 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                               </div>
                             </div>
 
+                            <div
+                              className={`p-2.5 rounded-xl border transition-all ${
+                                viajanteLinkAceptaMap[sol.id]
+                                  ? 'bg-[#202329] border-[#FFF19A]'
+                                  : 'bg-[#202329] border-white/15 hover:border-[#FFF19A]/40'
+                              }`}
+                            >
+                              <label className="flex items-start gap-2 cursor-pointer select-none">
+                                <input
+                                  type="checkbox"
+                                  checked={Boolean(viajanteLinkAceptaMap[sol.id])}
+                                  onChange={(e) =>
+                                    setViajanteLinkAceptaMap((prev) => ({
+                                      ...prev,
+                                      [sol.id]: e.target.checked,
+                                    }))
+                                  }
+                                  className="mt-0.5 w-4 h-4 accent-[#FFF19A] cursor-pointer"
+                                />
+                                <span className="text-[11px] text-white leading-snug">
+                                  Acepto obligatoriamente la{' '}
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.preventDefault();
+                                      e.stopPropagation();
+                                      setIsPoliticasOpen(true);
+                                    }}
+                                    className="font-bold text-[#FFF19A] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <ShieldAlert className="w-3 h-3 text-[#FFF19A]" />
+                                    <span>Política &amp; Descargo</span>
+                                  </button>{' '}
+                                  para este viaje compartido.
+                                </span>
+                              </label>
+                            </div>
+
                             <button
                               type="button"
-                              disabled={linkingSolicitudId === sol.id}
+                              disabled={linkingSolicitudId === sol.id || !viajanteLinkAceptaMap[sol.id]}
                               onClick={() => {
                                 const fallbackActiveVp = myViajesProgramados.filter(
                                   (v) => v.estado === 'activo'
@@ -2819,15 +2911,6 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                     <span className="w-2.5 h-2.5 rounded-full bg-[#B7F36B] animate-pulse" />
                     Tu Solicitud de Viaje en Curso
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => setIsPoliticasOpen(true)}
-                    title="Ver Políticas de Uso y Descargo"
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10.5px] font-bold text-[#FFF19A] bg-[#101114] border border-[#FFF19A]/40 cursor-pointer"
-                  >
-                    <ShieldAlert className="w-3 h-3" />
-                    <span>Políticas</span>
-                  </button>
                 </div>
 
                 <div className="space-y-2">
@@ -3724,7 +3807,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                       title="Ver Políticas de Uso y Descargo de Responsabilidad"
                     >
                       <ShieldAlert className="w-3 h-3" />
-                      <span>Políticas</span>
+                      <span>Políticas &amp; Descargo</span>
                     </button>
                   </div>
                   <p className="text-[11px] text-[#9299A5] mt-0.5">

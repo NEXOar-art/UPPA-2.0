@@ -23,6 +23,9 @@ export interface ApiUserRecord {
   ultimoAcceso?: string;
   googleSub?: string;
   emailVerificado?: boolean;
+  aceptaPoliticas?: boolean;
+  fechaAceptacionPoliticas?: string;
+  politicasVersion?: string;
 }
 
 export interface ApiSessionRecord {

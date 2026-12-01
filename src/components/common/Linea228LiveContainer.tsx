@@ -1,0 +1,762 @@
+import React, { useState, useMemo, useEffect, useRef } from 'react';
+import {
+  Bus,
+  MessageSquare,
+  ChevronDown,
+  ChevronUp,
+  Sparkles,
+  ArrowRight,
+  ArrowLeft,
+  X,
+} from 'lucide-react';
+import { motion, AnimatePresence } from 'motion/react';
+import { LINEA_228_STOPS } from '../../data/linea228Stops';
+import { ZARATE_LUJAN_STOPS, isZarateLujanEvent } from '../../data/zarateLujanRoute';
+import { ZARATE_ESCOBAR_STOPS, isZarateEscobarEvent } from '../../data/zarateEscobarRoute';
+import { playMicroSound } from '../../utils/soundEffects';
+import { BusDirection, CorridorId, MapEvent, MensajeChatFirestore } from '../../types';
+import { calculateRealBusSpeed } from '../../utils/busSpeedEstimator';
+import { getDistanceKm } from '../../utils/geolocation';
+import { analyzeLiveCommunityChat } from '../../utils/sentiment';
+
+interface BusReportEventSummary {
+  direction?: string;
+  sentido?: string;
+  routeId?: string;
+  ruta?: string;
+  createdAtMs?: number;
+  lat?: number;
+  lng?: number;
+  velocidadKmH?: number;
+  streetAddress?: string;
+}
+
+interface Linea228LiveContainerProps {
+  onOpenChat: () => void;
+  busEvents?: BusReportEventSummary[];
+  allEvents?: MapEvent[];
+  recentChatMessages?: MensajeChatFirestore[];
+  pendingRequestsCount?: number;
+  userLocation?: { lat: number; lng: number } | null;
+  hasActivePassengerTracking?: boolean;
+  isExternalMenuOpen?: boolean;
+  activeCorridor?: CorridorId;
+}
+
+export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
+  onOpenChat,
+  busEvents = [],
+  allEvents = [],
+  recentChatMessages = [],
+  pendingRequestsCount = 0,
+  userLocation = null,
+  hasActivePassengerTracking = false,
+  isExternalMenuOpen = false,
+  activeCorridor = 'zarate-campana',
+}) => {
+  const isZarateLujan = activeCorridor === 'zarate-lujan';
+  const isZarateEscobar = activeCorridor === 'zarate-escobar';
+
+  // Oculto por defecto para dejar el mapa limpio; aparece al tocar la pantalla o el botón Mapa.
+  // Si el usuario toca "X", queda cerrado y NO reaparece al tocar la pantalla hasta que presione el botón Mapa.
+  const [isVisible, setIsVisible] = useState(false);
+  const [isAiDetailsOpen, setIsAiDetailsOpen] = useState(false);
+  const [nowTs, setNowTs] = useState<number>(() => Date.now());
+  const isDismissedByCloseRef = useRef(false);
+
+  useEffect(() => {
+    setIsAiDetailsOpen(false);
+  }, [activeCorridor]);
+
+  useEffect(() => {
+    if (isExternalMenuOpen || hasActivePassengerTracking) {
+      setIsAiDetailsOpen(false);
+      setIsVisible(false);
+    }
+  }, [isExternalMenuOpen, hasActivePassengerTracking]);
+
+  useEffect(() => {
+    window.dispatchEvent(
+      new CustomEvent('uppa-linea228-visibility', { detail: { visible: isVisible } })
+    );
+  }, [isVisible]);
+
+  useEffect(() => {
+    return () => {
+      window.dispatchEvent(
+        new CustomEvent('uppa-linea228-visibility', { detail: { visible: false } })
+      );
+    };
+  }, []);
+
+  useEffect(() => {
+    const handleVisibility = (e: Event) => {
+      const custom = e as CustomEvent<{ visible: boolean }>;
+      const visible = Boolean(custom.detail?.visible);
+      if (visible) {
+        if (!isDismissedByCloseRef.current) {
+          setIsVisible(true);
+        }
+      } else {
+        setIsVisible(false);
+        setIsAiDetailsOpen(false);
+      }
+    };
+
+    const handleOpenFromMapButton = () => {
+      isDismissedByCloseRef.current = false;
+      setIsVisible(true);
+    };
+
+    window.addEventListener('uppa-map-cards-visibility', handleVisibility);
+    window.addEventListener('uppa-linea228-open-from-map-btn', handleOpenFromMapButton);
+    return () => {
+      window.removeEventListener('uppa-map-cards-visibility', handleVisibility);
+      window.removeEventListener('uppa-linea228-open-from-map-btn', handleOpenFromMapButton);
+    };
+  }, []);
+
+  useEffect(() => {
+    setNowTs(Date.now());
+    const intervalMs = busEvents && busEvents.length > 0 ? 2000 : 15000;
+    const timer = setInterval(() => {
+      setNowTs(Date.now());
+    }, intervalMs);
+    return () => clearInterval(timer);
+  }, [busEvents]);
+
+  const getCorridorForEvent = (ev: {
+    routeId?: string;
+    ruta?: string;
+    direction?: string;
+    sentido?: string;
+  }): CorridorId =>
+    isZarateLujanEvent(ev)
+      ? 'zarate-lujan'
+      : isZarateEscobarEvent(ev)
+      ? 'zarate-escobar'
+      : 'zarate-campana';
+
+  const corridorBusEvents = useMemo(
+    () => busEvents.filter((e) => getCorridorForEvent(e) === activeCorridor),
+    [busEvents, activeCorridor]
+  );
+
+  const corridorAllEvents = useMemo(
+    () => allEvents.filter((e) => getCorridorForEvent(e) === activeCorridor),
+    [allEvents, activeCorridor]
+  );
+
+  const activeZarateCount = useMemo(
+    () =>
+      corridorBusEvents.filter(
+        (e) => e.direction === 'hacia_zarate' && nowTs - (e.createdAtMs || 0) < 60000
+      ).length,
+    [corridorBusEvents, nowTs]
+  );
+
+  const activeReturnCount = useMemo(
+    () =>
+      corridorBusEvents.filter(
+        (e) =>
+          (isZarateLujan
+            ? e.direction === 'hacia_lujan'
+            : isZarateEscobar
+            ? e.direction === 'hacia_escobar'
+            : e.direction === 'hacia_malvinas') &&
+          nowTs - (e.createdAtMs || 0) < 60000
+      ).length,
+    [corridorBusEvents, nowTs, isZarateLujan, isZarateEscobar]
+  );
+
+  const corridorMeta = useMemo(() => {
+    if (isZarateLujan) {
+      return {
+        corridorTitle: 'Zárate ↔ Luján',
+        stopsCount: ZARATE_LUJAN_STOPS.length,
+        toZarateShort: 'Luján → Zárate',
+        toReturnShort: 'Zárate → Luján',
+        toZarateFull: 'Colectivo de Luján hacia Zárate',
+        toReturnFull: 'Colectivo de Zárate hacia Luján',
+        returnDirection: 'hacia_lujan' as BusDirection,
+        returnDestLabel: 'Luján',
+        accentBorder: 'border-fuchsia-400/55',
+        iconBox: 'bg-fuchsia-500 text-white border-fuchsia-300/60',
+        zarateBtnClass:
+          'bg-gradient-to-r from-fuchsia-500 to-fuchsia-600 hover:brightness-110 text-white border-fuchsia-300/70',
+        returnBtnClass:
+          'bg-gradient-to-r from-purple-500 to-purple-600 hover:brightness-110 text-white border-purple-300/70',
+      };
+    }
+    if (isZarateEscobar) {
+      return {
+        corridorTitle: 'Zárate ↔ Escobar',
+        stopsCount: ZARATE_ESCOBAR_STOPS.length,
+        toZarateShort: 'Escobar → Zárate',
+        toReturnShort: 'Zárate → Escobar',
+        toZarateFull: 'Colectivo de Escobar hacia Zárate',
+        toReturnFull: 'Colectivo de Zárate hacia Escobar',
+        returnDirection: 'hacia_escobar' as BusDirection,
+        returnDestLabel: 'Escobar',
+        accentBorder: 'border-emerald-400/55',
+        iconBox: 'bg-emerald-500 text-[#101114] border-emerald-300/70',
+        zarateBtnClass:
+          'bg-gradient-to-r from-emerald-400 to-emerald-500 hover:brightness-105 text-[#101114] border-emerald-200/80',
+        returnBtnClass:
+          'bg-gradient-to-r from-teal-400 to-teal-500 hover:brightness-105 text-[#101114] border-teal-200/80',
+      };
+    }
+    return {
+      corridorTitle: 'Zárate ↔ Campana',
+      stopsCount: LINEA_228_STOPS.length,
+      toZarateShort: 'Campana → Zárate',
+      toReturnShort: 'Zárate → Malvinas',
+      toZarateFull: 'Colectivo de Campana hacia Zárate',
+      toReturnFull: 'Colectivo de Zárate hacia Malvinas',
+      returnDirection: 'hacia_malvinas' as BusDirection,
+      returnDestLabel: 'Malvinas',
+      accentBorder: 'border-[#FFF19A]/45',
+      iconBox: 'bg-[#FFF19A] text-[#101114] border-[#FFF19A]',
+      zarateBtnClass:
+        'bg-[#FFF19A] hover:brightness-95 text-[#101114] border-[#101114]',
+      returnBtnClass:
+        'bg-[#B7F36B] hover:brightness-95 text-[#101114] border-[#101114]',
+    };
+  }, [isZarateLujan, isZarateEscobar]);
+
+  // Análisis de Sentimiento IA EN VIVO estrictamente filtrado al recorrido activo
+  const corridorAiMetrics = useMemo(() => {
+    const recentWindowMs = 35 * 60 * 1000;
+    const recentEvents = corridorAllEvents.filter(
+      (ev) => !ev.createdAtMs || nowTs - ev.createdAtMs <= recentWindowMs
+    );
+
+    const corridorChatMessages = recentChatMessages.filter((m) => {
+      const sala = m.salaId || 'todos';
+      const txt = m.texto || '';
+      if (activeCorridor === 'zarate-lujan') {
+        if (sala === 'zarate-lujan') return true;
+        if (sala === 'campana-zarate' || sala === 'zarate-campana' || sala === 'zarate-escobar') {
+          return false;
+        }
+        if (txt.includes('[Zárate ↔ Escobar]') || txt.includes('[Zárate ↔ Campana]')) {
+          return false;
+        }
+        return sala === 'general' || sala === 'todos' || txt.includes('[Zárate ↔ Luján]');
+      }
+      if (activeCorridor === 'zarate-escobar') {
+        if (sala === 'zarate-escobar') return true;
+        if (sala === 'campana-zarate' || sala === 'zarate-campana' || sala === 'zarate-lujan') {
+          return false;
+        }
+        if (txt.includes('[Zárate ↔ Luján]') || txt.includes('[Zárate ↔ Campana]')) {
+          return false;
+        }
+        return sala === 'general' || sala === 'todos' || txt.includes('[Zárate ↔ Escobar]');
+      }
+      if (sala === 'zarate-lujan' || sala === 'zarate-escobar') return false;
+      if (txt.includes('[Zárate ↔ Luján]') || txt.includes('[Zárate ↔ Escobar]')) return false;
+      return true;
+    });
+
+    const liveChat = analyzeLiveCommunityChat(
+      corridorChatMessages,
+      corridorAllEvents,
+      nowTs,
+      activeCorridor
+    );
+
+    let delayMinutes = 0;
+    recentEvents.forEach((ev) => {
+      const weight = 1 + Math.min(ev.confirmations || 0, 5) * 0.18;
+      if (
+        ev.type === 'breakdown' ||
+        ev.type === 'accident' ||
+        ev.type === 'danger' ||
+        ev.type === 'inundacion'
+      ) {
+        delayMinutes += Math.round(14 * weight);
+      } else if (ev.type === 'late' || ev.type === 'missed') {
+        delayMinutes += Math.round(9 * weight);
+      } else if (ev.type === 'traffic' || ev.type === 'control') {
+        delayMinutes += Math.round(6 * weight);
+      }
+    });
+
+    if (liveChat.estimatedDelayMinutes && liveChat.estimatedDelayMinutes > 0) {
+      delayMinutes = Math.max(delayMinutes, liveChat.estimatedDelayMinutes);
+    }
+    delayMinutes = Math.min(60, delayMinutes);
+
+    const recentBusEvents = corridorBusEvents
+      .filter((b) => !b.createdAtMs || nowTs - b.createdAtMs <= 25 * 60 * 1000)
+      .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+
+    const speedWithExplicitValues = recentBusEvents
+      .map((b) => b.velocidadKmH)
+      .filter((v): v is number => typeof v === 'number' && v >= 5 && v <= 95);
+
+    let avgSpeedKmH: number | null = null;
+    if (speedWithExplicitValues.length > 0) {
+      avgSpeedKmH = Math.round(
+        speedWithExplicitValues.reduce((acc, v) => acc + v, 0) / speedWithExplicitValues.length
+      );
+    } else if (recentBusEvents.length > 0) {
+      const newestBus = recentBusEvents[0];
+      const prevBus = recentBusEvents[1];
+      const realCalc = calculateRealBusSpeed(
+        newestBus?.lat,
+        newestBus?.lng,
+        prevBus && prevBus.lat && prevBus.lng
+          ? { lat: prevBus.lat, lng: prevBus.lng, createdAtMs: prevBus.createdAtMs }
+          : null
+      );
+      if (realCalc.method !== 'standard') {
+        avgSpeedKmH = realCalc.speedKmH;
+      }
+    }
+
+    let etaMinutes: number | null = null;
+    const latestBusWithCoords = recentBusEvents.find(
+      (b) => typeof b.lat === 'number' && typeof b.lng === 'number'
+    );
+
+    if (
+      latestBusWithCoords &&
+      typeof latestBusWithCoords.lat === 'number' &&
+      typeof latestBusWithCoords.lng === 'number'
+    ) {
+      const refLat = userLocation?.lat ?? -34.185;
+      const refLng = userLocation?.lng ?? -58.952;
+      const distKm = getDistanceKm(refLat, refLng, latestBusWithCoords.lat, latestBusWithCoords.lng);
+      const elapsedMins = latestBusWithCoords.createdAtMs
+        ? Math.max(0, (nowTs - latestBusWithCoords.createdAtMs) / 60000)
+        : 1;
+      const effectiveSpeed = avgSpeedKmH ?? 28;
+      const travelMins = (distKm / Math.max(12, effectiveSpeed)) * 60;
+      const remaining = Math.max(1, Math.round(travelMins - elapsedMins * 0.55));
+      etaMinutes = Math.min(45, remaining);
+    }
+
+    const marqueeParts: string[] = [];
+    if (liveChat.hasRealData) {
+      if (liveChat.userChatCount > 0) {
+        marqueeParts.push(
+          `Chat ${corridorMeta.corridorTitle}: ${liveChat.statusBadge} (${liveChat.userChatCount})`
+        );
+      } else {
+        marqueeParts.push(`${corridorMeta.corridorTitle}: ${liveChat.statusBadge}`);
+      }
+
+      if (liveChat.latestTransportNews) {
+        marqueeParts.push(
+          `${liveChat.latestTransportNews.badge}: "${liveChat.latestTransportNews.excerpt}" (${liveChat.latestTransportNews.ageLabel})`
+        );
+      }
+      if (liveChat.delaysByDirection.haciaZarate) {
+        marqueeParts.push(
+          `Retraso → Zárate: "${liveChat.delaysByDirection.haciaZarate.excerpt}" (${liveChat.delaysByDirection.haciaZarate.ageLabel})`
+        );
+      }
+      if (liveChat.delaysByDirection.haciaMalvinas) {
+        marqueeParts.push(
+          `Retraso → ${corridorMeta.returnDestLabel}: "${liveChat.delaysByDirection.haciaMalvinas.excerpt}" (${liveChat.delaysByDirection.haciaMalvinas.ageLabel})`
+        );
+      }
+      if (
+        !liveChat.delaysByDirection.haciaZarate &&
+        !liveChat.delaysByDirection.haciaMalvinas &&
+        liveChat.delaysByDirection.general
+      ) {
+        marqueeParts.push(
+          `Demora: "${liveChat.delaysByDirection.general.excerpt}" (${liveChat.delaysByDirection.general.ageLabel})`
+        );
+      }
+      if (liveChat.latestPassingLocation) {
+        marqueeParts.push(
+          `Pasando: "${liveChat.latestPassingLocation.excerpt}" (${liveChat.latestPassingLocation.ageLabel})`
+        );
+      }
+      if (liveChat.subeStatus.state !== 'none' && liveChat.subeStatus.insight) {
+        marqueeParts.push(
+          `SUBE (${liveChat.subeStatus.label}): "${liveChat.subeStatus.insight.excerpt}"`
+        );
+      }
+      if (liveChat.latestFareInfo) {
+        marqueeParts.push(
+          `Pasaje${
+            liveChat.latestFareInfo.detectedAmount
+              ? ` ${liveChat.latestFareInfo.detectedAmount}`
+              : ''
+          }: "${liveChat.latestFareInfo.insight.excerpt}"`
+        );
+      }
+      if (liveChat.latestTransportIssue) {
+        marqueeParts.push(`${liveChat.latestTransportIssue.excerpt}`);
+      }
+      if (marqueeParts.length <= 1) {
+        marqueeParts.push(liveChat.bannerHeadline);
+      }
+    } else {
+      marqueeParts.push(
+        `Sin reportes recientes en ${corridorMeta.corridorTitle}. Reportá dónde pasa el colectivo abajo.`
+      );
+    }
+
+    if (avgSpeedKmH !== null) {
+      marqueeParts.push(`GPS ${avgSpeedKmH} km/h`);
+    }
+    if (etaMinutes !== null) {
+      marqueeParts.push(`~${etaMinutes} min`);
+    }
+    if (pendingRequestsCount > 0) {
+      marqueeParts.push(`${pendingRequestsCount} solicitud(es)`);
+    }
+
+    const marqueeLine = marqueeParts.join(' · ');
+
+    const borderToneClass =
+      liveChat.tone === 'critico'
+        ? 'border-rose-400/55 bg-rose-500/[0.06]'
+        : liveChat.tone === 'alerta'
+        ? 'border-amber-400/50 bg-amber-500/[0.05]'
+        : liveChat.tone === 'positivo'
+        ? 'border-[#B7F36B]/45 bg-[#101114]/90'
+        : liveChat.tone === 'neutro'
+        ? 'border-sky-400/35 bg-[#101114]/90'
+        : 'border-white/10 bg-[#101114]/90';
+
+    const badgeToneClass =
+      liveChat.tone === 'critico'
+        ? 'border-rose-400/55 text-rose-300 bg-rose-500/15'
+        : liveChat.tone === 'alerta'
+        ? 'border-amber-400/55 text-amber-300 bg-amber-500/15'
+        : liveChat.tone === 'positivo'
+        ? 'border-[#B7F36B]/50 text-[#B7F36B] bg-[#B7F36B]/15'
+        : liveChat.tone === 'neutro'
+        ? 'border-sky-400/45 text-sky-300 bg-sky-500/15'
+        : 'border-white/15 text-[#9299A5] bg-[#202329]';
+
+    return {
+      liveChat,
+      recentEventsCount: recentEvents.length,
+      delayMinutes,
+      avgSpeedKmH,
+      etaMinutes,
+      marqueeLine,
+      borderToneClass,
+      badgeToneClass,
+    };
+  }, [
+    activeCorridor,
+    corridorAllEvents,
+    corridorBusEvents,
+    corridorMeta.corridorTitle,
+    corridorMeta.returnDestLabel,
+    recentChatMessages,
+    pendingRequestsCount,
+    userLocation,
+    nowTs,
+  ]);
+
+  const setContainerHovering = (hovering: boolean) => {
+    window.dispatchEvent(
+      new CustomEvent('uppa-map-hover-controls', { detail: { hovering } })
+    );
+  };
+
+  const triggerBusLocationEvent = (direction: BusDirection) => {
+    playMicroSound('ui_tap');
+    window.dispatchEvent(new CustomEvent('uppa-map-show-controls'));
+    window.dispatchEvent(
+      new CustomEvent('uppa-report-bus-direction', {
+        detail: { direction, corridor: activeCorridor },
+      })
+    );
+  };
+
+  return (
+    <AnimatePresence>
+      {isVisible && (
+        <motion.section
+          key="linea-228-live-container"
+          aria-label={`Línea 228 · ${corridorMeta.corridorTitle}`}
+          initial={{ opacity: 0, y: 14 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: 14 }}
+          transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+          onMouseEnter={() => setContainerHovering(true)}
+          onMouseLeave={() => {
+            if (!isAiDetailsOpen) setContainerHovering(false);
+          }}
+          onPointerDown={() => setContainerHovering(true)}
+          className="w-full max-w-xl mx-auto px-2 sm:px-4 pointer-events-auto"
+        >
+          <div
+            className={`uppa-glass-ios rounded-2xl border-2 ${corridorMeta.accentBorder} shadow-[0_10px_28px_rgba(0,0,0,0.78)] p-2 sm:p-2.5 space-y-1.5`}
+          >
+            {/* Cabecera compacta Línea 228 con icono del colectivo + resumen en vivo del recorrido */}
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <div
+                  className={`w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 shadow-sm ${corridorMeta.iconBox}`}
+                >
+                  <Bus className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 flex-wrap leading-none">
+                    <h3 className="text-xs sm:text-sm font-black text-white tracking-tight">
+                      Línea 228
+                    </h3>
+                    <span className="text-[11px] font-bold text-[#FFF19A] truncate">
+                      {corridorMeta.corridorTitle}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 text-[10px] text-[#9299A5] font-medium mt-0.5 tabular-nums flex-wrap leading-none">
+                    <span>{corridorMeta.stopsCount} paradas</span>
+                    {corridorAiMetrics.recentEventsCount > 0 && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="text-white font-semibold">
+                          {corridorAiMetrics.recentEventsCount} rep
+                        </span>
+                      </>
+                    )}
+                    {corridorAiMetrics.avgSpeedKmH !== null && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="text-[#B7F36B] font-bold">
+                          {corridorAiMetrics.avgSpeedKmH} km/h
+                        </span>
+                      </>
+                    )}
+                    {corridorAiMetrics.etaMinutes !== null && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="text-[#FFF19A] font-bold">
+                          ~{corridorAiMetrics.etaMinutes}m
+                        </span>
+                      </>
+                    )}
+                    {corridorAiMetrics.delayMinutes > 0 && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="text-amber-300 font-bold">
+                          +{corridorAiMetrics.delayMinutes}m demora
+                        </span>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  playMicroSound('ui_tap');
+                  isDismissedByCloseRef.current = true;
+                  setIsVisible(false);
+                  setIsAiDetailsOpen(false);
+                  setContainerHovering(false);
+                  window.dispatchEvent(new CustomEvent('uppa-map-hide-controls'));
+                }}
+                className="w-7 h-7 rounded-lg bg-[#101114] hover:border-[#FFF19A] border border-white/15 text-[#9299A5] hover:text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                title="Cerrar Línea 228 hasta volver a tocar Mapa"
+                aria-label="Cerrar Línea 228"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {/* Bloque IA compacto: Análisis de sentimiento del chat filtrado por recorrido */}
+            <div className={`rounded-xl border transition-colors ${corridorAiMetrics.borderToneClass}`}>
+              <button
+                type="button"
+                onClick={() => {
+                  playMicroSound('ui_tap');
+                  if (corridorAiMetrics.liveChat.hasRealData) {
+                    setIsAiDetailsOpen((prev) => {
+                      const next = !prev;
+                      setContainerHovering(next);
+                      return next;
+                    });
+                  } else {
+                    onOpenChat();
+                  }
+                }}
+                className="w-full px-2 py-1.5 flex items-center gap-1.5 overflow-hidden cursor-pointer group text-left"
+                title={
+                  corridorAiMetrics.liveChat.hasRealData
+                    ? `IA ${corridorMeta.corridorTitle}: ${corridorAiMetrics.marqueeLine}`
+                    : `Sin reportes en ${corridorMeta.corridorTitle} · Ir al Chat`
+                }
+              >
+                <span
+                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[9px] font-black shrink-0 ${corridorAiMetrics.badgeToneClass}`}
+                >
+                  <Sparkles className="w-2.5 h-2.5 shrink-0" />
+                  <span>IA</span>
+                  <span className="font-bold">· {corridorAiMetrics.liveChat.statusBadge}</span>
+                </span>
+
+                <div className="flex-1 min-w-0 overflow-hidden [mask-image:linear-gradient(to_right,transparent,black_4%,black_96%,transparent)]">
+                  <div className="animate-ai-micro-banner text-[10px] font-semibold text-white/95 whitespace-nowrap">
+                    <span className="inline-flex items-center shrink-0 pr-10">
+                      <span>{corridorAiMetrics.marqueeLine}</span>
+                      <span className="mx-2 text-[#FFF19A]/60">•</span>
+                    </span>
+                    <span className="inline-flex items-center shrink-0 pr-10" aria-hidden="true">
+                      <span>{corridorAiMetrics.marqueeLine}</span>
+                      <span className="mx-2 text-[#FFF19A]/60">•</span>
+                    </span>
+                  </div>
+                </div>
+
+                {corridorAiMetrics.liveChat.hasRealData && (
+                  <span className="shrink-0 text-[#9299A5] group-hover:text-white transition-colors">
+                    {isAiDetailsOpen ? (
+                      <ChevronUp className="w-3.5 h-3.5" />
+                    ) : (
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    )}
+                  </span>
+                )}
+              </button>
+
+              <AnimatePresence>
+                {isAiDetailsOpen && corridorAiMetrics.liveChat.hasRealData && (
+                  <motion.div
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: 'auto' }}
+                    exit={{ opacity: 0, height: 0 }}
+                    transition={{ duration: 0.16 }}
+                    className="overflow-hidden border-t border-white/10"
+                  >
+                    <div className="px-2 py-1.5 space-y-1.5 bg-[#101114]/85 rounded-b-xl">
+                      <div className="flex items-center justify-between gap-2 text-[9.5px] tabular-nums">
+                        <span className="font-bold text-[#9299A5]">
+                          {corridorMeta.corridorTitle} · {corridorAiMetrics.liveChat.evaluatedChatCount}{' '}
+                          msg(s)
+                          {corridorAiMetrics.liveChat.activeEventsCount > 0
+                            ? ` + ${corridorAiMetrics.liveChat.activeEventsCount} rep.`
+                            : ''}
+                        </span>
+                        {corridorAiMetrics.liveChat.score !== null && (
+                          <span className="font-mono font-bold text-white/90">
+                            Índice {corridorAiMetrics.liveChat.score}/100
+                          </span>
+                        )}
+                      </div>
+
+                      {corridorAiMetrics.liveChat.detailedInsights.length > 0 ? (
+                        <div className="space-y-1 max-h-28 overflow-y-auto pr-0.5">
+                          {corridorAiMetrics.liveChat.detailedInsights.map((item) => (
+                            <div
+                              key={`${item.category}_${item.id}`}
+                              className="p-1.5 rounded-lg bg-[#181B20] border border-white/10 text-[10px] leading-snug"
+                            >
+                              <div className="flex items-center justify-between gap-1.5 mb-0.5">
+                                <span
+                                  className={`font-black ${
+                                    item.severity === 'critical'
+                                      ? 'text-rose-300'
+                                      : item.severity === 'warning'
+                                      ? 'text-amber-300'
+                                      : item.severity === 'positive'
+                                      ? 'text-[#B7F36B]'
+                                      : 'text-[#FFF19A]'
+                                  }`}
+                                >
+                                  {item.badge}
+                                </span>
+                                <span className="text-[9px] text-[#9299A5] font-mono shrink-0">
+                                  {item.author} · {item.ageLabel}
+                                </span>
+                              </div>
+                              <p className="text-white/90 break-words">"{item.excerpt}"</p>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-[10px] text-white/80">
+                          {corridorAiMetrics.liveChat.bannerHeadline}
+                        </p>
+                      )}
+
+                      <div className="pt-0.5 flex items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setIsAiDetailsOpen(false)}
+                          className="text-[9.5px] font-bold text-[#9299A5] hover:text-white cursor-pointer"
+                        >
+                          Ocultar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            playMicroSound('ui_tap');
+                            onOpenChat();
+                          }}
+                          className="px-2 py-1 rounded-lg bg-[#FFF19A] text-[#101114] font-black text-[10px] flex items-center gap-1 cursor-pointer hover:brightness-95"
+                        >
+                          <MessageSquare className="w-3 h-3" />
+                          <span>Ir al Chat</span>
+                        </button>
+                      </div>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+
+            {/* Botones fijos de eventos de Ubicación de Colectivo según el recorrido activo */}
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => triggerBusLocationEvent('hacia_zarate')}
+                title={corridorMeta.toZarateFull}
+                aria-label={corridorMeta.toZarateFull}
+                className={`min-h-[38px] px-2.5 py-1.5 rounded-xl border-2 font-black text-[11px] flex items-center justify-between gap-1 active:scale-95 transition-all cursor-pointer shadow-sm ${corridorMeta.zarateBtnClass}`}
+              >
+                <span className="flex items-center gap-1.5 min-w-0">
+                  <Bus className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{corridorMeta.toZarateShort}</span>
+                </span>
+                <span className="flex items-center gap-1 shrink-0">
+                  {activeZarateCount > 0 && (
+                    <span className="px-1 py-0.2 rounded bg-black/25 font-mono text-[9.5px] tabular-nums">
+                      {activeZarateCount}
+                    </span>
+                  )}
+                  <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => triggerBusLocationEvent(corridorMeta.returnDirection)}
+                title={corridorMeta.toReturnFull}
+                aria-label={corridorMeta.toReturnFull}
+                className={`min-h-[38px] px-2.5 py-1.5 rounded-xl border-2 font-black text-[11px] flex items-center justify-between gap-1 active:scale-95 transition-all cursor-pointer shadow-sm ${corridorMeta.returnBtnClass}`}
+              >
+                <span className="flex items-center gap-1.5 min-w-0">
+                  <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{corridorMeta.toReturnShort}</span>
+                </span>
+                <span className="flex items-center gap-1 shrink-0">
+                  {activeReturnCount > 0 && (
+                    <span className="px-1 py-0.2 rounded bg-black/25 font-mono text-[9.5px] tabular-nums">
+                      {activeReturnCount}
+                    </span>
+                  )}
+                  <Bus className="w-3.5 h-3.5 shrink-0" />
+                </span>
+              </button>
+            </div>
+          </div>
+        </motion.section>
+      )}
+    </AnimatePresence>
+  );
+};

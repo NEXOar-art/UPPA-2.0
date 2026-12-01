@@ -33,32 +33,32 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onFinish }) => {
     }, containerRef);
 
     const t1 = setTimeout(() => {
-      setProgress(35);
+      setProgress(40);
       setActiveStage('micro');
       setStatusText('Sincronizando Líneas de Micro & Colectivo 228...');
-    }, 500);
+    }, 250);
 
     const t2 = setTimeout(() => {
-      setProgress(68);
+      setProgress(70);
       setActiveStage('moto');
       setStatusText('Conectando red de Moto Taxis en tiempo real...');
-    }, 1300);
+    }, 650);
 
     const t3 = setTimeout(() => {
       setProgress(92);
       setActiveStage('auto');
       setStatusText('Habilitando Auto Taxis y geolocalización GPS...');
-    }, 2200);
+    }, 1050);
 
     const t4 = setTimeout(() => {
       setProgress(100);
       setActiveStage('all');
       setStatusText('¡Transporte Colaborativo Zárate-Campana listo!');
-    }, 2900);
+    }, 1450);
 
     const t5 = setTimeout(() => {
       handleComplete();
-    }, 3500);
+    }, 1850);
 
     return () => {
       ctx.revert();

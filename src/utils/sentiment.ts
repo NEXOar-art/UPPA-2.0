@@ -1,4 +1,4 @@
-import { ChatMessage, MapEvent, MensajeChatFirestore } from '../types';
+import { ChatMessage, CorridorId, MapEvent, MensajeChatFirestore } from '../types';
 import { LINEA_228_STOPS } from '../data/linea228Stops';
 import { getMessageTimestampMs, isRealChatMessage } from '../services/realtimeFirebaseService';
 
@@ -34,7 +34,7 @@ export interface ExtractedChatInsight {
   author: string;
   timestampMs: number;
   ageLabel: string;
-  direction?: 'hacia_zarate' | 'hacia_malvinas' | 'general';
+  direction?: 'hacia_zarate' | 'hacia_malvinas' | 'hacia_lujan' | 'hacia_escobar' | 'general';
   severity: 'positive' | 'info' | 'warning' | 'critical';
   source: 'chat' | 'event';
 }
@@ -171,15 +171,29 @@ const KNOWN_CORRIDOR_LANDMARKS = Array.from(
 
 function detectChatDirection(
   normText: string,
-  salaId?: string
-): 'hacia_zarate' | 'hacia_malvinas' | undefined {
+  salaId?: string,
+  corridor?: CorridorId
+): 'hacia_zarate' | 'hacia_malvinas' | 'hacia_lujan' | 'hacia_escobar' | undefined {
   const zaratePatterns = [
     /(?:hacia|para|rumbo a|sentido|yendo a|va a|a|hasta)\s+(?:la\s+)?(?:ciudad\s+de\s+)?(?:terminal\s+de\s+)?zarate/,
-    /campana\s*(?:->|a|hacia)\s*zarate/,
-    /malvinas\s*(?:->|a|hacia)\s*zarate/,
+    /(?:campana|malvinas|lujan|escobar)\s*(?:->|a|hacia)\s*zarate/,
     /\bhacia zarate\b/,
     /\ba zarate\b/,
     /\bpara zarate\b/,
+  ];
+  const lujanPatterns = [
+    /(?:hacia|para|rumbo a|sentido|yendo a|va a|a|hasta)\s+(?:la\s+)?(?:terminal\s+de\s+)?lujan/,
+    /zarate\s*(?:->|a|hacia)\s*lujan/,
+    /\bhacia lujan\b/,
+    /\ba lujan\b/,
+    /\bpara lujan\b/,
+  ];
+  const escobarPatterns = [
+    /(?:hacia|para|rumbo a|sentido|yendo a|va a|a|hasta)\s+(?:la\s+)?(?:terminal\s+de\s+)?escobar/,
+    /zarate\s*(?:->|a|hacia)\s*escobar/,
+    /\bhacia escobar\b/,
+    /\ba escobar\b/,
+    /\bpara escobar\b/,
   ];
   const malvinasPatterns = [
     /(?:hacia|para|rumbo a|sentido|yendo a|va a|a|hasta)\s+(?:b[°º]?\s*|barrio\s+)?malvinas/,
@@ -194,13 +208,42 @@ function detectChatDirection(
   ];
 
   const hitsZarate = zaratePatterns.some((re) => re.test(normText));
+  const hitsLujan = lujanPatterns.some((re) => re.test(normText));
+  const hitsEscobar = escobarPatterns.some((re) => re.test(normText));
   const hitsMalvinas = malvinasPatterns.some((re) => re.test(normText));
 
-  if (hitsZarate && !hitsMalvinas) return 'hacia_zarate';
+  if (hitsZarate && !hitsLujan && !hitsEscobar && !hitsMalvinas) return 'hacia_zarate';
+  if (hitsLujan && !hitsZarate) return 'hacia_lujan';
+  if (hitsEscobar && !hitsZarate) return 'hacia_escobar';
   if (hitsMalvinas && !hitsZarate) return 'hacia_malvinas';
   if (salaId === 'campana-zarate') return 'hacia_zarate';
   if (salaId === 'zarate-campana') return 'hacia_malvinas';
+  if (corridor === 'zarate-lujan' && hitsLujan) return 'hacia_lujan';
+  if (corridor === 'zarate-escobar' && hitsEscobar) return 'hacia_escobar';
   return undefined;
+}
+
+function formatDirectionLabel(
+  dir: 'hacia_zarate' | 'hacia_malvinas' | 'hacia_lujan' | 'hacia_escobar' | undefined,
+  corridor?: CorridorId
+): string {
+  if (dir === 'hacia_zarate') return 'Hacia Zárate';
+  if (dir === 'hacia_lujan') return 'Hacia Luján';
+  if (dir === 'hacia_escobar') return 'Hacia Escobar';
+  if (dir === 'hacia_malvinas') return 'Hacia Malvinas / Campana';
+  if (corridor === 'zarate-lujan') return 'Zárate ↔ Luján';
+  if (corridor === 'zarate-escobar') return 'Zárate ↔ Escobar';
+  return 'Corredor 228';
+}
+
+function formatShortDestArrow(
+  dir: 'hacia_zarate' | 'hacia_malvinas' | 'hacia_lujan' | 'hacia_escobar' | undefined
+): string {
+  if (dir === 'hacia_zarate') return ' (→ Zárate)';
+  if (dir === 'hacia_lujan') return ' (→ Luján)';
+  if (dir === 'hacia_escobar') return ' (→ Escobar)';
+  if (dir === 'hacia_malvinas') return ' (→ Malvinas)';
+  return '';
 }
 
 function extractDelayMinutesFromText(normText: string): number | null {
@@ -247,7 +290,8 @@ function isAutoSystemChat(rawText: string): boolean {
 export function analyzeLiveCommunityChat(
   chatMessages: MensajeChatFirestore[] = [],
   events: MapEvent[] = [],
-  nowTs: number = Date.now()
+  nowTs: number = Date.now(),
+  corridor?: CorridorId
 ): LiveCommunitySentimentReport {
   const CHAT_WINDOW_MS = 45 * 60 * 1000; // Últimos 45 minutos (Firestore TTL activo = 20m)
   const EVENT_WINDOW_MS = 45 * 60 * 1000;
@@ -357,7 +401,7 @@ export function analyzeLiveCommunityChat(
     const ageLabel = formatRelativeAgeLabel(ts, nowTs);
     const author = msg.nombreUsuario || 'Vecino';
     const excerpt = makeConciseExcerpt(rawText);
-    const direction = detectChatDirection(norm, msg.salaId);
+    const direction = detectChatDirection(norm, msg.salaId, corridor);
 
     if (!isAuto) {
       userChatCount++;
@@ -427,12 +471,7 @@ export function analyzeLiveCommunityChat(
         maxDelayMinFromChat = Math.max(maxDelayMinFromChat, 12);
       }
 
-      const dirLabel =
-        direction === 'hacia_zarate'
-          ? 'Hacia Zárate'
-          : direction === 'hacia_malvinas'
-          ? 'Hacia Malvinas / Campana'
-          : 'Corredor 228';
+      const dirLabel = formatDirectionLabel(direction, corridor);
 
       const insight: ExtractedChatInsight = {
         id: msg.id,
@@ -450,7 +489,10 @@ export function analyzeLiveCommunityChat(
 
       if (direction === 'hacia_zarate' && !delayZarate) {
         delayZarate = insight;
-      } else if (direction === 'hacia_malvinas' && !delayMalvinas) {
+      } else if (
+        (direction === 'hacia_malvinas' || direction === 'hacia_lujan' || direction === 'hacia_escobar') &&
+        !delayMalvinas
+      ) {
         delayMalvinas = insight;
       } else if (!direction && !delayGeneral) {
         delayGeneral = insight;
@@ -460,12 +502,7 @@ export function analyzeLiveCommunityChat(
 
     // 2) Por dónde está pasando el colectivo
     if (isPassingLocation && !latestPassingLocation) {
-      const dirLabel =
-        direction === 'hacia_zarate'
-          ? ' (→ Zárate)'
-          : direction === 'hacia_malvinas'
-          ? ' (→ Malvinas)'
-          : '';
+      const dirLabel = formatShortDestArrow(direction);
       const insight: ExtractedChatInsight = {
         id: msg.id,
         category: 'passing_location',
@@ -602,14 +639,14 @@ export function analyzeLiveCommunityChat(
   for (const ev of activeEvents) {
     const ts = ev.createdAtMs || nowTs;
     const ageLabel = formatRelativeAgeLabel(ts, nowTs);
-    const evDir: 'hacia_zarate' | 'hacia_malvinas' | 'general' =
-      ev.direction === 'hacia_zarate' || ev.direction === 'hacia_malvinas' ? ev.direction : 'general';
-    const dirLabel =
-      evDir === 'hacia_zarate'
-        ? 'Hacia Zárate'
-        : evDir === 'hacia_malvinas'
-        ? 'Hacia Malvinas / Campana'
-        : 'Corredor 228';
+    const evDir: 'hacia_zarate' | 'hacia_malvinas' | 'hacia_lujan' | 'hacia_escobar' | 'general' =
+      ev.direction === 'hacia_zarate' ||
+      ev.direction === 'hacia_malvinas' ||
+      ev.direction === 'hacia_lujan' ||
+      ev.direction === 'hacia_escobar'
+        ? ev.direction
+        : 'general';
+    const dirLabel = formatDirectionLabel(evDir === 'general' ? undefined : evDir, corridor);
 
     if (
       (ev.type === 'late' || ev.type === 'missed' || ev.type === 'traffic') &&
@@ -630,15 +667,20 @@ export function analyzeLiveCommunityChat(
         source: 'event',
       };
       if (evDir === 'hacia_zarate' && !delayZarate) delayZarate = insight;
-      else if (evDir === 'hacia_malvinas' && !delayMalvinas) delayMalvinas = insight;
-      else if (evDir === 'general' && !delayGeneral) delayGeneral = insight;
+      else if (
+        (evDir === 'hacia_malvinas' || evDir === 'hacia_lujan' || evDir === 'hacia_escobar') &&
+        !delayMalvinas
+      ) {
+        delayMalvinas = insight;
+      } else if (evDir === 'general' && !delayGeneral) delayGeneral = insight;
       pushDetailed(insight);
     } else if (ev.type === 'bus_location' && !latestPassingLocation) {
       const place = ev.streetAddress || ev.description || 'en recorrido en vivo';
+      const arrowTag = formatShortDestArrow(evDir === 'general' ? undefined : evDir);
       const insight: ExtractedChatInsight = {
         id: `ev_${ev.id}`,
         category: 'passing_location',
-        badge: `📍 Pasando${evDir === 'hacia_zarate' ? ' (→ Zárate)' : evDir === 'hacia_malvinas' ? ' (→ Malvinas)' : ''}`,
+        badge: `📍 Pasando${arrowTag}`,
         title: `GPS activo ${dirLabel}`,
         excerpt: makeConciseExcerpt(place),
         author: ev.reportedBy || 'Pasajero/Chofer',
@@ -753,7 +795,13 @@ export function analyzeLiveCommunityChat(
       parts.push(`Retraso a Zárate: "${delayZarate.excerpt}" (${delayZarate.ageLabel})`);
     }
     if (delayMalvinas) {
-      parts.push(`Retraso a Malvinas: "${delayMalvinas.excerpt}" (${delayMalvinas.ageLabel})`);
+      const returnDestName =
+        corridor === 'zarate-lujan'
+          ? 'Luján'
+          : corridor === 'zarate-escobar'
+          ? 'Escobar'
+          : 'Malvinas';
+      parts.push(`Retraso a ${returnDestName}: "${delayMalvinas.excerpt}" (${delayMalvinas.ageLabel})`);
     }
     if (!delayZarate && !delayMalvinas && delayGeneral) {
       parts.push(`Demora reportada: "${delayGeneral.excerpt}" (${delayGeneral.ageLabel})`);

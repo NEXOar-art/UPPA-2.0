@@ -41,6 +41,9 @@ export interface User {
   emailVerificado?: boolean;
   ultimaConexion?: any;
   fechaRegistro?: any;
+  aceptaPoliticas?: boolean;
+  fechaAceptacionPoliticas?: string;
+  politicasVersion?: string;
 }
 
 export interface UsuarioFirestore {
@@ -57,6 +60,9 @@ export interface UsuarioFirestore {
   barrio?: string;
   ultimaConexion?: any;
   fechaRegistro?: any;
+  aceptaPoliticas?: boolean;
+  fechaAceptacionPoliticas?: string;
+  politicasVersion?: string;
 }
 
 export type EventType =

@@ -5,6 +5,7 @@ import { auth } from '../../config/firebase';
 import { updateUserDocument } from '../../services/firestoreService';
 import { ResetPasswordModal } from './ResetPasswordModal';
 import { GoogleAccountChooserModal } from './GoogleAccountChooserModal';
+import { PoliticasTransporteModal, UPPA_POLITICAS_VERSION } from '../taxi/PoliticasTransporteModal';
 import {
   X,
   Mail,
@@ -27,6 +28,8 @@ import {
   ChevronDown,
   ChevronUp,
   Users,
+  ShieldAlert,
+  Shield,
 } from 'lucide-react';
 import {
   setDriverDisponibilidad,
@@ -45,6 +48,7 @@ interface AuthModalProps {
   focusEmailVerificationTick?: number;
   isHabilitado?: boolean;
   onOpenPublishTaxi?: (vehicleType?: 'auto' | 'moto') => void;
+  onOpenAdminPanel?: () => void;
 }
 
 export const AuthModal: React.FC<AuthModalProps> = ({
@@ -56,6 +60,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   focusEmailVerificationTick,
   isHabilitado,
   onOpenPublishTaxi,
+  onOpenAdminPanel,
 }) => {
   const {
     user: authUser,
@@ -85,6 +90,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [regBarrio, setRegBarrio] = useState('');
   const [regRole, setRegRole] = useState<'pasajero' | 'viajante' | 'chofer_moto' | 'chofer_auto'>('pasajero');
   const [showRegPassword, setShowRegPassword] = useState(false);
+  const [regAceptaPoliticas, setRegAceptaPoliticas] = useState(false);
 
   // Login state
   const [loginEmail, setLoginEmail] = useState('');
@@ -100,6 +106,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isResetModalOpen, setIsResetModalOpen] = useState(false);
   const [isGoogleChooserOpen, setIsGoogleChooserOpen] = useState(false);
+  const [isPoliticasOpen, setIsPoliticasOpen] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [verificationSentNotice, setVerificationSentNotice] = useState<string | null>(null);
   const [isCheckingVerification, setIsCheckingVerification] = useState(false);
@@ -127,6 +134,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setRegPassword('');
     setRegPhone('');
     setRegBarrio('');
+    setRegAceptaPoliticas(false);
     setLoginEmail('');
     setLoginPassword('');
 
@@ -368,18 +376,26 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setAuthError('La contraseña debe tener al menos 6 caracteres.');
       return;
     }
+    if (!regAceptaPoliticas) {
+      setAuthError('Debés leer y aceptar la Política & Descargo de UPPA para poder registrar tu cuenta.');
+      return;
+    }
 
     setIsSubmitting(true);
 
     try {
       const isChofer = regRole === 'chofer_moto' || regRole === 'chofer_auto';
       const tipoVehiculo = regRole === 'chofer_moto' ? 'moto' : regRole === 'chofer_auto' ? 'auto' : null;
+      const acceptedAt = new Date().toISOString();
 
       const profile = await registerWithEmail(cleanEmail, cleanPassword, cleanName, regRole, {
         phone: regPhone.trim(),
         barrio: regBarrio.trim(),
         esChofer: isChofer,
         tipoVehiculo: tipoVehiculo,
+        aceptaPoliticas: true,
+        fechaAceptacionPoliticas: acceptedAt,
+        politicasVersion: UPPA_POLITICAS_VERSION,
       });
 
       onUpdateUser({
@@ -389,7 +405,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         name: profile.nombre || profile.name || currentUser.name,
         nombre: profile.nombre || profile.name || currentUser.nombre,
         email: profile.email,
-        role: isChofer ? 'driver' : 'passenger',
+        role: isChofer ? 'driver' : regRole === 'viajante' ? 'viajante' : 'passenger',
         rol: profile.rol as any,
         esChofer: isChofer,
         tipoVehiculo: tipoVehiculo,
@@ -399,6 +415,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         estado: profile.estado,
         fechaRegistro: profile.fechaRegistro,
         avatarUrl: profile.avatarUrl,
+        aceptaPoliticas: true,
+        fechaAceptacionPoliticas: profile.fechaAceptacionPoliticas || acceptedAt,
+        politicasVersion: profile.politicasVersion || UPPA_POLITICAS_VERSION,
       });
 
       setSuccessMessage('¡Perfil guardado en Firebase con éxito!');
@@ -445,7 +464,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         name: profile.nombre || profile.name || currentUser.name,
         nombre: profile.nombre || profile.name || currentUser.nombre,
         email: profile.email,
-        role: profile.rol === 'administrador' ? 'admin' : profile.esChofer ? 'driver' : 'passenger',
+        role: profile.rol === 'administrador' ? 'admin' : profile.esChofer ? 'driver' : profile.rol === 'viajante' ? 'viajante' : 'passenger',
         rol: profile.rol as any,
         esChofer: profile.esChofer,
         tipoVehiculo: profile.tipoVehiculo,
@@ -455,6 +474,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         fechaRegistro: profile.fechaRegistro,
         avatarUrl: profile.avatarUrl,
         emailVerificado: Boolean(profile.emailVerificado),
+        aceptaPoliticas: profile.aceptaPoliticas,
+        fechaAceptacionPoliticas: profile.fechaAceptacionPoliticas,
+        politicasVersion: profile.politicasVersion,
       });
 
       setSuccessMessage('¡Sesión iniciada con éxito!');
@@ -474,7 +496,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       name: profile.nombre || profile.name || currentUser.name,
       nombre: profile.nombre || profile.name || currentUser.nombre,
       email: profile.email,
-      role: profile.rol === 'administrador' ? 'admin' : profile.esChofer ? 'driver' : 'passenger',
+      role: profile.rol === 'administrador' ? 'admin' : profile.esChofer ? 'driver' : profile.rol === 'viajante' ? 'viajante' : 'passenger',
       rol: profile.rol as any,
       esChofer: profile.esChofer,
       tipoVehiculo: profile.tipoVehiculo,
@@ -484,6 +506,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       fechaRegistro: profile.fechaRegistro,
       avatarUrl: profile.avatarUrl,
       emailVerificado: true,
+      aceptaPoliticas: profile.aceptaPoliticas,
+      fechaAceptacionPoliticas: profile.fechaAceptacionPoliticas,
+      politicasVersion: profile.politicasVersion,
     });
     setSuccessMessage('¡Conectado con tu cuenta de Google!');
     setMode('profile');
@@ -943,9 +968,49 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 </div>
               </div>
 
+              <div
+                className={`p-3 rounded-2xl border-2 transition-all ${
+                  regAceptaPoliticas
+                    ? 'bg-[#101114] border-[#FFF19A]'
+                    : 'bg-[#101114] border-white/15 hover:border-[#FFF19A]/40'
+                }`}
+              >
+                <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={regAceptaPoliticas}
+                    onChange={(e) => {
+                      setRegAceptaPoliticas(e.target.checked);
+                      if (e.target.checked && authError?.includes('Política')) {
+                        setAuthError(null);
+                      }
+                    }}
+                    className="mt-0.5 w-4 h-4 accent-[#FFF19A] cursor-pointer"
+                  />
+                  <div className="text-[11.5px] text-[#9299A5] leading-snug">
+                    <span className="text-white">He leído y acepto obligatoriamente la </span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setIsPoliticasOpen(true);
+                      }}
+                      className="font-bold text-[#FFF19A] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <ShieldAlert className="w-3.5 h-3.5 text-[#FFF19A]" />
+                      <span>Política &amp; Descargo</span>
+                    </button>
+                    <span className="block text-[10px] text-[#9299A5] mt-0.5">
+                      Casilla obligatoria para registrar tu cuenta en UPPA.
+                    </span>
+                  </div>
+                </label>
+              </div>
+
               <button
                 type="submit"
-                disabled={isSubmitting}
+                disabled={isSubmitting || !regAceptaPoliticas}
                 title="Registrar cuenta en Firebase y enviar correo de verificación"
                 className="w-full min-h-[46px] mt-2 uppa-cta-yellow font-black text-xs rounded-xl flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50"
               >
@@ -978,6 +1043,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   </svg>
                   <span>Continuar con Google</span>
                 </button>
+
+                {onOpenAdminPanel && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenAdminPanel();
+                    }}
+                    title="Ingresar al Panel de Administración UPPA"
+                    className="w-full min-h-[40px] rounded-xl bg-[#101114] hover:border-[#FFF19A] border border-white/15 text-[#FFF19A] font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer"
+                  >
+                    <Shield className="w-4 h-4 text-[#FFF19A]" />
+                    <span>Acceso Administrador (Panel Admin)</span>
+                  </button>
+                )}
               </div>
             </form>
           )}
@@ -1082,6 +1162,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   </svg>
                   <span>Continuar con Google</span>
                 </button>
+
+                {onOpenAdminPanel && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenAdminPanel();
+                    }}
+                    title="Ingresar al Panel de Administración UPPA"
+                    className="w-full min-h-[42px] rounded-xl bg-[#101114] hover:border-[#FFF19A] border border-white/15 text-[#FFF19A] font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer"
+                  >
+                    <Shield className="w-4 h-4 text-[#FFF19A]" />
+                    <span>Acceso Administrador (Panel Admin)</span>
+                  </button>
+                )}
               </form>
             </div>
           )}
@@ -1464,6 +1559,19 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       : currentFecha}
                   </span>
                 </div>
+
+                <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/10">
+                  <span className="text-[#9299A5]">Política &amp; Descargo:</span>
+                  <span className="px-2 py-0.5 rounded-md bg-[#B7F36B]/15 text-[#B7F36B] border border-[#B7F36B]/45 font-black text-[10px]">
+                    {authUser?.aceptaPoliticas ?? currentUser?.aceptaPoliticas
+                      ? `Aceptada ✓${
+                          authUser?.politicasVersion || currentUser?.politicasVersion
+                            ? ` (${authUser?.politicasVersion || currentUser?.politicasVersion})`
+                            : ''
+                        }`
+                      : 'Aceptada al ingresar ✓'}
+                  </span>
+                </div>
               </div>
 
               {/* Email Verification Status (cuando ya está verificado) */}
@@ -1589,6 +1697,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     <span className="hidden sm:inline">Salir</span>
                   </button>
                 </div>
+
+                {onOpenAdminPanel && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenAdminPanel();
+                    }}
+                    title="Abrir login del Panel de Administración UPPA"
+                    className="w-full min-h-[42px] rounded-xl bg-[#101114] hover:border-[#FFF19A] border border-white/15 text-[#FFF19A] font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer"
+                  >
+                    <Shield className="w-4 h-4 text-[#FFF19A]" />
+                    <span>Panel Admin (Ingresar como Administrador)</span>
+                  </button>
+                )}
               </form>
             </div>
           )}
@@ -1603,6 +1726,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             isOpen={isGoogleChooserOpen}
             onClose={() => setIsGoogleChooserOpen(false)}
             onSuccess={handleGoogleSuccess}
+            requirePolicyAcceptance={mode === 'register'}
+          />
+
+          <PoliticasTransporteModal
+            isOpen={isPoliticasOpen}
+            onClose={() => setIsPoliticasOpen(false)}
+            onAccept={() => {
+              setRegAceptaPoliticas(true);
+              if (authError?.includes('Política')) setAuthError(null);
+            }}
           />
         </div>
       </div>

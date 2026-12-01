@@ -7,6 +7,7 @@ import {
 import { solicitarHabilitacionChofer } from '../../services/realtimeFirebaseService';
 import { calculateDriverSafetyIndex } from '../../utils/driverSafety';
 import { playMicroSound } from '../../utils/soundEffects';
+import { PoliticasTransporteModal } from './PoliticasTransporteModal';
 import {
   X,
   Copy,
@@ -15,6 +16,7 @@ import {
   Car,
   Bike,
   ShieldCheck,
+  ShieldAlert,
   AlertCircle,
   KeyRound,
   ArrowRight,
@@ -184,6 +186,8 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
   const [generatedCodeResult, setGeneratedCodeResult] = useState<string | null>(null);
   const [createdHabId, setCreatedHabId] = useState<string | null>(null);
   const [codeSuccessMsg, setCodeSuccessMsg] = useState<string | null>(null);
+  const [aceptaPoliticas, setAceptaPoliticas] = useState(false);
+  const [isPoliticasOpen, setIsPoliticasOpen] = useState(false);
   const scrollBodyRef = useRef<HTMLDivElement | null>(null);
   const [nowTs, setNowTs] = useState<number>(() => Date.now());
 
@@ -234,6 +238,7 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
       setBaul(true);
       setAceptaMascotas(false);
       setCascoExtra(true);
+      setAceptaPoliticas(false);
     }
   }, [isOpen, initialVehicleType, currentUserName, currentUserPhone]);
 
@@ -351,6 +356,10 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
       setErrorMsg('Ingresá el Número de Póliza del seguro del vehículo.');
       return;
     }
+    if (!aceptaPoliticas) {
+      setErrorMsg('Debés leer y aceptar la Política & Descargo de UPPA antes de avanzar.');
+      return;
+    }
 
     playMicroSound('ui_tap');
     setFormStep('review-payment');
@@ -360,6 +369,10 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
   const handleConfirmFinalSubmission = async () => {
     if (isSubmitting) return;
     setErrorMsg('');
+    if (!aceptaPoliticas) {
+      setErrorMsg('Debés aceptar la Política & Descargo de UPPA para enviar la solicitud.');
+      return;
+    }
     if (isBlockedFromNewPayment) {
       setErrorMsg(
         isTimerActiveLock
@@ -480,9 +493,20 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
               {vehicleType === 'moto' ? <Bike className="w-5 h-5" /> : <Car className="w-5 h-5" />}
             </div>
             <div className="min-w-0">
-              <h2 className="text-sm sm:text-base font-black text-white font-display leading-tight truncate tracking-tight">
-                Habilitación de Chofer
-              </h2>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="text-sm sm:text-base font-black text-white font-display leading-tight truncate tracking-tight">
+                  Habilitación de Chofer
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setIsPoliticasOpen(true)}
+                  title="Ver Política y Descargo de Responsabilidad"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-black text-[#FFF19A] bg-[#101114] border border-[#FFF19A]/50 cursor-pointer hover:border-[#FFF19A]"
+                >
+                  <ShieldAlert className="w-3 h-3" />
+                  <span>Políticas &amp; Descargo</span>
+                </button>
+              </div>
               <p className="text-[11px] text-[#9299A5]">
                 Registro verificado de prestador UPPA
               </p>
@@ -1241,7 +1265,7 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
               </div>
 
               {/* Botón Paso 1: Enviar Solicitud y Adjuntar Comprobante -> habilita Alias/CVU/Titular + Resumen + Comprobante */}
-              <div className="p-3.5 rounded-2xl bg-[#101114] border-2 border-[#FFF19A]/35 space-y-2">
+              <div className="p-3.5 rounded-2xl bg-[#101114] border-2 border-[#FFF19A]/35 space-y-2.5">
                 <div className="flex items-center justify-between text-xs">
                   <span className="text-[#9299A5] font-bold">Total del turno seleccionado ({selectedHours}h):</span>
                   <span className="text-sm font-black text-[#FFF19A] font-mono">
@@ -1249,10 +1273,55 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
                   </span>
                 </div>
 
+                <div
+                  className={`p-3 rounded-xl border transition-all ${
+                    aceptaPoliticas
+                      ? 'bg-[#202329] border-[#FFF19A]'
+                      : 'bg-[#202329] border-white/15 hover:border-[#FFF19A]/40'
+                  }`}
+                >
+                  <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={aceptaPoliticas}
+                      onChange={(e) => {
+                        setAceptaPoliticas(e.target.checked);
+                        if (e.target.checked && errorMsg.includes('Política')) {
+                          setErrorMsg('');
+                        }
+                      }}
+                      className="mt-0.5 w-4 h-4 accent-[#FFF19A] cursor-pointer"
+                    />
+                    <div className="text-[11.5px] text-[#9299A5] leading-snug">
+                      <span className="text-white">He leído y acepto obligatoriamente la </span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setIsPoliticasOpen(true);
+                        }}
+                        className="font-bold text-[#FFF19A] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <ShieldAlert className="w-3.5 h-3.5 text-[#FFF19A]" />
+                        <span>Política &amp; Descargo</span>
+                      </button>
+                      <span className="block text-[10px] text-[#9299A5] mt-0.5">
+                        Obligatorio cada vez que solicitás habilitar servicio como prestador.
+                      </span>
+                    </div>
+                  </label>
+                </div>
+
                 <button
                   type="submit"
+                  disabled={!aceptaPoliticas}
                   title="Continuar para ver Alias, CVU, resumen de tus datos y adjuntar comprobante"
-                  className="w-full min-h-[48px] flex items-center justify-center gap-2 px-4 py-3 uppa-cta-green font-black text-xs uppercase tracking-wider rounded-xl cursor-pointer text-center leading-snug"
+                  className={`w-full min-h-[48px] flex items-center justify-center gap-2 px-4 py-3 font-black text-xs uppercase tracking-wider rounded-xl text-center leading-snug transition-all ${
+                    aceptaPoliticas
+                      ? 'uppa-cta-green cursor-pointer'
+                      : 'bg-[#202329] text-[#9299A5] border border-white/10 cursor-not-allowed opacity-60'
+                  }`}
                 >
                   <span>Enviar Solicitud y Adjuntar Comprobante</span>
                   <ArrowRight className="w-4 h-4 shrink-0" />
@@ -1266,6 +1335,15 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
           )}
         </div>
       </div>
+
+      <PoliticasTransporteModal
+        isOpen={isPoliticasOpen}
+        onClose={() => setIsPoliticasOpen(false)}
+        onAccept={() => {
+          setAceptaPoliticas(true);
+          if (errorMsg.includes('Política')) setErrorMsg('');
+        }}
+      />
     </div>
   );
 };

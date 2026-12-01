@@ -11,6 +11,23 @@ export default defineConfig(() => {
         '@': path.resolve('.'),
       },
     },
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id: string) {
+            if (!id.includes('node_modules')) return undefined;
+            if (id.includes('/react-dom/') || id.includes('/react/')) return 'vendor-react';
+            if (id.includes('/firebase/') || id.includes('/@firebase/')) return 'vendor-firebase';
+            if (id.includes('/leaflet/')) return 'vendor-leaflet';
+            if (id.includes('/three/') || id.includes('/@react-three/')) return 'vendor-three';
+            if (id.includes('/gsap/') || id.includes('/motion/') || id.includes('/framer-motion/') || id.includes('/lottie-react/')) {
+              return 'vendor-anim';
+            }
+            return undefined;
+          },
+        },
+      },
+    },
     server: {
       port: 3000,
       host: '0.0.0.0',

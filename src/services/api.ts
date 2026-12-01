@@ -151,7 +151,18 @@ async function executeLocalSimulator<T>(
     }
 
     case 'register': {
-      const { email, password, nombre, rol, tipoVehiculo, phone, barrio } = body;
+      const {
+        email,
+        password,
+        nombre,
+        rol,
+        tipoVehiculo,
+        phone,
+        barrio,
+        aceptaPoliticas,
+        fechaAceptacionPoliticas,
+        politicasVersion,
+      } = body;
       const cleanEmail = String(email || '').trim().toLowerCase();
       if (!cleanEmail || !password) {
         return {
@@ -189,6 +200,9 @@ async function executeLocalSimulator<T>(
         fechaRegistro: new Date().toISOString(),
         ultimoAcceso: new Date().toISOString(),
         emailVerificado: true,
+        aceptaPoliticas: Boolean(aceptaPoliticas ?? true),
+        fechaAceptacionPoliticas: fechaAceptacionPoliticas || new Date().toISOString(),
+        politicasVersion: politicasVersion || '2026-12-01',
       };
 
       users.push(newUser);
@@ -261,7 +275,15 @@ async function executeLocalSimulator<T>(
     }
 
     case 'googleLogin': {
-      const { credential, email, name, sub } = body;
+      const {
+        credential,
+        email,
+        name,
+        sub,
+        aceptaPoliticas,
+        fechaAceptacionPoliticas,
+        politicasVersion,
+      } = body;
       if (!email) {
         return {
           ok: false,
@@ -293,12 +315,25 @@ async function executeLocalSimulator<T>(
           ultimoAcceso: new Date().toISOString(),
           googleSub: sub || 'google_auth',
           emailVerificado: true,
+          ...(aceptaPoliticas !== undefined ? { aceptaPoliticas: Boolean(aceptaPoliticas) } : {}),
+          ...(fechaAceptacionPoliticas ? { fechaAceptacionPoliticas } : {}),
+          ...(politicasVersion ? { politicasVersion } : {}),
         };
         users.push(user);
         saveSheetData('USUARIOS', users);
-      } else if (name && (!user.nombre || user.nombre === 'Usuario')) {
-        user.nombre = name;
-        saveSheetData('USUARIOS', users);
+      } else {
+        let changed = false;
+        if (name && (!user.nombre || user.nombre === 'Usuario')) {
+          user.nombre = name;
+          changed = true;
+        }
+        if (aceptaPoliticas && !user.aceptaPoliticas) {
+          user.aceptaPoliticas = true;
+          user.fechaAceptacionPoliticas = fechaAceptacionPoliticas || new Date().toISOString();
+          user.politicasVersion = politicasVersion || '2026-12-01';
+          changed = true;
+        }
+        if (changed) saveSheetData('USUARIOS', users);
       }
 
       const sessionToken = `tok_g_${now}`;
@@ -325,7 +360,20 @@ async function executeLocalSimulator<T>(
     }
 
     case 'syncUser': {
-      const { uid, email, nombre, rol, tipoVehiculo, esChofer, phone, barrio, emailVerificado } = body;
+      const {
+        uid,
+        email,
+        nombre,
+        rol,
+        tipoVehiculo,
+        esChofer,
+        phone,
+        barrio,
+        emailVerificado,
+        aceptaPoliticas,
+        fechaAceptacionPoliticas,
+        politicasVersion,
+      } = body;
       const cleanEmail = String(email || '').trim().toLowerCase();
       if (!cleanEmail) {
         return { ok: false, data: null, error: { code: 'INVALID_INPUT', message: 'Email requerido' }, timestamp: now };
@@ -346,6 +394,9 @@ async function executeLocalSimulator<T>(
           telefono: phone || users[idx].telefono || '',
           barrio: barrio || users[idx].barrio || 'Campana Centro',
           emailVerificado: emailVerificado ?? users[idx].emailVerificado ?? false,
+          ...(aceptaPoliticas !== undefined ? { aceptaPoliticas } : {}),
+          ...(fechaAceptacionPoliticas ? { fechaAceptacionPoliticas } : {}),
+          ...(politicasVersion ? { politicasVersion } : {}),
           ultimoAcceso: new Date().toISOString(),
         };
       } else {
@@ -364,6 +415,9 @@ async function executeLocalSimulator<T>(
           fechaRegistro: new Date().toISOString(),
           ultimoAcceso: new Date().toISOString(),
           emailVerificado: Boolean(emailVerificado),
+          ...(aceptaPoliticas !== undefined ? { aceptaPoliticas } : {}),
+          ...(fechaAceptacionPoliticas ? { fechaAceptacionPoliticas } : {}),
+          ...(politicasVersion ? { politicasVersion } : {}),
         });
       }
       saveSheetData('USUARIOS', users);

@@ -4,9 +4,11 @@ import heroCorridorImg from '../../assets/images/uppa_zarate_corridor_1791318316
 import { useAuth } from '../../context/AuthContext';
 import { ResetPasswordModal } from './ResetPasswordModal';
 import { GoogleAccountChooserModal } from './GoogleAccountChooserModal';
+import { PoliticasTransporteModal, UPPA_POLITICAS_VERSION } from '../taxi/PoliticasTransporteModal';
 import {
   Car,
   Shield,
+  ShieldAlert,
   Radio,
   Lock,
   Mail,
@@ -50,6 +52,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
   const [showPassword, setShowPassword] = useState(false);
   const [isResetModalOpen, setIsResetModalOpen] = useState(false);
   const [isGoogleChooserOpen, setIsGoogleChooserOpen] = useState(false);
+  const [aceptaPoliticas, setAceptaPoliticas] = useState(false);
+  const [isPoliticasOpen, setIsPoliticasOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [localNotice, setLocalNotice] = useState<string | null>(null);
   const [showFirebaseInfo, setShowFirebaseInfo] = useState(false);
@@ -80,6 +84,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
       return;
     }
 
+    if (authMode === 'register' && !aceptaPoliticas) {
+      setAuthError('Debés leer y aceptar la Política & Descargo de UPPA para poder registrar tu cuenta.');
+      return;
+    }
+
     setIsSubmitting(true);
 
     try {
@@ -87,11 +96,15 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
         const effectiveName = cleanName || cleanEmail.split('@')[0] || 'Usuario UPPA';
         const isChofer = role === 'chofer_moto' || role === 'chofer_auto';
         const tipoVehiculo = role === 'chofer_moto' ? 'moto' : role === 'chofer_auto' ? 'auto' : null;
+        const acceptedAt = new Date().toISOString();
         const userProfile = await registerWithEmail(cleanEmail, cleanPassword, effectiveName, role, {
           phone: phone.trim(),
           barrio: barrio.trim(),
           esChofer: isChofer,
           tipoVehiculo: tipoVehiculo,
+          aceptaPoliticas: true,
+          fechaAceptacionPoliticas: acceptedAt,
+          politicasVersion: UPPA_POLITICAS_VERSION,
         });
 
         setLocalNotice('¡Cuenta creada en Firebase correctamente!');
@@ -113,6 +126,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
           phone: userProfile.phone || phone,
           avatarUrl: userProfile.avatarUrl,
           emailVerificado: Boolean(userProfile.emailVerificado),
+          aceptaPoliticas: true,
+          fechaAceptacionPoliticas: userProfile.fechaAceptacionPoliticas || acceptedAt,
+          politicasVersion: userProfile.politicasVersion || UPPA_POLITICAS_VERSION,
         });
       } else {
         setLocalNotice('Verificando credenciales con Firebase Auth...');
@@ -267,6 +283,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
                     setAuthMode('register');
                     setAuthError(null);
                     setLocalNotice(null);
+                    setAceptaPoliticas(false);
                   }}
                   title="Crear una cuenta nueva en UPPA"
                   className={`flex-1 min-h-[40px] text-xs font-black rounded-xl transition-all cursor-pointer ${
@@ -512,9 +529,51 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
                   </div>
                 </div>
 
+                {authMode === 'register' && (
+                  <div
+                    className={`p-3 rounded-2xl border-2 transition-all ${
+                      aceptaPoliticas
+                        ? 'bg-[#101114] border-[#FFF19A]'
+                        : 'bg-[#101114] border-white/15 hover:border-[#FFF19A]/40'
+                    }`}
+                  >
+                    <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={aceptaPoliticas}
+                        onChange={(e) => {
+                          setAceptaPoliticas(e.target.checked);
+                          if (e.target.checked && authError?.includes('Política')) {
+                            setAuthError(null);
+                          }
+                        }}
+                        className="mt-0.5 w-4 h-4 accent-[#FFF19A] cursor-pointer"
+                      />
+                      <div className="text-[11.5px] text-[#9299A5] leading-snug">
+                        <span className="text-white">He leído y acepto obligatoriamente la </span>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setIsPoliticasOpen(true);
+                          }}
+                          className="font-bold text-[#FFF19A] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <ShieldAlert className="w-3.5 h-3.5 text-[#FFF19A]" />
+                          <span>Política &amp; Descargo</span>
+                        </button>
+                        <span className="block text-[10px] text-[#9299A5] mt-0.5">
+                          Casilla obligatoria para registrar tu cuenta en UPPA.
+                        </span>
+                      </div>
+                    </label>
+                  </div>
+                )}
+
                 <button
                   type="submit"
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || (authMode === 'register' && !aceptaPoliticas)}
                   title={authMode === 'register' ? 'Crear cuenta en UPPA y acceder' : 'Iniciar sesión con email y contraseña'}
                   className="w-full min-h-[46px] uppa-cta-yellow font-black text-xs rounded-xl flex items-center justify-center gap-2 transition-all mt-2 cursor-pointer disabled:opacity-50"
                 >
@@ -577,6 +636,16 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
         isOpen={isGoogleChooserOpen}
         onClose={() => setIsGoogleChooserOpen(false)}
         onSuccess={handleGoogleSuccess}
+        requirePolicyAcceptance={authMode === 'register'}
+      />
+
+      <PoliticasTransporteModal
+        isOpen={isPoliticasOpen}
+        onClose={() => setIsPoliticasOpen(false)}
+        onAccept={() => {
+          setAceptaPoliticas(true);
+          if (authError?.includes('Política')) setAuthError(null);
+        }}
       />
 
       <footer className="relative z-10 w-full px-6 py-3 border-t border-white/10 flex items-center justify-between text-[10px] text-[#9299A5] font-mono max-w-6xl mx-auto">

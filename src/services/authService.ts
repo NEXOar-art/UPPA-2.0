@@ -11,6 +11,9 @@ export interface RegisterPayload {
   barrio?: string;
   tipoVehiculo?: 'moto' | 'auto' | 'micro' | null;
   esChofer?: boolean;
+  aceptaPoliticas?: boolean;
+  fechaAceptacionPoliticas?: string;
+  politicasVersion?: string;
 }
 
 export function formatUserFromApi(apiUser: ApiUserRecord): User {
@@ -31,6 +34,9 @@ export function formatUserFromApi(apiUser: ApiUserRecord): User {
     estado: apiUser.activo ? 'activo' : 'suspendido',
     fechaRegistro: apiUser.fechaRegistro,
     emailVerificado: apiUser.emailVerificado ?? true,
+    aceptaPoliticas: apiUser.aceptaPoliticas,
+    fechaAceptacionPoliticas: apiUser.fechaAceptacionPoliticas,
+    politicasVersion: apiUser.politicasVersion,
   };
 }
 
@@ -63,10 +69,19 @@ export const authService = {
     return formatUserFromApi(res.data.user);
   },
 
-  async googleLogin(credential?: string, email?: string, name?: string): Promise<User> {
+  async googleLogin(
+    credential?: string,
+    email?: string,
+    name?: string,
+    policyMeta?: {
+      aceptaPoliticas?: boolean;
+      fechaAceptacionPoliticas?: string;
+      politicasVersion?: string;
+    }
+  ): Promise<User> {
     const res = await apiRequest<{ user: ApiUserRecord; token: string }>('googleLogin', {
       method: 'POST',
-      body: { credential, email, name },
+      body: { credential, email, name, ...policyMeta },
     });
 
     if (!res.ok || !res.data) {
