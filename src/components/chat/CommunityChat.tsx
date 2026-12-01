@@ -604,7 +604,7 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
               title="Elegir recorrido o canal al que va dirigido tu comentario"
             >
               <span className="text-sm leading-none">{currentChannelOption.icon}</span>
-              <span className="hidden sm:inline text-[11px] max-w-[125px] truncate">
+              <span className="text-[10.5px] sm:text-[11px] max-w-[92px] sm:max-w-[135px] truncate">
                 {currentChannelOption.shortLabel}
               </span>
               <ChevronDown
@@ -743,29 +743,6 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
               <span className="hidden md:inline">Limpiar</span>
             </button>
           )}
-        </div>
-
-        {/* Segmentación visible por recorrido para elegir a dónde va dirigido el comentario */}
-        <div className="mt-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-          {CHANNEL_OPTIONS.map((ch) => {
-            const isSelected = selectedChannel === ch.id;
-            return (
-              <button
-                key={ch.id}
-                type="button"
-                onClick={() => setSelectedChannel(ch.id)}
-                title={`${ch.label} — ${ch.desc}`}
-                className={`px-2.5 py-1 rounded-lg border text-[10.5px] font-black flex items-center gap-1 whitespace-nowrap shrink-0 transition-all cursor-pointer active:scale-95 ${
-                  isSelected
-                    ? ch.activePillClass
-                    : 'bg-[#202329] text-[#9299A5] hover:text-white border-white/15 hover:border-white/30'
-                }`}
-              >
-                <span className="text-xs leading-none">{ch.icon}</span>
-                <span>{ch.shortLabel}</span>
-              </button>
-            );
-          })}
         </div>
       </div>
 

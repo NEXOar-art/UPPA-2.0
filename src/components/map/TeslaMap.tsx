@@ -323,9 +323,6 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
   isDriverMode = false,
   isDriverOnline = false,
   driverDisponibilidad = 'desocupado',
-  onToggleDriverDisponibilidad,
-  hasUnvalidatedRide = false,
-  hasActiveRide = false,
   activeTrackingTaxi,
   onClearTrackingTaxi,
   activeTrackingPassenger,
@@ -3219,51 +3216,6 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       )}
 
       {/* El indicador compacto sin texto de Modo Mapa Libre ahora se ubica junto al botón Opciones de transporte */}
-
-      {/* Indicador de Disponibilidad sincronizado en el Mapa para Prestadores (Ocupado / Disponible) */}
-      {isDriverMode && (() => {
-        const isLockedByRide = hasUnvalidatedRide || hasActiveRide;
-        return (
-          <div className="absolute top-3 left-12 z-[41] pointer-events-auto">
-            <button
-              type="button"
-              disabled={isLockedByRide || !onToggleDriverDisponibilidad}
-              onClick={() => {
-                if (isLockedByRide) return;
-                resetHideTimer();
-                onToggleDriverDisponibilidad?.();
-              }}
-              title={
-                hasUnvalidatedRide
-                  ? 'Estado: OCUPADO (validá el código del pasajero en Taxis & Motos antes de finalizar)'
-                  : hasActiveRide
-                  ? 'Estado: OCUPADO (tenés un viaje activo en curso — usá "Finalizar" al concluirlo)'
-                  : driverDisponibilidad === 'ocupado'
-                  ? 'Estado en Mapa y Taxis & Motos: OCUPADO. Tocá para pasar a DISPONIBLE'
-                  : 'Estado en Mapa y Taxis & Motos: DISPONIBLE. Tocá para pasar a OCUPADO'
-              }
-              className={`h-7 sm:h-8 px-2.5 sm:px-3 rounded-full border-2 shadow-[0_2px_10px_rgba(0,0,0,0.55)] text-[10px] sm:text-[11px] font-black uppercase tracking-wide flex items-center gap-1.5 transition-all ${
-                isLockedByRide
-                  ? 'bg-[#FFF19A]/85 text-[#101114] border-[#101114] cursor-not-allowed'
-                  : driverDisponibilidad === 'ocupado'
-                  ? 'bg-[#FFF19A] text-[#101114] border-[#101114] cursor-pointer active:scale-95'
-                  : 'bg-[#101114]/95 text-[#B7F36B] border-[#B7F36B] hover:bg-[#B7F36B]/15 cursor-pointer active:scale-95'
-              }`}
-            >
-              <span
-                className={`w-2 h-2 rounded-full shrink-0 ${
-                  driverDisponibilidad === 'ocupado'
-                    ? 'bg-[#101114] animate-ping'
-                    : 'bg-[#B7F36B]'
-                }`}
-              />
-              <span>
-                {driverDisponibilidad === 'ocupado' ? 'OCUPADO' : 'DISPONIBLE'}
-              </span>
-            </button>
-          </div>
-        );
-      })()}
 
       {/* Parte Superior del Mapa: Barra Horizontal de Botones Flotantes (Paradas, Estaciones, Escuelas, Hospitales, Prestadores, Filtros, Eventos) */}
       <div
