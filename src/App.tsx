@@ -45,6 +45,7 @@ import { AdBanner } from './components/ads/AdBanner';
 import { DriverConnectionBar } from './components/driver/DriverConnectionBar';
 import { SplashScreen } from './components/splash/SplashScreen';
 import { Linea228LiveContainer } from './components/common/Linea228LiveContainer';
+import { TrenesMitreLiveContainer } from './components/common/TrenesMitreLiveContainer';
 import { ActiveRideGlassWidget } from './components/common/ActiveRideGlassWidget';
 import { PassengerCodeAlertPopup } from './components/common/PassengerCodeAlertPopup';
 import type { AppSectionId } from './components/common/SectionInfoSheetModal';
@@ -1035,6 +1036,7 @@ export default function App() {
   activeTabRef.current = activeTab;
   const [selectedEvent, setSelectedEvent] = useState<MapEvent | null>(null);
   const [selectedRouteId, setSelectedRouteId] = useState<string>('route-zarate-malvinas');
+  const [isTrainCorridorActive, setIsTrainCorridorActive] = useState<boolean>(false);
   const activeCorridor: CorridorId =
     selectedRouteId === ZARATE_LUJAN_ROUTE_ID
       ? 'zarate-lujan'
@@ -4230,6 +4232,8 @@ export default function App() {
                 onSelectRouteId={(routeId) => setSelectedRouteId(routeId)}
                 activeCorridor={activeCorridor}
                 onChangeCorridor={handleChangeCorridor}
+                isTrainCorridorActive={isTrainCorridorActive}
+                onSetTrainCorridorActive={setIsTrainCorridorActive}
                 userLocation={userLocation}
                 isDriverMode={isPrestandoServicioTaxi}
                 isDriverOnline={isDriverOnline}
@@ -4498,19 +4502,31 @@ export default function App() {
                 </div>
               )}
 
-            {/* Contenedor Línea 228 encima del banner (oculto por defecto para dejar el mapa limpio; aparece al tocar la pantalla o Mapa) */}
+            {/* Contenedor flotante encima del banner: Estaciones de Trenes (Línea Mitre) o Línea 228 según recorrido activo */}
             <div className="absolute bottom-2 left-0 right-0 z-30 pointer-events-none">
-              <Linea228LiveContainer
-                onOpenChat={() => setActiveTab('chat')}
-                busEvents={busLocationEvents}
-                allEvents={eventsWithStreet}
-                recentChatMessages={communityChatList}
-                pendingRequestsCount={isDriverBlockedForNewRequests ? 0 : activePendingTransportRequests.length}
-                userLocation={userLocation}
-                hasActivePassengerTracking={Boolean(liveActiveTrackingPassenger)}
-                isExternalMenuOpen={isHeaderMenuOpen || isProfileDropdownOpen}
-                activeCorridor={activeCorridor}
-              />
+              {isTrainCorridorActive ? (
+                <TrenesMitreLiveContainer
+                  userLocation={userLocation}
+                  hasActivePassengerTracking={Boolean(liveActiveTrackingPassenger)}
+                  isExternalMenuOpen={isHeaderMenuOpen || isProfileDropdownOpen}
+                  onOpenTrainSection={(stationId) => {
+                    setSelectedTrainStation(stationId);
+                    setActiveTab('tren');
+                  }}
+                />
+              ) : (
+                <Linea228LiveContainer
+                  onOpenChat={() => setActiveTab('chat')}
+                  busEvents={busLocationEvents}
+                  allEvents={eventsWithStreet}
+                  recentChatMessages={communityChatList}
+                  pendingRequestsCount={isDriverBlockedForNewRequests ? 0 : activePendingTransportRequests.length}
+                  userLocation={userLocation}
+                  hasActivePassengerTracking={Boolean(liveActiveTrackingPassenger)}
+                  isExternalMenuOpen={isHeaderMenuOpen || isProfileDropdownOpen}
+                  activeCorridor={activeCorridor}
+                />
+              )}
             </div>
 
             <EventBottomSheet
@@ -4689,7 +4705,7 @@ export default function App() {
       {/* Barra de Navegación Inferior — Fija permanentemente (solo texto principal debajo de cada icono) */}
       <nav className="shrink-0 bg-[#101114] border-t-2 border-white/15 px-1.5 sm:px-3 py-1.5 sm:py-2 z-40 safe-area-pb">
         <div className="max-w-5xl mx-auto grid grid-cols-4 sm:grid-cols-8 gap-1 sm:gap-2">
-          {/* 1. Mapa (abre Línea 228 y cambia de recorrido al tocarlo cuando ya estás en el mapa) */}
+          {/* 1. Mapa (abre contenedor y cicla: Zárate-Campana -> Zárate-Luján -> Zárate-Escobar -> Estaciones de Trenes) */}
           <button
             type="button"
             onClick={() => {
@@ -4702,7 +4718,9 @@ export default function App() {
                   window.dispatchEvent(new CustomEvent('uppa-map-show-controls'));
                 }, 60);
                 showToast(
-                  activeCorridor === 'zarate-lujan'
+                  isTrainCorridorActive
+                    ? 'Mapa activo: 🚆 Estaciones de Trenes (Línea Mitre)'
+                    : activeCorridor === 'zarate-lujan'
                     ? 'Mapa activo: Zárate ↔ Luján'
                     : activeCorridor === 'zarate-escobar'
                     ? 'Mapa activo: Zárate ↔ Escobar'
@@ -4710,12 +4728,29 @@ export default function App() {
                 );
                 return;
               }
+              if (isTrainCorridorActive) {
+                setIsTrainCorridorActive(false);
+                handleChangeCorridor('zarate-campana');
+                setTimeout(() => {
+                  window.dispatchEvent(new CustomEvent('uppa-map-fit-route'));
+                  window.dispatchEvent(new CustomEvent('uppa-linea228-open-from-map-btn'));
+                  window.dispatchEvent(new CustomEvent('uppa-map-show-controls'));
+                }, 60);
+                showToast('Recorrido cambiado a: Zárate ↔ Campana');
+                return;
+              }
+              if (activeCorridor === 'zarate-escobar') {
+                setIsTrainCorridorActive(true);
+                setTimeout(() => {
+                  window.dispatchEvent(new CustomEvent('uppa-map-fit-route'));
+                  window.dispatchEvent(new CustomEvent('uppa-linea228-open-from-map-btn'));
+                  window.dispatchEvent(new CustomEvent('uppa-map-show-controls'));
+                }, 60);
+                showToast('Recorrido cambiado a: 🚆 Estaciones de Trenes (Línea Mitre)');
+                return;
+              }
               const nextCorridor: CorridorId =
-                activeCorridor === 'zarate-campana'
-                  ? 'zarate-lujan'
-                  : activeCorridor === 'zarate-lujan'
-                  ? 'zarate-escobar'
-                  : 'zarate-campana';
+                activeCorridor === 'zarate-campana' ? 'zarate-lujan' : 'zarate-escobar';
               handleChangeCorridor(nextCorridor);
               setTimeout(() => {
                 window.dispatchEvent(new CustomEvent('uppa-map-fit-route'));
@@ -4725,20 +4760,24 @@ export default function App() {
               showToast(
                 nextCorridor === 'zarate-lujan'
                   ? 'Recorrido cambiado a: Zárate ↔ Luján'
-                  : nextCorridor === 'zarate-escobar'
-                  ? 'Recorrido cambiado a: Zárate ↔ Escobar'
-                  : 'Recorrido cambiado a: Zárate ↔ Campana'
+                  : 'Recorrido cambiado a: Zárate ↔ Escobar'
               );
             }}
-            title="Ir al mapa o tocar nuevamente para cambiar de recorrido"
+            title="Ir al mapa o tocar nuevamente para cambiar de recorrido (incluye Estaciones de Trenes)"
             aria-label="Mapa"
             className={`min-w-0 min-h-[52px] sm:min-h-[58px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 ${
               activeTab === 'map'
-                ? 'bg-[#FFF19A] border-[#FFF19A] text-[#101114] shadow-[0_0_12px_rgba(255,241,154,0.3)]'
+                ? isTrainCorridorActive
+                  ? 'bg-sky-400 border-sky-300 text-[#101114] shadow-[0_0_12px_rgba(56,189,248,0.4)]'
+                  : 'bg-[#FFF19A] border-[#FFF19A] text-[#101114] shadow-[0_0_12px_rgba(255,241,154,0.3)]'
                 : 'bg-[#202329] border-white/15 text-white hover:border-[#FFF19A]'
             }`}
           >
-            <Bus className="w-5 h-5 shrink-0" />
+            {isTrainCorridorActive ? (
+              <TrainFront className="w-5 h-5 shrink-0" />
+            ) : (
+              <Bus className="w-5 h-5 shrink-0" />
+            )}
             <span className="text-[10.5px] sm:text-xs font-black leading-tight whitespace-nowrap shrink-0">
               Mapa
             </span>

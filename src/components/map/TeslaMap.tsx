@@ -165,6 +165,8 @@ interface TeslaMapProps {
   onRequestActivateGps?: () => void;
   activeCorridor?: CorridorId;
   onChangeCorridor?: (corridor: CorridorId) => void;
+  isTrainCorridorActive?: boolean;
+  onSetTrainCorridorActive?: (active: boolean) => void;
   isStopsPanelOpen?: boolean;
   onSetIsStopsPanelOpen?: (open: boolean) => void;
 }
@@ -340,6 +342,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
   onRequestActivateGps,
   activeCorridor,
   onChangeCorridor,
+  isTrainCorridorActive = false,
+  onSetTrainCorridorActive,
   isStopsPanelOpen: controlledStopsPanelOpen,
   onSetIsStopsPanelOpen,
 }) => {
@@ -395,6 +399,14 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
   const [showZarateEscobarRoute, setShowZarateEscobarRoute] = useState(currentCorridor === 'zarate-escobar');
 
   useEffect(() => {
+    if (isTrainCorridorActive) {
+      setShowTrainStations(true);
+      setShowStops(false);
+      setShowZarateLujanRoute(false);
+      setShowZarateEscobarRoute(false);
+      return;
+    }
+    setShowTrainStations(false);
     if (currentCorridor === 'zarate-lujan') {
       setShowZarateLujanRoute(true);
       setShowZarateEscobarRoute(false);
@@ -408,7 +420,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       setShowZarateLujanRoute(false);
       setShowZarateEscobarRoute(false);
     }
-  }, [currentCorridor]);
+  }, [currentCorridor, isTrainCorridorActive]);
 
   const [showGasStations, setShowGasStations] = useState(false);
   const [showSchools, setShowSchools] = useState(false);
@@ -958,34 +970,53 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
     coordinates: LINEA_228_COORDINATES,
     stops: LINEA_228_STOPS,
   };
-  const corridorStopsList: BusStop[] =
-    currentCorridor === 'zarate-lujan'
-      ? ZARATE_LUJAN_STOPS
-      : currentCorridor === 'zarate-escobar'
-      ? ZARATE_ESCOBAR_STOPS
-      : LINEA_228_STOPS;
-  const corridorStopRoute: TransitRoute =
-    currentCorridor === 'zarate-lujan'
-      ? routes.find((r) => r.id === ZARATE_LUJAN_ROUTE_ID) || {
-          ...totalRoute,
-          id: ZARATE_LUJAN_ROUTE_ID,
-          name: 'Línea 228 · Zárate ↔ Luján',
-          shortName: 'Zárate - Luján',
-          color: ZARATE_LUJAN_ROUTE_COLOR,
-          coordinates: ZARATE_LUJAN_COORDINATES,
-          stops: ZARATE_LUJAN_STOPS,
-        }
-      : currentCorridor === 'zarate-escobar'
-      ? routes.find((r) => r.id === ZARATE_ESCOBAR_ROUTE_ID) || {
-          ...totalRoute,
-          id: ZARATE_ESCOBAR_ROUTE_ID,
-          name: 'Línea 228 · Zárate ↔ Escobar',
-          shortName: 'Zárate - Escobar',
-          color: ZARATE_ESCOBAR_ROUTE_COLOR,
-          coordinates: ZARATE_ESCOBAR_COORDINATES,
-          stops: ZARATE_ESCOBAR_STOPS,
-        }
-      : totalRoute;
+  const trainStopsList: BusStop[] = MITRE_FULL_ROUTE_STATIONS.map((st, idx) => ({
+    id: `mitre-${st.id}`,
+    name: st.name,
+    lat: st.lat,
+    lng: st.lng,
+    sequence: idx + 1,
+    zone: st.zone,
+    description: st.details,
+  }));
+  const corridorStopsList: BusStop[] = isTrainCorridorActive
+    ? trainStopsList
+    : currentCorridor === 'zarate-lujan'
+    ? ZARATE_LUJAN_STOPS
+    : currentCorridor === 'zarate-escobar'
+    ? ZARATE_ESCOBAR_STOPS
+    : LINEA_228_STOPS;
+  const corridorStopRoute: TransitRoute = isTrainCorridorActive
+    ? {
+        ...totalRoute,
+        id: 'route-mitre-trenes',
+        name: 'Línea Mitre · Estaciones de Trenes',
+        shortName: 'Estaciones de Trenes',
+        color: '#38bdf8',
+        coordinates: MITRE_FULL_ROUTE_STATIONS.map((s) => [s.lat, s.lng] as [number, number]),
+        stops: trainStopsList,
+      }
+    : currentCorridor === 'zarate-lujan'
+    ? routes.find((r) => r.id === ZARATE_LUJAN_ROUTE_ID) || {
+        ...totalRoute,
+        id: ZARATE_LUJAN_ROUTE_ID,
+        name: 'Línea 228 · Zárate ↔ Luján',
+        shortName: 'Zárate - Luján',
+        color: ZARATE_LUJAN_ROUTE_COLOR,
+        coordinates: ZARATE_LUJAN_COORDINATES,
+        stops: ZARATE_LUJAN_STOPS,
+      }
+    : currentCorridor === 'zarate-escobar'
+    ? routes.find((r) => r.id === ZARATE_ESCOBAR_ROUTE_ID) || {
+        ...totalRoute,
+        id: ZARATE_ESCOBAR_ROUTE_ID,
+        name: 'Línea 228 · Zárate ↔ Escobar',
+        shortName: 'Zárate - Escobar',
+        color: ZARATE_ESCOBAR_ROUTE_COLOR,
+        coordinates: ZARATE_ESCOBAR_COORDINATES,
+        stops: ZARATE_ESCOBAR_STOPS,
+      }
+    : totalRoute;
   const activeRoute = totalRoute;
   const nearestBus = liveBuses[0];
 
@@ -3147,6 +3178,14 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       return;
     }
 
+    if (isTrainCorridorActive) {
+      const bounds = L.latLngBounds(
+        MITRE_FULL_ROUTE_STATIONS.map((s) => [s.lat, s.lng] as [number, number])
+      );
+      map.fitBounds(bounds, { padding: [40, 40], maxZoom: 11 });
+      return;
+    }
+
     if (currentCorridor === 'zarate-lujan') {
       const bounds = L.latLngBounds(ZARATE_LUJAN_COORDINATES);
       map.fitBounds(bounds, { padding: [40, 40], maxZoom: 12 });
@@ -3207,7 +3246,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       window.removeEventListener('uppa-map-fit-route', handleFitRouteEvent);
       window.removeEventListener('uppa-report-bus-direction', handleReportBusDirection);
     };
-  }, [userLocation, stopTrajectoryInfo, activeTrackingTaxi, activeRoute, currentCorridor]);
+  }, [userLocation, stopTrajectoryInfo, activeTrackingTaxi, activeRoute, currentCorridor, isTrainCorridorActive]);
 
   return (
     <div
@@ -3280,7 +3319,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
             onClick={() => {
               resetHideTimer();
               playMicroSound('ui_tap');
-              if (currentCorridor !== 'zarate-campana') {
+              if (isTrainCorridorActive || currentCorridor !== 'zarate-campana') {
+                onSetTrainCorridorActive?.(false);
                 onChangeCorridor?.('zarate-campana');
                 onSelectRouteId('route-zarate-malvinas');
                 setShowStops(true);
@@ -3298,7 +3338,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
               }
             }}
             className={`w-8 h-8 sm:w-11 sm:h-11 rounded-xl flex items-center justify-center text-sm sm:text-lg border-2 shadow-[2px_2px_0px_#101114] transition-all active:scale-95 cursor-pointer shrink-0 ${
-              currentCorridor === 'zarate-campana' && showStops
+              !isTrainCorridorActive && currentCorridor === 'zarate-campana' && showStops
                 ? 'bg-[#FFF19A] text-[#101114] border-[#101114]'
                 : 'bg-[#202329]/90 text-[#9299A5] border-white/15 opacity-70 hover:opacity-100 grayscale'
             }`}
@@ -3329,7 +3369,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
             onClick={() => {
               resetHideTimer();
               playMicroSound('ui_tap');
-              if (currentCorridor !== 'zarate-lujan') {
+              if (isTrainCorridorActive || currentCorridor !== 'zarate-lujan') {
+                onSetTrainCorridorActive?.(false);
                 onChangeCorridor?.('zarate-lujan');
                 onSelectRouteId(ZARATE_LUJAN_ROUTE_ID);
                 setShowZarateLujanRoute(true);
@@ -3349,7 +3390,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
               }
             }}
             className={`w-8 h-8 sm:w-11 sm:h-11 rounded-xl flex items-center justify-center text-sm sm:text-lg border-2 shadow-[2px_2px_0px_#101114] transition-all active:scale-95 cursor-pointer shrink-0 relative ${
-              currentCorridor === 'zarate-lujan' && showZarateLujanRoute
+              !isTrainCorridorActive && currentCorridor === 'zarate-lujan' && showZarateLujanRoute
                 ? 'bg-fuchsia-500 text-white border-[#101114] shadow-[0_0_14px_rgba(232,121,249,0.55)]'
                 : 'bg-[#202329]/95 text-fuchsia-200 border-fuchsia-400/55 hover:border-fuchsia-300'
             }`}
@@ -3386,7 +3427,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
             onClick={() => {
               resetHideTimer();
               playMicroSound('ui_tap');
-              if (currentCorridor !== 'zarate-escobar') {
+              if (isTrainCorridorActive || currentCorridor !== 'zarate-escobar') {
+                onSetTrainCorridorActive?.(false);
                 onChangeCorridor?.('zarate-escobar');
                 onSelectRouteId(ZARATE_ESCOBAR_ROUTE_ID);
                 setShowZarateEscobarRoute(true);
@@ -3406,7 +3448,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
               }
             }}
             className={`w-8 h-8 sm:w-11 sm:h-11 rounded-xl flex items-center justify-center text-sm sm:text-lg border-2 shadow-[2px_2px_0px_#101114] transition-all active:scale-95 cursor-pointer shrink-0 relative ${
-              currentCorridor === 'zarate-escobar' && showZarateEscobarRoute
+              !isTrainCorridorActive && currentCorridor === 'zarate-escobar' && showZarateEscobarRoute
                 ? 'bg-emerald-500 text-[#101114] border-[#101114] shadow-[0_0_14px_rgba(16,185,129,0.55)]'
                 : 'bg-[#202329]/95 text-emerald-200 border-emerald-400/55 hover:border-emerald-300'
             }`}
@@ -3502,6 +3544,12 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
             resetHideTimer();
             const next = !showTrainStations;
             setShowTrainStations(next);
+            onSetTrainCorridorActive?.(next);
+            if (next) {
+              setTimeout(() => {
+                window.dispatchEvent(new CustomEvent('uppa-linea228-open-from-map-btn'));
+              }, 40);
+            }
             if (next && mapInstanceRef.current) {
               const bounds = L.latLngBounds(
                 MITRE_FULL_ROUTE_STATIONS.map((s) => [s.lat, s.lng] as [number, number])
@@ -3633,7 +3681,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                 <button
                   onClick={() => {
                     resetHideTimer();
-                    if (currentCorridor !== 'zarate-campana') {
+                    if (isTrainCorridorActive || currentCorridor !== 'zarate-campana') {
+                      onSetTrainCorridorActive?.(false);
                       onChangeCorridor?.('zarate-campana');
                       onSelectRouteId('route-zarate-malvinas');
                       setShowStops(true);
@@ -3644,12 +3693,12 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                     }
                   }}
                   className={`w-10 h-10 rounded-xl flex items-center justify-center text-base border transition-all cursor-pointer active:scale-95 ${
-                    currentCorridor === 'zarate-campana' && showStops
+                    !isTrainCorridorActive && currentCorridor === 'zarate-campana' && showStops
                       ? 'bg-[#FFF19A] text-[#101114] border-[#101114]'
                       : 'bg-[#101114] text-[#9299A5] border-white/10 opacity-50 grayscale'
                   }`}
                   title={
-                    currentCorridor === 'zarate-campana' && showStops
+                    !isTrainCorridorActive && currentCorridor === 'zarate-campana' && showStops
                       ? 'Ocultar paradas Zárate-Campana'
                       : 'Mostrar paradas Zárate-Campana'
                   }
@@ -3660,7 +3709,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                 <button
                   onClick={() => {
                     resetHideTimer();
-                    if (currentCorridor !== 'zarate-lujan') {
+                    if (isTrainCorridorActive || currentCorridor !== 'zarate-lujan') {
+                      onSetTrainCorridorActive?.(false);
                       onChangeCorridor?.('zarate-lujan');
                       onSelectRouteId(ZARATE_LUJAN_ROUTE_ID);
                       setShowZarateLujanRoute(true);
@@ -3680,12 +3730,12 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                     }
                   }}
                   className={`relative w-10 h-10 rounded-xl flex items-center justify-center text-base border transition-all cursor-pointer active:scale-95 ${
-                    currentCorridor === 'zarate-lujan' && showZarateLujanRoute
+                    !isTrainCorridorActive && currentCorridor === 'zarate-lujan' && showZarateLujanRoute
                       ? 'bg-fuchsia-500 text-white border-[#101114]'
                       : 'bg-[#101114] text-fuchsia-300 border-fuchsia-400/40 opacity-60'
                   }`}
                   title={
-                    currentCorridor === 'zarate-lujan' && showZarateLujanRoute
+                    !isTrainCorridorActive && currentCorridor === 'zarate-lujan' && showZarateLujanRoute
                       ? 'Ocultar paradas Zárate – Luján'
                       : 'Mostrar paradas Zárate – Luján'
                   }
@@ -3697,7 +3747,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                 <button
                   onClick={() => {
                     resetHideTimer();
-                    if (currentCorridor !== 'zarate-escobar') {
+                    if (isTrainCorridorActive || currentCorridor !== 'zarate-escobar') {
+                      onSetTrainCorridorActive?.(false);
                       onChangeCorridor?.('zarate-escobar');
                       onSelectRouteId(ZARATE_ESCOBAR_ROUTE_ID);
                       setShowZarateEscobarRoute(true);
@@ -3717,12 +3768,12 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                     }
                   }}
                   className={`relative w-10 h-10 rounded-xl flex items-center justify-center text-base border transition-all cursor-pointer active:scale-95 ${
-                    currentCorridor === 'zarate-escobar' && showZarateEscobarRoute
+                    !isTrainCorridorActive && currentCorridor === 'zarate-escobar' && showZarateEscobarRoute
                       ? 'bg-emerald-500 text-[#101114] border-[#101114]'
                       : 'bg-[#101114] text-emerald-300 border-emerald-400/40 opacity-60'
                   }`}
                   title={
-                    currentCorridor === 'zarate-escobar' && showZarateEscobarRoute
+                    !isTrainCorridorActive && currentCorridor === 'zarate-escobar' && showZarateEscobarRoute
                       ? 'Ocultar paradas Zárate – Escobar'
                       : 'Mostrar paradas Zárate – Escobar'
                   }
@@ -3781,6 +3832,12 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                     resetHideTimer();
                     const next = !showTrainStations;
                     setShowTrainStations(next);
+                    onSetTrainCorridorActive?.(next);
+                    if (next) {
+                      setTimeout(() => {
+                        window.dispatchEvent(new CustomEvent('uppa-linea228-open-from-map-btn'));
+                      }, 40);
+                    }
                     if (next && mapInstanceRef.current) {
                       const bounds = L.latLngBounds(
                         MITRE_FULL_ROUTE_STATIONS.map((s) => [s.lat, s.lng] as [number, number])
@@ -3896,10 +3953,12 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
           >
             <div className="flex items-center justify-between pb-2.5 border-b border-white/10 shrink-0">
               <div className="flex items-center gap-2 min-w-0">
-                <span className="text-lg shrink-0">🚏</span>
+                <span className="text-lg shrink-0">{isTrainCorridorActive ? '🚆' : '🚏'}</span>
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <h3 className="text-sm font-black text-white">Paradas Línea 228</h3>
+                    <h3 className="text-sm font-black text-white">
+                      {isTrainCorridorActive ? 'Estaciones Línea Mitre' : 'Paradas Línea 228'}
+                    </h3>
                     <span className="px-1.5 py-0.5 rounded-md bg-[#101114] border border-white/15 text-[#FFF19A] text-[10px] font-mono font-bold tabular-nums">
                       {corridorStopsList.length}
                     </span>
@@ -3907,7 +3966,9 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                   <p className="text-[11px] font-bold text-[#9299A5] truncate">
                     Recorrido:{' '}
                     <span className="text-[#FFF19A]">
-                      {currentCorridor === 'zarate-lujan'
+                      {isTrainCorridorActive
+                        ? 'Estaciones de Trenes (V. Ballester – Zárate)'
+                        : currentCorridor === 'zarate-lujan'
                         ? 'Zárate ↔ Luján'
                         : currentCorridor === 'zarate-escobar'
                         ? 'Zárate ↔ Escobar'
