@@ -7,9 +7,7 @@ import { playMicroSound } from '../../utils/soundEffects';
 import {
   Globe,
   MessageCircle,
-  X,
   Megaphone,
-  Sparkles,
   Maximize2,
 } from 'lucide-react';
 
@@ -23,7 +21,6 @@ const AdFlyerCarouselModal = lazy(() =>
 interface AdBannerProps {
   ads: AdListing[];
   onOpenContactModal: () => void;
-  onDismiss?: () => void;
 }
 
 const isSafeExternalUrl = (raw?: string): string => {
@@ -33,8 +30,7 @@ const isSafeExternalUrl = (raw?: string): string => {
   return '#';
 };
 
-export const AdBanner: React.FC<AdBannerProps> = ({ ads, onOpenContactModal, onDismiss }) => {
-  const [isDismissed, setIsDismissed] = useState(false);
+export const AdBanner: React.FC<AdBannerProps> = ({ ads, onOpenContactModal }) => {
   const [isCompact, setIsCompact] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
   const [isTrackHovered, setIsTrackHovered] = useState(false);
@@ -57,7 +53,7 @@ export const AdBanner: React.FC<AdBannerProps> = ({ ads, onOpenContactModal, onD
 
   // GSAP: Marquee continuo + destellos persuasivos + entrada coreografiada
   useEffect(() => {
-    if (isDismissed || activeAds.length === 0 || !trackRef.current || !containerRef.current) {
+    if (activeAds.length === 0 || !trackRef.current || !containerRef.current) {
       return;
     }
 
@@ -101,7 +97,7 @@ export const AdBanner: React.FC<AdBannerProps> = ({ ads, onOpenContactModal, onD
       marqueeTweenRef.current = null;
       ctx.revert();
     };
-  }, [isDismissed, activeAds.length]);
+  }, [activeAds.length]);
 
   // Suavizar pausa/reanudación GSAP cuando el usuario pasa el cursor o ve el carrusel de flyers
   useEffect(() => {
@@ -121,43 +117,6 @@ export const AdBanner: React.FC<AdBannerProps> = ({ ads, onOpenContactModal, onD
     const ny = -(((e.clientY - rect.top) / rect.height) * 2 - 1);
     setPointer({ x: nx, y: ny });
   };
-
-  if (isDismissed) {
-    return (
-      <motion.div
-        initial={{ opacity: 0, y: 14, scale: 0.92 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        transition={{ type: 'spring', stiffness: 360, damping: 24 }}
-        className="fixed bottom-3 left-3 sm:left-4 z-30 pointer-events-auto"
-      >
-        <motion.button
-          type="button"
-          whileHover={{ scale: 1.04 }}
-          whileTap={{ scale: 0.95 }}
-          onClick={() => {
-            playMicroSound('ui_tap');
-            setIsDismissed(false);
-          }}
-          onMouseEnter={() => setIsHovered(true)}
-          onMouseLeave={() => setIsHovered(false)}
-          className={`h-9 rounded-xl bg-[#202329] hover:bg-[#101114] text-[#FFF19A] border-2 border-[#FFF19A]/60 shadow-[3px_3px_0px_rgba(0,0,0,0.75)] text-xs font-black flex items-center cursor-pointer transition-all duration-300 group ${
-            isCompact && !isHovered ? 'w-9 px-0 justify-center' : 'px-3.5 gap-2'
-          }`}
-          title="Habilitar banner publicitario de auspicios locales"
-        >
-          <Megaphone className="w-4 h-4 text-[#FFF19A] shrink-0" />
-          <span
-            className={`transition-all duration-300 ease-in-out overflow-hidden whitespace-nowrap ${
-              isCompact && !isHovered ? 'max-w-0 opacity-0 -ml-1 pointer-events-none' : 'max-w-xs opacity-100'
-            }`}
-          >
-            Habilitar Banner Publicitario
-          </span>
-          <LottieMicroIcon variant="spark" className="w-4 h-4" />
-        </motion.button>
-      </motion.div>
-    );
-  }
 
   if (activeAds.length === 0) return null;
 
@@ -327,41 +286,6 @@ export const AdBanner: React.FC<AdBannerProps> = ({ ads, onOpenContactModal, onD
               );
             })}
           </div>
-        </div>
-
-        {/* Right Actions */}
-        <div className="flex items-center gap-1.5 shrink-0 z-10 bg-[#101114]/95 pl-2 border-l border-white/15">
-          <motion.button
-            type="button"
-            whileHover={{ scale: 1.04 }}
-            whileTap={{ scale: 0.94 }}
-            onClick={() => {
-              playMicroSound('ad_spark');
-              onOpenContactModal();
-            }}
-            className="hidden lg:flex px-2.5 py-1.5 rounded-lg text-[10.5px] font-black text-[#FFF19A] hover:bg-[#202329] border border-transparent hover:border-[#FFF19A]/40 transition-colors cursor-pointer items-center gap-1"
-            title="Anunciar mi negocio"
-          >
-            <Sparkles className="w-3 h-3" />
-            <span>Anunciar</span>
-          </motion.button>
-
-          <button
-            type="button"
-            onClick={() => {
-              playMicroSound('ui_tap');
-              if (onDismiss) {
-                onDismiss();
-              } else {
-                setIsDismissed(true);
-              }
-            }}
-            className="w-8 h-8 rounded-lg text-[#9299A5] hover:text-white hover:bg-[#202329] flex items-center justify-center transition-colors cursor-pointer"
-            title="Deshabilitar banner publicitario para ver mejor el mapa"
-            aria-label="Cerrar banner publicitario"
-          >
-            <X className="w-4 h-4" />
-          </button>
         </div>
       </div>
     </div>

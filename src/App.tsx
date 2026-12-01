@@ -4681,19 +4681,9 @@ export default function App() {
         </div>
       )}
 
-      {/* Footer Advertising Banner (habilitado/deshabilitado desde el panel inferior) */}
+      {/* Footer Advertising Banner (habilitado/deshabilitado exclusivamente desde el botón Publicidad del panel inferior) */}
       {isAdBannerEnabled && (
-        <AdBanner
-          ads={ads}
-          onOpenContactModal={() => setIsContactAdOpen(true)}
-          onDismiss={() => {
-            setIsAdBannerEnabled(false);
-            try {
-              localStorage.setItem('uppa_ad_banner_enabled', 'false');
-            } catch {}
-            showToast('Banner publicitario ocultado para ampliar el mapa');
-          }}
-        />
+        <AdBanner ads={ads} onOpenContactModal={() => setIsContactAdOpen(true)} />
       )}
 
       {/* Barra de Navegación Inferior — Fija permanentemente (solo texto principal debajo de cada icono) */}
