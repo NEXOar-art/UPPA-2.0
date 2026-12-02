@@ -1037,6 +1037,7 @@ export default function App() {
   const [selectedEvent, setSelectedEvent] = useState<MapEvent | null>(null);
   const [selectedRouteId, setSelectedRouteId] = useState<string>('route-zarate-malvinas');
   const [isTrainCorridorActive, setIsTrainCorridorActive] = useState<boolean>(false);
+  const [showTaxis, setShowTaxis] = useState<boolean>(true);
   const activeCorridor: CorridorId =
     selectedRouteId === ZARATE_LUJAN_ROUTE_ID
       ? 'zarate-lujan'
@@ -4234,6 +4235,8 @@ export default function App() {
                 onChangeCorridor={handleChangeCorridor}
                 isTrainCorridorActive={isTrainCorridorActive}
                 onSetTrainCorridorActive={setIsTrainCorridorActive}
+                showTaxis={showTaxis}
+                onSetShowTaxis={setShowTaxis}
                 userLocation={userLocation}
                 isDriverMode={isPrestandoServicioTaxi}
                 isDriverOnline={isDriverOnline}

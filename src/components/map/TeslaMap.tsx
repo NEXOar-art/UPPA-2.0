@@ -167,6 +167,8 @@ interface TeslaMapProps {
   onChangeCorridor?: (corridor: CorridorId) => void;
   isTrainCorridorActive?: boolean;
   onSetTrainCorridorActive?: (active: boolean) => void;
+  showTaxis?: boolean;
+  onSetShowTaxis?: (show: boolean) => void;
   isStopsPanelOpen?: boolean;
   onSetIsStopsPanelOpen?: (open: boolean) => void;
 }
@@ -344,6 +346,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
   onChangeCorridor,
   isTrainCorridorActive = false,
   onSetTrainCorridorActive,
+  showTaxis: controlledShowTaxis,
+  onSetShowTaxis,
   isStopsPanelOpen: controlledStopsPanelOpen,
   onSetIsStopsPanelOpen,
 }) => {
@@ -427,7 +431,16 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
   const [showHospitals, setShowHospitals] = useState(false);
   const [showTrainStations, setShowTrainStations] = useState(false);
   const [showEvents, setShowEvents] = useState(true);
-  const [showTaxis, setShowTaxis] = useState(true);
+  const [internalShowTaxis, setInternalShowTaxis] = useState(true);
+  const showTaxis = controlledShowTaxis ?? internalShowTaxis;
+  const setShowTaxis = (next: boolean | ((prev: boolean) => boolean)) => {
+    const resolved = typeof next === 'function' ? next(showTaxis) : next;
+    if (onSetShowTaxis) {
+      onSetShowTaxis(resolved);
+    } else {
+      setInternalShowTaxis(resolved);
+    }
+  };
   const [isEventFilterPanelOpen, setIsEventFilterPanelOpen] = useState(false);
   const [activeEventCategories, setActiveEventCategories] = useState<Record<string, boolean>>({
     bus_location: true,
@@ -3301,643 +3314,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
 
       {/* El indicador compacto sin texto de Modo Mapa Libre ahora se ubica junto al botón Opciones de transporte */}
 
-      {/* Parte Superior del Mapa: Barra Horizontal de Botones Flotantes (Paradas, Estaciones, Escuelas, Hospitales, Prestadores, Filtros, Eventos) */}
-      <div
-        onMouseEnter={handleCardMouseEnter}
-        onMouseLeave={handleCardMouseLeave}
-        className={`absolute top-3 left-11 right-2.5 sm:left-auto sm:right-4 z-[42] ${
-          passengerTrajectoryInfo && !isPassengerHudMinimized ? 'hidden sm:flex' : 'flex'
-        } flex-row items-center justify-end gap-1 sm:gap-2 transition-all duration-300 ease-in-out ${
-          areCardsVisible && !hideTopBarButtons
-            ? 'opacity-100 translate-y-0 pointer-events-auto'
-            : 'opacity-0 -translate-y-3 pointer-events-none'
-        }`}
-      >
-        {/* Botón 1: Paradas Zárate-Campana (solo icono 🚏 con alternancia de recorrido y flujo) */}
-        <div className="relative group/stopsbtn">
-          <button
-            onClick={() => {
-              resetHideTimer();
-              playMicroSound('ui_tap');
-              if (isTrainCorridorActive || currentCorridor !== 'zarate-campana') {
-                onSetTrainCorridorActive?.(false);
-                onChangeCorridor?.('zarate-campana');
-                onSelectRouteId('route-zarate-malvinas');
-                setShowStops(true);
-                setShowZarateLujanRoute(false);
-                setShowZarateEscobarRoute(false);
-                if (mapInstanceRef.current && totalRoute.coordinates.length > 0) {
-                  mapInstanceRef.current.fitBounds(L.latLngBounds(totalRoute.coordinates), {
-                    padding: [36, 36],
-                    maxZoom: 12,
-                  });
-                }
-              } else {
-                const next = !showStops;
-                setShowStops(next);
-              }
-            }}
-            className={`w-8 h-8 sm:w-11 sm:h-11 rounded-xl flex items-center justify-center text-sm sm:text-lg border-2 shadow-[2px_2px_0px_#101114] transition-all active:scale-95 cursor-pointer shrink-0 ${
-              !isTrainCorridorActive && currentCorridor === 'zarate-campana' && showStops
-                ? 'bg-[#FFF19A] text-[#101114] border-[#101114]'
-                : 'bg-[#202329]/90 text-[#9299A5] border-white/15 opacity-70 hover:opacity-100 grayscale'
-            }`}
-            title={
-              currentCorridor === 'zarate-campana' && showStops
-                ? 'Ocultar paradas Zárate-Campana'
-                : 'Mostrar recorrido y paradas Zárate-Campana'
-            }
-            aria-label={
-              currentCorridor === 'zarate-campana' && showStops
-                ? 'Ocultar paradas Zárate-Campana'
-                : 'Mostrar recorrido y paradas Zárate-Campana'
-            }
-          >
-            <span className="leading-none select-none">🚏</span>
-          </button>
-          {!isStopsPanelOpen && (
-            <span className="pointer-events-none opacity-0 group-hover/stopsbtn:opacity-100 transition-opacity duration-150 absolute top-full left-1/2 -translate-x-1/2 mt-1.5 px-2 py-0.5 rounded-md bg-[#101114]/95 border border-[#FFF19A]/70 text-[#FFF19A] text-[10px] font-black whitespace-nowrap shadow-lg z-50">
-              Zárate-Campana
-            </span>
-          )}
-        </div>
-
-        {/* Botón 1b: Recorrido y Paradas Zárate - Luján (mismo tamaño w-8 h-8 sm:w-11 sm:h-11 que los demás botones) */}
-        <div className="relative group/zlbtn">
-          <button
-            type="button"
-            onClick={() => {
-              resetHideTimer();
-              playMicroSound('ui_tap');
-              if (isTrainCorridorActive || currentCorridor !== 'zarate-lujan') {
-                onSetTrainCorridorActive?.(false);
-                onChangeCorridor?.('zarate-lujan');
-                onSelectRouteId(ZARATE_LUJAN_ROUTE_ID);
-                setShowZarateLujanRoute(true);
-                setShowZarateEscobarRoute(false);
-                setShowStops(false);
-                if (mapInstanceRef.current) {
-                  const bounds = L.latLngBounds(ZARATE_LUJAN_COORDINATES);
-                  mapInstanceRef.current.fitBounds(bounds, { padding: [36, 36], maxZoom: 11 });
-                }
-              } else {
-                const next = !showZarateLujanRoute;
-                setShowZarateLujanRoute(next);
-                if (next && mapInstanceRef.current) {
-                  const bounds = L.latLngBounds(ZARATE_LUJAN_COORDINATES);
-                  mapInstanceRef.current.fitBounds(bounds, { padding: [36, 36], maxZoom: 11 });
-                }
-              }
-            }}
-            className={`w-8 h-8 sm:w-11 sm:h-11 rounded-xl flex items-center justify-center text-sm sm:text-lg border-2 shadow-[2px_2px_0px_#101114] transition-all active:scale-95 cursor-pointer shrink-0 relative ${
-              !isTrainCorridorActive && currentCorridor === 'zarate-lujan' && showZarateLujanRoute
-                ? 'bg-fuchsia-500 text-white border-[#101114] shadow-[0_0_14px_rgba(232,121,249,0.55)]'
-                : 'bg-[#202329]/95 text-fuchsia-200 border-fuchsia-400/55 hover:border-fuchsia-300'
-            }`}
-            title={
-              currentCorridor === 'zarate-lujan' && showZarateLujanRoute
-                ? 'Ocultar recorrido y paradas Zárate – Luján'
-                : 'Mostrar recorrido y paradas Zárate – Luján'
-            }
-            aria-label={
-              currentCorridor === 'zarate-lujan' && showZarateLujanRoute
-                ? 'Ocultar recorrido y paradas Zárate – Luján'
-                : 'Mostrar recorrido y paradas Zárate – Luján'
-            }
-            aria-pressed={currentCorridor === 'zarate-lujan' && showZarateLujanRoute}
-          >
-            <span className="leading-none select-none">🚌</span>
-            <span
-              className={`absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full border border-[#101114] ${
-                currentCorridor === 'zarate-lujan' && showZarateLujanRoute
-                  ? 'bg-white animate-pulse'
-                  : 'bg-fuchsia-400'
-              }`}
-            />
-          </button>
-          <span className="pointer-events-none opacity-0 group-hover/zlbtn:opacity-100 transition-opacity duration-150 absolute top-full left-1/2 -translate-x-1/2 mt-1.5 px-2 py-0.5 rounded-md bg-[#101114]/95 border border-fuchsia-400/80 text-fuchsia-200 text-[10px] font-black whitespace-nowrap shadow-lg z-50">
-            Zárate-Luján
-          </span>
-        </div>
-
-        {/* Botón 1c: Recorrido y Paradas Zárate - Escobar (mismo tamaño w-8 h-8 sm:w-11 sm:h-11, color esmeralda distinto) */}
-        <div className="relative group/zebtn">
-          <button
-            type="button"
-            onClick={() => {
-              resetHideTimer();
-              playMicroSound('ui_tap');
-              if (isTrainCorridorActive || currentCorridor !== 'zarate-escobar') {
-                onSetTrainCorridorActive?.(false);
-                onChangeCorridor?.('zarate-escobar');
-                onSelectRouteId(ZARATE_ESCOBAR_ROUTE_ID);
-                setShowZarateEscobarRoute(true);
-                setShowZarateLujanRoute(false);
-                setShowStops(false);
-                if (mapInstanceRef.current) {
-                  const bounds = L.latLngBounds(ZARATE_ESCOBAR_COORDINATES);
-                  mapInstanceRef.current.fitBounds(bounds, { padding: [36, 36], maxZoom: 11 });
-                }
-              } else {
-                const next = !showZarateEscobarRoute;
-                setShowZarateEscobarRoute(next);
-                if (next && mapInstanceRef.current) {
-                  const bounds = L.latLngBounds(ZARATE_ESCOBAR_COORDINATES);
-                  mapInstanceRef.current.fitBounds(bounds, { padding: [36, 36], maxZoom: 11 });
-                }
-              }
-            }}
-            className={`w-8 h-8 sm:w-11 sm:h-11 rounded-xl flex items-center justify-center text-sm sm:text-lg border-2 shadow-[2px_2px_0px_#101114] transition-all active:scale-95 cursor-pointer shrink-0 relative ${
-              !isTrainCorridorActive && currentCorridor === 'zarate-escobar' && showZarateEscobarRoute
-                ? 'bg-emerald-500 text-[#101114] border-[#101114] shadow-[0_0_14px_rgba(16,185,129,0.55)]'
-                : 'bg-[#202329]/95 text-emerald-200 border-emerald-400/55 hover:border-emerald-300'
-            }`}
-            title={
-              currentCorridor === 'zarate-escobar' && showZarateEscobarRoute
-                ? 'Ocultar recorrido y paradas Zárate – Escobar'
-                : 'Mostrar recorrido y paradas Zárate – Escobar'
-            }
-            aria-label={
-              currentCorridor === 'zarate-escobar' && showZarateEscobarRoute
-                ? 'Ocultar recorrido y paradas Zárate – Escobar'
-                : 'Mostrar recorrido y paradas Zárate – Escobar'
-            }
-            aria-pressed={currentCorridor === 'zarate-escobar' && showZarateEscobarRoute}
-          >
-            <span className="leading-none select-none">🚐</span>
-            <span
-              className={`absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full border border-[#101114] ${
-                currentCorridor === 'zarate-escobar' && showZarateEscobarRoute
-                  ? 'bg-white animate-pulse'
-                  : 'bg-emerald-400'
-              }`}
-            />
-          </button>
-          <span className="pointer-events-none opacity-0 group-hover/zebtn:opacity-100 transition-opacity duration-150 absolute top-full left-1/2 -translate-x-1/2 mt-1.5 px-2 py-0.5 rounded-md bg-[#101114]/95 border border-emerald-400/80 text-emerald-200 text-[10px] font-black whitespace-nowrap shadow-lg z-50">
-            Zárate-Escobar
-          </span>
-        </div>
-
-        {/* Botón 2: Estación de Servicio (solo icono ⛽) */}
-        <button
-          onClick={() => {
-            resetHideTimer();
-            const next = !showGasStations;
-            setShowGasStations(next);
-            if (next && mapInstanceRef.current) {
-              mapInstanceRef.current.panTo([-34.1683, -58.9592]);
-            }
-          }}
-          className={`w-8 h-8 sm:w-11 sm:h-11 rounded-xl flex items-center justify-center text-sm sm:text-lg border-2 shadow-[2px_2px_0px_#101114] transition-all active:scale-95 cursor-pointer shrink-0 ${
-            showGasStations
-              ? 'bg-[#FFF19A] text-[#101114] border-[#101114]'
-              : 'bg-[#202329]/90 text-[#9299A5] border-white/15 opacity-70 hover:opacity-100 grayscale'
-          }`}
-          title={showGasStations ? 'Ocultar estaciones' : 'Mostrar estaciones'}
-        >
-          <span className="leading-none select-none">⛽</span>
-        </button>
-
-        {/* Botón 3: Escuelas (solo icono 🏫) */}
-        <button
-          onClick={() => {
-            resetHideTimer();
-            const next = !showSchools;
-            setShowSchools(next);
-            if (next && mapInstanceRef.current) {
-              mapInstanceRef.current.panTo([-34.1800, -58.9500]);
-            }
-          }}
-          className={`w-8 h-8 sm:w-11 sm:h-11 rounded-xl flex items-center justify-center text-sm sm:text-lg border-2 shadow-[2px_2px_0px_#101114] transition-all active:scale-95 cursor-pointer shrink-0 ${
-            showSchools
-              ? 'bg-[#FFF19A] text-[#101114] border-[#101114]'
-              : 'bg-[#202329]/90 text-[#9299A5] border-white/15 opacity-70 hover:opacity-100 grayscale'
-          }`}
-          title={showSchools ? 'Ocultar escuelas' : 'Mostrar escuelas'}
-        >
-          <span className="leading-none select-none">🏫</span>
-        </button>
-
-        {/* Botón 3b: Hospitales y Sanatorios (solo icono 🏥) */}
-        <button
-          onClick={() => {
-            resetHideTimer();
-            const next = !showHospitals;
-            setShowHospitals(next);
-            if (next && mapInstanceRef.current) {
-              mapInstanceRef.current.panTo([-34.1594, -58.9628]);
-            }
-          }}
-          className={`w-8 h-8 sm:w-11 sm:h-11 rounded-xl flex items-center justify-center text-sm sm:text-lg border-2 shadow-[2px_2px_0px_#101114] transition-all active:scale-95 cursor-pointer shrink-0 ${
-            showHospitals
-              ? 'bg-[#FFF19A] text-[#101114] border-[#101114]'
-              : 'bg-[#202329]/90 text-[#9299A5] border-white/15 opacity-70 hover:opacity-100 grayscale'
-          }`}
-          title={showHospitals ? 'Ocultar hospitales' : 'Mostrar hospitales'}
-        >
-          <span className="leading-none select-none">🏥</span>
-        </button>
-
-        {/* Botón 3c: Estaciones de Trenes y Trazado Línea Mitre Zárate - Retiro (solo icono 🚆) */}
-        <button
-          onClick={() => {
-            resetHideTimer();
-            const next = !showTrainStations;
-            setShowTrainStations(next);
-            onSetTrainCorridorActive?.(next);
-            if (next) {
-              setTimeout(() => {
-                window.dispatchEvent(new CustomEvent('uppa-linea228-open-from-map-btn'));
-              }, 40);
-            }
-            if (next && mapInstanceRef.current) {
-              const bounds = L.latLngBounds(
-                MITRE_FULL_ROUTE_STATIONS.map((s) => [s.lat, s.lng] as [number, number])
-              );
-              mapInstanceRef.current.fitBounds(bounds, { padding: [36, 36], maxZoom: 11 });
-            }
-          }}
-          className={`w-8 h-8 sm:w-11 sm:h-11 rounded-xl flex items-center justify-center text-sm sm:text-lg border-2 shadow-[2px_2px_0px_#101114] transition-all active:scale-95 cursor-pointer shrink-0 ${
-            showTrainStations
-              ? 'bg-[#FFF19A] text-[#101114] border-[#101114]'
-              : 'bg-[#202329]/90 text-[#9299A5] border-white/15 opacity-70 hover:opacity-100 grayscale'
-          }`}
-          title={showTrainStations ? 'Ocultar estaciones de trenes' : 'Mostrar estaciones de trenes'}
-        >
-          <span className="leading-none select-none">🚆</span>
-        </button>
-
-        {/* Botón Prestadores de Servicio (Solo para Pasajeros) */}
-        {!isDriverMode && (
-          <button
-            onClick={() => {
-              resetHideTimer();
-              const next = !showTaxis;
-              setShowTaxis(next);
-            }}
-            className={`w-8 h-8 sm:w-11 sm:h-11 rounded-xl flex items-center justify-center text-sm sm:text-lg border-2 shadow-[2px_2px_0px_#101114] transition-all active:scale-95 cursor-pointer shrink-0 ${
-              showTaxis
-                ? 'bg-[#B7F36B] text-[#101114] border-[#101114]'
-                : 'bg-[#202329]/90 text-[#9299A5] border-white/15 opacity-70 hover:opacity-100 grayscale'
-            }`}
-            title={showTaxis ? 'Ocultar prestadores' : 'Mostrar prestadores'}
-          >
-            <span className="leading-none select-none">🚕</span>
-          </button>
-        )}
-
-        {/* Botón 4: Filtro de Eventos y Capas por Categoría */}
-        <div>
-          <button
-            onClick={() => {
-              resetHideTimer();
-              const next = !isEventFilterPanelOpen;
-              setIsEventFilterPanelOpen(next);
-              if (next) {
-                setIsEventsPanelOpen(false);
-                setIsStopsPanelOpen(false);
-              }
-            }}
-            className={`w-8 h-8 sm:w-11 sm:h-11 rounded-xl flex items-center justify-center text-sm sm:text-lg border-2 shadow-[2px_2px_0px_#101114] transition-all active:scale-95 cursor-pointer shrink-0 ${
-              isEventFilterPanelOpen
-                ? 'bg-[#FFF19A] text-[#101114] border-[#101114]'
-                : 'bg-[#202329]/95 text-white border-white/15 hover:border-[#FFF19A]'
-            }`}
-            title="Filtros del mapa"
-          >
-            <SlidersHorizontal className="w-4 h-4" />
-          </button>
-
-          {/* Desplegable de Filtro de Eventos y Capas por Categoría */}
-          {isEventFilterPanelOpen && (
-            <div className="absolute top-full mt-2 right-0 w-[calc(100vw-1.5rem)] max-w-xs sm:w-80 rounded-2xl bg-[#202329] border-2 border-white/15 shadow-[4px_4px_0px_#101114] p-3.5 z-40 flex flex-col animate-in fade-in slide-in-from-top-2 duration-150">
-              <div className="flex items-center justify-between pb-2.5 border-b border-white/10 shrink-0">
-                <div className="flex items-center gap-1.5">
-                  <div className="w-8 h-8 rounded-lg bg-[#101114] text-[#FFF19A] flex items-center justify-center text-xs border border-white/15">
-                    <SlidersHorizontal className="w-4 h-4" />
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-1.5">
-                  <button
-                    onClick={() => {
-                      resetHideTimer();
-                      setShowEvents(!showEvents);
-                    }}
-                    className={`w-8 h-8 rounded-lg flex items-center justify-center text-xs border transition-all cursor-pointer ${
-                      showEvents
-                        ? 'bg-[#B7F36B] text-[#101114] border-[#101114]'
-                        : 'bg-[#101114] text-[#9299A5] border-white/10'
-                    }`}
-                    title={showEvents ? 'Ocultar eventos' : 'Mostrar eventos'}
-                  >
-                    {showEvents ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
-                  </button>
-
-                  <button
-                    onClick={() => {
-                      resetHideTimer();
-                      setShowStops(currentCorridor === 'zarate-campana');
-                      setShowZarateLujanRoute(currentCorridor === 'zarate-lujan');
-                      setShowZarateEscobarRoute(currentCorridor === 'zarate-escobar');
-                      setShowGasStations(true);
-                      setShowSchools(true);
-                      setShowHospitals(true);
-                      setShowTrainStations(true);
-                      setShowEvents(true);
-                      setShowTaxis(true);
-                      setActiveEventCategories({
-                        bus_location: true,
-                        accident: true,
-                        late: true,
-                        traffic: true,
-                        corte: true,
-                        control: true,
-                        breakdown: true,
-                        missed: true,
-                        inundacion: true,
-                        moving: true,
-                        other: true,
-                      });
-                    }}
-                    className="w-8 h-8 rounded-lg bg-[#101114] hover:border-[#FFF19A] text-[#9299A5] hover:text-white flex items-center justify-center text-xs border border-white/10 transition-all cursor-pointer"
-                    title="Restablecer filtros"
-                  >
-                    <RotateCcw className="w-4 h-4" />
-                  </button>
-
-                  <button
-                    onClick={() => setIsEventFilterPanelOpen(false)}
-                    className="w-8 h-8 rounded-lg bg-[#101114] hover:border-[#FFF19A] text-[#9299A5] hover:text-white flex items-center justify-center text-xs border border-white/10 transition-colors cursor-pointer"
-                    title="Cerrar"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-
-              {/* Fila 1: Alternancia de Capas Principales */}
-              <div className="py-2.5 border-b border-white/10 flex items-center justify-center gap-1.5">
-                <button
-                  onClick={() => {
-                    resetHideTimer();
-                    if (isTrainCorridorActive || currentCorridor !== 'zarate-campana') {
-                      onSetTrainCorridorActive?.(false);
-                      onChangeCorridor?.('zarate-campana');
-                      onSelectRouteId('route-zarate-malvinas');
-                      setShowStops(true);
-                      setShowZarateLujanRoute(false);
-                      setShowZarateEscobarRoute(false);
-                    } else {
-                      setShowStops(!showStops);
-                    }
-                  }}
-                  className={`w-10 h-10 rounded-xl flex items-center justify-center text-base border transition-all cursor-pointer active:scale-95 ${
-                    !isTrainCorridorActive && currentCorridor === 'zarate-campana' && showStops
-                      ? 'bg-[#FFF19A] text-[#101114] border-[#101114]'
-                      : 'bg-[#101114] text-[#9299A5] border-white/10 opacity-50 grayscale'
-                  }`}
-                  title={
-                    !isTrainCorridorActive && currentCorridor === 'zarate-campana' && showStops
-                      ? 'Ocultar paradas Zárate-Campana'
-                      : 'Mostrar paradas Zárate-Campana'
-                  }
-                >
-                  <span className="leading-none select-none">🚏</span>
-                </button>
-
-                <button
-                  onClick={() => {
-                    resetHideTimer();
-                    if (isTrainCorridorActive || currentCorridor !== 'zarate-lujan') {
-                      onSetTrainCorridorActive?.(false);
-                      onChangeCorridor?.('zarate-lujan');
-                      onSelectRouteId(ZARATE_LUJAN_ROUTE_ID);
-                      setShowZarateLujanRoute(true);
-                      setShowZarateEscobarRoute(false);
-                      setShowStops(false);
-                      if (mapInstanceRef.current) {
-                        const bounds = L.latLngBounds(ZARATE_LUJAN_COORDINATES);
-                        mapInstanceRef.current.fitBounds(bounds, { padding: [28, 28], maxZoom: 11 });
-                      }
-                    } else {
-                      const next = !showZarateLujanRoute;
-                      setShowZarateLujanRoute(next);
-                      if (next && mapInstanceRef.current) {
-                        const bounds = L.latLngBounds(ZARATE_LUJAN_COORDINATES);
-                        mapInstanceRef.current.fitBounds(bounds, { padding: [28, 28], maxZoom: 11 });
-                      }
-                    }
-                  }}
-                  className={`relative w-10 h-10 rounded-xl flex items-center justify-center text-base border transition-all cursor-pointer active:scale-95 ${
-                    !isTrainCorridorActive && currentCorridor === 'zarate-lujan' && showZarateLujanRoute
-                      ? 'bg-fuchsia-500 text-white border-[#101114]'
-                      : 'bg-[#101114] text-fuchsia-300 border-fuchsia-400/40 opacity-60'
-                  }`}
-                  title={
-                    !isTrainCorridorActive && currentCorridor === 'zarate-lujan' && showZarateLujanRoute
-                      ? 'Ocultar paradas Zárate – Luján'
-                      : 'Mostrar paradas Zárate – Luján'
-                  }
-                >
-                  <span className="leading-none select-none">🚌</span>
-                  <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-fuchsia-300 border border-[#101114]" />
-                </button>
-
-                <button
-                  onClick={() => {
-                    resetHideTimer();
-                    if (isTrainCorridorActive || currentCorridor !== 'zarate-escobar') {
-                      onSetTrainCorridorActive?.(false);
-                      onChangeCorridor?.('zarate-escobar');
-                      onSelectRouteId(ZARATE_ESCOBAR_ROUTE_ID);
-                      setShowZarateEscobarRoute(true);
-                      setShowZarateLujanRoute(false);
-                      setShowStops(false);
-                      if (mapInstanceRef.current) {
-                        const bounds = L.latLngBounds(ZARATE_ESCOBAR_COORDINATES);
-                        mapInstanceRef.current.fitBounds(bounds, { padding: [28, 28], maxZoom: 11 });
-                      }
-                    } else {
-                      const next = !showZarateEscobarRoute;
-                      setShowZarateEscobarRoute(next);
-                      if (next && mapInstanceRef.current) {
-                        const bounds = L.latLngBounds(ZARATE_ESCOBAR_COORDINATES);
-                        mapInstanceRef.current.fitBounds(bounds, { padding: [28, 28], maxZoom: 11 });
-                      }
-                    }
-                  }}
-                  className={`relative w-10 h-10 rounded-xl flex items-center justify-center text-base border transition-all cursor-pointer active:scale-95 ${
-                    !isTrainCorridorActive && currentCorridor === 'zarate-escobar' && showZarateEscobarRoute
-                      ? 'bg-emerald-500 text-[#101114] border-[#101114]'
-                      : 'bg-[#101114] text-emerald-300 border-emerald-400/40 opacity-60'
-                  }`}
-                  title={
-                    !isTrainCorridorActive && currentCorridor === 'zarate-escobar' && showZarateEscobarRoute
-                      ? 'Ocultar paradas Zárate – Escobar'
-                      : 'Mostrar paradas Zárate – Escobar'
-                  }
-                >
-                  <span className="leading-none select-none">🚐</span>
-                  <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-emerald-300 border border-[#101114]" />
-                </button>
-
-                <button
-                  onClick={() => {
-                    resetHideTimer();
-                    setShowGasStations(!showGasStations);
-                  }}
-                  className={`w-10 h-10 rounded-xl flex items-center justify-center text-base border transition-all cursor-pointer active:scale-95 ${
-                    showGasStations
-                      ? 'bg-[#FFF19A] text-[#101114] border-[#101114]'
-                      : 'bg-[#101114] text-[#9299A5] border-white/10 opacity-50 grayscale'
-                  }`}
-                  title={showGasStations ? 'Ocultar estaciones' : 'Mostrar estaciones'}
-                >
-                  <span className="leading-none select-none">⛽</span>
-                </button>
-
-                <button
-                  onClick={() => {
-                    resetHideTimer();
-                    setShowSchools(!showSchools);
-                  }}
-                  className={`w-10 h-10 rounded-xl flex items-center justify-center text-base border transition-all cursor-pointer active:scale-95 ${
-                    showSchools
-                      ? 'bg-[#FFF19A] text-[#101114] border-[#101114]'
-                      : 'bg-[#101114] text-[#9299A5] border-white/10 opacity-50 grayscale'
-                  }`}
-                  title={showSchools ? 'Ocultar colegios' : 'Mostrar colegios'}
-                >
-                  <span className="leading-none select-none">🏫</span>
-                </button>
-
-                <button
-                  onClick={() => {
-                    resetHideTimer();
-                    setShowHospitals(!showHospitals);
-                  }}
-                  className={`w-10 h-10 rounded-xl flex items-center justify-center text-base border transition-all cursor-pointer active:scale-95 ${
-                    showHospitals
-                      ? 'bg-[#FFF19A] text-[#101114] border-[#101114]'
-                      : 'bg-[#101114] text-[#9299A5] border-white/10 opacity-50 grayscale'
-                  }`}
-                  title={showHospitals ? 'Ocultar hospitales' : 'Mostrar hospitales'}
-                >
-                  <span className="leading-none select-none">🏥</span>
-                </button>
-
-                <button
-                  onClick={() => {
-                    resetHideTimer();
-                    const next = !showTrainStations;
-                    setShowTrainStations(next);
-                    onSetTrainCorridorActive?.(next);
-                    if (next) {
-                      setTimeout(() => {
-                        window.dispatchEvent(new CustomEvent('uppa-linea228-open-from-map-btn'));
-                      }, 40);
-                    }
-                    if (next && mapInstanceRef.current) {
-                      const bounds = L.latLngBounds(
-                        MITRE_FULL_ROUTE_STATIONS.map((s) => [s.lat, s.lng] as [number, number])
-                      );
-                      mapInstanceRef.current.fitBounds(bounds, { padding: [28, 28], maxZoom: 11 });
-                    }
-                  }}
-                  className={`w-10 h-10 rounded-xl flex items-center justify-center text-base border transition-all cursor-pointer active:scale-95 ${
-                    showTrainStations
-                      ? 'bg-[#FFF19A] text-[#101114] border-[#101114]'
-                      : 'bg-[#101114] text-[#9299A5] border-white/10 opacity-50 grayscale'
-                  }`}
-                  title={showTrainStations ? 'Ocultar estaciones de trenes' : 'Mostrar estaciones de trenes'}
-                >
-                  <span className="leading-none select-none">🚆</span>
-                </button>
-
-                <button
-                  onClick={() => {
-                    resetHideTimer();
-                    setIsStopsPanelOpen(true);
-                    setIsEventFilterPanelOpen(false);
-                  }}
-                  className="w-10 h-10 rounded-xl flex items-center justify-center text-[#FFF19A] bg-[#101114] hover:border-[#FFF19A] border border-white/15 transition-all cursor-pointer active:scale-95"
-                  title="Buscar paradas"
-                >
-                  <Search className="w-4 h-4" />
-                </button>
-              </div>
-
-              {/* Fila 2: Categorías de Eventos e Inconvenientes */}
-              <div className="pt-2.5 grid grid-cols-5 gap-2">
-                {EVENT_FILTER_CATEGORIES.map((cat) => {
-                  const isActive = showEvents && activeEventCategories[cat.key] !== false;
-                  return (
-                    <button
-                      key={cat.key}
-                      onClick={() => {
-                        resetHideTimer();
-                        setActiveEventCategories((prev) => ({
-                          ...prev,
-                          [cat.key]: !prev[cat.key],
-                        }));
-                      }}
-                      className={`relative w-11 h-11 rounded-xl flex items-center justify-center text-lg border transition-all cursor-pointer active:scale-90 ${
-                        isActive
-                          ? 'bg-[#101114] border-[#B7F36B] text-white'
-                          : 'bg-[#101114] text-[#9299A5] border-white/10 opacity-40 grayscale'
-                      }`}
-                      title={cat.tooltip}
-                    >
-                      <span className="leading-none select-none">{cat.icon}</span>
-                      {isActive && (
-                        <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-[#B7F36B] ring-2 ring-[#202329]" />
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Acceso Rápido Inferior: Registrar Evento */}
-              <div className="mt-3 pt-2.5 border-t border-white/10 flex items-center justify-between">
-                <button
-                  onClick={() => {
-                    resetHideTimer();
-                    setIsEventsPanelOpen(true);
-                    setIsEventFilterPanelOpen(false);
-                  }}
-                  className="w-full min-h-[44px] py-2 rounded-xl bg-[#FFF19A] hover:brightness-95 border border-[#101114] text-[#101114] flex items-center justify-center gap-2 text-xs font-black transition-all cursor-pointer"
-                  title="Publicar evento"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>Publicar Evento</span>
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Botón 5: Reportar Eventos e Inconvenientes del Transporte */}
-        <button
-          onClick={() => {
-            resetHideTimer();
-            const next = !isEventsPanelOpen;
-            setIsEventsPanelOpen(next);
-            if (next) {
-              setIsStopsPanelOpen(false);
-              setIsEventFilterPanelOpen(false);
-            }
-          }}
-          className={`w-8 h-8 sm:w-11 sm:h-11 rounded-xl flex items-center justify-center text-sm sm:text-lg border-2 shadow-[2px_2px_0px_#101114] transition-all active:scale-95 cursor-pointer shrink-0 ${
-            isEventsPanelOpen
-              ? 'bg-[#FFF19A] text-[#101114] border-[#101114]'
-              : 'bg-[#202329]/95 text-[#FFF19A] border-white/15 hover:border-[#FFF19A]'
-          }`}
-          title="Reportar evento"
-        >
-          <span className="leading-none select-none">⚠️</span>
-        </button>
-      </div>
+      {/* Botones superiores removidos: Reportar eventos ahora vive junto a Mi Ubicación y Enfocar Recorrido, con Filtros del mapa integrado */}
 
       {/* Contenedor Independiente de Paradas del Recorrido Activo (activado desde el panel inferior o Filtros) */}
       {isStopsPanelOpen && (
@@ -4115,13 +3492,40 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
         >
           <Maximize2 className="w-4 h-4 shrink-0" />
         </button>
+
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            playMicroSound('ui_tap');
+            resetHideTimer();
+            const next = !isEventsPanelOpen;
+            setIsEventsPanelOpen(next);
+            if (next) {
+              setIsStopsPanelOpen(false);
+              setIsEventFilterPanelOpen(false);
+            }
+          }}
+          title="Reportar eventos y filtros del mapa"
+          aria-label="Reportar eventos y filtros del mapa"
+          className={`w-10 h-10 rounded-xl backdrop-blur-md border-2 shadow-[2px_2px_0px_#101114] flex items-center justify-center active:scale-95 transition-all cursor-pointer ${
+            isEventsPanelOpen
+              ? 'bg-[#FFF19A] text-[#101114] border-[#101114]'
+              : 'bg-[#101114]/92 hover:bg-[#202329] border-[#FFF19A]/75 hover:border-[#FFF19A] text-[#FFF19A]'
+          }`}
+        >
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+        </button>
       </div>
 
-      {/* Contenedor Superior Centrado: Eventos e Inconvenientes */}
+      {/* Contenedor Superior Centrado: Reportar Eventos + Filtros del Mapa integrados */}
       {isEventsPanelOpen && (
         <div className="fixed inset-0 z-[65] flex items-start justify-center pt-4 sm:pt-6 px-3 pointer-events-none">
           <div
-            onClick={() => setIsEventsPanelOpen(false)}
+            onClick={() => {
+              setIsEventFilterPanelOpen(false);
+              setIsEventsPanelOpen(false);
+            }}
             className="fixed inset-0 bg-black/75 backdrop-blur-sm pointer-events-auto transition-opacity"
           />
 
@@ -4131,14 +3535,20 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
             className="relative pointer-events-auto w-full max-w-lg sm:max-w-xl max-h-[82vh] rounded-3xl bg-[#202329] border-2 border-[#FFF19A]/50 shadow-[6px_6px_0px_#101114] p-4 sm:p-5 z-50 flex flex-col animate-in fade-in slide-in-from-top-4 zoom-in-95 duration-200"
           >
             {/* Header */}
-            <div className="flex items-center justify-between pb-3 border-b border-white/10 shrink-0">
-              <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-xl bg-[#FFF19A] text-[#101114] border border-[#101114] flex items-center justify-center text-lg font-black">
-                  ⚠️
+            <div className="flex items-center justify-between pb-3 border-b border-white/10 shrink-0 gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-[#FFF19A] text-[#101114] border border-[#101114] flex items-center justify-center text-lg font-black shrink-0">
+                  {isEventFilterPanelOpen ? (
+                    <SlidersHorizontal className="w-4 h-4" />
+                  ) : (
+                    <span>⚠️</span>
+                  )}
                 </div>
-                <div>
+                <div className="min-w-0">
                   <h3 className="text-sm font-black text-white flex items-center gap-2 flex-wrap">
-                    Eventos e Inconvenientes
+                    <span>
+                      {isEventFilterPanelOpen ? 'Filtros del Mapa' : 'Eventos e Inconvenientes'}
+                    </span>
                     <span
                       className={`text-[10px] font-mono font-black px-2 py-0.5 rounded-md ${
                         currentCorridor === 'zarate-lujan'
@@ -4155,26 +3565,394 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                         : 'Zárate ↔ Campana'}
                     </span>
                   </h3>
-                  <p className="text-xs text-[#9299A5] leading-tight mt-0.5">
-                    Reportá la ubicación del colectivo o un evento en el recorrido{' '}
-                    <strong className="text-white">
-                      {currentCorridor === 'zarate-lujan'
-                        ? 'Zárate – Luján'
-                        : currentCorridor === 'zarate-escobar'
-                        ? 'Zárate – Escobar'
-                        : 'Zárate – Campana'}
-                    </strong>
+                  <p className="text-xs text-[#9299A5] leading-tight mt-0.5 truncate">
+                    {isEventFilterPanelOpen ? (
+                      'Activá capas, prestadores y categorías visibles en el mapa'
+                    ) : (
+                      <>
+                        Reportá la ubicación del colectivo o un evento en{' '}
+                        <strong className="text-white">
+                          {currentCorridor === 'zarate-lujan'
+                            ? 'Zárate – Luján'
+                            : currentCorridor === 'zarate-escobar'
+                            ? 'Zárate – Escobar'
+                            : 'Zárate – Campana'}
+                        </strong>
+                      </>
+                    )}
                   </p>
                 </div>
               </div>
-              <button
-                onClick={() => setIsEventsPanelOpen(false)}
-                className="w-10 h-10 rounded-xl bg-[#101114] hover:border-[#FFF19A] border border-white/15 text-[#9299A5] hover:text-white flex items-center justify-center cursor-pointer transition-colors"
-                title="Cerrar"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetHideTimer();
+                    setIsEventFilterPanelOpen((prev) => !prev);
+                  }}
+                  className={`relative w-10 h-10 rounded-xl border flex items-center justify-center cursor-pointer transition-all active:scale-95 ${
+                    isEventFilterPanelOpen
+                      ? 'bg-[#FFF19A] text-[#101114] border-[#101114]'
+                      : 'bg-[#101114] hover:border-[#FFF19A] border-white/15 text-[#FFF19A] hover:text-white'
+                  }`}
+                  title={isEventFilterPanelOpen ? 'Volver a Reportar eventos' : 'Filtros del mapa'}
+                  aria-label="Filtros del mapa"
+                  aria-pressed={isEventFilterPanelOpen}
+                >
+                  <SlidersHorizontal className="w-4 h-4" />
+                  {(!showEvents ||
+                    !showTaxis ||
+                    showGasStations ||
+                    showSchools ||
+                    showHospitals ||
+                    Object.values(activeEventCategories).some((v) => v === false)) && (
+                    <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#B7F36B] ring-1 ring-[#101114]" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsEventFilterPanelOpen(false);
+                    setIsEventsPanelOpen(false);
+                  }}
+                  className="w-10 h-10 rounded-xl bg-[#101114] hover:border-[#FFF19A] border border-white/15 text-[#9299A5] hover:text-white flex items-center justify-center cursor-pointer transition-colors"
+                  title="Cerrar"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
+
+            {isEventFilterPanelOpen ? (
+              <div className="pt-3 flex flex-col gap-3 overflow-y-auto pr-1 max-h-[62vh]">
+                {/* Controles rápidos de filtros */}
+                <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/10">
+                  <span className="text-[11px] font-bold text-[#9299A5] uppercase tracking-wider">
+                    Capas y visibilidad del mapa
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        resetHideTimer();
+                        setShowEvents(!showEvents);
+                      }}
+                      className={`h-8 px-2.5 rounded-lg flex items-center justify-center gap-1.5 text-[11px] font-bold border transition-all cursor-pointer ${
+                        showEvents
+                          ? 'bg-[#B7F36B] text-[#101114] border-[#101114]'
+                          : 'bg-[#101114] text-[#9299A5] border-white/10'
+                      }`}
+                      title={showEvents ? 'Ocultar eventos' : 'Mostrar eventos'}
+                    >
+                      {showEvents ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                      <span>{showEvents ? 'Eventos ON' : 'Eventos OFF'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        resetHideTimer();
+                        setShowStops(currentCorridor === 'zarate-campana');
+                        setShowZarateLujanRoute(currentCorridor === 'zarate-lujan');
+                        setShowZarateEscobarRoute(currentCorridor === 'zarate-escobar');
+                        setShowGasStations(true);
+                        setShowSchools(true);
+                        setShowHospitals(true);
+                        setShowTrainStations(true);
+                        setShowEvents(true);
+                        setShowTaxis(true);
+                        setActiveEventCategories({
+                          bus_location: true,
+                          accident: true,
+                          late: true,
+                          traffic: true,
+                          corte: true,
+                          control: true,
+                          breakdown: true,
+                          missed: true,
+                          inundacion: true,
+                          moving: true,
+                          other: true,
+                        });
+                      }}
+                      className="w-8 h-8 rounded-lg bg-[#101114] hover:border-[#FFF19A] text-[#9299A5] hover:text-white flex items-center justify-center text-xs border border-white/10 transition-all cursor-pointer"
+                      title="Restablecer filtros"
+                    >
+                      <RotateCcw className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Fila 1: Alternancia de Capas Principales (incluye Mostrar prestadores) */}
+                <div className="pb-2.5 border-b border-white/10 flex flex-wrap items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      resetHideTimer();
+                      if (isTrainCorridorActive || currentCorridor !== 'zarate-campana') {
+                        onSetTrainCorridorActive?.(false);
+                        onChangeCorridor?.('zarate-campana');
+                        onSelectRouteId('route-zarate-malvinas');
+                        setShowStops(true);
+                        setShowZarateLujanRoute(false);
+                        setShowZarateEscobarRoute(false);
+                      } else {
+                        setShowStops(!showStops);
+                      }
+                    }}
+                    className={`w-10 h-10 rounded-xl flex items-center justify-center text-base border transition-all cursor-pointer active:scale-95 ${
+                      !isTrainCorridorActive && currentCorridor === 'zarate-campana' && showStops
+                        ? 'bg-[#FFF19A] text-[#101114] border-[#101114]'
+                        : 'bg-[#101114] text-[#9299A5] border-white/10 opacity-50 grayscale'
+                    }`}
+                    title={
+                      !isTrainCorridorActive && currentCorridor === 'zarate-campana' && showStops
+                        ? 'Ocultar paradas Zárate-Campana'
+                        : 'Mostrar paradas Zárate-Campana'
+                    }
+                  >
+                    <span className="leading-none select-none">🚏</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      resetHideTimer();
+                      if (isTrainCorridorActive || currentCorridor !== 'zarate-lujan') {
+                        onSetTrainCorridorActive?.(false);
+                        onChangeCorridor?.('zarate-lujan');
+                        onSelectRouteId(ZARATE_LUJAN_ROUTE_ID);
+                        setShowZarateLujanRoute(true);
+                        setShowZarateEscobarRoute(false);
+                        setShowStops(false);
+                        if (mapInstanceRef.current) {
+                          const bounds = L.latLngBounds(ZARATE_LUJAN_COORDINATES);
+                          mapInstanceRef.current.fitBounds(bounds, { padding: [28, 28], maxZoom: 11 });
+                        }
+                      } else {
+                        const next = !showZarateLujanRoute;
+                        setShowZarateLujanRoute(next);
+                        if (next && mapInstanceRef.current) {
+                          const bounds = L.latLngBounds(ZARATE_LUJAN_COORDINATES);
+                          mapInstanceRef.current.fitBounds(bounds, { padding: [28, 28], maxZoom: 11 });
+                        }
+                      }
+                    }}
+                    className={`relative w-10 h-10 rounded-xl flex items-center justify-center text-base border transition-all cursor-pointer active:scale-95 ${
+                      !isTrainCorridorActive && currentCorridor === 'zarate-lujan' && showZarateLujanRoute
+                        ? 'bg-fuchsia-500 text-white border-[#101114]'
+                        : 'bg-[#101114] text-fuchsia-300 border-fuchsia-400/40 opacity-60'
+                    }`}
+                    title={
+                      !isTrainCorridorActive && currentCorridor === 'zarate-lujan' && showZarateLujanRoute
+                        ? 'Ocultar paradas Zárate – Luján'
+                        : 'Mostrar paradas Zárate – Luján'
+                    }
+                  >
+                    <span className="leading-none select-none">🚌</span>
+                    <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-fuchsia-300 border border-[#101114]" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      resetHideTimer();
+                      if (isTrainCorridorActive || currentCorridor !== 'zarate-escobar') {
+                        onSetTrainCorridorActive?.(false);
+                        onChangeCorridor?.('zarate-escobar');
+                        onSelectRouteId(ZARATE_ESCOBAR_ROUTE_ID);
+                        setShowZarateEscobarRoute(true);
+                        setShowZarateLujanRoute(false);
+                        setShowStops(false);
+                        if (mapInstanceRef.current) {
+                          const bounds = L.latLngBounds(ZARATE_ESCOBAR_COORDINATES);
+                          mapInstanceRef.current.fitBounds(bounds, { padding: [28, 28], maxZoom: 11 });
+                        }
+                      } else {
+                        const next = !showZarateEscobarRoute;
+                        setShowZarateEscobarRoute(next);
+                        if (next && mapInstanceRef.current) {
+                          const bounds = L.latLngBounds(ZARATE_ESCOBAR_COORDINATES);
+                          mapInstanceRef.current.fitBounds(bounds, { padding: [28, 28], maxZoom: 11 });
+                        }
+                      }
+                    }}
+                    className={`relative w-10 h-10 rounded-xl flex items-center justify-center text-base border transition-all cursor-pointer active:scale-95 ${
+                      !isTrainCorridorActive && currentCorridor === 'zarate-escobar' && showZarateEscobarRoute
+                        ? 'bg-emerald-500 text-[#101114] border-[#101114]'
+                        : 'bg-[#101114] text-emerald-300 border-emerald-400/40 opacity-60'
+                    }`}
+                    title={
+                      !isTrainCorridorActive && currentCorridor === 'zarate-escobar' && showZarateEscobarRoute
+                        ? 'Ocultar paradas Zárate – Escobar'
+                        : 'Mostrar paradas Zárate – Escobar'
+                    }
+                  >
+                    <span className="leading-none select-none">🚐</span>
+                    <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-emerald-300 border border-[#101114]" />
+                  </button>
+
+                  {!isDriverMode && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        resetHideTimer();
+                        setShowTaxis(!showTaxis);
+                      }}
+                      className={`w-10 h-10 rounded-xl flex items-center justify-center text-base border transition-all cursor-pointer active:scale-95 ${
+                        showTaxis
+                          ? 'bg-[#B7F36B] text-[#101114] border-[#101114]'
+                          : 'bg-[#101114] text-[#9299A5] border-white/10 opacity-50 grayscale'
+                      }`}
+                      title={showTaxis ? 'Ocultar prestadores' : 'Mostrar prestadores'}
+                      aria-label={showTaxis ? 'Ocultar prestadores' : 'Mostrar prestadores'}
+                      aria-pressed={showTaxis}
+                    >
+                      <span className="leading-none select-none">🚕</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      resetHideTimer();
+                      setShowGasStations(!showGasStations);
+                    }}
+                    className={`w-10 h-10 rounded-xl flex items-center justify-center text-base border transition-all cursor-pointer active:scale-95 ${
+                      showGasStations
+                        ? 'bg-[#FFF19A] text-[#101114] border-[#101114]'
+                        : 'bg-[#101114] text-[#9299A5] border-white/10 opacity-50 grayscale'
+                    }`}
+                    title={showGasStations ? 'Ocultar estaciones' : 'Mostrar estaciones'}
+                  >
+                    <span className="leading-none select-none">⛽</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      resetHideTimer();
+                      setShowSchools(!showSchools);
+                    }}
+                    className={`w-10 h-10 rounded-xl flex items-center justify-center text-base border transition-all cursor-pointer active:scale-95 ${
+                      showSchools
+                        ? 'bg-[#FFF19A] text-[#101114] border-[#101114]'
+                        : 'bg-[#101114] text-[#9299A5] border-white/10 opacity-50 grayscale'
+                    }`}
+                    title={showSchools ? 'Ocultar colegios' : 'Mostrar colegios'}
+                  >
+                    <span className="leading-none select-none">🏫</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      resetHideTimer();
+                      setShowHospitals(!showHospitals);
+                    }}
+                    className={`w-10 h-10 rounded-xl flex items-center justify-center text-base border transition-all cursor-pointer active:scale-95 ${
+                      showHospitals
+                        ? 'bg-[#FFF19A] text-[#101114] border-[#101114]'
+                        : 'bg-[#101114] text-[#9299A5] border-white/10 opacity-50 grayscale'
+                    }`}
+                    title={showHospitals ? 'Ocultar hospitales' : 'Mostrar hospitales'}
+                  >
+                    <span className="leading-none select-none">🏥</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      resetHideTimer();
+                      const next = !showTrainStations;
+                      setShowTrainStations(next);
+                      onSetTrainCorridorActive?.(next);
+                      if (next) {
+                        setTimeout(() => {
+                          window.dispatchEvent(new CustomEvent('uppa-linea228-open-from-map-btn'));
+                        }, 40);
+                      }
+                      if (next && mapInstanceRef.current) {
+                        const bounds = L.latLngBounds(
+                          MITRE_FULL_ROUTE_STATIONS.map((s) => [s.lat, s.lng] as [number, number])
+                        );
+                        mapInstanceRef.current.fitBounds(bounds, { padding: [28, 28], maxZoom: 11 });
+                      }
+                    }}
+                    className={`w-10 h-10 rounded-xl flex items-center justify-center text-base border transition-all cursor-pointer active:scale-95 ${
+                      showTrainStations
+                        ? 'bg-[#FFF19A] text-[#101114] border-[#101114]'
+                        : 'bg-[#101114] text-[#9299A5] border-white/10 opacity-50 grayscale'
+                    }`}
+                    title={showTrainStations ? 'Ocultar estaciones de trenes' : 'Mostrar estaciones de trenes'}
+                  >
+                    <span className="leading-none select-none">🚆</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      resetHideTimer();
+                      setIsStopsPanelOpen(true);
+                      setIsEventFilterPanelOpen(false);
+                      setIsEventsPanelOpen(false);
+                    }}
+                    className="w-10 h-10 rounded-xl flex items-center justify-center text-[#FFF19A] bg-[#101114] hover:border-[#FFF19A] border border-white/15 transition-all cursor-pointer active:scale-95"
+                    title="Buscar paradas"
+                  >
+                    <Search className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {/* Fila 2: Categorías de Eventos e Inconvenientes */}
+                <div className="grid grid-cols-5 sm:grid-cols-6 gap-2 justify-items-center">
+                  {EVENT_FILTER_CATEGORIES.map((cat) => {
+                    const isActive = showEvents && activeEventCategories[cat.key] !== false;
+                    return (
+                      <button
+                        type="button"
+                        key={cat.key}
+                        onClick={() => {
+                          resetHideTimer();
+                          setActiveEventCategories((prev) => ({
+                            ...prev,
+                            [cat.key]: !prev[cat.key],
+                          }));
+                        }}
+                        className={`relative w-11 h-11 rounded-xl flex items-center justify-center text-lg border transition-all cursor-pointer active:scale-90 ${
+                          isActive
+                            ? 'bg-[#101114] border-[#B7F36B] text-white'
+                            : 'bg-[#101114] text-[#9299A5] border-white/10 opacity-40 grayscale'
+                        }`}
+                        title={cat.tooltip}
+                      >
+                        <span className="leading-none select-none">{cat.icon}</span>
+                        {isActive && (
+                          <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-[#B7F36B] ring-2 ring-[#202329]" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Acceso Rápido Inferior: Volver a Publicar Evento */}
+                <div className="pt-2.5 border-t border-white/10 flex items-center justify-between">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      resetHideTimer();
+                      setIsEventFilterPanelOpen(false);
+                    }}
+                    className="w-full min-h-[44px] py-2 rounded-xl bg-[#FFF19A] hover:brightness-95 border border-[#101114] text-[#101114] flex items-center justify-center gap-2 text-xs font-black transition-all cursor-pointer"
+                    title="Publicar evento"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Publicar Evento</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
 
             {/* Nota o Detalle opcional */}
             <div className="pt-3 pb-2.5 shrink-0">
@@ -4381,6 +4159,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                 );
               })}
             </div>
+              </>
+            )}
           </div>
         </div>
       )}

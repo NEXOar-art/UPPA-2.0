@@ -1,7 +1,15 @@
-import { initializeApp } from 'firebase/app';
+import { initializeApp, getApps, getApp, type FirebaseApp } from 'firebase/app';
 import { getAnalytics, isSupported } from 'firebase/analytics';
 import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInAnonymously } from 'firebase/auth';
-import { getFirestore, doc, getDocFromServer } from 'firebase/firestore';
+import {
+  initializeFirestore,
+  getFirestore,
+  enableNetwork,
+  disableNetwork,
+  doc,
+  getDocFromServer,
+  type Firestore,
+} from 'firebase/firestore';
 
 // Your web app's Firebase configuration
 // For Firebase JS SDK v7.20.0 and later, measurementId is optional
@@ -15,11 +23,28 @@ const firebaseConfig = {
   measurementId: "G-PMYDXTSZL3"
 };
 
+function getOrInitializeApp(): FirebaseApp {
+  return getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
+}
+
+function getOrInitializeFirestore(firebaseApp: FirebaseApp): Firestore {
+  try {
+    // Evita bloqueos de streaming WebChannel en proxies/iframes/redes móviles que disparan timeout de 10s
+    return initializeFirestore(firebaseApp, {
+      experimentalForceLongPolling: true,
+      experimentalLongPollingOptions: { timeoutSeconds: 20 },
+      ignoreUndefinedProperties: true,
+    });
+  } catch {
+    return getFirestore(firebaseApp);
+  }
+}
+
 // Initialize Firebase
-export const app = initializeApp(firebaseConfig);
+export const app = getOrInitializeApp();
 export const auth = getAuth(app);
 auth.languageCode = 'es';
-export const db = getFirestore(app);
+export const db = getOrInitializeFirestore(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
@@ -35,6 +60,9 @@ if (typeof window !== 'undefined') {
 
 // Connection validation
 export async function testFirestoreConnection() {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return false;
+  }
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
     return true;
@@ -47,7 +75,29 @@ export async function testFirestoreConnection() {
 }
 
 if (typeof window !== 'undefined') {
-  testFirestoreConnection().catch(() => {});
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    disableNetwork(db).catch(() => {});
+  } else {
+    testFirestoreConnection().catch(() => {});
+  }
+
+  const handleOnline = () => {
+    enableNetwork(db)
+      .then(() => testFirestoreConnection())
+      .catch(() => {})
+      .finally(() => {
+        try {
+          window.dispatchEvent(new CustomEvent('uppa-firestore-retry-sync'));
+        } catch {}
+      });
+  };
+
+  const handleOffline = () => {
+    disableNetwork(db).catch(() => {});
+  };
+
+  window.addEventListener('online', handleOnline);
+  window.addEventListener('offline', handleOffline);
 }
 
 let pendingAuthReadyPromise: Promise<string | null> | null = null;
