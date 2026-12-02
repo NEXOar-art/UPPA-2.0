@@ -1642,7 +1642,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
       {/* Top Header */}
       <div className="p-3.5 sm:p-5 border-b-2 border-white/10 bg-[#202329] shrink-0">
         <div className="flex items-center justify-between gap-3 flex-wrap">
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             <div
               className={`w-10 h-10 rounded-xl bg-[#101114] border-2 flex items-center justify-center shrink-0 ${
                 isViajanteLogueado
@@ -1658,7 +1658,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                 <Car className="w-5 h-5" />
               )}
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 flex-wrap min-w-0">
               <h2 className="text-base sm:text-lg font-black text-white font-display leading-tight tracking-tight">
                 {isViajanteLogueado ? 'Viajante · Viaje Compartido' : 'Taxis & Motos'}
               </h2>
@@ -1673,10 +1673,34 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                   <Info className="w-3.5 h-3.5" />
                 </button>
               )}
+              <button
+                type="button"
+                onClick={() => setIsRankingDropdownOpen(!isRankingDropdownOpen)}
+                title={`Ranking de Prestadores (${rankingList.length} calificaciones recientes)`}
+                aria-label="Ranking de Prestadores"
+                className={`h-6 ${
+                  rankingList.length > 0 ? 'px-2' : 'w-6'
+                } rounded-full border flex items-center justify-center gap-1 shrink-0 transition-all cursor-pointer active:scale-95 ${
+                  isRankingDropdownOpen
+                    ? 'bg-[#FFF19A] border-[#FFF19A] text-[#101114]'
+                    : 'bg-[#101114] border-[#FFF19A]/50 text-[#FFF19A] hover:border-[#FFF19A]'
+                }`}
+              >
+                <Trophy className="w-3.5 h-3.5 shrink-0" />
+                {rankingList.length > 0 && (
+                  <span
+                    className={`px-1 rounded text-[9.5px] font-mono font-black leading-none py-0.5 ${
+                      isRankingDropdownOpen ? 'bg-[#101114] text-[#FFF19A]' : 'bg-[#202329] text-white'
+                    }`}
+                  >
+                    {rankingList.length}
+                  </span>
+                )}
+              </button>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap ml-auto">
+          <div className="w-full sm:w-auto sm:ml-auto flex items-center justify-center sm:justify-end gap-2 flex-wrap">
             {isPrestadorLogueado && (
               <button
                 type="button"
@@ -1725,7 +1749,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                     setAceptaPoliticasRide(false);
                     setIsRequestRideOpen(true);
                   }}
-                  className="min-h-[42px] px-3.5 py-2 rounded-xl uppa-cta-yellow font-black text-xs flex items-center gap-1.5 transition-all cursor-pointer"
+                  className="min-h-[42px] px-3.5 py-2 rounded-xl uppa-cta-yellow font-black text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer"
                   title="Solicitar transporte alternativo (Auto Taxi o Moto Taxi)"
                 >
                   <Zap className="w-4 h-4" />
@@ -1735,7 +1759,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                 <button
                   type="button"
                   onClick={() => onOpenPublishModal('transfer')}
-                  className="min-h-[42px] px-3.5 py-2 rounded-xl uppa-cta-green font-black text-xs flex items-center gap-1.5 transition-all cursor-pointer"
+                  className="min-h-[42px] px-3.5 py-2 rounded-xl uppa-cta-green font-black text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer"
                   title="Enviar solicitud para prestar servicio como Auto Taxi o Moto Taxi"
                 >
                   <KeyRound className="w-4 h-4" />
@@ -1752,7 +1776,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                     setVpAceptaPoliticas(false);
                     setIsScheduleFormOpen((prev) => !prev);
                   }}
-                  className="min-h-[42px] px-3.5 py-2 rounded-xl uppa-cta-green font-black text-xs flex items-center gap-1.5 transition-all cursor-pointer"
+                  className="min-h-[42px] px-3.5 py-2 rounded-xl uppa-cta-green font-black text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer"
                   title="Agendar un viaje programado en segundo plano para emparejamiento inteligente"
                 >
                   <Calendar className="w-4 h-4" />
@@ -1762,7 +1786,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsPoliticasOpen(true)}
-                  className="min-h-[42px] px-3.5 py-2 rounded-xl border-2 border-[#FFF19A]/50 bg-[#101114] hover:border-[#FFF19A] text-[#FFF19A] text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer"
+                  className="min-h-[42px] px-3.5 py-2 rounded-xl border-2 border-[#FFF19A]/50 bg-[#101114] hover:border-[#FFF19A] text-[#FFF19A] text-xs font-black flex items-center justify-center gap-1.5 transition-all cursor-pointer"
                   title="Ver Política y Descargo de Responsabilidad"
                 >
                   <ShieldAlert className="w-4 h-4" />
@@ -1786,31 +1810,8 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
           </div>
         )}
 
-        {/* Barra de Ranking y resumen de móviles */}
-        <div className="mt-3 pt-3 border-t border-white/10 flex items-center justify-between gap-2.5">
-          <button
-            type="button"
-            onClick={() => setIsRankingDropdownOpen(!isRankingDropdownOpen)}
-            title={`Ranking de Prestadores (${rankingList.length} calificaciones recientes)`}
-            aria-label="Ranking de Prestadores"
-            className={`min-h-[44px] min-w-[44px] px-3 py-2 rounded-xl border-2 flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-              isRankingDropdownOpen
-                ? 'bg-[#FFF19A] border-[#FFF19A] text-[#101114]'
-                : 'bg-[#101114] border-[#FFF19A]/50 text-[#FFF19A] hover:border-[#FFF19A]'
-            }`}
-          >
-            <Trophy className="w-5 h-5 shrink-0" />
-            {rankingList.length > 0 && (
-              <span
-                className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-black ${
-                  isRankingDropdownOpen ? 'bg-[#101114] text-[#FFF19A]' : 'bg-[#202329] text-white'
-                }`}
-              >
-                {rankingList.length}
-              </span>
-            )}
-          </button>
-
+        {/* Resumen de móviles disponibles */}
+        <div className="mt-3 pt-3 border-t border-white/10 flex items-center justify-center sm:justify-end gap-2.5">
           <div className="flex items-center gap-2 text-[11px] font-black text-[#9299A5] bg-[#101114] border-2 border-white/10 px-3 py-2 rounded-xl">
             <span className="text-white">
               Autos: <span className="text-[#B7F36B] font-mono">{autoCount}</span>
