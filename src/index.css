@@ -382,7 +382,16 @@
   animation: marquee-scroll 18s linear infinite;
 }
 
-.animate-ai-micro-banner:hover {
+.animate-ai-micro-banner-slow {
+  display: flex;
+  flex-shrink: 0;
+  width: max-content;
+  will-change: transform;
+  animation: marquee-scroll 36s linear infinite;
+}
+
+.animate-ai-micro-banner:hover,
+.animate-ai-micro-banner-slow:hover {
   animation-play-state: paused !important;
 }
 

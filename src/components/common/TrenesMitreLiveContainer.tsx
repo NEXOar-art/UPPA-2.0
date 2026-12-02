@@ -442,7 +442,7 @@ export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> =
                 </span>
 
                 <div className="flex-1 min-w-0 overflow-hidden [mask-image:linear-gradient(to_right,transparent,black_4%,black_96%,transparent)]">
-                  <div className="animate-ai-micro-banner text-[10px] font-semibold text-white/95 whitespace-nowrap">
+                  <div className="animate-ai-micro-banner-slow text-[10px] font-semibold text-white/95 whitespace-nowrap">
                     <span className="inline-flex items-center shrink-0 pr-10">
                       <span>{trainLiveIntel.marqueeLine}</span>
                       <span className="mx-2 text-sky-400/70">•</span>
