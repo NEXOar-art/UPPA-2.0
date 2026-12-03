@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   TaxiListing,
   SolicitudTransporteFirestore,
@@ -27,13 +27,18 @@ import {
   cancelarViajeProgramado,
   vincularViajeCompartido,
   registrarViajanteSubioVehiculo,
+  registrarPasajeroSubioVehiculo,
   isViajeProgramadoExpired,
   getViajeProgramadoRemainingSeconds,
   RANKING_WINDOW_MS,
 } from '../../services/realtimeFirebaseService';
 import { getDistanceKm, UserLocation } from '../../utils/geolocation';
 import { calculateDriverSafetyIndex } from '../../utils/driverSafety';
-import { playMicroSound } from '../../utils/soundEffects';
+import {
+  playMicroSound,
+  startBoardingReminderAlarm,
+  stopBoardingReminderAlarm,
+} from '../../utils/soundEffects';
 import { ActiveRideGlassWidget } from '../common/ActiveRideGlassWidget';
 import {
   computeSharedRideMatch,
@@ -78,6 +83,8 @@ import {
   Sparkles,
   Trash2,
   Route,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import { PoliticasTransporteModal } from './PoliticasTransporteModal';
 import { CalificarChoferModal } from './CalificarChoferModal';
@@ -159,6 +166,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
   const [reqViajeCompartido, setReqViajeCompartido] = useState(false);
   const [aceptaPoliticasRide, setAceptaPoliticasRide] = useState(false);
   const [reqPhone, setReqPhone] = useState(currentUserPhone || '');
+  const [reqSosPhone, setReqSosPhone] = useState('');
   const [isSubmittingRide, setIsSubmittingRide] = useState(false);
   const [rideSuccessNotice, setRideSuccessNotice] = useState<string | null>(null);
   const [rideActionError, setRideActionError] = useState<string | null>(null);
@@ -178,23 +186,43 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
   const [vpOrigen, setVpOrigen] = useState<string>('');
   const [vpDestino, setVpDestino] = useState<string>('');
   const [vpPhone, setVpPhone] = useState<string>(currentUserPhone || '');
+  const [vpSosPhone, setVpSosPhone] = useState<string>('');
   const [vpNotas, setVpNotas] = useState<string>('');
   const [vpPublicarSegundoPlano, setVpPublicarSegundoPlano] = useState<boolean>(true);
   const [isSavingViajeProg, setIsSavingViajeProg] = useState<boolean>(false);
   const [linkingSolicitudId, setLinkingSolicitudId] = useState<string | null>(null);
   const [boardingSolicitudId, setBoardingSolicitudId] = useState<string | null>(null);
+  const [passengerBoardingSolicitudId, setPassengerBoardingSolicitudId] = useState<string | null>(null);
   const [viajanteOrigenOverride, setViajanteOrigenOverride] = useState<Record<string, string>>({});
   const [viajanteLinkNombreMap, setViajanteLinkNombreMap] = useState<Record<string, string>>({});
   const [viajanteLinkDniMap, setViajanteLinkDniMap] = useState<Record<string, string>>({});
+  const [viajanteLinkSosMap, setViajanteLinkSosMap] = useState<Record<string, string>>({});
   const [vpAceptaPoliticas, setVpAceptaPoliticas] = useState<boolean>(false);
   const [viajanteLinkAceptaMap, setViajanteLinkAceptaMap] = useState<Record<string, boolean>>({});
+  const [isMyDriverCardOpen, setIsMyDriverCardOpen] = useState<boolean>(false);
+  const [isPassengerConsoleOpen, setIsPassengerConsoleOpen] = useState<boolean>(true);
+  const prevViajesProgCountRef = useRef<number>(0);
+  const prevHasPassengerRideRef = useRef<boolean>(false);
 
   useEffect(() => {
-    const handleTripFinishedReset = () => {
+    const handleTripFinishedReset = (ev: Event) => {
+      stopBoardingReminderAlarm();
+      const finishedIds = (ev as CustomEvent<{ finishedIds?: string[] }>).detail?.finishedIds || [];
+      if (finishedIds.length > 0) {
+        const finishedSet = new Set(finishedIds);
+        setSolicitudes((prev) =>
+          prev.map((s) =>
+            finishedSet.has(s.id) && s.estado !== 'completado'
+              ? { ...s, estado: 'completado', fechaCompletado: Date.now() }
+              : s
+          )
+        );
+      }
       setViajanteOrigenOverride({});
       setViajanteLinkAceptaMap({});
       setLinkingSolicitudId(null);
       setBoardingSolicitudId(null);
+      setPassengerBoardingSolicitudId(null);
     };
     window.addEventListener('uppa-viaje-finalizado', handleTripFinishedReset);
     return () => window.removeEventListener('uppa-viaje-finalizado', handleTripFinishedReset);
@@ -731,6 +759,59 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
     );
   }, [isViajanteLogueado, visibleSolicitudes, currentUserId, currentUserName]);
 
+  // Ocultar agenda automáticamente al haber viaje programado para destacar "Tus Viajes Programados"
+  useEffect(() => {
+    const count = myViajesProgramados.length;
+    if (count > 0 && prevViajesProgCountRef.current === 0) {
+      setIsScheduleFormOpen(false);
+    } else if (count === 0 && prevViajesProgCountRef.current > 0) {
+      setIsScheduleFormOpen(true);
+    }
+    prevViajesProgCountRef.current = count;
+  }, [myViajesProgramados.length]);
+
+  // Ocultar consola de Taxis & Motos al iniciar un viaje del pasajero (con desplegable para reabrir)
+  useEffect(() => {
+    const hasRide = !isPrestadorLogueado && !isViajanteLogueado && myPassengerSolicitudes.length > 0;
+    if (hasRide && !prevHasPassengerRideRef.current) {
+      setIsPassengerConsoleOpen(false);
+    } else if (!hasRide && prevHasPassengerRideRef.current) {
+      setIsPassengerConsoleOpen(true);
+    }
+    prevHasPassengerRideRef.current = hasRide;
+  }, [isPrestadorLogueado, isViajanteLogueado, myPassengerSolicitudes.length]);
+
+  // Alarma sonora cada 60s (duración 5s) para "SUBIR AL VEHICULO" (Pasajero tras validar código y Viajante al asignarse chofer)
+  const shouldRingPassengerBoardingAlarm = useMemo(() => {
+    if (isPrestadorLogueado || isViajanteLogueado) return false;
+    return myPassengerSolicitudes.some(
+      (sol) =>
+        (sol.estado === 'aceptado' || sol.estado === 'en_camino') &&
+        Boolean(sol.codigoValidado) &&
+        !sol.pasajeroSubioVehiculo
+    );
+  }, [isPrestadorLogueado, isViajanteLogueado, myPassengerSolicitudes]);
+
+  const shouldRingViajanteBoardingAlarm = useMemo(() => {
+    if (!isViajanteLogueado) return false;
+    return myLinkedSharedRides.some(
+      (sol) =>
+        (sol.estado === 'aceptado' || sol.estado === 'en_camino') &&
+        !sol.viajanteSubioVehiculo
+    );
+  }, [isViajanteLogueado, myLinkedSharedRides]);
+
+  useEffect(() => {
+    if (shouldRingPassengerBoardingAlarm || shouldRingViajanteBoardingAlarm) {
+      startBoardingReminderAlarm(5000, 60000);
+    } else {
+      stopBoardingReminderAlarm();
+    }
+    return () => {
+      stopBoardingReminderAlarm();
+    };
+  }, [shouldRingPassengerBoardingAlarm, shouldRingViajanteBoardingAlarm]);
+
   // Viajes completados elegibles para calificar (del pasajero, últimas 3 horas, uno por cada viaje finalizado)
   const eligibleCompletedRides = useMemo(() => {
     if (isPrestadorLogueado || isViajanteLogueado) return [];
@@ -1023,11 +1104,23 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
         : 'auto';
 
     if (nextDisp === 'desocupado') {
+      const finishedSolId = targetSolicitudId || myAcceptedSolicitud?.id;
+      setSolicitudes((prev) =>
+        prev.map((s) => {
+          if (
+            (s.estado === 'aceptado' || s.estado === 'en_camino') &&
+            ((finishedSolId && s.id === finishedSolId) || (!finishedSolId && doesSolicitudMatchMeAsDriver(s)))
+          ) {
+            return { ...s, estado: 'completado', fechaCompletado: Date.now() };
+          }
+          return s;
+        })
+      );
       try {
         await finalizarViajeDeChofer(
           currentUserId,
           currentUserName,
-          targetSolicitudId || myAcceptedSolicitud?.id,
+          finishedSolId,
           keys
         );
       } catch {}
@@ -1099,6 +1192,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
         nombrePasajero: reqNombre.trim(),
         pasajeroDni: normalizeDni(reqDni),
         telefonoPasajero: reqPhone.trim() || currentUserPhone || '',
+        pasajeroSosTelefono: reqSosPhone.trim() || undefined,
         origen: reqOrigin.trim(),
         destino: reqDestination.trim(),
         tipoVehiculoRequerido: reqType,
@@ -1110,6 +1204,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
       setIsRequestRideOpen(false);
       setAceptaPoliticasRide(false);
       setReqDni('');
+      setReqSosPhone('');
       const wasShared = reqViajeCompartido;
       setReqViajeCompartido(false);
       setRideSuccessNotice(
@@ -1151,6 +1246,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
         viajanteNombre: vpNombre.trim(),
         viajanteDni: normalizeDni(vpDni),
         viajanteTelefono: vpPhone.trim() || currentUserPhone || '',
+        viajanteSosTelefono: vpSosPhone.trim() || undefined,
         direccionEspera: vpOrigen.trim(),
         origen: vpOrigen.trim(),
         destino: vpDestino.trim(),
@@ -1162,7 +1258,9 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
       });
       setVpDestino('');
       setVpNotas('');
+      setVpSosPhone('');
       setVpAceptaPoliticas(false);
+      setIsScheduleFormOpen(false);
       playMicroSound('payment_done');
       setRideSuccessNotice(
         vpPublicarSegundoPlano
@@ -1183,7 +1281,8 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
     viajanteCoords: { lat: number; lng: number } | null,
     viajeProgramadoId?: string | null,
     overrideNombre?: string,
-    overrideDni?: string
+    overrideDni?: string,
+    overrideSosPhone?: string
   ) => {
     if (!isViajanteLogueado || linkingSolicitudId) return;
     const resolvedNombre = (overrideNombre || vpNombre || currentUserName || '').trim();
@@ -1220,6 +1319,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
         viajanteNombre: resolvedNombre,
         viajanteDni: resolvedDni,
         viajanteTelefono: vpPhone.trim() || currentUserPhone || '',
+        viajanteSosTelefono: (overrideSosPhone ?? vpSosPhone).trim(),
         viajanteOrigen: viajanteOrigen || vpOrigen || userLocation?.address || 'Campana Centro',
         viajanteDestino: sol.destino,
         viajanteCoords,
@@ -1233,6 +1333,11 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
         return;
       }
       setViajanteLinkAceptaMap((prev) => ({ ...prev, [sol.id]: false }));
+      setViajanteLinkSosMap((prev) => {
+        const next = { ...prev };
+        delete next[sol.id];
+        return next;
+      });
       playMicroSound('ride_accepted');
       const firstPickupName =
         updated.ordenRecogidaSugerido === 'viajante_primero'
@@ -1251,6 +1356,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
 
   const handleViajanteBoardVehicle = async (sol: SolicitudTransporteFirestore) => {
     if (!isViajanteLogueado || boardingSolicitudId) return;
+    stopBoardingReminderAlarm();
     setBoardingSolicitudId(sol.id);
     try {
       const updated = await registrarViajanteSubioVehiculo(sol.id, currentUserId);
@@ -1267,6 +1373,41 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
       showActionError('Error al confirmar subida al vehículo: ' + (err.message || ''));
     } finally {
       setBoardingSolicitudId(null);
+    }
+  };
+
+  const handlePassengerBoardVehicle = async (sol: SolicitudTransporteFirestore) => {
+    if (isPrestadorLogueado || isViajanteLogueado || passengerBoardingSolicitudId) return;
+    stopBoardingReminderAlarm();
+    setPassengerBoardingSolicitudId(sol.id);
+    try {
+      const updated = await registrarPasajeroSubioVehiculo(sol.id, currentUserId);
+      if (!updated) {
+        showActionError('No se pudo confirmar tu subida al vehículo.');
+        return;
+      }
+      setSolicitudes((prev) =>
+        prev.map((item) =>
+          item.id === sol.id
+            ? {
+                ...item,
+                pasajeroSubioVehiculo: true,
+                pasajeroSubioVehiculoEn: Date.now(),
+              }
+            : item
+        )
+      );
+      playMicroSound('step_progress');
+      setRideSuccessNotice(
+        sol.viajeCompartido && sol.viajanteId
+          ? '¡Subiste al vehículo! El prestador ya tiene habilitado el botón "Ir a buscar al viajante".'
+          : '¡Subida al vehículo confirmada! Que tengas un excelente viaje.'
+      );
+      setTimeout(() => setRideSuccessNotice(null), 5500);
+    } catch (err: any) {
+      showActionError('Error al confirmar subida al vehículo: ' + (err.message || ''));
+    } finally {
+      setPassengerBoardingSolicitudId(null);
     }
   };
 
@@ -1403,7 +1544,8 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
       isDesocupado: boolean;
       isClosest: boolean;
     },
-    allowPassengerGps: boolean
+    allowPassengerGps: boolean,
+    hideWhatsApp: boolean = false
   ) => {
     const isMoto = normalizeVehicleType(taxi.vehicleType) === 'moto';
     const rawDisp = getTaxiDisponibilidad(taxi);
@@ -1595,43 +1737,55 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
             </button>
           )}
 
-          {tripAccess.isWhatsAppLocked ? (
-            <button
-              type="button"
-              disabled
-              title="Bloqueado mientras el prestador lleva un pasajero. Se habilita al pasar a DISPONIBLE."
-              className="flex-1 sm:flex-none min-h-[42px] px-3.5 py-2 rounded-xl bg-[#101114]/70 border-2 border-white/10 text-[#9299A5] font-black text-xs flex items-center justify-center gap-1.5 opacity-55 cursor-not-allowed"
-            >
-              <Lock className="w-3.5 h-3.5 text-[#FFF19A]" />
-              <span>En viaje</span>
-            </button>
-          ) : (
-            <a
-              href={getWhatsAppLink(taxi)}
-              target="_blank"
-              rel="noopener noreferrer"
-              title={`Contactar por WhatsApp con ${taxi.driverName}`}
-              className="flex-1 sm:flex-none min-h-[42px] px-4 py-2 rounded-xl uppa-cta-green font-black text-xs flex items-center justify-center gap-1.5"
-            >
-              <MessageCircle className="w-4 h-4" />
-              <span>WhatsApp</span>
-            </a>
-          )}
+          {!hideWhatsApp &&
+            (tripAccess.isWhatsAppLocked ? (
+              <button
+                type="button"
+                disabled
+                title="Bloqueado mientras el prestador lleva un pasajero. Se habilita al pasar a DISPONIBLE."
+                className="flex-1 sm:flex-none min-h-[42px] px-3.5 py-2 rounded-xl bg-[#101114]/70 border-2 border-white/10 text-[#9299A5] font-black text-xs flex items-center justify-center gap-1.5 opacity-55 cursor-not-allowed"
+              >
+                <Lock className="w-3.5 h-3.5 text-[#FFF19A]" />
+                <span>En viaje</span>
+              </button>
+            ) : (
+              <a
+                href={getWhatsAppLink(taxi)}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={`Contactar por WhatsApp con ${taxi.driverName}`}
+                className="flex-1 sm:flex-none min-h-[42px] px-4 py-2 rounded-xl uppa-cta-green font-black text-xs flex items-center justify-center gap-1.5"
+              >
+                <MessageCircle className="w-4 h-4" />
+                <span>WhatsApp</span>
+              </a>
+            ))}
 
-          {allowPassengerGps && myAcceptedSolicitud && Boolean(myAcceptedSolicitud.codigoValidado) && (
-            <button
-              type="button"
-              onClick={() => {
-                activarGpsHaciaPasajero(myAcceptedSolicitud.id);
-                onLocatePassengerOnMap?.({ ...myAcceptedSolicitud, gpsActivadoChofer: true });
-              }}
-              className="flex-1 sm:flex-none min-h-[42px] px-3.5 py-2 rounded-xl uppa-cta-yellow font-black text-xs flex items-center justify-center gap-1.5 transition-all active:scale-95 cursor-pointer"
-              title={`Ir con GPS directamente hasta la ubicación del pasajero ${myAcceptedSolicitud.nombrePasajero} (${myAcceptedSolicitud.origen})`}
-            >
-              <Navigation className="w-3.5 h-3.5 text-[#101114]" />
-              <span>Ir a buscar al pasajero</span>
-            </button>
-          )}
+          {allowPassengerGps && myAcceptedSolicitud && Boolean(myAcceptedSolicitud.codigoValidado) && (() => {
+            const isToViajante = Boolean(
+              myAcceptedSolicitud.viajeCompartido &&
+                myAcceptedSolicitud.viajanteId &&
+                myAcceptedSolicitud.pasajeroSubioVehiculo
+            );
+            return (
+              <button
+                type="button"
+                onClick={() => {
+                  activarGpsHaciaPasajero(myAcceptedSolicitud.id);
+                  onLocatePassengerOnMap?.({ ...myAcceptedSolicitud, gpsActivadoChofer: true });
+                }}
+                className="flex-1 sm:flex-none min-h-[42px] px-3.5 py-2 rounded-xl uppa-cta-yellow font-black text-xs flex items-center justify-center gap-1.5 transition-all active:scale-95 cursor-pointer"
+                title={
+                  isToViajante
+                    ? `Ir con GPS directamente hasta la ubicación del viajante ${myAcceptedSolicitud.viajanteNombre || ''} (${myAcceptedSolicitud.viajanteOrigen || ''})`
+                    : `Ir con GPS directamente hasta la ubicación del pasajero ${myAcceptedSolicitud.nombrePasajero} (${myAcceptedSolicitud.origen})`
+                }
+              >
+                <Navigation className="w-3.5 h-3.5 text-[#101114]" />
+                <span>{isToViajante ? 'Ir a buscar al viajante' : 'Ir a buscar al pasajero'}</span>
+              </button>
+            );
+          })()}
         </div>
       </div>
     );
@@ -1913,7 +2067,14 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                 const cleanPhone = pPhone.replace(/\D/g, '');
                 const hasPhone = cleanPhone.length >= 6;
                 const fullPhone = cleanPhone.startsWith('54') ? cleanPhone : `549${cleanPhone}`;
-                const gpsTargetParam = sol.origenCoords
+                const isTargetViajante = Boolean(
+                  sol.viajeCompartido && sol.viajanteId && sol.pasajeroSubioVehiculo
+                );
+                const gpsTargetParam = isTargetViajante
+                  ? sol.viajanteCoords
+                    ? `${sol.viajanteCoords.lat},${sol.viajanteCoords.lng}`
+                    : encodeURIComponent(sol.viajanteOrigen || sol.origen)
+                  : sol.origenCoords
                   ? `${sol.origenCoords.lat},${sol.origenCoords.lng}`
                   : encodeURIComponent(sol.origen);
 
@@ -2194,7 +2355,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                           <span>Código verificado · Viaje habilitado en curso</span>
                         </div>
 
-                        {/* Botón GPS: Ir a buscar al pasajero (solo visible tras validar código) */}
+                        {/* Botón GPS: Ir a buscar al pasajero o al viajante (solo visible tras validar código) */}
                         <div className="space-y-2">
                           <button
                             type="button"
@@ -2203,10 +2364,16 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                               onLocatePassengerOnMap?.({ ...sol, gpsActivadoChofer: true });
                             }}
                             className="w-full min-h-[46px] py-2.5 px-4 rounded-2xl uppa-cta-yellow font-black text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer"
-                            title="Activar GPS y enviar al mapa directo hacia la ubicación del pasajero"
+                            title={
+                              isTargetViajante
+                                ? 'Activar GPS y enviar al mapa directo hacia la ubicación del viajante'
+                                : 'Activar GPS y enviar al mapa directo hacia la ubicación del pasajero'
+                            }
                           >
                             <Navigation className="w-4 h-4" />
-                            <span>📍 Ir a buscar al pasajero</span>
+                            <span>
+                              {isTargetViajante ? '📍 Ir a buscar al viajante' : '📍 Ir a buscar al pasajero'}
+                            </span>
                           </button>
 
                           <a
@@ -2214,7 +2381,11 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                             target="_blank"
                             rel="noopener noreferrer"
                             onClick={() => activarGpsHaciaPasajero(sol.id)}
-                            title="Abrir navegación giro a giro en Google Maps hasta el pasajero"
+                            title={
+                              isTargetViajante
+                                ? 'Abrir navegación giro a giro en Google Maps hasta el viajante'
+                                : 'Abrir navegación giro a giro en Google Maps hasta el pasajero'
+                            }
                             className="w-full min-h-[40px] py-2 px-3 rounded-xl bg-[#101114] hover:border-[#FFF19A] border border-white/20 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                           >
                             <ExternalLink className="w-3.5 h-3.5 text-[#FFF19A]" />
@@ -2390,7 +2561,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                           Panel Exclusivo · Viajante
                         </div>
                         <h3 className="text-sm sm:text-base font-black text-white">
-                          Viajes Compartidos &amp; Agenda en 2° Plano
+                          Viajes Compartidos
                         </h3>
                       </div>
                     </div>
@@ -2399,7 +2570,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                     </span>
                   </div>
                   <p className="text-[11.5px] text-[#9299A5] leading-relaxed">
-                    Ves únicamente pedidos publicados como <strong className="text-white">Viaje Compartido</strong> para repartir gastos del vehículo. El pasajero conserva su código privado para validar al chofer.
+                    Ves únicamente pedidos publicados como <strong className="text-white">Viaje Compartido</strong> para repartir gastos del vehículo.
                   </p>
                 </div>
 
@@ -2575,13 +2746,13 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                   </div>
                 )}
 
-                {/* 2. Formulario + Lista: Agendar Viaje Programado (2do Plano) */}
+                {/* 2. Formulario: Agendar Viaje Programado (se oculta automáticamente al agendar) */}
                 {isScheduleFormOpen && (
                   <div className="p-4 rounded-3xl bg-[#202329] border-2 border-white/15 space-y-3.5 shadow-[4px_4px_0px_rgba(0,0,0,0.5)]">
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <span className="text-xs sm:text-sm font-black text-white flex items-center gap-2">
                         <Calendar className="w-4 h-4 text-[#FFF19A]" />
-                        <span>Agendar Viaje Programado (Publicación en 2° Plano)</span>
+                        <span>Agendar Viaje Programado</span>
                       </span>
                       <span className="px-2 py-0.5 rounded bg-[#101114] border border-[#FFF19A]/40 text-[#FFF19A] text-[10px] font-black">
                         {getSpanishDayOfWeek(vpFecha)}
@@ -2722,6 +2893,25 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                         </div>
                       </div>
 
+                      <div>
+                        <label className="text-[10.5px] font-bold text-white mb-1 flex items-center gap-1.5 flex-wrap">
+                          <span>Número SOS de Emergencia</span>
+                          <span className="text-[10px] font-semibold text-[#9299A5]">
+                            (Opcional · Amigo, pariente, etc.)
+                          </span>
+                        </label>
+                        <input
+                          type="tel"
+                          value={vpSosPhone}
+                          onChange={(e) => setVpSosPhone(e.target.value)}
+                          placeholder="Ej: 3489 654321 (dejar vacío para no activar SOS)"
+                          className="w-full min-h-[40px] px-3 rounded-xl bg-[#101114] border border-red-500/35 text-xs text-white font-mono placeholder-[#9299A5] focus:outline-none focus:border-red-400"
+                        />
+                        <p className="text-[10px] text-[#9299A5] mt-1">
+                          Opcional: si cargás un contacto SOS, el botón rojo SOS del panel abrirá WhatsApp directo a este número.
+                        </p>
+                      </div>
+
                       <label className="flex items-center gap-2.5 p-2.5 rounded-xl bg-[#101114] border border-[#B7F36B]/40 cursor-pointer select-none text-xs">
                         <input
                           type="checkbox"
@@ -2785,80 +2975,82 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                         <span>{isSavingViajeProg ? 'Guardando en Base de Datos...' : 'Guardar Viaje Programado'}</span>
                       </button>
                     </form>
+                  </div>
+                )}
 
-                    {myViajesProgramados.length > 0 && (
-                      <div className="pt-2 border-t border-white/10 space-y-2">
-                        <div className="flex items-center justify-between gap-2 flex-wrap">
-                          <span className="text-[11px] font-black uppercase tracking-wider text-[#FFF19A]">
-                            Tus Viajes Programados ({myViajesProgramados.length})
-                          </span>
-                          <span className="text-[10px] font-semibold text-[#9299A5]">
-                            Se eliminan automáticamente tras 20 min de guardados
-                          </span>
-                        </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                          {myViajesProgramados.map((vp) => {
-                            const remSec = getViajeProgramadoRemainingSeconds(vp, nowTimestamp);
-                            const remMin = Math.floor(remSec / 60);
-                            const remS = remSec % 60;
-                            const remLabel = `${remMin}:${remS.toString().padStart(2, '0')}`;
-                            return (
-                              <div
-                                key={vp.id}
-                                className="p-2.5 rounded-xl bg-[#101114] border border-white/15 text-xs flex items-start justify-between gap-2"
-                              >
-                                <div className="min-w-0 space-y-0.5">
-                                  <div className="flex items-center gap-1.5 flex-wrap">
-                                    <span className="font-black text-[#FFF19A]">
-                                      {vp.diaSemana} {vp.fecha} · {vp.hora} hs
-                                    </span>
-                                    <span
-                                      className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase ${
-                                        vp.estado === 'emparejado'
-                                          ? 'bg-[#B7F36B] text-[#101114]'
-                                          : vp.publicadoSegundoPlano
-                                          ? 'bg-[#B7F36B]/20 text-[#B7F36B] border border-[#B7F36B]/40'
-                                          : 'bg-[#202329] text-[#9299A5]'
-                                      }`}
-                                    >
-                                      {vp.estado === 'emparejado'
-                                        ? 'Emparejado'
-                                        : vp.publicadoSegundoPlano
-                                        ? '2° Plano Activo'
-                                        : 'Privado'}
-                                    </span>
-                                    <span
-                                      className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-bold ${
-                                        remSec <= 180
-                                          ? 'bg-rose-500/20 text-rose-300 border border-rose-400/40'
-                                          : 'bg-[#202329] text-[#9299A5]'
-                                      }`}
-                                      title="Tiempo restante antes de que este viaje programado se elimine automáticamente (20 min)"
-                                    >
-                                      ⏱ {remLabel}
-                                    </span>
-                                  </div>
-                                  <p className="text-[11px] text-white truncate">
-                                    📍 {vp.direccionEspera || vp.origen} ➔ {vp.destino}
-                                  </p>
-                                  <p className="text-[10px] text-[#9299A5] truncate">
-                                    Viajante: {vp.viajanteNombre} · {vp.viajanteDni ? 'DNI verificado (privado)' : 'Sin DNI'}
-                                  </p>
-                                </div>
-                                <button
-                                  type="button"
-                                  onClick={() => cancelarViajeProgramado(vp.id)}
-                                  title="Eliminar viaje programado"
-                                  className="p-1.5 rounded-lg bg-[#202329] text-[#9299A5] hover:text-rose-400 cursor-pointer shrink-0"
+                {/* 2B. Tus Viajes Programados (permanece visible en primer plano al ocultarse la agenda) */}
+                {myViajesProgramados.length > 0 && (
+                  <div className="p-4 rounded-3xl bg-[#202329] border-2 border-[#FFF19A]/45 space-y-2.5 shadow-[4px_4px_0px_rgba(0,0,0,0.55)]">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="text-xs font-black uppercase tracking-wider text-[#FFF19A] flex items-center gap-1.5">
+                        <Calendar className="w-4 h-4" />
+                        <span>Tus Viajes Programados ({myViajesProgramados.length})</span>
+                      </span>
+                      <span className="text-[10px] font-semibold text-[#9299A5]">
+                        Se eliminan automáticamente tras 20 min de guardados
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {myViajesProgramados.map((vp) => {
+                        const remSec = getViajeProgramadoRemainingSeconds(vp, nowTimestamp);
+                        const remMin = Math.floor(remSec / 60);
+                        const remS = remSec % 60;
+                        const remLabel = `${remMin}:${remS.toString().padStart(2, '0')}`;
+                        return (
+                          <div
+                            key={vp.id}
+                            className="p-2.5 rounded-xl bg-[#101114] border border-white/15 text-xs flex items-start justify-between gap-2"
+                          >
+                            <div className="min-w-0 space-y-0.5">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="font-black text-[#FFF19A]">
+                                  {vp.diaSemana} {vp.fecha} · {vp.hora} hs
+                                </span>
+                                <span
+                                  className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase ${
+                                    vp.estado === 'emparejado'
+                                      ? 'bg-[#B7F36B] text-[#101114]'
+                                      : vp.publicadoSegundoPlano
+                                      ? 'bg-[#B7F36B]/20 text-[#B7F36B] border border-[#B7F36B]/40'
+                                      : 'bg-[#202329] text-[#9299A5]'
+                                  }`}
                                 >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
+                                  {vp.estado === 'emparejado'
+                                    ? 'Emparejado'
+                                    : vp.publicadoSegundoPlano
+                                    ? '2° Plano Activo'
+                                    : 'Privado'}
+                                </span>
+                                <span
+                                  className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-bold ${
+                                    remSec <= 180
+                                      ? 'bg-rose-500/20 text-rose-300 border border-rose-400/40'
+                                      : 'bg-[#202329] text-[#9299A5]'
+                                  }`}
+                                  title="Tiempo restante antes de que este viaje programado se elimine automáticamente (20 min)"
+                                >
+                                  ⏱ {remLabel}
+                                </span>
                               </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
+                              <p className="text-[11px] text-white truncate">
+                                📍 {vp.direccionEspera || vp.origen} ➔ {vp.destino}
+                              </p>
+                              <p className="text-[10px] text-[#9299A5] truncate">
+                                Viajante: {vp.viajanteNombre} · {vp.viajanteDni ? 'DNI verificado (privado)' : 'Sin DNI'}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => cancelarViajeProgramado(vp.id)}
+                              title="Eliminar viaje programado"
+                              className="p-1.5 rounded-lg bg-[#202329] text-[#9299A5] hover:text-rose-400 cursor-pointer shrink-0"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
 
@@ -2986,6 +3178,28 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                                 />
                               </div>
 
+                              <div>
+                                <label className="block text-[10px] font-bold text-[#9299A5] mb-1">
+                                  Número SOS de Emergencia (Opcional · Amigo, pariente, etc.):
+                                </label>
+                                <input
+                                  type="tel"
+                                  value={
+                                    viajanteLinkSosMap[sol.id] ??
+                                    bestMatch?.vp.viajanteSosTelefono ??
+                                    vpSosPhone
+                                  }
+                                  onChange={(e) =>
+                                    setViajanteLinkSosMap((prev) => ({
+                                      ...prev,
+                                      [sol.id]: e.target.value,
+                                    }))
+                                  }
+                                  placeholder="Ej: 3489 654321 (dejar vacío para no activar botón SOS)"
+                                  className="w-full min-h-[34px] px-2.5 rounded-lg bg-[#202329] border border-red-500/35 text-[11px] text-white font-mono placeholder-[#9299A5] focus:outline-none focus:border-red-400"
+                                />
+                              </div>
+
                               <div className="p-2 rounded-xl bg-[#202329] border border-white/10 text-[10.5px] space-y-1">
                                 <div className="font-black text-[#FFF19A] flex items-center justify-between gap-1">
                                   <span className="flex items-center gap-1">
@@ -3059,6 +3273,11 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                                 bestMatch?.vp.direccionEspera ??
                                 vOriginText
                               ).trim();
+                              const resolvedLinkSos = (
+                                viajanteLinkSosMap[sol.id] ??
+                                bestMatch?.vp.viajanteSosTelefono ??
+                                vpSosPhone
+                              ).trim();
                               const canLink =
                                 linkingSolicitudId !== sol.id &&
                                 Boolean(viajanteLinkAceptaMap[sol.id]) &&
@@ -3083,7 +3302,8 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                                       vCoords,
                                       vpIdToLink,
                                       resolvedLinkName,
-                                      resolvedLinkDni
+                                      resolvedLinkDni,
+                                      resolvedLinkSos
                                     );
                                   }}
                                   className="w-full min-h-[42px] py-2 px-3 rounded-xl uppa-cta-green font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
@@ -3325,16 +3545,64 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                                   )}
                                 </div>
                               ) : (
-                                <div className="mt-2 p-2.5 rounded-xl bg-[#B7F36B]/15 border border-[#B7F36B] text-[#B7F36B] text-xs flex items-center gap-2">
-                                  <CheckCircle2 className="w-4 h-4 shrink-0" />
-                                  <div>
-                                    <span className="font-black text-white block">
-                                      ¡Código {sol.codigoSeguridad} verificado! Es tu viaje indicado.
-                                    </span>
-                                    <span className="text-[10.5px]">
-                                      Viaje habilitado y en curso con {sol.choferNombre || 'tu chofer'}.
-                                    </span>
+                                <div className="mt-2 space-y-2">
+                                  <div className="p-2.5 rounded-xl bg-[#B7F36B]/15 border border-[#B7F36B] text-[#B7F36B] text-xs flex items-center gap-2">
+                                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                                    <div>
+                                      <span className="font-black text-white block">
+                                        ¡Código {sol.codigoSeguridad} verificado! Es tu viaje indicado.
+                                      </span>
+                                      <span className="text-[10.5px]">
+                                        Viaje habilitado y en curso con {sol.choferNombre || 'tu chofer'}.
+                                      </span>
+                                    </div>
                                   </div>
+
+                                  {sol.pasajeroSubioVehiculo ? (
+                                    <div className="p-2.5 rounded-xl bg-[#B7F36B]/15 border-2 border-[#B7F36B] text-[#B7F36B] text-xs font-black flex items-center justify-between gap-2 flex-wrap">
+                                      <span className="flex items-center gap-2">
+                                        <CheckCircle2 className="w-4 h-4 shrink-0" />
+                                        <span>
+                                          {sol.viajeCompartido && sol.viajanteId
+                                            ? 'Subiste al vehículo · El prestador ya fue guiado hacia el viajante'
+                                            : 'Subiste al vehículo · Viaje confirmado'}
+                                        </span>
+                                      </span>
+                                      <span className="px-2 py-0.5 rounded bg-[#B7F36B] text-[#101114] text-[10px] uppercase">
+                                        A bordo
+                                      </span>
+                                    </div>
+                                  ) : (
+                                    <div className="p-3 rounded-2xl bg-[#202329] border-2 border-[#B7F36B]/70 space-y-2">
+                                      <p className="text-[11px] text-white font-semibold leading-snug">
+                                        {sol.viajeCompartido && sol.viajanteId
+                                          ? 'Código validado. Cuando subas al vehículo, apretá este botón para confirmar tu abordaje y guiar al prestador hacia el viajante:'
+                                          : 'Código validado. Cuando subas al vehículo, apretá este botón para confirmar tu abordaje y completar el proceso:'}
+                                      </p>
+                                      <button
+                                        type="button"
+                                        disabled={passengerBoardingSolicitudId === sol.id}
+                                        onClick={() => handlePassengerBoardVehicle(sol)}
+                                        title="Confirmar que subiste al vehículo para continuar el proceso del viaje"
+                                        className={`w-full min-h-[46px] py-2.5 px-4 rounded-2xl uppa-cta-green font-black text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer transition-all duration-200 hover:brightness-110 hover:-translate-y-0.5 hover:shadow-[0_0_24px_rgba(183,243,107,0.75)] active:translate-y-0 disabled:opacity-50 ${
+                                          passengerBoardingSolicitudId === sol.id ? '' : 'uppa-subir-vehiculo-titilando'
+                                        }`}
+                                      >
+                                        {passengerBoardingSolicitudId !== sol.id && (
+                                          <span className="relative flex h-2.5 w-2.5 shrink-0">
+                                            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#101114] opacity-75" />
+                                            <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-[#101114]" />
+                                          </span>
+                                        )}
+                                        <Car className="w-4 h-4 shrink-0" />
+                                        <span>
+                                          {passengerBoardingSolicitudId === sol.id
+                                            ? 'Confirmando subida...'
+                                            : 'SUBIR AL VEHICULO'}
+                                        </span>
+                                      </button>
+                                    </div>
+                                  )}
                                 </div>
                               )}
                             </>
@@ -3393,21 +3661,44 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
         {(() => {
           if (isPrestadorLogueado) {
             return myActiveDriverCards.length > 0 ? (
-              <div className="space-y-2.5 pt-1">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <span className="w-2.5 h-2.5 rounded-full bg-[#B7F36B]" />
-                    <h3 className="text-sm font-black text-white tracking-wide">
-                      Tu Ficha de Prestador Activa
-                    </h3>
-                  </div>
-                  {myAcceptedSolicitud && (
-                    <span className="text-[10.5px] font-black text-[#101114] bg-[#FFF19A] px-2.5 py-0.5 rounded-md">
-                      GPS Pasajero habilitado
+              <div className="pt-1">
+                <div className="rounded-2xl bg-[#202329] border-2 border-white/15 overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => setIsMyDriverCardOpen((prev) => !prev)}
+                    aria-expanded={isMyDriverCardOpen}
+                    className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-white/[0.03] transition-colors cursor-pointer"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="w-2.5 h-2.5 rounded-full bg-[#B7F36B] shrink-0" />
+                      <h3 className="text-xs sm:text-sm font-black text-white tracking-wide truncate">
+                        Tu Ficha de Prestador Activa
+                      </h3>
+                      {myAcceptedSolicitud && (
+                        <span className="text-[10px] font-black text-[#101114] bg-[#FFF19A] px-2 py-0.5 rounded-md shrink-0">
+                          {myAcceptedSolicitud.viajeCompartido &&
+                          myAcceptedSolicitud.viajanteId &&
+                          myAcceptedSolicitud.pasajeroSubioVehiculo
+                            ? 'GPS Viajante habilitado'
+                            : 'GPS Pasajero habilitado'}
+                        </span>
+                      )}
+                    </div>
+                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#9299A5] shrink-0">
+                      <span>{isMyDriverCardOpen ? 'Ocultar' : 'Ver ficha'}</span>
+                      {isMyDriverCardOpen ? (
+                        <ChevronUp className="w-4 h-4 text-[#FFF19A]" />
+                      ) : (
+                        <ChevronDown className="w-4 h-4 text-[#FFF19A]" />
+                      )}
                     </span>
+                  </button>
+                  {isMyDriverCardOpen && (
+                    <div className="p-3 pt-1 border-t border-white/10 space-y-3">
+                      {myActiveDriverCards.map((taxi) => renderTaxiCard(taxi, true, true))}
+                    </div>
                   )}
                 </div>
-                <div className="space-y-3">{myActiveDriverCards.map((taxi) => renderTaxiCard(taxi, true))}</div>
               </div>
             ) : null;
           }
@@ -3422,9 +3713,41 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
           const isFeaturedOcupado = Boolean(featuredAccess?.isBusy);
 
           const consoleStats = consoleVehicleType === 'auto' ? autoTaxisStats : motoTaxisStats;
+          const hasPassengerActiveRide =
+            !isPrestadorLogueado && !isViajanteLogueado && myPassengerSolicitudes.length > 0;
 
           return (
-            <div className="w-full max-w-[460px] mx-auto rounded-3xl bg-[#202329] border-2 border-white/15 p-3.5 sm:p-4 shadow-[5px_5px_0px_rgba(0,0,0,0.65)] space-y-3">
+            <div className="space-y-2.5">
+              {hasPassengerActiveRide && (
+                <button
+                  type="button"
+                  onClick={() => setIsPassengerConsoleOpen((prev) => !prev)}
+                  aria-expanded={isPassengerConsoleOpen}
+                  className="w-full max-w-[460px] mx-auto px-3.5 py-2.5 rounded-2xl bg-[#202329] border-2 border-white/15 hover:border-[#FFF19A]/60 flex items-center justify-between gap-2 text-xs font-black text-white transition-all cursor-pointer"
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <Car className="w-4 h-4 text-[#FFF19A] shrink-0" />
+                    <span className="truncate">
+                      {isPassengerConsoleOpen
+                        ? 'Ocultar Unidades (Taxis & Motos)'
+                        : 'Ver Unidades Disponibles (Taxis & Motos)'}
+                    </span>
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-[10.5px] font-bold text-[#9299A5] shrink-0">
+                    <span>
+                      {autoCount} autos · {motoCount} motos
+                    </span>
+                    {isPassengerConsoleOpen ? (
+                      <ChevronUp className="w-4 h-4 text-[#FFF19A]" />
+                    ) : (
+                      <ChevronDown className="w-4 h-4 text-[#FFF19A]" />
+                    )}
+                  </span>
+                </button>
+              )}
+
+              {(!hasPassengerActiveRide || isPassengerConsoleOpen) && (
+                <div className="w-full max-w-[460px] mx-auto rounded-3xl bg-[#202329] border-2 border-white/15 p-3.5 sm:p-4 shadow-[5px_5px_0px_rgba(0,0,0,0.65)] space-y-3">
               {/* Fila de Estado Superior */}
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div
@@ -3992,6 +4315,8 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                     ))}
                 </div>
               )}
+                </div>
+              )}
             </div>
           );
         })()}
@@ -4146,6 +4471,26 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                     placeholder="Ej: 3489 123456"
                     className="w-full min-h-[42px] px-3 rounded-xl bg-[#202329] border-2 border-white/10 text-xs text-white font-mono placeholder-[#9299A5] focus:outline-none focus:border-[#FFF19A] transition-colors"
                   />
+                </div>
+
+                <div>
+                  <label className="text-xs font-bold text-white flex items-center gap-1.5 mb-1 flex-wrap">
+                    <ShieldAlert className="w-3.5 h-3.5 text-red-400 shrink-0" />
+                    <span>Número SOS de Emergencia</span>
+                    <span className="text-[10px] font-semibold text-[#9299A5]">
+                      (Opcional · Amigo, pariente, etc.)
+                    </span>
+                  </label>
+                  <input
+                    type="tel"
+                    value={reqSosPhone}
+                    onChange={(e) => setReqSosPhone(e.target.value)}
+                    placeholder="Ej: 3489 654321 (dejar vacío para no activar SOS)"
+                    className="w-full min-h-[42px] px-3 rounded-xl bg-[#202329] border-2 border-red-500/35 text-xs text-white font-mono placeholder-[#9299A5] focus:outline-none focus:border-red-400 transition-colors"
+                  />
+                  <p className="text-[10px] text-[#9299A5] mt-1">
+                    Si ingresás un contacto SOS, el botón rojo SOS del panel abrirá WhatsApp directo a ese número ante cualquier problema.
+                  </p>
                 </div>
               </div>
 

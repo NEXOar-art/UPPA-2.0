@@ -8,7 +8,8 @@ export type MicroSoundType =
   | 'ad_spark'
   | 'ui_tap'
   | 'passenger_approach_alarm'
-  | 'driver_request_alarm';
+  | 'driver_request_alarm'
+  | 'boarding_subir_alarm';
 
 interface ToneSegment {
   startSec: number;
@@ -81,6 +82,14 @@ const SOUND_RECIPES: Record<MicroSoundType, { totalSec: number; volume: number; 
       { startSec: 0, durSec: 0.15, freqStart: 987.77, freqEnd: 1174.66, gain: 0.36, wave: 'triangle' },
       { startSec: 0.18, durSec: 0.15, freqStart: 1318.51, freqEnd: 1567.98, gain: 0.4, wave: 'sine' },
       { startSec: 0.37, durSec: 0.24, freqStart: 1567.98, freqEnd: 1760.0, gain: 0.44, wave: 'triangle' },
+    ],
+  },
+  boarding_subir_alarm: {
+    totalSec: 0.48,
+    volume: 0.65,
+    tones: [
+      { startSec: 0, durSec: 0.14, freqStart: 783.99, freqEnd: 987.77, gain: 0.28, wave: 'sine' },
+      { startSec: 0.18, durSec: 0.22, freqStart: 987.77, freqEnd: 1318.51, gain: 0.3, wave: 'triangle' },
     ],
   },
 };
@@ -346,4 +355,122 @@ export function startDriverRequestAlarm(
 
   return () => stopDriverRequestAlarm();
 }
+
+let boardingCycleInterval: ReturnType<typeof setInterval> | null = null;
+let boardingBurstInterval: ReturnType<typeof setInterval> | null = null;
+let boardingBurstTimeout: ReturnType<typeof setTimeout> | null = null;
+let boardingAlarmActive = false;
+let boardingUnlockCleanup: (() => void) | null = null;
+
+function clearBoardingUnlockListeners(): void {
+  if (boardingUnlockCleanup) {
+    boardingUnlockCleanup();
+    boardingUnlockCleanup = null;
+  }
+}
+
+function stopBoardingBurstOnly(): void {
+  if (boardingBurstInterval) {
+    clearInterval(boardingBurstInterval);
+    boardingBurstInterval = null;
+  }
+  if (boardingBurstTimeout) {
+    clearTimeout(boardingBurstTimeout);
+    boardingBurstTimeout = null;
+  }
+  try {
+    const howl = howlCache['boarding_subir_alarm'];
+    if (howl) {
+      howl.stop();
+    }
+  } catch {}
+}
+
+function playBoardingPulse(): void {
+  try {
+    const ctx = (Howler as unknown as { ctx?: AudioContext }).ctx;
+    if (ctx && ctx.state === 'suspended') {
+      void ctx.resume().catch(() => {});
+    }
+    const howl = getOrCreateHowl('boarding_subir_alarm');
+    if (howl) {
+      howl.volume(0.65);
+      howl.play();
+    }
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate([120, 60, 120]);
+    }
+  } catch {
+    // Graceful no-op on restricted autoplay environments
+  }
+}
+
+/**
+ * Detiene inmediatamente la alarma periódica de "SUBIR AL VEHICULO".
+ */
+export function stopBoardingReminderAlarm(): void {
+  boardingAlarmActive = false;
+  clearBoardingUnlockListeners();
+  if (boardingCycleInterval) {
+    clearInterval(boardingCycleInterval);
+    boardingCycleInterval = null;
+  }
+  stopBoardingBurstOnly();
+}
+
+/**
+ * Alarma periódica para el botón "SUBIR AL VEHICULO" (Pasajero y Viajante):
+ * suena durante 5 segundos y se apaga automáticamente; vuelve a sonar cada 60 segundos
+ * hasta que el usuario presione "SUBIR AL VEHICULO" y se detenga.
+ */
+export function startBoardingReminderAlarm(
+  burstDurationMs: number = 5000,
+  cycleIntervalMs: number = 60000
+): () => void {
+  stopBoardingReminderAlarm();
+  boardingAlarmActive = true;
+
+  const triggerBurst = () => {
+    if (!boardingAlarmActive) return;
+    stopBoardingBurstOnly();
+    playBoardingPulse();
+    boardingBurstInterval = setInterval(() => {
+      if (!boardingAlarmActive) return;
+      playBoardingPulse();
+    }, 1250);
+    boardingBurstTimeout = setTimeout(() => {
+      stopBoardingBurstOnly();
+    }, burstDurationMs);
+  };
+
+  triggerBurst();
+
+  try {
+    const ctx = (Howler as unknown as { ctx?: AudioContext }).ctx;
+    if (typeof window !== 'undefined' && (!ctx || ctx.state === 'suspended')) {
+      const handleUnlock = () => {
+        clearBoardingUnlockListeners();
+        if (boardingAlarmActive) {
+          triggerBurst();
+        }
+      };
+      window.addEventListener('pointerdown', handleUnlock, { passive: true, once: true });
+      window.addEventListener('keydown', handleUnlock, { passive: true, once: true });
+      window.addEventListener('touchstart', handleUnlock, { passive: true, once: true });
+      boardingUnlockCleanup = () => {
+        window.removeEventListener('pointerdown', handleUnlock);
+        window.removeEventListener('keydown', handleUnlock);
+        window.removeEventListener('touchstart', handleUnlock);
+      };
+    }
+  } catch {}
+
+  boardingCycleInterval = setInterval(() => {
+    if (!boardingAlarmActive) return;
+    triggerBurst();
+  }, cycleIntervalMs);
+
+  return () => stopBoardingReminderAlarm();
+}
+
 

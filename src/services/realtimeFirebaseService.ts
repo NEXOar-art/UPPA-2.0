@@ -52,6 +52,7 @@ import {
   analyzeOptimalPickupOrder,
   getSpanishDayOfWeek,
 } from '../utils/sharedRideMatcher';
+import { normalizeSosPhone } from '../utils/sosWhatsapp';
 
 // Collection Constants
 export const COL_USUARIOS = 'usuarios';
@@ -1757,6 +1758,7 @@ export async function crearSolicitudTransporte(data: {
   nombrePasajero: string;
   pasajeroDni?: string;
   telefonoPasajero?: string;
+  pasajeroSosTelefono?: string;
   origen: string;
   destino: string;
   origenCoords?: { lat: number; lng: number };
@@ -1772,6 +1774,7 @@ export async function crearSolicitudTransporte(data: {
   const now = Date.now();
   const expiresAt = now + SOLICITUD_TIMEOUT_MS; // 12 minutos
   const cleanPasajeroDni = normalizeDni(data.pasajeroDni);
+  const cleanPasajeroSos = normalizeSosPhone(data.pasajeroSosTelefono);
 
   const nuevaSolicitud: SolicitudTransporteFirestore = {
     id: localId,
@@ -1779,6 +1782,7 @@ export async function crearSolicitudTransporte(data: {
     nombrePasajero: data.nombrePasajero,
     ...(cleanPasajeroDni ? { pasajeroDni: cleanPasajeroDni } : {}),
     telefonoPasajero: data.telefonoPasajero || '',
+    pasajeroSosTelefono: cleanPasajeroSos || null,
     origen: data.origen,
     destino: data.destino,
     origenCoords: data.origenCoords || { lat: -34.2096, lng: -58.9426 },
@@ -1800,6 +1804,7 @@ export async function crearSolicitudTransporte(data: {
     viajanteNombre: null,
     viajanteDni: null,
     viajanteTelefono: null,
+    viajanteSosTelefono: null,
     viajanteOrigen: null,
     viajanteDestino: null,
     viajanteCoords: null,
@@ -4382,6 +4387,7 @@ export async function crearViajeProgramado(data: {
   viajanteNombre: string;
   viajanteDni?: string;
   viajanteTelefono?: string;
+  viajanteSosTelefono?: string;
   direccionEspera?: string;
   origen: string;
   destino: string;
@@ -4397,6 +4403,7 @@ export async function crearViajeProgramado(data: {
   const now = Date.now();
   const diaSemana = (data.diaSemana || getSpanishDayOfWeek(data.fecha)).trim();
   const cleanViajanteDni = normalizeDni(data.viajanteDni);
+  const cleanViajanteSos = normalizeSosPhone(data.viajanteSosTelefono);
   const resolvedWaitingAddress = (data.direccionEspera || data.origen || '').trim();
 
   const authUid = await ensureFirebaseAuthSession().catch(() => null);
@@ -4408,6 +4415,7 @@ export async function crearViajeProgramado(data: {
     viajanteNombre: data.viajanteNombre.trim(),
     ...(cleanViajanteDni ? { viajanteDni: cleanViajanteDni } : {}),
     viajanteTelefono: data.viajanteTelefono || '',
+    viajanteSosTelefono: cleanViajanteSos || null,
     direccionEspera: resolvedWaitingAddress,
     origen: resolvedWaitingAddress,
     destino: data.destino.trim(),
@@ -4520,6 +4528,7 @@ export async function vincularViajeCompartido(params: {
   viajanteNombre: string;
   viajanteDni?: string;
   viajanteTelefono?: string;
+  viajanteSosTelefono?: string;
   viajanteOrigen: string;
   viajanteDestino?: string;
   viajanteCoords?: { lat: number; lng: number } | null;
@@ -4557,12 +4566,19 @@ export async function vincularViajeCompartido(params: {
   }
 
   let resolvedViajanteDni = normalizeDni(params.viajanteDni);
-  if (!resolvedViajanteDni && params.viajeProgramadoId) {
+  let resolvedViajanteSos =
+    params.viajanteSosTelefono !== undefined
+      ? normalizeSosPhone(params.viajanteSosTelefono)
+      : '';
+  if ((!resolvedViajanteDni || params.viajanteSosTelefono === undefined) && params.viajeProgramadoId) {
     try {
       const prevVp = getCached<ViajeProgramadoFirestore[]>('viajes_programados', []);
       const matchingVp = prevVp.find((v) => v.id === params.viajeProgramadoId);
-      if (matchingVp?.viajanteDni) {
+      if (!resolvedViajanteDni && matchingVp?.viajanteDni) {
         resolvedViajanteDni = normalizeDni(matchingVp.viajanteDni);
+      }
+      if (params.viajanteSosTelefono === undefined && matchingVp?.viajanteSosTelefono) {
+        resolvedViajanteSos = normalizeSosPhone(matchingVp.viajanteSosTelefono);
       }
     } catch {}
   }
@@ -4585,6 +4601,7 @@ export async function vincularViajeCompartido(params: {
     viajanteNombre: params.viajanteNombre,
     viajanteDni: resolvedViajanteDni || null,
     viajanteTelefono: params.viajanteTelefono || '',
+    viajanteSosTelefono: resolvedViajanteSos || null,
     viajanteOrigen: params.viajanteOrigen,
     viajanteDestino: params.viajanteDestino || targetSol.destino,
     viajanteCoords: params.viajanteCoords || null,
@@ -4755,6 +4772,103 @@ export async function registrarViajanteSubioVehiculo(
 
   return { ...targetSol, ...patch };
 }
+
+/**
+ * Registra que el Pasajero presionó "SUBIR AL VEHICULO" tras verificarse el código de viaje.
+ * En viajes compartidos, habilita automáticamente en el rol del Prestador el botón
+ * "Ir a buscar al viajante" para dirigirse hacia la posición del Viajante.
+ */
+export async function registrarPasajeroSubioVehiculo(
+  solicitudId: string,
+  pasajeroId?: string
+): Promise<SolicitudTransporteFirestore | null> {
+  if (!solicitudId) return null;
+  const cachedSols = getCached<SolicitudTransporteFirestore[]>('solicitudes', MOCK_INITIAL_SOLICITUDES);
+  let targetSol = cachedSols.find((s) => s.id === solicitudId) || null;
+
+  try {
+    const snap = await getDoc(doc(db, COL_SOLICITUDES, solicitudId));
+    if (snap.exists()) {
+      targetSol = { id: snap.id, ...(snap.data() as Omit<SolicitudTransporteFirestore, 'id'>) };
+    }
+  } catch {}
+
+  if (!targetSol) {
+    throw new Error('No se encontró la solicitud de viaje.');
+  }
+  if (
+    targetSol.estado === 'completado' ||
+    targetSol.estado === 'cancelado' ||
+    targetSol.estado === 'anulado'
+  ) {
+    throw new Error(`El viaje ya se encuentra ${targetSol.estado}.`);
+  }
+  if (
+    pasajeroId &&
+    pasajeroId !== 'usr-anon' &&
+    pasajeroId !== 'usr-comunidad' &&
+    targetSol.pasajeroId &&
+    targetSol.pasajeroId !== 'usr-anon' &&
+    targetSol.pasajeroId !== 'usr-comunidad' &&
+    targetSol.pasajeroId !== pasajeroId
+  ) {
+    throw new Error('Solo el pasajero titular de este viaje puede confirmar su subida.');
+  }
+
+  const now = Date.now();
+  const patch: Partial<SolicitudTransporteFirestore> = {
+    pasajeroSubioVehiculo: true,
+    pasajeroSubioVehiculoEn: now,
+  };
+
+  setCached(
+    'solicitudes',
+    cachedSols.map((s) => (s.id === solicitudId ? { ...s, ...patch } : s))
+  );
+
+  try {
+    solicitudesBroadcastChannel?.postMessage({
+      type: 'UPDATE_SOLICITUD',
+      solicitudId,
+      patch,
+    });
+  } catch {}
+
+  if (typeof window !== 'undefined') {
+    try {
+      window.dispatchEvent(
+        new CustomEvent('uppa-solicitudes-local-sync', {
+          detail: { solicitudId, patch },
+        })
+      );
+    } catch {}
+  }
+
+  try {
+    await ensureFirebaseAuthSession();
+    await updateDoc(doc(db, COL_SOLICITUDES, solicitudId), {
+      ...patch,
+      actualizadoEn: serverTimestamp(),
+    });
+    notifyFirestoreSyncHealthy(`${COL_SOLICITUDES}/${solicitudId}`);
+  } catch (err) {
+    console.warn('Firestore registrarPasajeroSubioVehiculo notice:', err);
+    reportFirestorePermissionIssue(err, OperationType.UPDATE, `${COL_SOLICITUDES}/${solicitudId}`);
+  }
+
+  const isSharedWithViajante = Boolean(targetSol.viajeCompartido && targetSol.viajanteId);
+  triggerInAppPushNotification(
+    '🧑 ¡Pasajero a bordo!',
+    isSharedWithViajante && !targetSol.viajanteSubioVehiculo
+      ? `${targetSol.nombrePasajero} subió al vehículo. Ya podés usar "Ir a buscar al viajante" (${targetSol.viajanteNombre || 'Viajante'}).`
+      : `${targetSol.nombrePasajero} confirmó su subida al vehículo.`,
+    'transporte',
+    { solicitudId, pasajeroId: targetSol.pasajeroId }
+  );
+
+  return { ...targetSol, ...patch };
+}
+
 
 
 

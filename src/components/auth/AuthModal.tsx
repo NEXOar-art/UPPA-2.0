@@ -30,6 +30,7 @@ import {
   Users,
   ShieldAlert,
   Shield,
+  Lock,
 } from 'lucide-react';
 import {
   setDriverDisponibilidad,
@@ -38,6 +39,7 @@ import {
   syncDriverDisponibilidadToFirestore,
 } from '../../services/realtimeFirebaseService';
 import { getActiveDriverSession } from '../../services/driverActivationService';
+import { ActiveRideLockInfo, getActiveRideRoleLock } from '../../utils/activeRideLock';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -175,6 +177,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const currentUid = authUser?.uid || currentUser?.uid || currentUser?.id || '';
 
   const [hasActiveDriverRide, setHasActiveDriverRide] = useState(false);
+  const [activeRideRoleLock, setActiveRideRoleLock] = useState<ActiveRideLockInfo>({
+    isLocked: false,
+    roleInRide: null,
+    roleLabel: '',
+    solicitud: null,
+    isSharedRide: false,
+    message: '',
+  });
 
   useEffect(() => {
     if (!isOpen) return;
@@ -202,11 +212,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     });
 
     const unsubSol = subscribeToSolicitudesTransporte((list) => {
+      const sessionNow = getActiveDriverSession();
       const myIds = new Set(
-        [currentUid, authUser?.uid, currentUser?.uid, currentUser?.id].filter(Boolean) as string[]
+        [currentUid, authUser?.uid, currentUser?.uid, currentUser?.id, sessionNow?.driverId].filter(
+          Boolean
+        ) as string[]
       );
       const myNames = new Set(
-        [authUser?.nombre, currentUser?.name, currentUser?.nombre]
+        [authUser?.nombre, currentUser?.name, currentUser?.nombre, sessionNow?.driverName]
           .filter(Boolean)
           .map((n) => String(n).trim().toLowerCase())
       );
@@ -217,6 +230,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         return matchId || matchName;
       });
       setHasActiveDriverRide(active);
+
+      const lockInfo = getActiveRideRoleLock({
+        solicitudes: list,
+        userIds: [currentUid, authUser?.uid, currentUser?.uid, currentUser?.id, sessionNow?.driverId],
+        userNames: [authUser?.nombre, currentUser?.name, currentUser?.nombre, sessionNow?.driverName],
+      });
+      setActiveRideRoleLock(lockInfo);
     });
 
     return () => {
@@ -270,6 +290,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         ? currentlyViajante
         : currentRol === nextRol && effectiveEsChofer && effectiveAppRole === 'driver';
     if (alreadyInTargetMode || isSwitchingRole) return;
+
+    if (activeRideRoleLock.isLocked) {
+      setAuthError(activeRideRoleLock.message);
+      setSuccessMessage(null);
+      return;
+    }
 
     const isChofer = nextRol === 'chofer_moto' || nextRol === 'chofer_auto';
 
@@ -1285,36 +1311,57 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
               {/* Selector de Cambio de Rol en Sesión (Sin cerrar sesión) */}
               {currentRol !== 'administrador' && effectiveAppRole !== 'admin' && (
-                <div className="p-4 rounded-2xl border-2 bg-[#101114] border-white/15 text-white space-y-2.5">
+                <div className={`p-4 rounded-2xl border-2 bg-[#101114] text-white space-y-2.5 ${activeRideRoleLock.isLocked ? 'border-amber-400/60' : 'border-white/15'}`}>
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <span className="text-xs font-black text-white uppercase tracking-wide flex items-center gap-1.5">
-                      <Zap className="w-4 h-4 text-[#FFF19A]" />
+                      {activeRideRoleLock.isLocked ? (
+                        <Lock className="w-4 h-4 text-amber-300" />
+                      ) : (
+                        <Zap className="w-4 h-4 text-[#FFF19A]" />
+                      )}
                       <span>Cambiar Rol (Sin cerrar sesión)</span>
                     </span>
-                    <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-md bg-[#202329] border border-white/15 text-[#FFF19A]">
-                      {currentRol === 'chofer_auto'
-                        ? 'Auto Taxi'
-                        : currentRol === 'chofer_moto'
-                        ? 'Moto Taxi'
-                        : currentRol === 'viajante' || effectiveAppRole === 'viajante'
-                        ? 'Viajante'
-                        : 'Pasajero'}
-                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {activeRideRoleLock.isLocked && (
+                        <span className="text-[9.5px] font-black uppercase px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/50 text-amber-200 flex items-center gap-1">
+                          <Lock className="w-3 h-3" />
+                          <span>Viaje en curso</span>
+                        </span>
+                      )}
+                      <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-md bg-[#202329] border border-white/15 text-[#FFF19A]">
+                        {currentRol === 'chofer_auto'
+                          ? 'Auto Taxi'
+                          : currentRol === 'chofer_moto'
+                          ? 'Moto Taxi'
+                          : currentRol === 'viajante' || effectiveAppRole === 'viajante'
+                          ? 'Viajante'
+                          : 'Pasajero'}
+                      </span>
+                    </div>
                   </div>
 
-                  <p className="text-[11px] text-[#9299A5] leading-snug">
-                    Cambiá entre <strong className="text-white">Pasajero</strong>,{' '}
-                    <strong className="text-[#38BDF8]">Viajante</strong> (ver y emparejar viajes compartidos),{' '}
-                    <strong className="text-[#B7F36B]">Auto Taxi</strong> y{' '}
-                    <strong className="text-[#B7F36B]">Moto Taxi</strong> sin cerrar sesión.
-                  </p>
+                  {activeRideRoleLock.isLocked ? (
+                    <div className="p-2.5 rounded-xl bg-amber-500/15 border border-amber-400/45 text-[11px] text-amber-100 font-semibold leading-snug flex items-start gap-2">
+                      <Lock className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+                      <span>
+                        {activeRideRoleLock.message}
+                      </span>
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-[#9299A5] leading-snug">
+                      Cambiá entre <strong className="text-white">Pasajero</strong>,{' '}
+                      <strong className="text-[#38BDF8]">Viajante</strong> (ver y emparejar viajes compartidos),{' '}
+                      <strong className="text-[#B7F36B]">Auto Taxi</strong> y{' '}
+                      <strong className="text-[#B7F36B]">Moto Taxi</strong> sin cerrar sesión.
+                    </p>
+                  )}
 
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-0.5">
                     <button
                       type="button"
-                      disabled={isSwitchingRole}
+                      disabled={isSwitchingRole || activeRideRoleLock.isLocked}
                       onClick={() => handleSelectRoleInProfile('pasajero')}
-                      className={`p-2.5 rounded-xl border-2 text-center flex flex-col items-center justify-center gap-1 transition-all cursor-pointer disabled:opacity-60 ${
+                      className={`p-2.5 rounded-xl border-2 text-center flex flex-col items-center justify-center gap-1 transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer ${
                         (currentRol === 'pasajero' || (!currentRol?.includes('chofer') && currentRol !== 'viajante' && effectiveAppRole !== 'viajante' && effectiveAppRole !== 'driver'))
                           ? 'bg-[#FFF19A] text-[#101114] border-[#101114] shadow-[0_0_0_2px_#FFF19A]'
                           : 'bg-[#202329] text-white border-white/15 hover:border-[#FFF19A]/60'
@@ -1327,9 +1374,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
                     <button
                       type="button"
-                      disabled={isSwitchingRole}
+                      disabled={isSwitchingRole || activeRideRoleLock.isLocked}
                       onClick={() => handleSelectRoleInProfile('viajante')}
-                      className={`p-2.5 rounded-xl border-2 text-center flex flex-col items-center justify-center gap-1 transition-all cursor-pointer disabled:opacity-60 ${
+                      className={`p-2.5 rounded-xl border-2 text-center flex flex-col items-center justify-center gap-1 transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer ${
                         currentRol === 'viajante' || effectiveAppRole === 'viajante'
                           ? 'bg-[#38BDF8] text-[#101114] border-[#101114] shadow-[0_0_0_2px_#38BDF8]'
                           : 'bg-[#202329] text-white border-white/15 hover:border-[#38BDF8]/60'
@@ -1342,9 +1389,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
                     <button
                       type="button"
-                      disabled={isSwitchingRole}
+                      disabled={isSwitchingRole || activeRideRoleLock.isLocked}
                       onClick={() => handleSelectRoleInProfile('chofer_auto')}
-                      className={`p-2.5 rounded-xl border-2 text-center flex flex-col items-center justify-center gap-1 transition-all cursor-pointer disabled:opacity-60 ${
+                      className={`p-2.5 rounded-xl border-2 text-center flex flex-col items-center justify-center gap-1 transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer ${
                         currentRol === 'chofer_auto'
                           ? 'bg-[#B7F36B] text-[#101114] border-[#101114] shadow-[0_0_0_2px_#B7F36B]'
                           : 'bg-[#202329] text-white border-white/15 hover:border-[#B7F36B]/60'
@@ -1359,9 +1406,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
                     <button
                       type="button"
-                      disabled={isSwitchingRole}
+                      disabled={isSwitchingRole || activeRideRoleLock.isLocked}
                       onClick={() => handleSelectRoleInProfile('chofer_moto')}
-                      className={`p-2.5 rounded-xl border-2 text-center flex flex-col items-center justify-center gap-1 transition-all cursor-pointer disabled:opacity-60 ${
+                      className={`p-2.5 rounded-xl border-2 text-center flex flex-col items-center justify-center gap-1 transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer ${
                         currentRol === 'chofer_moto'
                           ? 'bg-[#B7F36B] text-[#101114] border-[#101114] shadow-[0_0_0_2px_#B7F36B]'
                           : 'bg-[#202329] text-white border-white/15 hover:border-[#B7F36B]/60'

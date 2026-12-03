@@ -138,6 +138,7 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
 
   const isSharedRideWithViajante = Boolean(solicitud.viajeCompartido && solicitud.viajanteId);
   const isViajanteBoarded = Boolean(solicitud.viajanteSubioVehiculo);
+  const isPassengerBoarded = Boolean(solicitud.pasajeroSubioVehiculo);
   const activeSteps = isSharedRideWithViajante ? SHARED_PROGRESS_STEPS : PROGRESS_STEPS;
 
   const isTripInTransit =
@@ -243,6 +244,8 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
       ? 'Buscando móvil'
       : solicitud.estado === 'completado'
       ? 'Finalizado'
+      : isSharedRideWithViajante && isPassengerBoarded && !isViajanteBoarded
+      ? 'Pasajero a bordo · Ir por Viajante'
       : isSharedRideWithViajante && !isViajanteBoarded
       ? 'Programado · Subida Viajante'
       : isTripInTransit
@@ -586,6 +589,11 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
                   Programado
                 </span>
               )}
+              {isPassengerBoarded && (
+                <span className="px-2 py-0.5 rounded bg-[#B7F36B] text-[#101114] text-[9.5px] font-black uppercase">
+                  Pasajero a bordo ✓
+                </span>
+              )}
               <span
                 className={`px-2 py-0.5 rounded text-[9.5px] font-black uppercase ${
                   isViajanteBoarded
@@ -650,6 +658,10 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
               <span className="truncate">
                 {solicitud.estado === 'pendiente'
                   ? 'Buscando unidad disponible en tu zona...'
+                  : isSharedRideWithViajante && isPassengerBoarded && !isViajanteBoarded
+                  ? isDriverViewer
+                    ? `Pasajero a bordo · Ir a buscar a ${solicitud.viajanteNombre || 'Viajante'}`
+                    : `Pasajero a bordo · Buscando a ${solicitud.viajanteNombre || 'Viajante'}`
                   : isTripInTransit
                   ? isDriverViewer
                     ? `En viaje hacia: ${solicitud.destino}`

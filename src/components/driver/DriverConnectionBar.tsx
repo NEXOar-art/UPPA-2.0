@@ -82,14 +82,20 @@ export const DriverConnectionBar: React.FC<DriverConnectionBarProps> = ({
               ? 'Pausar transmisión GPS en vivo (pasar a Offline)'
               : 'Activar transmisión GPS en vivo (pasar a En Línea)'
           }
-          className={`min-h-[38px] flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-black text-xs transition-all active:scale-95 cursor-pointer border-2 ${
+          className={`relative min-h-[38px] flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-black text-xs transition-all active:scale-95 cursor-pointer border-2 ${
             timerDisplay.isExpired
               ? 'bg-rose-600 border-rose-400 text-white'
               : isOnline
-              ? 'bg-[#B7F36B] border-[#B7F36B] text-[#101114]'
+              ? 'bg-[#B7F36B] border-[#B7F36B] text-[#101114] uppa-driver-online-titilando'
               : 'bg-[#101114] text-[#9299A5] hover:text-white border-white/15'
           }`}
         >
+          {isOnline && !timerDisplay.isExpired && (
+            <span className="relative flex h-2 w-2 shrink-0">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#101114] opacity-75" />
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-[#101114]" />
+            </span>
+          )}
           <Power className="w-3.5 h-3.5" />
           <span>
             {timerDisplay.isExpired

@@ -56,6 +56,7 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
   const [destino, setDestino] = useState('');
   const [tipoVehiculo, setTipoVehiculo] = useState<'moto' | 'auto'>('moto');
   const [telefono, setTelefono] = useState(currentUserPhone || '');
+  const [sosTelefono, setSosTelefono] = useState('');
   const [nombre, setNombre] = useState(
     currentUserName && currentUserName !== 'Pasajero' && currentUserName !== 'Comunidad UPPA'
       ? currentUserName
@@ -91,6 +92,7 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
       );
       setDni('');
       setTelefono(currentUserPhone || '');
+      setSosTelefono('');
       setErrorMsg('');
       setSuccessMsg(null);
       setAceptaPoliticas(false);
@@ -178,6 +180,7 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
         nombrePasajero: nombre.trim(),
         pasajeroDni: normalizeDni(dni),
         telefonoPasajero: telefono.trim(),
+        pasajeroSosTelefono: sosTelefono.trim() || undefined,
         origen: origen.trim(),
         destino: destino.trim(),
         origenCoords: userLocation ? { lat: userLocation.lat, lng: userLocation.lng } : undefined,
@@ -433,6 +436,25 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
                 placeholder="Ej: 3489 123456"
                 className="w-full min-h-[42px] bg-[#202329] border border-white/15 rounded-xl px-3 py-2 text-xs text-white placeholder-[#9299A5] focus:outline-none focus:border-[#FFF19A] font-mono"
               />
+            </div>
+
+            <div>
+              <label className="text-[11px] font-semibold text-white mb-1 flex items-center gap-1.5 flex-wrap">
+                <span>Número SOS de Emergencia</span>
+                <span className="text-[10px] font-bold text-[#9299A5]">
+                  (Opcional · Amigo, pariente, etc.)
+                </span>
+              </label>
+              <input
+                type="tel"
+                value={sosTelefono}
+                onChange={(e) => setSosTelefono(e.target.value)}
+                placeholder="Ej: 3489 654321 (dejar vacío si no querés activar SOS)"
+                className="w-full min-h-[42px] bg-[#202329] border border-red-500/35 rounded-xl px-3 py-2 text-xs text-white placeholder-[#9299A5] focus:outline-none focus:border-red-400 font-mono"
+              />
+              <p className="text-[10px] text-[#9299A5] mt-1">
+                Opcional: si lo completás, el botón rojo SOS del panel abrirá WhatsApp directo a ese contacto ante cualquier problema.
+              </p>
             </div>
           </div>
 

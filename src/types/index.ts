@@ -306,6 +306,10 @@ export interface SolicitudTransporteFirestore {
   ahorroEstimadoKm?: number | null;
   viajanteSubioVehiculo?: boolean;
   viajanteSubioVehiculoEn?: number | null;
+  pasajeroSubioVehiculo?: boolean;
+  pasajeroSubioVehiculoEn?: number | null;
+  pasajeroSosTelefono?: string | null;
+  viajanteSosTelefono?: string | null;
 }
 
 export interface ViajeProgramadoFirestore {
@@ -315,6 +319,7 @@ export interface ViajeProgramadoFirestore {
   viajanteNombre: string;
   viajanteDni?: string;
   viajanteTelefono?: string;
+  viajanteSosTelefono?: string | null;
   direccionEspera?: string;
   origen: string;
   destino: string;

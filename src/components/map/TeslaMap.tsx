@@ -2992,9 +2992,13 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
     const driverLat = userLocation?.lat || -34.1683;
     const driverLng = userLocation?.lng || -58.9592;
 
-    // Passenger location (or fallback to Malvinas)
-    const passengerLat = activeTrackingPassenger.origenCoords?.lat || -34.2096;
-    const passengerLng = activeTrackingPassenger.origenCoords?.lng || -58.9426;
+    // Target location: Pasajero origin, or Viajante waiting location once pasajero boarded a shared ride
+    const isRoutingToViajante = Boolean(
+      activeTrackingPassenger.viajeCompartido &&
+        activeTrackingPassenger.viajanteId &&
+        activeTrackingPassenger.pasajeroSubioVehiculo
+    );
+    const routeTrackKey = `${activeTrackingPassenger.id}-${isRoutingToViajante ? 'viajante' : 'pasajero'}`;
 
     let isMounted = true;
 
@@ -3006,6 +3010,42 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
     } catch {}
 
     const fetchPassengerTrajectory = async () => {
+      let passengerLat = activeTrackingPassenger.origenCoords?.lat || -34.2096;
+      let passengerLng = activeTrackingPassenger.origenCoords?.lng || -58.9426;
+
+      if (isRoutingToViajante) {
+        if (
+          activeTrackingPassenger.viajanteCoords &&
+          typeof activeTrackingPassenger.viajanteCoords.lat === 'number' &&
+          typeof activeTrackingPassenger.viajanteCoords.lng === 'number'
+        ) {
+          passengerLat = activeTrackingPassenger.viajanteCoords.lat;
+          passengerLng = activeTrackingPassenger.viajanteCoords.lng;
+        } else if (activeTrackingPassenger.viajanteOrigen) {
+          try {
+            const geoRes = await fetch(
+              `https://us1.locationiq.com/v1/search?key=${CARTOGRAPHY_API_KEY}&q=${encodeURIComponent(
+                `${activeTrackingPassenger.viajanteOrigen}, Buenos Aires, Argentina`
+              )}&format=json&limit=1`,
+              { signal: AbortSignal.timeout(2500) }
+            );
+            if (geoRes.ok) {
+              const geoJson = await geoRes.json();
+              if (Array.isArray(geoJson) && geoJson[0]?.lat && geoJson[0]?.lon) {
+                const parsedLat = Number(geoJson[0].lat);
+                const parsedLng = Number(geoJson[0].lon);
+                if (Number.isFinite(parsedLat) && Number.isFinite(parsedLng)) {
+                  passengerLat = parsedLat;
+                  passengerLng = parsedLng;
+                }
+              }
+            }
+          } catch {}
+        }
+      }
+
+      if (!isMounted) return;
+
       let finalCoords: [number, number][] = [];
       let calculatedDistKm = getDistanceKm(driverLat, driverLng, passengerLat, passengerLng);
       let calculatedEtaMin = Math.max(1, Math.round((calculatedDistKm / 35) * 60));
@@ -3013,7 +3053,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       const cache = passengerRouteCacheRef.current;
       const canReuseDirections =
         cache &&
-        cache.id === activeTrackingPassenger.id &&
+        cache.id === routeTrackKey &&
         Date.now() - cache.fetchedAt < 15000 &&
         getDistanceKm(cache.dLat, cache.dLng, driverLat, driverLng) < 0.05 &&
         getDistanceKm(cache.pLat, cache.pLng, passengerLat, passengerLng) < 0.05;
@@ -3038,7 +3078,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                 calculatedDistKm = Math.round((data.routes[0].distance / 1000) * 10) / 10;
                 calculatedEtaMin = Math.max(1, Math.round(data.routes[0].duration / 60));
                 passengerRouteCacheRef.current = {
-                  id: activeTrackingPassenger.id,
+                  id: routeTrackKey,
                   dLat: driverLat,
                   dLng: driverLng,
                   pLat: passengerLat,
@@ -3090,7 +3130,17 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       });
       L.marker([driverLat, driverLng], { icon: driverMarkerIcon }).addTo(layer);
 
-      // 2. PUNTO B (Pasajero con Beacon Titilando)
+      // 2. PUNTO B (Pasajero o Viajante con Beacon Titilando)
+      const targetPersonLabel = isRoutingToViajante
+        ? `VIAJANTE: ${escapeHtml(activeTrackingPassenger.viajanteNombre || 'Viajante')}`
+        : `PASAJERO: ${escapeHtml(activeTrackingPassenger.nombrePasajero)}`;
+      const targetPopupName = isRoutingToViajante
+        ? escapeHtml(activeTrackingPassenger.viajanteNombre || 'Viajante')
+        : escapeHtml(activeTrackingPassenger.nombrePasajero);
+      const targetPopupOrigin = isRoutingToViajante
+        ? escapeHtml(activeTrackingPassenger.viajanteOrigen || 'Punto de espera Viajante')
+        : escapeHtml(activeTrackingPassenger.origen);
+
       const passengerBeaconIcon = L.divIcon({
         className: 'custom-passenger-beacon-marker',
         html: `
@@ -3098,11 +3148,11 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
             <div class="absolute -inset-4 rounded-full bg-cyan-400/40 animate-ping"></div>
             <div class="absolute -inset-2 rounded-full bg-cyan-500/60 marker-titilando"></div>
             <div class="relative w-9 h-9 rounded-full bg-gradient-to-br from-cyan-400 to-sky-600 border-2 border-white flex items-center justify-center text-sm shadow-[0_0_25px_#06b6d4] z-10 font-bold text-white">
-              🧑
+              ${isRoutingToViajante ? '🤝' : '🧑'}
             </div>
             <div class="absolute -bottom-6 bg-[#07090e]/95 text-cyan-200 font-mono text-[10px] font-bold px-2.5 py-0.5 rounded-full border border-cyan-400/80 shadow-2xl whitespace-nowrap z-20 flex items-center gap-1">
               <span class="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-ping"></span>
-              <span>PASAJERO: ${activeTrackingPassenger.nombrePasajero}</span>
+              <span>${targetPersonLabel}</span>
             </div>
           </div>
         `,
@@ -3114,13 +3164,13 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       pMarker.bindPopup(`
         <div style="font-family: inherit; padding: 4px; color: #0f172a; max-width: 250px;">
           <div style="font-size: 13px; font-weight: 800; color: #0f172a; display: flex; align-items: center; gap: 4px;">
-            <span>🧑</span> <span>${activeTrackingPassenger.nombrePasajero}</span>
+            <span>${isRoutingToViajante ? '🤝' : '🧑'}</span> <span>${targetPopupName}</span>
           </div>
           <div style="font-size: 11px; color: #0369a1; font-weight: 700; margin-top: 2px;">
-            📍 Origen: ${activeTrackingPassenger.origen}
+            📍 ${isRoutingToViajante ? 'Espera Viajante' : 'Origen'}: ${targetPopupOrigin}
           </div>
           <div style="font-size: 10.5px; color: #475569; margin-top: 2px;">
-            🏁 Destino: ${activeTrackingPassenger.destino}
+            🏁 Destino: ${escapeHtml(activeTrackingPassenger.destino)}
           </div>
           <div style="margin-top: 8px;">
             <a href="https://www.google.com/maps/dir/?api=1&destination=${passengerLat},${passengerLng}&travelmode=driving" target="_blank" rel="noopener noreferrer" title="Abrir Google Maps" style="display: block; text-align: center; background: #B7F36B; color: #101114; font-size: 11px; font-weight: 800; padding: 6px 10px; border-radius: 8px; text-decoration: none;">
@@ -3149,8 +3199,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       }).addTo(layer);
 
       // 4. Auto-fit bounds only on initial tracking session start
-      if (lastFittedPassengerTrackIdRef.current !== activeTrackingPassenger.id) {
-        lastFittedPassengerTrackIdRef.current = activeTrackingPassenger.id;
+      if (lastFittedPassengerTrackIdRef.current !== routeTrackKey) {
+        lastFittedPassengerTrackIdRef.current = routeTrackKey;
         try {
           const bounds = L.latLngBounds([[driverLat, driverLng], [passengerLat, passengerLng]]);
           map.fitBounds(bounds, { padding: [80, 80], maxZoom: 16 });
@@ -4506,117 +4556,136 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                   </div>
                 </div>
 
-                <div className="rounded-xl bg-[#101114]/65 border border-white/15 px-2.5 py-1 space-y-0.5">
-                  <div className="flex items-center justify-between text-[10px] font-bold">
-                    <span className="text-[#B7F36B]">Acercándose al pasajero</span>
-                    <span className="text-[#FFF19A] font-mono">~{passengerTrajectoryInfo.etaDriveMin} min</span>
-                  </div>
-                  <div className="relative h-4 sm:h-5 flex items-center justify-between overflow-hidden px-1">
-                    <div className="absolute inset-x-3 top-1/2 -translate-y-1/2 border-t-2 border-dashed border-[#FFF19A]/45" />
-                    <div className="relative z-10 flex-1 pr-6 overflow-hidden">
-                      <div className="w-full uppa-vehicle-approach-track">
-                        <span className="text-sm leading-none inline-block" aria-hidden="true">
-                          {passengerTrajectoryInfo.solicitud.tipoVehiculoRequerido === 'moto' ? '🛵' : '🚗'}
-                        </span>
-                      </div>
-                    </div>
-                    <span className="relative z-10 text-sm leading-none shrink-0" aria-hidden="true">
-                      📍
-                    </span>
-                  </div>
-                </div>
+                {(() => {
+                  const isHudViajanteTarget = Boolean(
+                    passengerTrajectoryInfo.solicitud.viajeCompartido &&
+                      passengerTrajectoryInfo.solicitud.viajanteId &&
+                      passengerTrajectoryInfo.solicitud.pasajeroSubioVehiculo
+                  );
+                  const targetWaPhone = isHudViajanteTarget && passengerTrajectoryInfo.solicitud.viajanteTelefono
+                    ? passengerTrajectoryInfo.solicitud.viajanteTelefono
+                    : passengerTrajectoryInfo.solicitud.telefonoPasajero;
+                  const targetWaText = isHudViajanteTarget
+                    ? `¡Hola ${passengerTrajectoryInfo.solicitud.viajanteNombre || 'Viajante'}! Soy tu chofer de UPPA. El pasajero ya subió y voy en camino hacia ${passengerTrajectoryInfo.solicitud.viajanteOrigen || 'tu punto de espera'}.`
+                    : `¡Hola ${passengerTrajectoryInfo.solicitud.nombrePasajero}! Soy tu chofer de UPPA. Voy en camino hacia ${passengerTrajectoryInfo.solicitud.origen}.`;
 
-                <div className="space-y-1.5 text-xs bg-[#101114]/70 p-2.5 rounded-xl border border-white/10">
-                  <div className="flex items-center justify-between pb-1 mb-0.5 border-b border-white/10">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="w-5 h-5 sm:w-6 sm:h-6 rounded-lg bg-[#202329] border border-white/15 text-white flex items-center justify-center font-bold text-xs shrink-0">
-                        🧑
-                      </span>
-                      <span className="font-extrabold text-white text-xs truncate">
-                        {passengerTrajectoryInfo.solicitud.nombrePasajero}
-                      </span>
-                    </div>
-                    <span className="text-[9.5px] uppercase font-black text-[#101114] bg-[#B7F36B] px-2 py-0.5 rounded-md shrink-0">
-                      {passengerTrajectoryInfo.solicitud.tipoVehiculoRequerido === 'moto' ? 'Moto Taxi' : 'Auto Taxi'}
-                    </span>
-                  </div>
-
-                  {(() => {
-                    const hudDniFlags = getVisibleDnisForSolicitud(passengerTrajectoryInfo.solicitud, {
-                      isPasajero: false,
-                      isAcceptedChofer: true,
-                      isLinkedViajante: false,
-                    });
-                    if (!hudDniFlags.canShowAnyDni) return null;
-                    return (
-                      <div className="flex items-center gap-1.5 flex-wrap pb-1 border-b border-white/10">
-                        {hudDniFlags.showPasajeroDni && passengerTrajectoryInfo.solicitud.pasajeroDni && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#202329] border border-[#B7F36B]/40 text-[10px] font-mono font-bold text-white">
-                            <ShieldCheck className="w-3 h-3 text-[#B7F36B] shrink-0" />
-                            <span>Pasajero DNI {formatDniDisplay(passengerTrajectoryInfo.solicitud.pasajeroDni)}</span>
+                  return (
+                    <>
+                      <div className="rounded-xl bg-[#101114]/65 border border-white/15 px-2.5 py-1 space-y-0.5">
+                        <div className="flex items-center justify-between text-[10px] font-bold">
+                          <span className="text-[#B7F36B]">
+                            {isHudViajanteTarget ? 'Acercándose al viajante' : 'Acercándose al pasajero'}
                           </span>
-                        )}
-                        {hudDniFlags.showViajanteDni && passengerTrajectoryInfo.solicitud.viajanteDni && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#202329] border border-sky-400/40 text-[10px] font-mono font-bold text-sky-200">
-                            <ShieldCheck className="w-3 h-3 text-sky-300 shrink-0" />
-                            <span>Viajante DNI {formatDniDisplay(passengerTrajectoryInfo.solicitud.viajanteDni)}</span>
+                          <span className="text-[#FFF19A] font-mono">~{passengerTrajectoryInfo.etaDriveMin} min</span>
+                        </div>
+                        <div className="relative h-4 sm:h-5 flex items-center justify-between overflow-hidden px-1">
+                          <div className="absolute inset-x-3 top-1/2 -translate-y-1/2 border-t-2 border-dashed border-[#FFF19A]/45" />
+                          <div className="relative z-10 flex-1 pr-6 overflow-hidden">
+                            <div className="w-full uppa-vehicle-approach-track">
+                              <span className="text-sm leading-none inline-block" aria-hidden="true">
+                                {passengerTrajectoryInfo.solicitud.tipoVehiculoRequerido === 'moto' ? '🛵' : '🚗'}
+                              </span>
+                            </div>
+                          </div>
+                          <span className="relative z-10 text-sm leading-none shrink-0" aria-hidden="true">
+                            📍
                           </span>
-                        )}
+                        </div>
                       </div>
-                    );
-                  })()}
 
-                  <div className="flex items-start gap-2 text-white">
-                    <span className="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full bg-[#B7F36B] shrink-0 mt-1" />
-                    <div className="min-w-0 flex-1">
-                      <span className="text-[9.5px] sm:text-[10px] font-bold text-[#B7F36B] uppercase tracking-wider block">
-                        Punto de Encuentro:
-                      </span>
-                      <span className="text-white font-medium text-[11.5px] sm:text-xs block leading-tight">
-                        {passengerTrajectoryInfo.solicitud.origen}
-                      </span>
-                    </div>
-                  </div>
+                      <div className="space-y-1.5 text-xs bg-[#101114]/70 p-2.5 rounded-xl border border-white/10">
+                        <div className="flex items-center justify-between pb-1 mb-0.5 border-b border-white/10">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="w-5 h-5 sm:w-6 sm:h-6 rounded-lg bg-[#202329] border border-white/15 text-white flex items-center justify-center font-bold text-xs shrink-0">
+                              {isHudViajanteTarget ? '🤝' : '🧑'}
+                            </span>
+                            <span className="font-extrabold text-white text-xs truncate">
+                              {isHudViajanteTarget
+                                ? `Viajante: ${passengerTrajectoryInfo.solicitud.viajanteNombre || 'Viajante'}`
+                                : passengerTrajectoryInfo.solicitud.nombrePasajero}
+                            </span>
+                          </div>
+                          <span className="text-[9.5px] uppercase font-black text-[#101114] bg-[#B7F36B] px-2 py-0.5 rounded-md shrink-0">
+                            {passengerTrajectoryInfo.solicitud.tipoVehiculoRequerido === 'moto' ? 'Moto Taxi' : 'Auto Taxi'}
+                          </span>
+                        </div>
 
-                  <div className="flex items-start gap-2 text-white pt-0.5">
-                    <span className="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full bg-[#FFF19A] shrink-0 mt-1" />
-                    <div className="min-w-0 flex-1">
-                      <span className="text-[9.5px] sm:text-[10px] font-bold text-[#FFF19A] uppercase tracking-wider block">
-                        Destino Final:
-                      </span>
-                      <span className="text-white font-medium text-[11.5px] sm:text-xs block leading-tight">
-                        {passengerTrajectoryInfo.solicitud.destino}
-                      </span>
-                    </div>
-                  </div>
-                </div>
+                        {(() => {
+                          const hudDniFlags = getVisibleDnisForSolicitud(passengerTrajectoryInfo.solicitud, {
+                            isPasajero: false,
+                            isAcceptedChofer: true,
+                            isLinkedViajante: false,
+                          });
+                          if (!hudDniFlags.canShowAnyDni) return null;
+                          return (
+                            <div className="flex items-center gap-1.5 flex-wrap pb-1 border-b border-white/10">
+                              {hudDniFlags.showPasajeroDni && passengerTrajectoryInfo.solicitud.pasajeroDni && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#202329] border border-[#B7F36B]/40 text-[10px] font-mono font-bold text-white">
+                                  <ShieldCheck className="w-3 h-3 text-[#B7F36B] shrink-0" />
+                                  <span>Pasajero DNI {formatDniDisplay(passengerTrajectoryInfo.solicitud.pasajeroDni)}</span>
+                                </span>
+                              )}
+                              {hudDniFlags.showViajanteDni && passengerTrajectoryInfo.solicitud.viajanteDni && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#202329] border border-sky-400/40 text-[10px] font-mono font-bold text-sky-200">
+                                  <ShieldCheck className="w-3 h-3 text-sky-300 shrink-0" />
+                                  <span>Viajante DNI {formatDniDisplay(passengerTrajectoryInfo.solicitud.viajanteDni)}</span>
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })()}
 
-                <div className="flex items-center gap-1.5 sm:gap-2 pt-0.5 flex-wrap">
-                  <a
-                    href={`https://www.google.com/maps/dir/?api=1&destination=${passengerTrajectoryInfo.passengerLat},${passengerTrajectoryInfo.passengerLng}&travelmode=driving`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex-1 min-h-[38px] sm:min-h-[42px] px-2.5 sm:px-3 rounded-xl bg-[#B7F36B] hover:brightness-95 text-[#101114] border border-[#101114] font-black text-[11px] sm:text-xs flex items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer"
-                    title="Abrir Google Maps"
-                  >
-                    <Navigation className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#101114]" />
-                    <span>Google Maps GPS</span>
-                  </a>
+                        <div className="flex items-start gap-2 text-white">
+                          <span className="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full bg-[#B7F36B] shrink-0 mt-1" />
+                          <div className="min-w-0 flex-1">
+                            <span className="text-[9.5px] sm:text-[10px] font-bold text-[#B7F36B] uppercase tracking-wider block">
+                              {isHudViajanteTarget ? 'Punto de Espera Viajante:' : 'Punto de Encuentro:'}
+                            </span>
+                            <span className="text-white font-medium text-[11.5px] sm:text-xs block leading-tight">
+                              {isHudViajanteTarget
+                                ? passengerTrajectoryInfo.solicitud.viajanteOrigen || 'Ubicación del Viajante'
+                                : passengerTrajectoryInfo.solicitud.origen}
+                            </span>
+                          </div>
+                        </div>
 
-                  {passengerTrajectoryInfo.solicitud.telefonoPasajero && (
-                    <a
-                      href={`https://wa.me/${passengerTrajectoryInfo.solicitud.telefonoPasajero}?text=${encodeURIComponent(
-                        `¡Hola ${passengerTrajectoryInfo.solicitud.nombrePasajero}! Soy tu chofer de UPPA. Voy en camino hacia ${passengerTrajectoryInfo.solicitud.origen}.`
-                      )}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="min-h-[38px] sm:min-h-[42px] px-2.5 sm:px-3 rounded-xl bg-[#FFF19A] hover:brightness-95 border border-[#101114] text-[#101114] font-black text-[11px] sm:text-xs flex items-center justify-center gap-1.5 transition-all"
-                      title="WhatsApp pasajero"
-                    >
-                      <MessageCircle className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                      <span>WhatsApp</span>
-                    </a>
-                  )}
+                        <div className="flex items-start gap-2 text-white pt-0.5">
+                          <span className="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full bg-[#FFF19A] shrink-0 mt-1" />
+                          <div className="min-w-0 flex-1">
+                            <span className="text-[9.5px] sm:text-[10px] font-bold text-[#FFF19A] uppercase tracking-wider block">
+                              Destino Final:
+                            </span>
+                            <span className="text-white font-medium text-[11.5px] sm:text-xs block leading-tight">
+                              {passengerTrajectoryInfo.solicitud.destino}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 sm:gap-2 pt-0.5 flex-wrap">
+                        <a
+                          href={`https://www.google.com/maps/dir/?api=1&destination=${passengerTrajectoryInfo.passengerLat},${passengerTrajectoryInfo.passengerLng}&travelmode=driving`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex-1 min-h-[38px] sm:min-h-[42px] px-2.5 sm:px-3 rounded-xl bg-[#B7F36B] hover:brightness-95 text-[#101114] border border-[#101114] font-black text-[11px] sm:text-xs flex items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer"
+                          title="Abrir Google Maps"
+                        >
+                          <Navigation className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#101114]" />
+                          <span>Google Maps GPS</span>
+                        </a>
+
+                        {targetWaPhone && (
+                          <a
+                            href={`https://wa.me/${targetWaPhone}?text=${encodeURIComponent(targetWaText)}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="min-h-[38px] sm:min-h-[42px] px-2.5 sm:px-3 rounded-xl bg-[#FFF19A] hover:brightness-95 border border-[#101114] text-[#101114] font-black text-[11px] sm:text-xs flex items-center justify-center gap-1.5 transition-all"
+                            title={isHudViajanteTarget ? 'WhatsApp viajante' : 'WhatsApp pasajero'}
+                          >
+                            <MessageCircle className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                            <span>WhatsApp</span>
+                          </a>
+                        )}
 
                   {Boolean(passengerTrajectoryInfo.solicitud.codigoValidado) &&
                     (onFinalizePassengerRide || onClearTrackingPassenger) && (() => {
@@ -4650,6 +4719,9 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                       );
                     })()}
                 </div>
+                    </>
+                  );
+                })()}
               </div>
             )}
           </div>

@@ -23,6 +23,7 @@ import {
   mapFirestoreRolToAppRole,
   HabilitacionChofer,
   SolicitudTransporteFirestore,
+  ViajeProgramadoFirestore,
   CalificacionChoferFirestore,
   CorridorId,
   BusDirection,
@@ -121,6 +122,8 @@ import {
   subscribeToChat,
   subscribeToSolicitudesTransporte,
   isSolicitudExpired,
+  subscribeToViajesProgramados,
+  isViajeProgramadoExpired,
   onPushNotification,
   triggerInAppPushNotification,
   crearReporte,
@@ -142,6 +145,8 @@ import {
 } from './services/realtimeFirebaseService';
 import { ensureFirebaseAuthSession } from './config/firebase';
 
+import { getActiveRideRoleLock } from './utils/activeRideLock';
+import { buildSosWhatsAppUrl, normalizeSosPhone } from './utils/sosWhatsapp';
 import {
   MapPin,
   Car,
@@ -178,6 +183,8 @@ import {
   TrainFront,
   Megaphone,
   EyeOff,
+  Lock,
+  PhoneCall,
 } from 'lucide-react';
 
 function GlobalHoverTooltip() {
@@ -648,6 +655,10 @@ export default function App() {
 
   const handleRequestPedirTransporte = () => {
     if (!isPasajeroProfile) {
+      if (activeRideRoleLock.isLocked) {
+        showToast(activeRideRoleLock.message);
+        return;
+      }
       showToast(
         'Para pedir transporte alternativo tu perfil debe estar en "Pasajero". Cambiá tu rol a Pasajero en tu perfil.'
       );
@@ -665,6 +676,10 @@ export default function App() {
     tab: 'transfer' | 'enter-code' = 'transfer',
     preferredVehicle?: 'auto' | 'moto'
   ) => {
+    if (activeRideRoleLock.isLocked && activeRideRoleLock.roleInRide !== 'chofer') {
+      showToast(activeRideRoleLock.message);
+      return;
+    }
     const now = Date.now();
     if (hasActivePaidDriverHabilitacion && driverPaidEndsAt > now) {
       const remSec = Math.max(0, Math.floor((driverPaidEndsAt - now) / 1000));
@@ -716,6 +731,33 @@ export default function App() {
       isOfficialAdminUser ||
       currentUser.role === 'admin' ||
       currentUser.rol === 'administrador';
+
+    const alreadyInTargetMode =
+      (nextRol === 'viajante' && isViajanteProfile) ||
+      (nextRol === 'pasajero' &&
+        isPasajeroProfile &&
+        (!isAdminAccount || sessionModeOverride === 'pasajero')) ||
+      (nextRol === 'admin' && isAdminAccount && sessionModeOverride === null) ||
+      (nextRol === 'chofer_auto' &&
+        isDriverUser &&
+        currentUser.rol !== 'chofer_moto' &&
+        currentUser.tipoVehiculo !== 'moto') ||
+      (nextRol === 'chofer_moto' &&
+        isDriverUser &&
+        (currentUser.rol === 'chofer_moto' || currentUser.tipoVehiculo === 'moto'));
+
+    if (alreadyInTargetMode) {
+      setIsProfileDropdownOpen(false);
+      if (nextRol === 'viajante') {
+        setActiveTab('taxi');
+      }
+      return;
+    }
+
+    if (activeRideRoleLock.isLocked) {
+      showToast(activeRideRoleLock.message);
+      return;
+    }
 
     // Restaurar modo Administrador exclusivo sin alterar permisos
     if (nextRol === 'admin') {
@@ -973,6 +1015,20 @@ export default function App() {
 
     // Si el prestador finaliza el viaje (o pasa a desocupado sin viaje bloqueante), sincroniza y libera en todas las secciones
     if (nextState === 'desocupado') {
+      setSolicitudesList((prev) =>
+        prev.map((s) => {
+          const matchesDriver =
+            (driverId && s.choferId === driverId) ||
+            (driverName && s.choferNombre?.trim().toLowerCase() === driverName.trim().toLowerCase());
+          if (
+            (s.estado === 'aceptado' || s.estado === 'en_camino') &&
+            ((targetSolicitudId && s.id === targetSolicitudId) || (!targetSolicitudId && matchesDriver))
+          ) {
+            return { ...s, estado: 'completado', fechaCompletado: Date.now() };
+          }
+          return s;
+        })
+      );
       try {
         await finalizarViajeDeChofer(driverId, driverName, targetSolicitudId, keys);
       } catch (err) {
@@ -991,6 +1047,13 @@ export default function App() {
 
     keys.forEach((k) => {
       setDriverDisponibilidad(k, nextState);
+    });
+    setDriversDisponibilidadMap((prev) => {
+      const next = { ...prev };
+      keys.forEach((k) => {
+        next[k] = nextState;
+      });
+      return next;
     });
     await syncDriverDisponibilidadToFirestore(keys, nextState).catch(() => {});
     setDriverDisponibilidadState(nextState);
@@ -1020,7 +1083,18 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const handleViajeFinalizado = () => {
+    const handleViajeFinalizado = (ev: Event) => {
+      const finishedIds = (ev as CustomEvent<{ finishedIds?: string[] }>).detail?.finishedIds || [];
+      if (finishedIds.length > 0) {
+        const finishedSet = new Set(finishedIds);
+        setSolicitudesList((prev) =>
+          prev.map((s) =>
+            finishedSet.has(s.id) && s.estado !== 'completado'
+              ? { ...s, estado: 'completado', fechaCompletado: Date.now() }
+              : s
+          )
+        );
+      }
       setActiveTrackingPassenger(null);
       setActiveMapGlassRideId(null);
       setDriverDisponibilidadState('desocupado');
@@ -1087,7 +1161,39 @@ export default function App() {
   const [communityChatList, setCommunityChatList] = useState<MensajeChatFirestore[]>([]);
   const [dismissedChatMsgId, setDismissedChatMsgId] = useState<string | null>(null);
   const [solicitudesList, setSolicitudesList] = useState<SolicitudTransporteFirestore[]>([]);
+  const [viajesProgramadosList, setViajesProgramadosList] = useState<ViajeProgramadoFirestore[]>([]);
   const [requestNowTick, setRequestNowTick] = useState<number>(() => Date.now());
+  const activeRideRoleLock = useMemo(
+    () =>
+      getActiveRideRoleLock({
+        solicitudes: solicitudesList,
+        userIds: [
+          currentUser?.id,
+          currentUser?.uid,
+          driverSession?.driverId,
+          userHabilitacionRecord?.driverId,
+        ],
+        userNames: [
+          currentUser?.name,
+          currentUser?.nombre,
+          driverSession?.driverName,
+          userHabilitacionRecord?.driverName,
+        ],
+        now: requestNowTick,
+      }),
+    [
+      solicitudesList,
+      currentUser?.id,
+      currentUser?.uid,
+      currentUser?.name,
+      currentUser?.nombre,
+      driverSession?.driverId,
+      driverSession?.driverName,
+      userHabilitacionRecord?.driverId,
+      userHabilitacionRecord?.driverName,
+      requestNowTick,
+    ]
+  );
   const [ratedSolicitudIds, setRatedSolicitudIds] = useState<string[]>(() => {
     try {
       const raw = localStorage.getItem(`uppa_rated_solicitudes_${INITIAL_USER.id || 'anon'}`);
@@ -1685,6 +1791,10 @@ export default function App() {
       setSolicitudesList(list || []);
     });
 
+    const unsubViajesProgramados = subscribeToViajesProgramados((list) => {
+      setViajesProgramadosList(list || []);
+    });
+
     return () => {
       clearInterval(expiredEventsCleaner);
       unsubReportes();
@@ -1692,6 +1802,7 @@ export default function App() {
       unsubNotif();
       unsubChat();
       unsubSolicitudes();
+      unsubViajesProgramados();
     };
   }, []);
 
@@ -2680,6 +2791,122 @@ export default function App() {
     return sorted[0] || null;
   }, [solicitudesList, currentUser.id, currentUser.uid, isDriverUser, isViajanteProfile, requestNowTick]);
 
+  // Botón rojo SOS del panel inferior: solo se habilita si el Pasajero o Viajante cargó un número SOS opcional en su viaje activo/programado
+  const activeSosWhatsAppUrl = useMemo(() => {
+    if (isDriverUser || currentUser.role === 'admin' || currentUser.rol === 'administrador') {
+      return null;
+    }
+
+    const userName = currentUser.name || currentUser.nombre || '';
+    const myIds = new Set([currentUser.id, currentUser.uid].filter(Boolean) as string[]);
+    const rawCleanName = userName.trim().toLowerCase();
+    const myCleanName =
+      rawCleanName && rawCleanName !== 'pasajero' && rawCleanName !== 'comunidad uppa'
+        ? rawCleanName
+        : '';
+
+    const toMs = (val: any): number => {
+      if (typeof val === 'number') return val;
+      if (typeof val?.seconds === 'number') return val.seconds * 1000;
+      return 0;
+    };
+
+    if (isViajanteProfile) {
+      const linkedShared = solicitudesList
+        .filter((sol) => {
+          if (
+            sol.estado === 'cancelado' ||
+            sol.estado === 'expirada' ||
+            sol.estado === 'anulado' ||
+            sol.estado === 'completado'
+          ) {
+            return false;
+          }
+          if (!sol.viajeCompartido || isSolicitudExpired(sol, requestNowTick)) return false;
+          const matchId = Boolean(sol.viajanteId && myIds.has(sol.viajanteId));
+          const matchName = Boolean(
+            myCleanName && sol.viajanteNombre?.trim().toLowerCase() === myCleanName
+          );
+          return matchId || matchName;
+        })
+        .sort(
+          (a, b) =>
+            toMs(b.viajanteLinkedAt || b.fechaAceptado || b.fechaSolicitud) -
+            toMs(a.viajanteLinkedAt || a.fechaAceptado || a.fechaSolicitud)
+        );
+
+      if (linkedShared.length > 0) {
+        const latestSol = linkedShared[0];
+        if (!normalizeSosPhone(latestSol.viajanteSosTelefono)) return null;
+        return buildSosWhatsAppUrl(latestSol.viajanteSosTelefono, {
+          userName,
+          roleLabel: 'Viajante',
+          userLocation,
+          solicitud: latestSol,
+        });
+      }
+
+      const myActiveVps = viajesProgramadosList
+        .filter((vp) => {
+          if (vp.estado !== 'activo' && vp.estado !== 'emparejado') return false;
+          if (isViajeProgramadoExpired(vp, requestNowTick)) return false;
+          if (vp.solicitudVinculadaId) {
+            const linked = solicitudesList.find((s) => s.id === vp.solicitudVinculadaId);
+            if (
+              linked &&
+              (linked.estado === 'completado' ||
+                linked.estado === 'cancelado' ||
+                linked.estado === 'anulado' ||
+                linked.estado === 'expirada')
+            ) {
+              return false;
+            }
+          }
+          const matchId = Boolean(vp.viajanteId && myIds.has(vp.viajanteId));
+          const matchName = Boolean(
+            myCleanName && vp.viajanteNombre?.trim().toLowerCase() === myCleanName
+          );
+          return matchId || matchName;
+        })
+        .sort((a, b) => toMs(b.actualizadoEn || b.creadoEn) - toMs(a.actualizadoEn || a.creadoEn));
+
+      const latestVp = myActiveVps[0];
+      if (!latestVp || !normalizeSosPhone(latestVp.viajanteSosTelefono)) return null;
+      return buildSosWhatsAppUrl(latestVp.viajanteSosTelefono, {
+        userName,
+        roleLabel: 'Viajante',
+        userLocation,
+        origen: latestVp.direccionEspera || latestVp.origen,
+        destino: latestVp.destino,
+      });
+    }
+
+    if (!myLiveActiveSolicitud || !normalizeSosPhone(myLiveActiveSolicitud.pasajeroSosTelefono)) {
+      return null;
+    }
+
+    return buildSosWhatsAppUrl(myLiveActiveSolicitud.pasajeroSosTelefono, {
+      userName,
+      roleLabel: 'Pasajero',
+      userLocation,
+      solicitud: myLiveActiveSolicitud,
+    });
+  }, [
+    isDriverUser,
+    isViajanteProfile,
+    currentUser.role,
+    currentUser.rol,
+    currentUser.name,
+    currentUser.nombre,
+    currentUser.id,
+    currentUser.uid,
+    solicitudesList,
+    viajesProgramadosList,
+    myLiveActiveSolicitud,
+    userLocation,
+    requestNowTick,
+  ]);
+
   // Solicitudes pendientes activas para alarma global en todas las secciones para prestadores disponibles
   const activePendingTransportRequests = useMemo(() => {
     return solicitudesList.filter(
@@ -3013,6 +3240,11 @@ export default function App() {
       status: 'pending',
       createdAt: 'Recién',
     };
+
+    if (activeRideRoleLock.isLocked && activeRideRoleLock.roleInRide !== 'chofer') {
+      showToast(activeRideRoleLock.message);
+      return;
+    }
 
     const nextRol: 'chofer_moto' | 'chofer_auto' =
       listingData.vehicleType === 'moto' ? 'chofer_moto' : 'chofer_auto';
@@ -3510,22 +3742,36 @@ export default function App() {
                     setIsHeaderMenuHovered(false);
                     handleSwitchRoleInSession('viajante');
                   }}
-                  title="Viajante (Ver Viajes Compartidos y agendar viajes en 2° plano)"
+                  title={
+                    activeRideRoleLock.isLocked && activeRideRoleLock.roleInRide !== 'viajante'
+                      ? activeRideRoleLock.message
+                      : 'Viajante (Ver Viajes Compartidos y agendar viajes en 2° plano)'
+                  }
                   className={`w-full min-h-[44px] text-left px-3 py-2.5 rounded-xl text-xs font-black flex items-center justify-between gap-2.5 transition-all cursor-pointer border ${
                     isViajanteProfile
                       ? 'bg-sky-400 text-[#101114] border-[#101114]'
+                      : activeRideRoleLock.isLocked && activeRideRoleLock.roleInRide !== 'viajante'
+                      ? 'text-[#9299A5] bg-[#101114]/70 border-amber-400/35 opacity-75'
                       : 'text-sky-300 bg-[#101114] hover:bg-sky-500/15 border-sky-400/55'
                   }`}
                 >
                   <span className="flex items-center gap-2.5">
-                    <Users className={`w-4 h-4 shrink-0 ${isViajanteProfile ? 'text-[#101114]' : 'text-sky-400'}`} />
+                    {activeRideRoleLock.isLocked && activeRideRoleLock.roleInRide !== 'viajante' ? (
+                      <Lock className="w-4 h-4 text-amber-300 shrink-0" />
+                    ) : (
+                      <Users className={`w-4 h-4 shrink-0 ${isViajanteProfile ? 'text-[#101114]' : 'text-sky-400'}`} />
+                    )}
                     <span>Viajante (Viaje Compartido)</span>
                   </span>
-                  {isViajanteProfile && (
+                  {isViajanteProfile ? (
                     <span className="px-1.5 py-0.5 rounded bg-[#101114] text-sky-300 text-[9px] font-black uppercase">
                       Activo
                     </span>
-                  )}
+                  ) : activeRideRoleLock.isLocked ? (
+                    <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-200 border border-amber-400/40 text-[9px] font-black uppercase">
+                      En viaje
+                    </span>
+                  ) : null}
                 </button>
 
                 <button
@@ -3719,21 +3965,32 @@ export default function App() {
                   </div>
 
                   {/* Selector Rápido de Rol sin cerrar sesión */}
-                  <div className="p-2.5 rounded-xl bg-[#101114] border border-white/15 space-y-2">
+                  <div className={`p-2.5 rounded-xl bg-[#101114] border space-y-2 ${activeRideRoleLock.isLocked ? 'border-amber-400/55' : 'border-white/15'}`}>
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[10.5px] font-black uppercase tracking-wide text-white flex items-center gap-1">
-                        <Zap className="w-3.5 h-3.5 text-[#FFF19A]" />
+                        {activeRideRoleLock.isLocked ? (
+                          <Lock className="w-3.5 h-3.5 text-amber-300" />
+                        ) : (
+                          <Zap className="w-3.5 h-3.5 text-[#FFF19A]" />
+                        )}
                         <span>Cambiar Rol en Sesión</span>
                       </span>
-                      <span className="text-[9.5px] font-bold text-[#9299A5]">Sin salir</span>
+                      {activeRideRoleLock.isLocked ? (
+                        <span className="text-[9.5px] font-black text-amber-200 bg-amber-500/20 border border-amber-400/40 px-1.5 py-0.5 rounded flex items-center gap-1">
+                          <Lock className="w-2.5 h-2.5" />
+                          <span>Bloqueado</span>
+                        </span>
+                      ) : (
+                        <span className="text-[9.5px] font-bold text-[#9299A5]">Sin salir</span>
+                      )}
                     </div>
                     <div className="grid grid-cols-2 gap-1.5">
                       <button
                         type="button"
-                        disabled={isSwitchingRole}
+                        disabled={isSwitchingRole || activeRideRoleLock.isLocked}
                         onClick={() => handleSwitchRoleInSession('pasajero')}
-                        title="Cambiar a Pasajero"
-                        className={`py-2 px-1.5 rounded-lg border text-[10.5px] font-black flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer disabled:opacity-60 ${
+                        title={activeRideRoleLock.isLocked ? activeRideRoleLock.message : 'Cambiar a Pasajero'}
+                        className={`py-2 px-1.5 rounded-lg border text-[10.5px] font-black flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
                           isPasajeroProfile && (!isOfficialAdminUser || sessionModeOverride === 'pasajero')
                             ? 'bg-[#FFF19A] text-[#101114] border-[#101114]'
                             : 'bg-[#202329] text-white border-white/15 hover:border-[#FFF19A]/60'
@@ -3744,10 +4001,14 @@ export default function App() {
                       </button>
                       <button
                         type="button"
-                        disabled={isSwitchingRole}
+                        disabled={isSwitchingRole || activeRideRoleLock.isLocked}
                         onClick={() => handleSwitchRoleInSession('viajante')}
-                        title="Cambiar a Viajante (Viaje Compartido y Viajes Programados)"
-                        className={`py-2 px-1.5 rounded-lg border text-[10.5px] font-black flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer disabled:opacity-60 ${
+                        title={
+                          activeRideRoleLock.isLocked
+                            ? activeRideRoleLock.message
+                            : 'Cambiar a Viajante (Viaje Compartido y Viajes Programados)'
+                        }
+                        className={`py-2 px-1.5 rounded-lg border text-[10.5px] font-black flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
                           isViajanteProfile
                             ? 'bg-sky-300 text-[#101114] border-[#101114]'
                             : 'bg-[#202329] text-white border-white/15 hover:border-sky-400/60'
@@ -3760,10 +4021,10 @@ export default function App() {
                         <>
                           <button
                             type="button"
-                            disabled={isSwitchingRole}
+                            disabled={isSwitchingRole || activeRideRoleLock.isLocked}
                             onClick={() => handleSwitchRoleInSession('chofer_auto')}
-                            title="Cambiar a Auto Taxi"
-                            className={`py-2 px-1.5 rounded-lg border text-[10.5px] font-black flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer disabled:opacity-60 ${
+                            title={activeRideRoleLock.isLocked ? activeRideRoleLock.message : 'Cambiar a Auto Taxi'}
+                            className={`py-2 px-1.5 rounded-lg border text-[10.5px] font-black flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
                               isDriverUser && currentUser.rol !== 'chofer_moto' && currentUser.tipoVehiculo !== 'moto'
                                 ? 'bg-[#B7F36B] text-[#101114] border-[#101114]'
                                 : 'bg-[#202329] text-white border-white/15 hover:border-[#B7F36B]/60'
@@ -3774,10 +4035,10 @@ export default function App() {
                           </button>
                           <button
                             type="button"
-                            disabled={isSwitchingRole}
+                            disabled={isSwitchingRole || activeRideRoleLock.isLocked}
                             onClick={() => handleSwitchRoleInSession('chofer_moto')}
-                            title="Cambiar a Moto Taxi"
-                            className={`py-2 px-1.5 rounded-lg border text-[10.5px] font-black flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer disabled:opacity-60 ${
+                            title={activeRideRoleLock.isLocked ? activeRideRoleLock.message : 'Cambiar a Moto Taxi'}
+                            className={`py-2 px-1.5 rounded-lg border text-[10.5px] font-black flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
                               isDriverUser && (currentUser.rol === 'chofer_moto' || currentUser.tipoVehiculo === 'moto')
                                 ? 'bg-[#B7F36B] text-[#101114] border-[#101114]'
                                 : 'bg-[#202329] text-white border-white/15 hover:border-[#B7F36B]/60'
@@ -3790,10 +4051,14 @@ export default function App() {
                       ) : (
                         <button
                           type="button"
-                          disabled={isSwitchingRole}
+                          disabled={isSwitchingRole || activeRideRoleLock.isLocked}
                           onClick={() => handleSwitchRoleInSession('admin')}
-                          title="Volver al Modo Administrador UPPA"
-                          className={`col-span-2 py-2 px-2 rounded-lg border text-[10.5px] font-black flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-60 ${
+                          title={
+                            activeRideRoleLock.isLocked
+                              ? activeRideRoleLock.message
+                              : 'Volver al Modo Administrador UPPA'
+                          }
+                          className={`col-span-2 py-2 px-2 rounded-lg border text-[10.5px] font-black flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
                             sessionModeOverride === null
                               ? 'bg-[#B7F36B] text-[#101114] border-[#101114]'
                               : 'bg-[#202329] text-white border-white/15 hover:border-[#B7F36B]/60'
@@ -3804,21 +4069,28 @@ export default function App() {
                         </button>
                       )}
                     </div>
-                    <p className="text-[9.5px] text-[#9299A5] leading-tight">
-                      {isViajanteProfile ? (
-                        <>
-                          En modo <strong className="text-sky-300">Viajante</strong> ves pedidos de <strong className="text-white">Viaje Compartido</strong> y podés agendar viajes en 2° plano.
-                        </>
-                      ) : isPasajeroProfile ? (
-                        <>
-                          Elegí <strong className="text-sky-300">Viajante</strong> para compartir gastos{!isOfficialAdminUser ? <>, o <strong className="text-white">Auto/Moto Taxi</strong> para <strong className="text-[#B7F36B]">Habilitación</strong></> : null}.
-                        </>
-                      ) : (
-                        <>
-                          Podés volver a <strong className="text-[#FFF19A]">Pasajero</strong> o <strong className="text-sky-300">Viajante</strong> cuando quieras.
-                        </>
-                      )}
-                    </p>
+                    {activeRideRoleLock.isLocked ? (
+                      <div className="p-2 rounded-lg bg-amber-500/15 border border-amber-400/40 text-[9.5px] text-amber-100 font-semibold leading-tight flex items-start gap-1.5">
+                        <Lock className="w-3.5 h-3.5 text-amber-300 shrink-0 mt-0.5" />
+                        <span>{activeRideRoleLock.message}</span>
+                      </div>
+                    ) : (
+                      <p className="text-[9.5px] text-[#9299A5] leading-tight">
+                        {isViajanteProfile ? (
+                          <>
+                            En modo <strong className="text-sky-300">Viajante</strong> ves pedidos de <strong className="text-white">Viaje Compartido</strong> y podés agendar viajes en 2° plano.
+                          </>
+                        ) : isPasajeroProfile ? (
+                          <>
+                            Elegí <strong className="text-sky-300">Viajante</strong> para compartir gastos{!isOfficialAdminUser ? <>, o <strong className="text-white">Auto/Moto Taxi</strong> para <strong className="text-[#B7F36B]">Habilitación</strong></> : null}.
+                          </>
+                        ) : (
+                          <>
+                            Podés volver a <strong className="text-[#FFF19A]">Pasajero</strong> o <strong className="text-sky-300">Viajante</strong> cuando quieras.
+                          </>
+                        )}
+                      </p>
+                    )}
                   </div>
 
                   {/* Sección para Prestador Pendiente de Habilitación con Desplegable */}
@@ -4572,6 +4844,10 @@ export default function App() {
               isPasajeroProfile={isPasajeroProfile}
               isViajanteProfile={isViajanteProfile}
               onRequirePasajeroRole={() => {
+                if (activeRideRoleLock.isLocked && activeRideRoleLock.roleInRide !== 'pasajero') {
+                  showToast(activeRideRoleLock.message);
+                  return;
+                }
                 showToast(
                   'Para pedir transporte alternativo tu perfil debe estar en "Pasajero". Cambiá tu rol a Pasajero en tu perfil.'
                 );
@@ -4592,7 +4868,16 @@ export default function App() {
               onLocatePassengerOnMap={(solicitud) => {
                 setActiveTrackingPassenger(solicitud);
                 setActiveTab('map');
-                showToast(`📍 Ubicación de ${solicitud.nombrePasajero} habilitada en GPS`);
+                const isToViajante = Boolean(
+                  solicitud.viajeCompartido &&
+                    solicitud.viajanteId &&
+                    solicitud.pasajeroSubioVehiculo
+                );
+                showToast(
+                  isToViajante
+                    ? `📍 Ubicación del Viajante ${solicitud.viajanteNombre || ''} habilitada en GPS`
+                    : `📍 Ubicación de ${solicitud.nombrePasajero} habilitada en GPS`
+                );
               }}
             />
           </Suspense>
@@ -4705,273 +4990,324 @@ export default function App() {
         <AdBanner ads={ads} onOpenContactModal={() => setIsContactAdOpen(true)} />
       )}
 
-      {/* Barra de Navegación Inferior — Fija permanentemente (solo texto principal debajo de cada icono) */}
-      <nav className="shrink-0 bg-[#101114] border-t-2 border-white/15 px-1.5 sm:px-3 py-1.5 sm:py-2 z-40 safe-area-pb">
-        <div className="max-w-5xl mx-auto grid grid-cols-4 sm:grid-cols-8 gap-1 sm:gap-2">
-          {/* 1. Mapa (abre contenedor y cicla: Zárate-Campana -> Zárate-Luján -> Zárate-Escobar -> Estaciones de Trenes) */}
-          <button
-            type="button"
-            onClick={() => {
-              playMicroSound('ui_tap');
-              setIsStopsPanelOpen(false);
-              if (activeTab !== 'map') {
-                setActiveTab('map');
+      {/* Barra de Navegación Inferior — Fija permanentemente (fila superior con botón rojo circular SOS) */}
+      <nav className="shrink-0 bg-[#101114] border-t-2 border-white/15 px-1 sm:px-3 py-1.5 sm:py-2 z-40 safe-area-pb">
+        <div className="max-w-5xl mx-auto flex flex-col sm:flex-row gap-1 sm:gap-2 items-stretch">
+          <div className="sm:flex-[5] grid grid-cols-[minmax(0,0.88fr)_minmax(0,1.28fr)_auto_minmax(0,0.96fr)_minmax(0,0.84fr)] sm:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)_auto_minmax(0,1fr)_minmax(0,1fr)] gap-1 sm:gap-1.5 items-center">
+            {/* 1. Mapa (abre contenedor y cicla: Zárate-Campana -> Zárate-Luján -> Zárate-Escobar -> Estaciones de Trenes) */}
+            <button
+              type="button"
+              onClick={() => {
+                playMicroSound('ui_tap');
+                setIsStopsPanelOpen(false);
+                if (activeTab !== 'map') {
+                  setActiveTab('map');
+                  setTimeout(() => {
+                    window.dispatchEvent(new CustomEvent('uppa-linea228-open-from-map-btn'));
+                    window.dispatchEvent(new CustomEvent('uppa-map-show-controls'));
+                  }, 60);
+                  showToast(
+                    isTrainCorridorActive
+                      ? 'Mapa activo: 🚆 Estaciones de Trenes (Línea Mitre)'
+                      : activeCorridor === 'zarate-lujan'
+                      ? 'Mapa activo: Zárate ↔ Luján'
+                      : activeCorridor === 'zarate-escobar'
+                      ? 'Mapa activo: Zárate ↔ Escobar'
+                      : 'Mapa activo: Zárate ↔ Campana'
+                  );
+                  return;
+                }
+                if (isTrainCorridorActive) {
+                  setIsTrainCorridorActive(false);
+                  handleChangeCorridor('zarate-campana');
+                  setTimeout(() => {
+                    window.dispatchEvent(new CustomEvent('uppa-map-fit-route'));
+                    window.dispatchEvent(new CustomEvent('uppa-linea228-open-from-map-btn'));
+                    window.dispatchEvent(new CustomEvent('uppa-map-show-controls'));
+                  }, 60);
+                  showToast('Recorrido cambiado a: Zárate ↔ Campana');
+                  return;
+                }
+                if (activeCorridor === 'zarate-escobar') {
+                  setIsTrainCorridorActive(true);
+                  setTimeout(() => {
+                    window.dispatchEvent(new CustomEvent('uppa-map-fit-route'));
+                    window.dispatchEvent(new CustomEvent('uppa-linea228-open-from-map-btn'));
+                    window.dispatchEvent(new CustomEvent('uppa-map-show-controls'));
+                  }, 60);
+                  showToast('Recorrido cambiado a: 🚆 Estaciones de Trenes (Línea Mitre)');
+                  return;
+                }
+                const nextCorridor: CorridorId =
+                  activeCorridor === 'zarate-campana' ? 'zarate-lujan' : 'zarate-escobar';
+                handleChangeCorridor(nextCorridor);
                 setTimeout(() => {
+                  window.dispatchEvent(new CustomEvent('uppa-map-fit-route'));
                   window.dispatchEvent(new CustomEvent('uppa-linea228-open-from-map-btn'));
                   window.dispatchEvent(new CustomEvent('uppa-map-show-controls'));
                 }, 60);
                 showToast(
-                  isTrainCorridorActive
-                    ? 'Mapa activo: 🚆 Estaciones de Trenes (Línea Mitre)'
-                    : activeCorridor === 'zarate-lujan'
-                    ? 'Mapa activo: Zárate ↔ Luján'
-                    : activeCorridor === 'zarate-escobar'
-                    ? 'Mapa activo: Zárate ↔ Escobar'
-                    : 'Mapa activo: Zárate ↔ Campana'
+                  nextCorridor === 'zarate-lujan'
+                    ? 'Recorrido cambiado a: Zárate ↔ Luján'
+                    : 'Recorrido cambiado a: Zárate ↔ Escobar'
                 );
-                return;
-              }
-              if (isTrainCorridorActive) {
-                setIsTrainCorridorActive(false);
-                handleChangeCorridor('zarate-campana');
-                setTimeout(() => {
-                  window.dispatchEvent(new CustomEvent('uppa-map-fit-route'));
-                  window.dispatchEvent(new CustomEvent('uppa-linea228-open-from-map-btn'));
-                  window.dispatchEvent(new CustomEvent('uppa-map-show-controls'));
-                }, 60);
-                showToast('Recorrido cambiado a: Zárate ↔ Campana');
-                return;
-              }
-              if (activeCorridor === 'zarate-escobar') {
-                setIsTrainCorridorActive(true);
-                setTimeout(() => {
-                  window.dispatchEvent(new CustomEvent('uppa-map-fit-route'));
-                  window.dispatchEvent(new CustomEvent('uppa-linea228-open-from-map-btn'));
-                  window.dispatchEvent(new CustomEvent('uppa-map-show-controls'));
-                }, 60);
-                showToast('Recorrido cambiado a: 🚆 Estaciones de Trenes (Línea Mitre)');
-                return;
-              }
-              const nextCorridor: CorridorId =
-                activeCorridor === 'zarate-campana' ? 'zarate-lujan' : 'zarate-escobar';
-              handleChangeCorridor(nextCorridor);
-              setTimeout(() => {
-                window.dispatchEvent(new CustomEvent('uppa-map-fit-route'));
-                window.dispatchEvent(new CustomEvent('uppa-linea228-open-from-map-btn'));
-                window.dispatchEvent(new CustomEvent('uppa-map-show-controls'));
-              }, 60);
-              showToast(
-                nextCorridor === 'zarate-lujan'
-                  ? 'Recorrido cambiado a: Zárate ↔ Luján'
-                  : 'Recorrido cambiado a: Zárate ↔ Escobar'
-              );
-            }}
-            title="Ir al mapa o tocar nuevamente para cambiar de recorrido (incluye Estaciones de Trenes)"
-            aria-label="Mapa"
-            className={`min-w-0 min-h-[52px] sm:min-h-[58px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 ${
-              activeTab === 'map'
-                ? isTrainCorridorActive
-                  ? 'bg-sky-400 border-sky-300 text-[#101114] shadow-[0_0_12px_rgba(56,189,248,0.4)]'
-                  : 'bg-[#FFF19A] border-[#FFF19A] text-[#101114] shadow-[0_0_12px_rgba(255,241,154,0.3)]'
-                : 'bg-[#202329] border-white/15 text-white hover:border-[#FFF19A]'
-            }`}
-          >
-            {isTrainCorridorActive ? (
-              <TrainFront className="w-5 h-5 shrink-0" />
-            ) : (
-              <Bus className="w-5 h-5 shrink-0" />
-            )}
-            <span className="text-[10.5px] sm:text-xs font-black leading-tight whitespace-nowrap shrink-0">
-              Mapa
-            </span>
-          </button>
-
-          {/* 2. Taxis & Motos */}
-          <button
-            type="button"
-            onClick={() => {
-              playMicroSound('ui_tap');
-              setIsStopsPanelOpen(false);
-              setActiveTab('taxi');
-            }}
-            title="Pedir Auto/Moto o ver vehículos disponibles"
-            aria-label="Taxis & Motos"
-            className={`relative min-w-0 min-h-[52px] sm:min-h-[58px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 ${
-              activeTab === 'taxi' && !isViajanteProfile
-                ? 'bg-[#B7F36B] border-[#B7F36B] text-[#101114] shadow-[0_0_12px_rgba(183,243,107,0.35)]'
-                : !isDriverBlockedForNewRequests && activePendingTransportRequests.length > 0
-                ? 'bg-red-500/20 border-red-400 text-red-100 shadow-[0_0_12px_rgba(239,68,68,0.5)] animate-pulse'
-                : 'bg-[#202329] border-white/15 text-white hover:border-[#B7F36B]'
-            }`}
-          >
-            <div className="flex items-center -space-x-1 shrink-0">
-              <Bike className="w-4 h-4" />
-              <Car className="w-4 h-4" />
-            </div>
-            <span className="text-[10.5px] sm:text-xs font-black leading-tight whitespace-nowrap shrink-0">
-              Taxis &amp; Motos
-            </span>
-            {!isDriverBlockedForNewRequests && activePendingTransportRequests.length > 0 && (
-              <span className="absolute top-1 right-1 px-1.5 py-0.2 rounded-full bg-red-500 text-white font-black text-[9px] min-w-4 text-center border border-[#101114]">
-                {activePendingTransportRequests.length}
+              }}
+              title="Ir al mapa o tocar nuevamente para cambiar de recorrido (incluye Estaciones de Trenes)"
+              aria-label="Mapa"
+              className={`min-w-0 min-h-[52px] sm:min-h-[58px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 ${
+                activeTab === 'map'
+                  ? isTrainCorridorActive
+                    ? 'bg-sky-400 border-sky-300 text-[#101114] shadow-[0_0_12px_rgba(56,189,248,0.4)]'
+                    : 'bg-[#FFF19A] border-[#FFF19A] text-[#101114] shadow-[0_0_12px_rgba(255,241,154,0.3)]'
+                  : 'bg-[#202329] border-white/15 text-white hover:border-[#FFF19A]'
+              }`}
+            >
+              {isTrainCorridorActive ? (
+                <TrainFront className="w-5 h-5 shrink-0" />
+              ) : (
+                <Bus className="w-5 h-5 shrink-0" />
+              )}
+              <span className="text-[10px] sm:text-xs font-black leading-tight whitespace-nowrap shrink-0">
+                Mapa
               </span>
-            )}
-          </button>
+            </button>
 
-          {/* 3. Viajante (al lado de Taxis & Motos) */}
-          <button
-            type="button"
-            onClick={() => {
-              playMicroSound('ui_tap');
-              setIsStopsPanelOpen(false);
-              handleSwitchRoleInSession('viajante');
-              setActiveTab('taxi');
-            }}
-            title="Activar rol Viajante para ver y agendar viajes compartidos"
-            aria-label="Viajante"
-            className={`min-w-0 min-h-[52px] sm:min-h-[58px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 ${
-              isViajanteProfile && activeTab === 'taxi'
-                ? 'bg-[#38BDF8] border-[#38BDF8] text-[#101114] shadow-[0_0_12px_rgba(56,189,248,0.4)]'
-                : 'bg-[#202329] border-sky-400/35 text-sky-200 hover:border-[#38BDF8]'
-            }`}
-          >
-            <Users className="w-5 h-5 shrink-0" />
-            <span className="text-[10.5px] sm:text-xs font-black leading-tight whitespace-nowrap shrink-0">
-              Viajante
-            </span>
-          </button>
-
-          {/* 4. Chat */}
-          <button
-            type="button"
-            onClick={() => {
-              playMicroSound('ui_tap');
-              setIsStopsPanelOpen(false);
-              setActiveTab('chat');
-            }}
-            title="Abrir chat comunitario por recorrido"
-            aria-label="Chat"
-            className={`relative min-w-0 min-h-[52px] sm:min-h-[58px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 ${
-              activeTab === 'chat'
-                ? 'bg-[#FFF19A] border-[#FFF19A] text-[#101114] shadow-[0_0_12px_rgba(255,241,154,0.3)]'
-                : 'bg-[#202329] border-white/15 text-white hover:border-[#FFF19A]'
-            }`}
-          >
-            <MessageSquare className="w-5 h-5 shrink-0" />
-            <span className="text-[10.5px] sm:text-xs font-black leading-tight whitespace-nowrap shrink-0">
-              Chat
-            </span>
-            {communityChatList.length > 0 && (
-              <span className="absolute top-1 right-1 px-1.5 py-0.2 rounded-full bg-[#B7F36B] text-[#101114] font-black text-[9px] min-w-4 text-center border border-[#101114]">
-                {communityChatList.length}
+            {/* 2. Taxis & Motos */}
+            <button
+              type="button"
+              onClick={() => {
+                playMicroSound('ui_tap');
+                setIsStopsPanelOpen(false);
+                setActiveTab('taxi');
+              }}
+              title="Pedir Auto/Moto o ver vehículos disponibles"
+              aria-label="Taxis & Motos"
+              className={`relative min-w-0 min-h-[52px] sm:min-h-[58px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 ${
+                activeTab === 'taxi' && !isViajanteProfile
+                  ? 'bg-[#B7F36B] border-[#B7F36B] text-[#101114] shadow-[0_0_12px_rgba(183,243,107,0.35)]'
+                  : !isDriverBlockedForNewRequests && activePendingTransportRequests.length > 0
+                  ? 'bg-red-500/20 border-red-400 text-red-100 shadow-[0_0_12px_rgba(239,68,68,0.5)] animate-pulse'
+                  : 'bg-[#202329] border-white/15 text-white hover:border-[#B7F36B]'
+              }`}
+            >
+              <div className="flex items-center -space-x-1 shrink-0">
+                <Bike className="w-4 h-4" />
+                <Car className="w-4 h-4" />
+              </div>
+              <span className="text-[9.5px] sm:text-xs font-black tracking-tight leading-tight whitespace-nowrap shrink-0">
+                Taxis &amp; Motos
               </span>
-            )}
-          </button>
+              {!isDriverBlockedForNewRequests && activePendingTransportRequests.length > 0 && (
+                <span className="absolute top-1 right-1 px-1.5 py-0.2 rounded-full bg-red-500 text-white font-black text-[9px] min-w-4 text-center border border-[#101114]">
+                  {activePendingTransportRequests.length}
+                </span>
+              )}
+            </button>
 
-          {/* 5. Ticket */}
-          <button
-            type="button"
-            onClick={() => {
-              playMicroSound('ui_tap');
-              setIsStopsPanelOpen(false);
-              setIsTicketModalOpen(true);
-            }}
-            title="Enviar ticket de consulta o soporte"
-            aria-label="Ticket"
-            className={`min-w-0 min-h-[52px] sm:min-h-[58px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 ${
-              isTicketModalOpen
-                ? 'bg-[#FFF19A] border-[#FFF19A] text-[#101114] shadow-[0_0_12px_rgba(255,241,154,0.3)]'
-                : 'bg-[#202329] border-white/15 text-white hover:border-[#FFF19A]'
-            }`}
-          >
-            <Ticket className="w-5 h-5 shrink-0" />
-            <span className="text-[10.5px] sm:text-xs font-black leading-tight whitespace-nowrap shrink-0">
-              Ticket
-            </span>
-          </button>
-
-          {/* 6. Paradas (al lado de Compartir QR) */}
-          <button
-            type="button"
-            onClick={() => {
-              playMicroSound('ui_tap');
-              setActiveTab('map');
-              setIsStopsPanelOpen((prev) => !prev);
-            }}
-            title="Ver paradas y guía GPS del recorrido actual"
-            aria-label="Paradas"
-            className={`min-w-0 min-h-[52px] sm:min-h-[58px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 ${
-              isStopsPanelOpen && activeTab === 'map'
-                ? 'bg-[#FFF19A] border-[#FFF19A] text-[#101114] shadow-[0_0_12px_rgba(255,241,154,0.35)]'
-                : 'bg-[#202329] border-white/15 text-white hover:border-[#FFF19A]'
-            }`}
-          >
-            <MapPin className="w-5 h-5 shrink-0" />
-            <span className="text-[10.5px] sm:text-xs font-black leading-tight whitespace-nowrap shrink-0">
-              Paradas
-            </span>
-          </button>
-
-          {/* 7. Compartir QR */}
-          <button
-            type="button"
-            onClick={() => {
-              playMicroSound('ui_tap');
-              setIsStopsPanelOpen(false);
-              setIsShareQrModalOpen(true);
-            }}
-            title="Compartir enlace y código QR de UPPA"
-            aria-label="Compartir QR"
-            className={`min-w-0 min-h-[52px] sm:min-h-[58px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 ${
-              isShareQrModalOpen
-                ? 'bg-[#B7F36B] border-[#B7F36B] text-[#101114] shadow-[0_0_12px_rgba(183,243,107,0.45)]'
-                : 'bg-[#202329] border-[#B7F36B]/45 text-[#B7F36B] hover:border-[#B7F36B]'
-            }`}
-          >
-            <QrCode className="w-5 h-5 shrink-0" />
-            <span className="text-[10.5px] sm:text-xs font-black leading-tight whitespace-nowrap shrink-0">
-              Compartir QR
-            </span>
-          </button>
-
-          {/* 8. Publicidad (habilitar o deshabilitar el banner publicitario) */}
-          <button
-            type="button"
-            onClick={() => {
-              playMicroSound('ui_tap');
-              const next = !isAdBannerEnabled;
-              setIsAdBannerEnabled(next);
-              try {
-                localStorage.setItem('uppa_ad_banner_enabled', String(next));
-              } catch {}
-              showToast(
-                next
-                  ? 'Banner publicitario habilitado'
-                  : 'Banner publicitario deshabilitado para ver mejor el mapa'
-              );
-            }}
-            aria-pressed={isAdBannerEnabled}
-            title={
-              isAdBannerEnabled
-                ? 'Deshabilitar banner publicitario para ver mejor el mapa'
-                : 'Habilitar banner publicitario'
-            }
-            aria-label={isAdBannerEnabled ? 'Ocultar publicidad' : 'Mostrar publicidad'}
-            className={`min-w-0 min-h-[52px] sm:min-h-[58px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 ${
-              isAdBannerEnabled
-                ? 'bg-[#FFF19A]/15 border-[#FFF19A]/55 text-[#FFF19A] hover:border-[#FFF19A]'
-                : 'bg-[#202329] border-white/15 text-[#9299A5] hover:border-[#FFF19A]/50 hover:text-white'
-            }`}
-          >
-            {isAdBannerEnabled ? (
-              <Megaphone className="w-5 h-5 shrink-0" />
+            {/* Botón Circular Rojo SOS (abre WhatsApp directo solo si el Pasajero o Viajante cargó un número SOS) */}
+            {activeSosWhatsAppUrl ? (
+              <a
+                href={activeSosWhatsAppUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                title="SOS: Abrir WhatsApp directo con tu contacto de emergencia asignado"
+                aria-label="SOS: Enviar alerta por WhatsApp"
+                className="relative w-[48px] h-[48px] sm:w-[56px] sm:h-[56px] rounded-full bg-gradient-to-b from-red-500 via-red-600 to-rose-700 border-2 border-red-200 text-white shadow-[0_0_16px_rgba(239,68,68,0.7),inset_0_1px_1px_rgba(255,255,255,0.4)] hover:brightness-110 active:scale-95 flex flex-col items-center justify-center gap-0.5 shrink-0 transition-all cursor-pointer"
+              >
+                <span className="absolute -inset-0.5 rounded-full border border-red-400/60 animate-ping pointer-events-none opacity-45" />
+                <PhoneCall className="w-4 h-4 sm:w-[18px] sm:h-[18px] shrink-0 drop-shadow" />
+                <span className="text-[9.5px] sm:text-[10px] font-black tracking-wider leading-none">
+                  SOS
+                </span>
+              </a>
             ) : (
-              <EyeOff className="w-5 h-5 shrink-0" />
+              <button
+                type="button"
+                disabled
+                aria-disabled="true"
+                title="SOS sin número asignado: cargá un contacto SOS opcional en tu ficha de Pasajero o Viajante"
+                aria-label="SOS desactivado"
+                className="w-[48px] h-[48px] sm:w-[56px] sm:h-[56px] rounded-full bg-gradient-to-b from-[#4a141c] to-[#26090e] border-2 border-red-500/45 text-red-200/70 shadow-[inset_0_1px_1px_rgba(255,255,255,0.12)] flex flex-col items-center justify-center gap-0.5 shrink-0 cursor-default select-none"
+              >
+                <PhoneCall className="w-4 h-4 sm:w-[18px] sm:h-[18px] shrink-0 opacity-75" />
+                <span className="text-[9.5px] sm:text-[10px] font-black tracking-wider leading-none opacity-85">
+                  SOS
+                </span>
+              </button>
             )}
-            <span className="text-[10.5px] sm:text-xs font-black leading-tight whitespace-nowrap shrink-0">
-              Publicidad
-            </span>
-          </button>
+
+            {/* 3. Viajante (al lado de Taxis & Motos y SOS) */}
+            <button
+              type="button"
+              onClick={() => {
+                playMicroSound('ui_tap');
+                setIsStopsPanelOpen(false);
+                if (activeRideRoleLock.isLocked && activeRideRoleLock.roleInRide !== 'viajante') {
+                  showToast(activeRideRoleLock.message);
+                  return;
+                }
+                if (!isViajanteProfile) {
+                  handleSwitchRoleInSession('viajante');
+                }
+                setActiveTab('taxi');
+              }}
+              title={
+                activeRideRoleLock.isLocked && activeRideRoleLock.roleInRide !== 'viajante'
+                  ? activeRideRoleLock.message
+                  : 'Activar rol Viajante para ver y agendar viajes compartidos'
+              }
+              aria-label="Viajante"
+              className={`relative min-w-0 min-h-[52px] sm:min-h-[58px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 ${
+                isViajanteProfile && activeTab === 'taxi'
+                  ? 'bg-[#38BDF8] border-[#38BDF8] text-[#101114] shadow-[0_0_12px_rgba(56,189,248,0.4)]'
+                  : activeRideRoleLock.isLocked && activeRideRoleLock.roleInRide !== 'viajante'
+                  ? 'bg-[#202329] border-amber-400/35 text-[#9299A5] opacity-65'
+                  : 'bg-[#202329] border-sky-400/35 text-sky-200 hover:border-[#38BDF8]'
+              }`}
+            >
+              <Users className="w-5 h-5 shrink-0" />
+              <span className="text-[10px] sm:text-xs font-black leading-tight whitespace-nowrap shrink-0">
+                Viajante
+              </span>
+              {activeRideRoleLock.isLocked && activeRideRoleLock.roleInRide !== 'viajante' && (
+                <Lock className="w-3 h-3 text-amber-300 absolute top-1.5 right-1.5" />
+              )}
+            </button>
+
+            {/* 4. Chat */}
+            <button
+              type="button"
+              onClick={() => {
+                playMicroSound('ui_tap');
+                setIsStopsPanelOpen(false);
+                setActiveTab('chat');
+              }}
+              title="Abrir chat comunitario por recorrido"
+              aria-label="Chat"
+              className={`relative min-w-0 min-h-[52px] sm:min-h-[58px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 ${
+                activeTab === 'chat'
+                  ? 'bg-[#FFF19A] border-[#FFF19A] text-[#101114] shadow-[0_0_12px_rgba(255,241,154,0.3)]'
+                  : 'bg-[#202329] border-white/15 text-white hover:border-[#FFF19A]'
+              }`}
+            >
+              <MessageSquare className="w-5 h-5 shrink-0" />
+              <span className="text-[10px] sm:text-xs font-black leading-tight whitespace-nowrap shrink-0">
+                Chat
+              </span>
+              {communityChatList.length > 0 && (
+                <span className="absolute top-1 right-1 px-1.5 py-0.2 rounded-full bg-[#B7F36B] text-[#101114] font-black text-[9px] min-w-4 text-center border border-[#101114]">
+                  {communityChatList.length}
+                </span>
+              )}
+            </button>
+          </div>
+
+          <div className="sm:flex-[4] grid grid-cols-4 gap-1 sm:gap-1.5 items-center">
+            {/* 5. Ticket */}
+            <button
+              type="button"
+              onClick={() => {
+                playMicroSound('ui_tap');
+                setIsStopsPanelOpen(false);
+                setIsTicketModalOpen(true);
+              }}
+              title="Enviar ticket de consulta o soporte"
+              aria-label="Ticket"
+              className={`min-w-0 min-h-[52px] sm:min-h-[58px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 ${
+                isTicketModalOpen
+                  ? 'bg-[#FFF19A] border-[#FFF19A] text-[#101114] shadow-[0_0_12px_rgba(255,241,154,0.3)]'
+                  : 'bg-[#202329] border-white/15 text-white hover:border-[#FFF19A]'
+              }`}
+            >
+              <Ticket className="w-5 h-5 shrink-0" />
+              <span className="text-[10.5px] sm:text-xs font-black leading-tight whitespace-nowrap shrink-0">
+                Ticket
+              </span>
+            </button>
+
+            {/* 6. Paradas (al lado de Compartir QR) */}
+            <button
+              type="button"
+              onClick={() => {
+                playMicroSound('ui_tap');
+                setActiveTab('map');
+                setIsStopsPanelOpen((prev) => !prev);
+              }}
+              title="Ver paradas y guía GPS del recorrido actual"
+              aria-label="Paradas"
+              className={`min-w-0 min-h-[52px] sm:min-h-[58px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 ${
+                isStopsPanelOpen && activeTab === 'map'
+                  ? 'bg-[#FFF19A] border-[#FFF19A] text-[#101114] shadow-[0_0_12px_rgba(255,241,154,0.35)]'
+                  : 'bg-[#202329] border-white/15 text-white hover:border-[#FFF19A]'
+              }`}
+            >
+              <MapPin className="w-5 h-5 shrink-0" />
+              <span className="text-[10.5px] sm:text-xs font-black leading-tight whitespace-nowrap shrink-0">
+                Paradas
+              </span>
+            </button>
+
+            {/* 7. Compartir QR */}
+            <button
+              type="button"
+              onClick={() => {
+                playMicroSound('ui_tap');
+                setIsStopsPanelOpen(false);
+                setIsShareQrModalOpen(true);
+              }}
+              title="Compartir enlace y código QR de UPPA"
+              aria-label="Compartir QR"
+              className={`min-w-0 min-h-[52px] sm:min-h-[58px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 ${
+                isShareQrModalOpen
+                  ? 'bg-[#B7F36B] border-[#B7F36B] text-[#101114] shadow-[0_0_12px_rgba(183,243,107,0.45)]'
+                  : 'bg-[#202329] border-[#B7F36B]/45 text-[#B7F36B] hover:border-[#B7F36B]'
+              }`}
+            >
+              <QrCode className="w-5 h-5 shrink-0" />
+              <span className="text-[10.5px] sm:text-xs font-black leading-tight whitespace-nowrap shrink-0">
+                Compartir QR
+              </span>
+            </button>
+
+            {/* 8. Publicidad (habilitar o deshabilitar el banner publicitario) */}
+            <button
+              type="button"
+              onClick={() => {
+                playMicroSound('ui_tap');
+                const next = !isAdBannerEnabled;
+                setIsAdBannerEnabled(next);
+                try {
+                  localStorage.setItem('uppa_ad_banner_enabled', String(next));
+                } catch {}
+                showToast(
+                  next
+                    ? 'Banner publicitario habilitado'
+                    : 'Banner publicitario deshabilitado para ver mejor el mapa'
+                );
+              }}
+              aria-pressed={isAdBannerEnabled}
+              title={
+                isAdBannerEnabled
+                  ? 'Deshabilitar banner publicitario para ver mejor el mapa'
+                  : 'Habilitar banner publicitario'
+              }
+              aria-label={isAdBannerEnabled ? 'Ocultar publicidad' : 'Mostrar publicidad'}
+              className={`min-w-0 min-h-[52px] sm:min-h-[58px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 ${
+                isAdBannerEnabled
+                  ? 'bg-[#FFF19A]/15 border-[#FFF19A]/55 text-[#FFF19A] hover:border-[#FFF19A]'
+                  : 'bg-[#202329] border-white/15 text-[#9299A5] hover:border-[#FFF19A]/50 hover:text-white'
+              }`}
+            >
+              {isAdBannerEnabled ? (
+                <Megaphone className="w-5 h-5 shrink-0" />
+              ) : (
+                <EyeOff className="w-5 h-5 shrink-0" />
+              )}
+              <span className="text-[10.5px] sm:text-xs font-black leading-tight whitespace-nowrap shrink-0">
+                Publicidad
+              </span>
+            </button>
+          </div>
         </div>
       </nav>
 
@@ -5034,6 +5370,10 @@ export default function App() {
             onClose={() => setIsPublishTaxiOpen(false)}
             onSubmit={handlePublishTaxi}
             onActivateDriverSession={(session) => {
+              if (activeRideRoleLock.isLocked && activeRideRoleLock.roleInRide !== 'chofer') {
+                showToast(activeRideRoleLock.message);
+                return;
+              }
               playMicroSound('payment_done');
               setManualPasajeroOverride(false);
               try {
@@ -5162,7 +5502,23 @@ export default function App() {
             onOpenAdminPanel={() => setActiveTab('admin')}
             onUpdateUser={(updated) => {
               const roleChanged =
-                updated.role !== currentUser.role || updated.rol !== currentUser.rol;
+                updated.role !== currentUser.role ||
+                updated.rol !== currentUser.rol ||
+                Boolean(updated.esChofer) !== Boolean(currentUser.esChofer);
+
+              if (roleChanged && activeRideRoleLock.isLocked) {
+                showToast(activeRideRoleLock.message);
+                const preservedUser: User = {
+                  ...updated,
+                  role: currentUser.role,
+                  rol: currentUser.rol,
+                  esChofer: currentUser.esChofer,
+                  tipoVehiculo: currentUser.tipoVehiculo,
+                };
+                setCurrentUser(preservedUser);
+                return;
+              }
+
               if (updated.rol === 'viajante' || updated.role === 'viajante') {
                 setSessionModeOverride('viajante');
                 setManualPasajeroOverride(true);
