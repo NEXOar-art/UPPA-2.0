@@ -4990,11 +4990,10 @@ export default function App() {
         <AdBanner ads={ads} onOpenContactModal={() => setIsContactAdOpen(true)} />
       )}
 
-      {/* Barra de Navegación Inferior — Fija permanentemente (fila superior con botón rojo circular SOS) */}
-      <nav className="shrink-0 bg-[#101114] border-t-2 border-white/15 px-1 sm:px-3 py-1.5 sm:py-2 z-40 safe-area-pb">
-        <div className="max-w-5xl mx-auto flex flex-col sm:flex-row gap-1 sm:gap-2 items-stretch">
-          <div className="sm:flex-[5] grid grid-cols-[minmax(0,0.88fr)_minmax(0,1.28fr)_auto_minmax(0,0.96fr)_minmax(0,0.84fr)] sm:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)_auto_minmax(0,1fr)_minmax(0,1fr)] gap-1 sm:gap-1.5 items-center">
-            {/* 1. Mapa (abre contenedor y cicla: Zárate-Campana -> Zárate-Luján -> Zárate-Escobar -> Estaciones de Trenes) */}
+      {/* Barra de Navegación Inferior — Fija permanentemente (botón circular SOS centrado simétricamente) */}
+      <nav className="shrink-0 bg-[#101114] border-t-2 border-white/15 px-1.5 sm:px-3 py-1.5 sm:py-2 z-40 safe-area-pb">
+        {(() => {
+          const btnMapa = (
             <button
               type="button"
               onClick={() => {
@@ -5054,7 +5053,7 @@ export default function App() {
               }}
               title="Ir al mapa o tocar nuevamente para cambiar de recorrido (incluye Estaciones de Trenes)"
               aria-label="Mapa"
-              className={`min-w-0 min-h-[52px] sm:min-h-[58px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 ${
+              className={`min-w-0 min-h-[52px] sm:min-h-[56px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 ${
                 activeTab === 'map'
                   ? isTrainCorridorActive
                     ? 'bg-sky-400 border-sky-300 text-[#101114] shadow-[0_0_12px_rgba(56,189,248,0.4)]'
@@ -5071,8 +5070,9 @@ export default function App() {
                 Mapa
               </span>
             </button>
+          );
 
-            {/* 2. Taxis & Motos */}
+          const btnTaxis = (
             <button
               type="button"
               onClick={() => {
@@ -5082,7 +5082,7 @@ export default function App() {
               }}
               title="Pedir Auto/Moto o ver vehículos disponibles"
               aria-label="Taxis & Motos"
-              className={`relative min-w-0 min-h-[52px] sm:min-h-[58px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 ${
+              className={`relative min-w-0 min-h-[52px] sm:min-h-[56px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 ${
                 activeTab === 'taxi' && !isViajanteProfile
                   ? 'bg-[#B7F36B] border-[#B7F36B] text-[#101114] shadow-[0_0_12px_rgba(183,243,107,0.35)]'
                   : !isDriverBlockedForNewRequests && activePendingTransportRequests.length > 0
@@ -5094,7 +5094,7 @@ export default function App() {
                 <Bike className="w-4 h-4" />
                 <Car className="w-4 h-4" />
               </div>
-              <span className="text-[9.5px] sm:text-xs font-black tracking-tight leading-tight whitespace-nowrap shrink-0">
+              <span className="text-[9.5px] sm:text-[11px] lg:text-xs font-black tracking-tight leading-tight whitespace-nowrap shrink-0">
                 Taxis &amp; Motos
               </span>
               {!isDriverBlockedForNewRequests && activePendingTransportRequests.length > 0 && (
@@ -5103,40 +5103,40 @@ export default function App() {
                 </span>
               )}
             </button>
+          );
 
-            {/* Botón Circular Rojo SOS (abre WhatsApp directo solo si el Pasajero o Viajante cargó un número SOS) */}
-            {activeSosWhatsAppUrl ? (
-              <a
-                href={activeSosWhatsAppUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                title="SOS: Abrir WhatsApp directo con tu contacto de emergencia asignado"
-                aria-label="SOS: Enviar alerta por WhatsApp"
-                className="relative w-[48px] h-[48px] sm:w-[56px] sm:h-[56px] rounded-full bg-gradient-to-b from-red-500 via-red-600 to-rose-700 border-2 border-red-200 text-white shadow-[0_0_16px_rgba(239,68,68,0.7),inset_0_1px_1px_rgba(255,255,255,0.4)] hover:brightness-110 active:scale-95 flex flex-col items-center justify-center gap-0.5 shrink-0 transition-all cursor-pointer"
-              >
-                <span className="absolute -inset-0.5 rounded-full border border-red-400/60 animate-ping pointer-events-none opacity-45" />
-                <PhoneCall className="w-4 h-4 sm:w-[18px] sm:h-[18px] shrink-0 drop-shadow" />
-                <span className="text-[9.5px] sm:text-[10px] font-black tracking-wider leading-none">
-                  SOS
-                </span>
-              </a>
-            ) : (
-              <button
-                type="button"
-                disabled
-                aria-disabled="true"
-                title="SOS sin número asignado: cargá un contacto SOS opcional en tu ficha de Pasajero o Viajante"
-                aria-label="SOS desactivado"
-                className="w-[48px] h-[48px] sm:w-[56px] sm:h-[56px] rounded-full bg-gradient-to-b from-[#4a141c] to-[#26090e] border-2 border-red-500/45 text-red-200/70 shadow-[inset_0_1px_1px_rgba(255,255,255,0.12)] flex flex-col items-center justify-center gap-0.5 shrink-0 cursor-default select-none"
-              >
-                <PhoneCall className="w-4 h-4 sm:w-[18px] sm:h-[18px] shrink-0 opacity-75" />
-                <span className="text-[9.5px] sm:text-[10px] font-black tracking-wider leading-none opacity-85">
-                  SOS
-                </span>
-              </button>
-            )}
+          const sosButton = activeSosWhatsAppUrl ? (
+            <a
+              href={activeSosWhatsAppUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              title="SOS: Abrir WhatsApp directo con tu contacto de emergencia asignado"
+              aria-label="SOS: Enviar alerta por WhatsApp"
+              className="relative w-[48px] h-[48px] sm:w-[54px] sm:h-[54px] rounded-full bg-gradient-to-b from-red-500 via-red-600 to-rose-700 border-2 border-red-200 text-white shadow-[0_0_16px_rgba(239,68,68,0.7),inset_0_1px_1px_rgba(255,255,255,0.4)] hover:brightness-110 active:scale-95 flex flex-col items-center justify-center gap-0.5 shrink-0 transition-all cursor-pointer mx-auto"
+            >
+              <span className="absolute -inset-0.5 rounded-full border border-red-400/60 animate-ping pointer-events-none opacity-45" />
+              <PhoneCall className="w-4 h-4 sm:w-[18px] sm:h-[18px] shrink-0 drop-shadow" />
+              <span className="text-[9.5px] sm:text-[10px] font-black tracking-wider leading-none">
+                SOS
+              </span>
+            </a>
+          ) : (
+            <button
+              type="button"
+              disabled
+              aria-disabled="true"
+              title="SOS sin número asignado: cargá un contacto SOS opcional en tu ficha de Pasajero o Viajante"
+              aria-label="SOS desactivado"
+              className="w-[48px] h-[48px] sm:w-[54px] sm:h-[54px] rounded-full bg-gradient-to-b from-[#4a141c] to-[#26090e] border-2 border-red-500/45 text-red-200/70 shadow-[inset_0_1px_1px_rgba(255,255,255,0.12)] flex flex-col items-center justify-center gap-0.5 shrink-0 cursor-default select-none mx-auto"
+            >
+              <PhoneCall className="w-4 h-4 sm:w-[18px] sm:h-[18px] shrink-0 opacity-75" />
+              <span className="text-[9.5px] sm:text-[10px] font-black tracking-wider leading-none opacity-85">
+                SOS
+              </span>
+            </button>
+          );
 
-            {/* 3. Viajante (al lado de Taxis & Motos y SOS) */}
+          const btnViajante = (
             <button
               type="button"
               onClick={() => {
@@ -5157,7 +5157,7 @@ export default function App() {
                   : 'Activar rol Viajante para ver y agendar viajes compartidos'
               }
               aria-label="Viajante"
-              className={`relative min-w-0 min-h-[52px] sm:min-h-[58px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 ${
+              className={`relative min-w-0 min-h-[52px] sm:min-h-[56px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 ${
                 isViajanteProfile && activeTab === 'taxi'
                   ? 'bg-[#38BDF8] border-[#38BDF8] text-[#101114] shadow-[0_0_12px_rgba(56,189,248,0.4)]'
                   : activeRideRoleLock.isLocked && activeRideRoleLock.roleInRide !== 'viajante'
@@ -5173,8 +5173,9 @@ export default function App() {
                 <Lock className="w-3 h-3 text-amber-300 absolute top-1.5 right-1.5" />
               )}
             </button>
+          );
 
-            {/* 4. Chat */}
+          const btnChat = (
             <button
               type="button"
               onClick={() => {
@@ -5184,7 +5185,7 @@ export default function App() {
               }}
               title="Abrir chat comunitario por recorrido"
               aria-label="Chat"
-              className={`relative min-w-0 min-h-[52px] sm:min-h-[58px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 ${
+              className={`relative min-w-0 min-h-[52px] sm:min-h-[56px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 ${
                 activeTab === 'chat'
                   ? 'bg-[#FFF19A] border-[#FFF19A] text-[#101114] shadow-[0_0_12px_rgba(255,241,154,0.3)]'
                   : 'bg-[#202329] border-white/15 text-white hover:border-[#FFF19A]'
@@ -5200,10 +5201,9 @@ export default function App() {
                 </span>
               )}
             </button>
-          </div>
+          );
 
-          <div className="sm:flex-[4] grid grid-cols-4 gap-1 sm:gap-1.5 items-center">
-            {/* 5. Ticket */}
+          const btnTicket = (
             <button
               type="button"
               onClick={() => {
@@ -5213,7 +5213,7 @@ export default function App() {
               }}
               title="Enviar ticket de consulta o soporte"
               aria-label="Ticket"
-              className={`min-w-0 min-h-[52px] sm:min-h-[58px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 ${
+              className={`min-w-0 min-h-[52px] sm:min-h-[56px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 ${
                 isTicketModalOpen
                   ? 'bg-[#FFF19A] border-[#FFF19A] text-[#101114] shadow-[0_0_12px_rgba(255,241,154,0.3)]'
                   : 'bg-[#202329] border-white/15 text-white hover:border-[#FFF19A]'
@@ -5224,8 +5224,9 @@ export default function App() {
                 Ticket
               </span>
             </button>
+          );
 
-            {/* 6. Paradas (al lado de Compartir QR) */}
+          const btnParadas = (
             <button
               type="button"
               onClick={() => {
@@ -5235,7 +5236,7 @@ export default function App() {
               }}
               title="Ver paradas y guía GPS del recorrido actual"
               aria-label="Paradas"
-              className={`min-w-0 min-h-[52px] sm:min-h-[58px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 ${
+              className={`min-w-0 min-h-[52px] sm:min-h-[56px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 ${
                 isStopsPanelOpen && activeTab === 'map'
                   ? 'bg-[#FFF19A] border-[#FFF19A] text-[#101114] shadow-[0_0_12px_rgba(255,241,154,0.35)]'
                   : 'bg-[#202329] border-white/15 text-white hover:border-[#FFF19A]'
@@ -5246,8 +5247,9 @@ export default function App() {
                 Paradas
               </span>
             </button>
+          );
 
-            {/* 7. Compartir QR */}
+          const btnShareQr = (
             <button
               type="button"
               onClick={() => {
@@ -5257,7 +5259,7 @@ export default function App() {
               }}
               title="Compartir enlace y código QR de UPPA"
               aria-label="Compartir QR"
-              className={`min-w-0 min-h-[52px] sm:min-h-[58px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 ${
+              className={`min-w-0 min-h-[52px] sm:min-h-[56px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 ${
                 isShareQrModalOpen
                   ? 'bg-[#B7F36B] border-[#B7F36B] text-[#101114] shadow-[0_0_12px_rgba(183,243,107,0.45)]'
                   : 'bg-[#202329] border-[#B7F36B]/45 text-[#B7F36B] hover:border-[#B7F36B]'
@@ -5268,8 +5270,9 @@ export default function App() {
                 Compartir QR
               </span>
             </button>
+          );
 
-            {/* 8. Publicidad (habilitar o deshabilitar el banner publicitario) */}
+          const btnPublicidad = (
             <button
               type="button"
               onClick={() => {
@@ -5292,7 +5295,7 @@ export default function App() {
                   : 'Habilitar banner publicitario'
               }
               aria-label={isAdBannerEnabled ? 'Ocultar publicidad' : 'Mostrar publicidad'}
-              className={`min-w-0 min-h-[52px] sm:min-h-[58px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 ${
+              className={`min-w-0 min-h-[52px] sm:min-h-[56px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 ${
                 isAdBannerEnabled
                   ? 'bg-[#FFF19A]/15 border-[#FFF19A]/55 text-[#FFF19A] hover:border-[#FFF19A]'
                   : 'bg-[#202329] border-white/15 text-[#9299A5] hover:border-[#FFF19A]/50 hover:text-white'
@@ -5307,8 +5310,50 @@ export default function App() {
                 Publicidad
               </span>
             </button>
-          </div>
-        </div>
+          );
+
+          return (
+            <>
+              {/* Mobile y Tablet: SOS exactamente al centro (1fr · auto · 1fr) */}
+              <div className="max-w-5xl mx-auto flex flex-col gap-1 lg:hidden">
+                <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] gap-1.5 items-center">
+                  <div className="grid grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] gap-1 items-center">
+                    {btnMapa}
+                    {btnTaxis}
+                  </div>
+                  {sosButton}
+                  <div className="grid grid-cols-2 gap-1 items-center">
+                    {btnViajante}
+                    {btnChat}
+                  </div>
+                </div>
+                <div className="grid grid-cols-4 gap-1 items-center">
+                  {btnTicket}
+                  {btnParadas}
+                  {btnShareQr}
+                  {btnPublicidad}
+                </div>
+              </div>
+
+              {/* Escritorio: 4 botones a la izquierda · SOS exactamente al centro · 4 botones a la derecha */}
+              <div className="hidden lg:grid max-w-5xl mx-auto grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] gap-2 items-center">
+                <div className="grid grid-cols-4 gap-1.5 items-center">
+                  {btnMapa}
+                  {btnTaxis}
+                  {btnViajante}
+                  {btnChat}
+                </div>
+                {sosButton}
+                <div className="grid grid-cols-4 gap-1.5 items-center">
+                  {btnTicket}
+                  {btnParadas}
+                  {btnShareQr}
+                  {btnPublicidad}
+                </div>
+              </div>
+            </>
+          );
+        })()}
       </nav>
 
       {/* Location Modal */}
