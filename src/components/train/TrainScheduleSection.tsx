@@ -231,15 +231,15 @@ export const TrainScheduleSection: React.FC<TrainScheduleSectionProps> = ({
   );
 
   return (
-    <div className="min-h-full bg-[#101114] text-white pb-16">
+    <div className="min-h-full uppa-aurora-canvas text-white pb-16">
       {/* Barra superior contextual (exclusiva al ingresar desde Estación Campana o Zárate) */}
-      <div className="sticky top-0 z-30 bg-[#101114]/95 backdrop-blur-md border-b border-white/10">
+      <div className="sticky top-0 z-30 uppa-frosted-bar border-b border-white/15">
         <div className="max-w-7xl mx-auto px-3 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={onBackToMap}
-              className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#202329] hover:bg-[#2a2e36] border border-white/15 text-white font-bold text-xs sm:text-sm flex items-center gap-2 cursor-pointer transition-all active:scale-95 shrink-0"
+              className="min-h-[40px] px-3.5 py-2 rounded-xl glass-button text-white font-bold text-xs sm:text-sm flex items-center gap-2 cursor-pointer uppa-micro-lift shrink-0"
             >
               <ArrowLeft className="w-4 h-4 text-[#FFF19A]" />
               <span>Volver al Mapa</span>

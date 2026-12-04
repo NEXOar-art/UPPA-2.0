@@ -1792,16 +1792,16 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
   };
 
   return (
-    <div className="w-full h-full flex flex-col bg-[#101114] text-white overflow-hidden font-sans">
+    <div className="w-full h-full flex flex-col uppa-aurora-canvas text-white overflow-hidden font-sans">
       {/* Top Header */}
-      <div className="p-3.5 sm:p-5 border-b-2 border-white/10 bg-[#202329] shrink-0">
+      <div className="p-3.5 sm:p-5 border-b border-white/15 uppa-frosted-bar shrink-0">
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div className="flex items-center gap-3 min-w-0">
             <div
-              className={`w-10 h-10 rounded-xl bg-[#101114] border-2 flex items-center justify-center shrink-0 ${
+              className={`w-10 h-10 rounded-xl bg-gradient-to-br backdrop-blur-md border-2 flex items-center justify-center shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] uppa-micro-lift ${
                 isViajanteLogueado
-                  ? 'border-sky-300 text-sky-300'
-                  : 'border-[#FFF19A] text-[#FFF19A]'
+                  ? 'from-sky-400/20 to-[#101114]/90 border-sky-300 text-sky-300'
+                  : 'from-[#FFF19A]/20 to-[#101114]/90 border-[#FFF19A] text-[#FFF19A]'
               }`}
             >
               {isViajanteLogueado ? (
@@ -1822,7 +1822,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                   onClick={onOpenInfo}
                   title="Ver funcionalidades de Taxis & Motos"
                   aria-label="Información de Taxis & Motos"
-                  className="w-6 h-6 rounded-full bg-[#101114] border border-white/20 hover:border-[#FFF19A] text-[#FFF19A] flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-all"
+                  className="w-6 h-6 rounded-full bg-white/[0.08] backdrop-blur-md border border-white/25 hover:border-[#FFF19A] text-[#FFF19A] flex items-center justify-center shrink-0 cursor-pointer uppa-micro-lift transition-all"
                 >
                   <Info className="w-3.5 h-3.5" />
                 </button>
@@ -1834,10 +1834,10 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                 aria-label="Ranking de Prestadores"
                 className={`h-6 ${
                   rankingList.length > 0 ? 'px-2' : 'w-6'
-                } rounded-full border flex items-center justify-center gap-1 shrink-0 transition-all cursor-pointer active:scale-95 ${
+                } rounded-full border flex items-center justify-center gap-1 shrink-0 transition-all cursor-pointer uppa-micro-lift ${
                   isRankingDropdownOpen
-                    ? 'bg-[#FFF19A] border-[#FFF19A] text-[#101114]'
-                    : 'bg-[#101114] border-[#FFF19A]/50 text-[#FFF19A] hover:border-[#FFF19A]'
+                    ? 'bg-gradient-to-r from-[#FFF19A] to-[#fde047] border-[#FFF19A] text-[#101114] shadow-[0_4px_14px_rgba(255,241,154,0.35)]'
+                    : 'bg-white/[0.08] backdrop-blur-md border-[#FFF19A]/50 text-[#FFF19A] hover:border-[#FFF19A]'
                 }`}
               >
                 <Trophy className="w-3.5 h-3.5 shrink-0" />
@@ -1903,7 +1903,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                     setAceptaPoliticasRide(false);
                     setIsRequestRideOpen(true);
                   }}
-                  className="min-h-[42px] px-3.5 py-2 rounded-xl uppa-cta-yellow font-black text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                  className="min-h-[42px] px-3.5 py-2 rounded-xl uppa-cta-yellow uppa-micro-lift font-black text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer"
                   title="Solicitar transporte alternativo (Auto Taxi o Moto Taxi)"
                 >
                   <Zap className="w-4 h-4" />
@@ -1913,7 +1913,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                 <button
                   type="button"
                   onClick={() => onOpenPublishModal('transfer')}
-                  className="min-h-[42px] px-3.5 py-2 rounded-xl uppa-cta-green font-black text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                  className="min-h-[42px] px-3.5 py-2 rounded-xl uppa-cta-green uppa-micro-lift font-black text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer"
                   title="Enviar solicitud para prestar servicio como Auto Taxi o Moto Taxi"
                 >
                   <KeyRound className="w-4 h-4" />
@@ -1930,7 +1930,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                     setVpAceptaPoliticas(false);
                     setIsScheduleFormOpen((prev) => !prev);
                   }}
-                  className="min-h-[42px] px-3.5 py-2 rounded-xl uppa-cta-green font-black text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                  className="min-h-[42px] px-3.5 py-2 rounded-xl uppa-cta-green uppa-micro-lift font-black text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer"
                   title="Agendar un viaje programado en segundo plano para emparejamiento inteligente"
                 >
                   <Calendar className="w-4 h-4" />
@@ -1940,7 +1940,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsPoliticasOpen(true)}
-                  className="min-h-[42px] px-3.5 py-2 rounded-xl border-2 border-[#FFF19A]/50 bg-[#101114] hover:border-[#FFF19A] text-[#FFF19A] text-xs font-black flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                  className="min-h-[42px] px-3.5 py-2 rounded-xl border border-[#FFF19A]/50 bg-white/[0.06] backdrop-blur-md hover:bg-white/[0.1] hover:border-[#FFF19A] text-[#FFF19A] text-xs font-black flex items-center justify-center gap-1.5 transition-all cursor-pointer uppa-micro-lift"
                   title="Ver Política y Descargo de Responsabilidad"
                 >
                   <ShieldAlert className="w-4 h-4" />
@@ -1966,7 +1966,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
 
         {/* Resumen de móviles disponibles */}
         <div className="mt-3 pt-3 border-t border-white/10 flex items-center justify-center sm:justify-end gap-2.5">
-          <div className="flex items-center gap-2 text-[11px] font-black text-[#9299A5] bg-[#101114] border-2 border-white/10 px-3 py-2 rounded-xl">
+          <div className="flex items-center gap-2 text-[11px] font-black text-[#9299A5] bg-white/[0.06] backdrop-blur-md border border-white/15 px-3 py-2 rounded-xl shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]">
             <span className="text-white">
               Autos: <span className="text-[#B7F36B] font-mono">{autoCount}</span>
             </span>
@@ -1979,7 +1979,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
 
         {/* Ranking desplegable */}
         {isRankingDropdownOpen && (
-          <div className="mt-2.5 rounded-2xl border-2 border-white/15 p-3 bg-[#101114] animate-in slide-in-from-top-2 duration-200">
+          <div className="mt-2.5 rounded-2xl uppa-glass-ios border border-white/20 p-3 uppa-blur-pop">
             <div className="flex items-center justify-between mb-2 pb-1.5 border-b border-white/10">
               <span className="text-xs font-black text-[#FFF19A] flex items-center gap-1.5">
                 <Trophy className="w-3.5 h-3.5" />
@@ -1989,7 +1989,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                 type="button"
                 onClick={() => setIsRankingDropdownOpen(false)}
                 title="Cerrar ranking de prestadores"
-                className="w-7 h-7 rounded-lg bg-[#202329] text-[#9299A5] hover:text-white flex items-center justify-center cursor-pointer"
+                className="w-7 h-7 rounded-lg bg-white/[0.08] text-[#9299A5] hover:text-white flex items-center justify-center cursor-pointer uppa-micro-lift"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -2079,7 +2079,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                   : encodeURIComponent(sol.origen);
 
                 return (
-                  <div className="p-4 rounded-3xl bg-[#202329] border-2 border-[#B7F36B] shadow-[5px_5px_0px_rgba(0,0,0,0.65)] space-y-3.5 animate-in fade-in">
+                  <div className="p-4 rounded-3xl uppa-frosted-card border-2 border-[#B7F36B]/75 shadow-[0_14px_34px_rgba(0,0,0,0.6),0_0_24px_rgba(183,243,107,0.12)] space-y-3.5 uppa-blur-motion">
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <div className="flex items-center gap-2.5 min-w-0">
                         <div className="w-10 h-10 rounded-xl bg-[#B7F36B] text-[#101114] flex items-center justify-center shrink-0">
@@ -2437,7 +2437,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
 
             {/* Solicitudes pendientes de pasajeros (SOLO visibles si el chofer está DESOCUPADO) */}
             {!isLoggedDriverOcupado ? (
-              <div className="p-3.5 sm:p-4 rounded-2xl bg-[#202329] border-2 border-[#FFF19A]/40 space-y-3 shadow-[4px_4px_0px_rgba(0,0,0,0.55)]">
+              <div className="p-3.5 sm:p-4 rounded-2xl uppa-frosted-card border border-[#FFF19A]/40 space-y-3 uppa-blur-motion">
                 <div className="flex items-center justify-between text-xs gap-2 flex-wrap">
                   <span className="font-black text-white flex items-center gap-2">
                     <span
@@ -2548,9 +2548,9 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
           <>
             {/* Panel exclusivo para el Rol VIAJANTE: Viajes Compartidos + Viajes Programados + Orden de Recogida */}
             {isViajanteLogueado && (
-              <div className="space-y-4 animate-in fade-in">
+              <div className="space-y-4 uppa-blur-motion">
                 {/* Banner principal del Modo Viajante */}
-                <div className="p-4 rounded-3xl bg-[#202329] border-2 border-[#B7F36B]/70 shadow-[5px_5px_0px_rgba(0,0,0,0.6)] space-y-2">
+                <div className="p-4 rounded-3xl uppa-frosted-card border border-[#B7F36B]/60 shadow-[0_12px_30px_rgba(0,0,0,0.55),0_0_24px_rgba(183,243,107,0.12)] space-y-2">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <div className="flex items-center gap-2.5">
                       <div className="w-10 h-10 rounded-xl bg-[#B7F36B] text-[#101114] flex items-center justify-center shrink-0">
@@ -2593,7 +2593,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                       return (
                         <div
                           key={sol.id}
-                          className="p-4 rounded-3xl bg-[#202329] border-2 border-[#B7F36B] shadow-[5px_5px_0px_rgba(0,0,0,0.65)] space-y-3"
+                          className="p-4 rounded-3xl uppa-frosted-card border-2 border-[#B7F36B]/75 shadow-[0_14px_34px_rgba(0,0,0,0.6),0_0_24px_rgba(183,243,107,0.14)] space-y-3 uppa-blur-motion"
                         >
                           <div className="flex items-center justify-between gap-2 flex-wrap">
                             <span className="text-xs font-black text-[#B7F36B] uppercase tracking-wider flex items-center gap-1.5">
@@ -2748,7 +2748,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
 
                 {/* 2. Formulario: Agendar Viaje Programado (se oculta automáticamente al agendar) */}
                 {isScheduleFormOpen && (
-                  <div className="p-4 rounded-3xl bg-[#202329] border-2 border-white/15 space-y-3.5 shadow-[4px_4px_0px_rgba(0,0,0,0.5)]">
+                  <div className="p-4 rounded-3xl uppa-frosted-card border border-white/20 space-y-3.5 uppa-blur-pop">
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <span className="text-xs sm:text-sm font-black text-white flex items-center gap-2">
                         <Calendar className="w-4 h-4 text-[#FFF19A]" />
@@ -2980,7 +2980,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
 
                 {/* 2B. Tus Viajes Programados (permanece visible en primer plano al ocultarse la agenda) */}
                 {myViajesProgramados.length > 0 && (
-                  <div className="p-4 rounded-3xl bg-[#202329] border-2 border-[#FFF19A]/45 space-y-2.5 shadow-[4px_4px_0px_rgba(0,0,0,0.55)]">
+                  <div className="p-4 rounded-3xl uppa-frosted-card border border-[#FFF19A]/45 space-y-2.5 uppa-blur-motion">
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <span className="text-xs font-black uppercase tracking-wider text-[#FFF19A] flex items-center gap-1.5">
                         <Calendar className="w-4 h-4" />
@@ -3055,7 +3055,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                 )}
 
                 {/* 3. Feed Inteligente: Viajes Compartidos Publicados por Pasajeros */}
-                <div className="p-4 rounded-3xl bg-[#202329] border-2 border-[#FFF19A]/40 space-y-3 shadow-[4px_4px_0px_rgba(0,0,0,0.55)]">
+                <div className="p-4 rounded-3xl uppa-frosted-card border border-[#FFF19A]/40 space-y-3 uppa-blur-motion">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <span className="text-xs sm:text-sm font-black text-white flex items-center gap-2">
                       <Sparkles className="w-4 h-4 text-[#B7F36B]" />
@@ -3328,7 +3328,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
 
             {/* Vista para el Pasajero: su propia solicitud activa (con Código de Viaje) */}
             {myPassengerSolicitudes.length > 0 && (
-              <div className="p-3.5 sm:p-4 rounded-2xl bg-[#202329] border-2 border-[#FFF19A]/40 space-y-2.5">
+              <div className="p-3.5 sm:p-4 rounded-2xl uppa-frosted-card border border-[#FFF19A]/45 space-y-2.5 uppa-blur-motion">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-black text-[#FFF19A] flex items-center gap-2">
                     <span className="w-2.5 h-2.5 rounded-full bg-[#B7F36B] animate-pulse" />
@@ -3662,12 +3662,12 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
           if (isPrestadorLogueado) {
             return myActiveDriverCards.length > 0 ? (
               <div className="pt-1">
-                <div className="rounded-2xl bg-[#202329] border-2 border-white/15 overflow-hidden">
+                <div className="rounded-2xl uppa-frosted-card border border-white/20 overflow-hidden uppa-blur-motion">
                   <button
                     type="button"
                     onClick={() => setIsMyDriverCardOpen((prev) => !prev)}
                     aria-expanded={isMyDriverCardOpen}
-                    className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-white/[0.03] transition-colors cursor-pointer"
+                    className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-white/[0.04] transition-colors cursor-pointer"
                   >
                     <div className="flex items-center gap-2 min-w-0">
                       <span className="w-2.5 h-2.5 rounded-full bg-[#B7F36B] shrink-0" />
@@ -3675,7 +3675,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                         Tu Ficha de Prestador Activa
                       </h3>
                       {myAcceptedSolicitud && (
-                        <span className="text-[10px] font-black text-[#101114] bg-[#FFF19A] px-2 py-0.5 rounded-md shrink-0">
+                        <span className="text-[10px] font-black text-[#101114] bg-gradient-to-r from-[#FFF19A] to-[#fde047] px-2 py-0.5 rounded-md shrink-0">
                           {myAcceptedSolicitud.viajeCompartido &&
                           myAcceptedSolicitud.viajanteId &&
                           myAcceptedSolicitud.pasajeroSubioVehiculo
@@ -3694,7 +3694,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                     </span>
                   </button>
                   {isMyDriverCardOpen && (
-                    <div className="p-3 pt-1 border-t border-white/10 space-y-3">
+                    <div className="p-3 pt-1 border-t border-white/10 space-y-3 uppa-blur-pop">
                       {myActiveDriverCards.map((taxi) => renderTaxiCard(taxi, true, true))}
                     </div>
                   )}
@@ -3723,7 +3723,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                   type="button"
                   onClick={() => setIsPassengerConsoleOpen((prev) => !prev)}
                   aria-expanded={isPassengerConsoleOpen}
-                  className="w-full max-w-[460px] mx-auto px-3.5 py-2.5 rounded-2xl bg-[#202329] border-2 border-white/15 hover:border-[#FFF19A]/60 flex items-center justify-between gap-2 text-xs font-black text-white transition-all cursor-pointer"
+                  className="w-full max-w-[460px] mx-auto px-3.5 py-2.5 rounded-2xl uppa-frosted-card border border-white/20 hover:border-[#FFF19A]/60 flex items-center justify-between gap-2 text-xs font-black text-white transition-all cursor-pointer uppa-micro-lift"
                 >
                   <span className="flex items-center gap-2 min-w-0">
                     <Car className="w-4 h-4 text-[#FFF19A] shrink-0" />
@@ -3747,7 +3747,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
               )}
 
               {(!hasPassengerActiveRide || isPassengerConsoleOpen) && (
-                <div className="w-full max-w-[460px] mx-auto rounded-3xl bg-[#202329] border-2 border-white/15 p-3.5 sm:p-4 shadow-[5px_5px_0px_rgba(0,0,0,0.65)] space-y-3">
+                <div className="w-full max-w-[460px] mx-auto rounded-3xl uppa-frosted-card border border-white/20 p-3.5 sm:p-4 space-y-3 uppa-blur-motion">
               {/* Fila de Estado Superior */}
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div
@@ -4324,8 +4324,8 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
 
       {/* Request Ride Modal Dialog (solo para pasajeros) */}
       {isRequestRideOpen && !isPrestadorLogueado && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[#101114]/90 backdrop-blur-md animate-in fade-in">
-          <div className="w-full max-w-md bg-[#202329] border-2 border-[#FFF19A]/50 rounded-3xl p-5 shadow-[6px_6px_0px_rgba(0,0,0,0.65)] relative text-white space-y-4 max-h-[92vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[#090B0E]/80 backdrop-blur-xl">
+          <div className="w-full max-w-md uppa-glass-ios border-2 border-[#FFF19A]/50 rounded-3xl p-5 shadow-[0_24px_60px_rgba(0,0,0,0.8)] relative text-white space-y-4 max-h-[92vh] overflow-y-auto uppa-blur-pop">
             <div className="flex items-center justify-between pb-3 border-b border-white/10 gap-2">
               <div className="flex items-start sm:items-center gap-2.5 min-w-0">
                 <div className="w-9 h-9 rounded-xl bg-[#FFF19A] text-[#101114] flex items-center justify-center shrink-0">

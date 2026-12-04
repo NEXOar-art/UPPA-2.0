@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback, lazy, Suspense } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
 import {
   MOCK_ROUTES,
   MOCK_EVENTS,
@@ -3502,12 +3503,21 @@ export default function App() {
         )}
 
       {/* Toast Notification */}
-      {toastMessage && (
-        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-[70] bg-[#202329] border-2 border-[#FFF19A] px-4 py-2.5 rounded-xl shadow-[3px_3px_0px_#101114] text-xs font-bold flex items-center gap-2 text-white animate-in fade-in duration-200 max-w-[92vw]">
-          <Sparkles className="w-4 h-4 text-[#FFF19A] shrink-0" />
-          <span className="truncate">{toastMessage}</span>
-        </div>
-      )}
+      <AnimatePresence>
+        {toastMessage && (
+          <motion.div
+            key={toastMessage}
+            initial={{ opacity: 0, y: -10, scale: 0.94, filter: 'blur(8px)' }}
+            animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
+            exit={{ opacity: 0, y: -8, scale: 0.94, filter: 'blur(8px)' }}
+            transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+            className="fixed top-16 left-1/2 -translate-x-1/2 z-[70] uppa-glass-ios border-2 border-[#FFF19A]/85 px-4 py-2.5 rounded-2xl text-xs font-bold flex items-center gap-2 text-white max-w-[92vw]"
+          >
+            <Sparkles className="w-4 h-4 text-[#FFF19A] shrink-0 animate-pulse" />
+            <span className="truncate">{toastMessage}</span>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Eventos Push en Pantalla */}
       {(() => {
@@ -3534,7 +3544,7 @@ export default function App() {
                   ? 'bg-[#B7F36B]/15 border-[#B7F36B]/60 text-[#B7F36B]'
                   : ev.type === 'admin'
                   ? 'bg-[#FFF19A]/15 border-[#FFF19A]/60 text-[#FFF19A]'
-                  : 'bg-[#101114] border-white/20 text-white';
+                  : 'bg-white/10 border-white/20 text-white';
 
               const icon =
                 ev.type === 'reporte'
@@ -3548,7 +3558,7 @@ export default function App() {
               return (
                 <div
                   key={ev.id}
-                  className="p-3.5 rounded-2xl bg-[#202329] border-2 border-white/15 shadow-[4px_4px_0px_#101114] pointer-events-auto space-y-2 animate-in slide-in-from-top-2 duration-300"
+                  className="p-3.5 rounded-2xl uppa-glass-ios pointer-events-auto space-y-2 uppa-blur-motion"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
@@ -3621,8 +3631,8 @@ export default function App() {
         </div>
       )}
 
-      {/* Top Navigation Header — Luxury Dark Minimalist Automotive */}
-      <header className="h-14 px-2.5 sm:px-4 bg-[#101114] border-b border-white/15 flex items-center justify-between gap-1.5 sm:gap-3 shrink-0 z-30">
+      {/* Top Navigation Header — Luxury Dark Frosted Glass Automotive */}
+      <header className="h-14 px-2.5 sm:px-4 uppa-frosted-bar border-b border-white/15 flex items-center justify-between gap-1.5 sm:gap-3 shrink-0 z-30">
         {/* Brand: Solo el texto UPPA sin icono + Indicador luminoso rojo de solicitud de transporte */}
         <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
           <button
@@ -3630,7 +3640,7 @@ export default function App() {
             title="Ir al Mapa"
             className="flex items-center min-h-[44px] px-1 cursor-pointer active:scale-95 transition-transform"
           >
-            <span className="text-lg sm:text-xl font-black tracking-widest text-white font-display">
+            <span className="text-lg sm:text-xl font-black tracking-widest bg-gradient-to-r from-white via-white to-[#FFF19A] bg-clip-text text-transparent font-display drop-shadow-[0_2px_10px_rgba(255,241,154,0.2)]">
               UPPA
             </span>
           </button>
@@ -3644,7 +3654,7 @@ export default function App() {
               }}
               title={`Pasajero solicitando transporte (${activePendingTransportRequests.length}) · Ir a Taxis & Motos`}
               aria-label="Pasajero solicitando transporte"
-              className="relative min-h-[34px] px-2 sm:px-2.5 py-1 rounded-full bg-red-600/25 border-2 border-red-400 hover:bg-red-600/40 text-red-100 flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all shrink-0 shadow-[0_0_16px_rgba(239,68,68,0.6)]"
+              className="relative min-h-[34px] px-2 sm:px-2.5 py-1 rounded-full bg-red-600/25 backdrop-blur-md border-2 border-red-400 hover:bg-red-600/40 text-red-100 flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all shrink-0 shadow-[0_0_16px_rgba(239,68,68,0.6)]"
             >
               <span className="relative flex h-2.5 w-2.5 shrink-0">
                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-95" />
@@ -3660,10 +3670,10 @@ export default function App() {
 
         {/* Route status indicator + Personas conectadas en vivo */}
         <div
-          className="flex items-center gap-1.5 sm:gap-2 px-2 sm:px-3 py-1 sm:py-1.5 rounded-xl bg-[#202329] border border-white/15 text-xs min-w-0"
+          className="flex items-center gap-1.5 sm:gap-2 px-2 sm:px-3 py-1 sm:py-1.5 rounded-xl bg-white/[0.06] backdrop-blur-md border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] text-xs min-w-0"
           title={`${connectedUsersCount} ${connectedUsersCount === 1 ? 'persona conectada' : 'personas conectadas'} en vivo`}
         >
-          <span className="w-2 h-2 rounded-full bg-[#B7F36B] shrink-0" />
+          <span className="w-2 h-2 rounded-full bg-[#B7F36B] shadow-[0_0_8px_rgba(183,243,107,0.8)] shrink-0" />
           <div className="flex flex-col sm:flex-row sm:items-center sm:gap-1.5 leading-none min-w-0">
             <span className="font-extrabold text-white text-[11px] sm:text-xs truncate">
               Línea 228
@@ -3698,14 +3708,14 @@ export default function App() {
               }}
               onFocus={() => setIsHeaderMenuHovered(true)}
               onBlur={() => setIsHeaderMenuHovered(false)}
-              className="h-10 w-10 sm:h-11 sm:w-11 rounded-xl bg-[#202329] border border-white/15 hover:border-[#FFF19A]/60 flex items-center justify-center text-white active:scale-95 transition-all cursor-pointer"
+              className="h-10 w-10 sm:h-11 sm:w-11 rounded-xl bg-white/[0.06] backdrop-blur-md border border-white/20 hover:border-[#FFF19A]/70 hover:bg-white/12 flex items-center justify-center text-white active:scale-95 transition-all cursor-pointer shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]"
               title="Más opciones"
             >
               <MoreVertical className="w-4 h-4" />
             </button>
 
             {isHeaderMenuOpen && (
-              <div className="absolute right-0 top-full mt-2 w-68 rounded-2xl bg-[#202329] border-2 border-white/15 shadow-[4px_4px_0px_#101114] p-2 z-50 animate-in fade-in slide-in-from-top-2 duration-150 space-y-1">
+              <div className="absolute right-0 top-full mt-2 w-68 rounded-2xl uppa-glass-ios p-2 z-50 uppa-blur-pop space-y-1">
                 <button
                   onClick={() => {
                     setIsHeaderMenuOpen(false);
@@ -3840,12 +3850,12 @@ export default function App() {
                   setIsHeaderMenuHovered(false);
                   setIsProfileDropdownOpen((prev) => !prev);
                 }}
-                className={`relative min-h-[44px] px-3 py-1.5 rounded-xl text-xs cursor-pointer flex items-center gap-2 transition-all border ${
+                className={`relative min-h-[44px] px-3 py-1.5 rounded-xl text-xs cursor-pointer flex items-center gap-2 transition-all border backdrop-blur-md shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] ${
                   isDriverUser && isDriverHabilitado
                     ? driverDisponibilidad === 'ocupado'
-                      ? 'bg-[#202329] border-[#FFF19A] text-[#FFF19A]'
-                      : 'bg-[#202329] border-[#B7F36B] text-[#B7F36B]'
-                    : 'bg-[#202329] border-white/15 hover:border-white/30 text-white'
+                      ? 'bg-[#FFF19A]/15 border-[#FFF19A] text-[#FFF19A]'
+                      : 'bg-[#B7F36B]/15 border-[#B7F36B] text-[#B7F36B]'
+                    : 'bg-white/[0.06] border-white/20 hover:border-white/40 hover:bg-white/12 text-white'
                 }`}
                 title={
                   isDriverUser
@@ -3908,12 +3918,12 @@ export default function App() {
                   </span>
                 )}
 
-                <ChevronDown className="w-3.5 h-3.5 text-[#9299A5] shrink-0" />
+                <ChevronDown className={`w-3.5 h-3.5 text-[#9299A5] shrink-0 transition-transform duration-200 ${isProfileDropdownOpen ? 'rotate-180' : ''}`} />
               </button>
 
               {/* Menú Desplegable del Perfil */}
               {isProfileDropdownOpen && (
-                <div className="absolute right-0 top-full mt-2 w-72 sm:w-80 rounded-2xl bg-[#202329] border-2 border-white/15 shadow-[4px_4px_0px_#101114] p-3.5 z-50 animate-in fade-in slide-in-from-top-2 duration-150 space-y-3">
+                <div className="absolute right-0 top-full mt-2 w-72 sm:w-80 rounded-2xl uppa-glass-ios p-3.5 z-50 uppa-blur-pop space-y-3">
                   {/* Encabezado con datos del usuario */}
                   <div className="flex items-center gap-3 pb-3 border-b border-white/10">
                     <div className="w-10 h-10 rounded-xl bg-[#101114] border border-white/15 flex items-center justify-center text-lg shrink-0">
@@ -4819,113 +4829,143 @@ export default function App() {
         )}
 
         {activeTab === 'taxi' && (
-          <Suspense
-            fallback={
-              <div className="flex-1 w-full h-full flex items-center justify-center bg-[#101114] text-[#9299A5] text-xs font-bold">
-                Cargando Taxis, Motos &amp; Viaje Compartido...
-              </div>
-            }
+          <motion.div
+            key="tab-taxi"
+            initial={{ opacity: 0, filter: 'blur(8px)', scale: 0.99 }}
+            animate={{ opacity: 1, filter: 'blur(0px)', scale: 1 }}
+            transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+            className="flex-1 w-full h-full overflow-hidden flex flex-col"
           >
-            <TaxiMarketplace
-              taxis={marketplaceTaxis}
-              currentUserId={currentUser.id}
-              currentUserName={currentUser.name}
-              currentUserPhone={currentUser.phone}
-              currentUserRole={
-                isDriverUser
-                  ? currentUser.rol || 'driver'
-                  : isViajanteProfile
-                  ? 'viajante'
-                  : isPasajeroProfile
-                  ? 'passenger'
-                  : currentUser.role
+            <Suspense
+              fallback={
+                <div className="flex-1 w-full h-full flex items-center justify-center uppa-aurora-canvas text-[#9299A5] text-xs font-bold">
+                  Cargando Taxis, Motos &amp; Viaje Compartido...
+                </div>
               }
-              isDriverHabilitado={isDriverHabilitado}
-              isPasajeroProfile={isPasajeroProfile}
-              isViajanteProfile={isViajanteProfile}
-              onRequirePasajeroRole={() => {
-                if (activeRideRoleLock.isLocked && activeRideRoleLock.roleInRide !== 'pasajero') {
-                  showToast(activeRideRoleLock.message);
-                  return;
+            >
+              <TaxiMarketplace
+                taxis={marketplaceTaxis}
+                currentUserId={currentUser.id}
+                currentUserName={currentUser.name}
+                currentUserPhone={currentUser.phone}
+                currentUserRole={
+                  isDriverUser
+                    ? currentUser.rol || 'driver'
+                    : isViajanteProfile
+                    ? 'viajante'
+                    : isPasajeroProfile
+                    ? 'passenger'
+                    : currentUser.role
                 }
-                showToast(
-                  'Para pedir transporte alternativo tu perfil debe estar en "Pasajero". Cambiá tu rol a Pasajero en tu perfil.'
-                );
-                if (isLoggedIn) {
-                  setIsProfileDropdownOpen(true);
-                } else {
-                  setIsAuthModalOpen(true);
-                }
-              }}
-              userLocation={userLocation}
-              onOpenInfo={() => setSectionInfoModal('taxi')}
-              onOpenPublishModal={(tab) => handleRequestPrestarServicio(tab || 'transfer')}
-              onSelectTaxiOnMap={(taxi) => {
-                setActiveTrackingTaxi(taxi);
-                setActiveTab('map');
-                showToast(`Trazando trayectoria con ${taxi.driverName}`);
-              }}
-              onLocatePassengerOnMap={(solicitud) => {
-                setActiveTrackingPassenger(solicitud);
-                setActiveTab('map');
-                const isToViajante = Boolean(
-                  solicitud.viajeCompartido &&
-                    solicitud.viajanteId &&
-                    solicitud.pasajeroSubioVehiculo
-                );
-                showToast(
-                  isToViajante
-                    ? `📍 Ubicación del Viajante ${solicitud.viajanteNombre || ''} habilitada en GPS`
-                    : `📍 Ubicación de ${solicitud.nombrePasajero} habilitada en GPS`
-                );
-              }}
-            />
-          </Suspense>
+                isDriverHabilitado={isDriverHabilitado}
+                isPasajeroProfile={isPasajeroProfile}
+                isViajanteProfile={isViajanteProfile}
+                onRequirePasajeroRole={() => {
+                  if (activeRideRoleLock.isLocked && activeRideRoleLock.roleInRide !== 'pasajero') {
+                    showToast(activeRideRoleLock.message);
+                    return;
+                  }
+                  showToast(
+                    'Para pedir transporte alternativo tu perfil debe estar en "Pasajero". Cambiá tu rol a Pasajero en tu perfil.'
+                  );
+                  if (isLoggedIn) {
+                    setIsProfileDropdownOpen(true);
+                  } else {
+                    setIsAuthModalOpen(true);
+                  }
+                }}
+                userLocation={userLocation}
+                onOpenInfo={() => setSectionInfoModal('taxi')}
+                onOpenPublishModal={(tab) => handleRequestPrestarServicio(tab || 'transfer')}
+                onSelectTaxiOnMap={(taxi) => {
+                  setActiveTrackingTaxi(taxi);
+                  setActiveTab('map');
+                  showToast(`Trazando trayectoria con ${taxi.driverName}`);
+                }}
+                onLocatePassengerOnMap={(solicitud) => {
+                  setActiveTrackingPassenger(solicitud);
+                  setActiveTab('map');
+                  const isToViajante = Boolean(
+                    solicitud.viajeCompartido &&
+                      solicitud.viajanteId &&
+                      solicitud.pasajeroSubioVehiculo
+                  );
+                  showToast(
+                    isToViajante
+                      ? `📍 Ubicación del Viajante ${solicitud.viajanteNombre || ''} habilitada en GPS`
+                      : `📍 Ubicación de ${solicitud.nombrePasajero} habilitada en GPS`
+                  );
+                }}
+              />
+            </Suspense>
+          </motion.div>
         )}
 
         {activeTab === 'chat' && (
-          <Suspense
-            fallback={
-              <div className="flex-1 w-full h-full flex items-center justify-center bg-[#101114] text-[#9299A5] text-xs font-bold">
-                Cargando Chat Comunitario...
-              </div>
-            }
+          <motion.div
+            key="tab-chat"
+            initial={{ opacity: 0, filter: 'blur(8px)', scale: 0.99 }}
+            animate={{ opacity: 1, filter: 'blur(0px)', scale: 1 }}
+            transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+            className="flex-1 w-full h-full overflow-hidden flex flex-col"
           >
-            <CommunityChat
-              currentUser={currentUser}
-              activeCorridor={activeCorridor}
-              activeContextEvent={contextEventForChat}
-              onClearContextEvent={() => setContextEventForChat(null)}
-              onOpenInfo={() => setSectionInfoModal('chat')}
-            />
-          </Suspense>
+            <Suspense
+              fallback={
+                <div className="flex-1 w-full h-full flex items-center justify-center uppa-aurora-canvas text-[#9299A5] text-xs font-bold">
+                  Cargando Chat Comunitario...
+                </div>
+              }
+            >
+              <CommunityChat
+                currentUser={currentUser}
+                activeCorridor={activeCorridor}
+                activeContextEvent={contextEventForChat}
+                onClearContextEvent={() => setContextEventForChat(null)}
+                onOpenInfo={() => setSectionInfoModal('chat')}
+              />
+            </Suspense>
+          </motion.div>
         )}
 
         {activeTab === 'admin' && (
-          <Suspense
-            fallback={
-              <div className="flex-1 w-full h-full flex items-center justify-center bg-[#101114] text-[#9299A5] text-xs font-bold">
-                Cargando Panel Administrador...
-              </div>
-            }
+          <motion.div
+            key="tab-admin"
+            initial={{ opacity: 0, filter: 'blur(8px)', scale: 0.99 }}
+            animate={{ opacity: 1, filter: 'blur(0px)', scale: 1 }}
+            transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+            className="flex-1 w-full h-full overflow-hidden flex flex-col"
           >
-            <AdminPanel
-              events={eventsWithStreet}
-              ads={ads}
-              taxis={taxis}
-              onDeleteEvent={handleDeleteEvent}
-              onVerifyEvent={handleVerifyEvent}
-              onBroadcastAlert={handleBroadcastAlert}
-              currentUser={currentUser}
-            />
-          </Suspense>
+            <Suspense
+              fallback={
+                <div className="flex-1 w-full h-full flex items-center justify-center uppa-aurora-canvas text-[#9299A5] text-xs font-bold">
+                  Cargando Panel Administrador...
+                </div>
+              }
+            >
+              <AdminPanel
+                events={eventsWithStreet}
+                ads={ads}
+                taxis={taxis}
+                onDeleteEvent={handleDeleteEvent}
+                onVerifyEvent={handleVerifyEvent}
+                onBroadcastAlert={handleBroadcastAlert}
+                currentUser={currentUser}
+              />
+            </Suspense>
+          </motion.div>
         )}
 
         {activeTab === 'tren' && (
-          <div className="flex-1 w-full h-full overflow-y-auto">
+          <motion.div
+            key="tab-tren"
+            initial={{ opacity: 0, filter: 'blur(8px)', scale: 0.99 }}
+            animate={{ opacity: 1, filter: 'blur(0px)', scale: 1 }}
+            transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+            className="flex-1 w-full h-full overflow-y-auto"
+          >
             <Suspense
               fallback={
-                <div className="w-full h-full flex items-center justify-center bg-[#101114] text-[#9299A5] text-xs font-bold">
+                <div className="w-full h-full flex items-center justify-center uppa-aurora-canvas text-[#9299A5] text-xs font-bold">
                   Cargando Horarios de Tren...
                 </div>
               }
@@ -4935,20 +4975,20 @@ export default function App() {
                 onBackToMap={() => setActiveTab('map')}
               />
             </Suspense>
-          </div>
+          </motion.div>
         )}
       </main>
 
       {/* Barra Flotante de Acceso Rápido al Chat Comunitario (visible en otras pantallas excepto Chat y Taxis & Motos por 4.5s) */}
       {activeTab !== 'chat' && activeTab !== 'taxi' && latestCommunityMessage && latestCommunityMessage.id !== dismissedChatMsgId && (
-        <div className="fixed bottom-24 sm:bottom-28 right-3 sm:right-5 max-w-[calc(100vw-24px)] sm:max-w-sm z-[46] animate-in slide-in-from-bottom-3 duration-300">
-          <div className="p-2.5 rounded-2xl bg-[#202329] border-2 border-[#FFF19A]/45 shadow-[4px_4px_0px_#101114] flex items-center justify-between gap-2.5 text-xs">
+        <div className="fixed bottom-24 sm:bottom-28 right-3 sm:right-5 max-w-[calc(100vw-24px)] sm:max-w-sm z-[46] uppa-blur-sheet">
+          <div className="p-2.5 rounded-2xl uppa-glass-ios border-2 border-[#FFF19A]/50 flex items-center justify-between gap-2.5 text-xs">
             <button
               onClick={() => setActiveTab('chat')}
               title="Abrir Chat"
               className="flex items-center gap-2.5 flex-1 min-w-0 text-left cursor-pointer group"
             >
-              <div className="w-8 h-8 rounded-xl bg-[#101114] text-[#FFF19A] flex items-center justify-center shrink-0 border border-white/15">
+              <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-[#FFF19A]/25 to-white/5 text-[#FFF19A] flex items-center justify-center shrink-0 border border-[#FFF19A]/40">
                 <MessageSquare className="w-4 h-4" />
               </div>
               <div className="min-w-0 flex-1">
@@ -4956,7 +4996,7 @@ export default function App() {
                   <span className="font-extrabold text-white text-[11px] truncate group-hover:text-[#FFF19A]">
                     {latestCommunityMessage.nombreUsuario}
                   </span>
-                  <span className="px-1.5 py-0.5 rounded text-[8.5px] font-black bg-[#101114] text-[#B7F36B] border border-[#B7F36B]/40 shrink-0">
+                  <span className="px-1.5 py-0.5 rounded text-[8.5px] font-black bg-[#B7F36B]/15 text-[#B7F36B] border border-[#B7F36B]/45 shrink-0">
                     Escribió en Chat
                   </span>
                 </div>
@@ -4969,14 +5009,14 @@ export default function App() {
             <button
               onClick={() => setActiveTab('chat')}
               title="Ver Chat"
-              className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#FFF19A] hover:brightness-95 text-[#101114] border border-[#101114] font-black text-xs shrink-0 cursor-pointer active:scale-95 transition-all flex items-center gap-1"
+              className="min-h-[38px] px-3 py-1.5 rounded-xl uppa-cta-yellow font-black text-xs shrink-0 cursor-pointer flex items-center gap-1"
             >
               <span>Ver Chat</span>
             </button>
 
             <button
               onClick={() => setDismissedChatMsgId(latestCommunityMessage.id)}
-              className="p-2 rounded-lg text-[#9299A5] hover:text-white hover:bg-[#101114] transition-colors shrink-0 cursor-pointer"
+              className="p-2 rounded-lg text-[#9299A5] hover:text-white hover:bg-white/10 transition-colors shrink-0 cursor-pointer"
               title="Cerrar aviso"
             >
               <X className="w-3.5 h-3.5" />
@@ -4991,7 +5031,7 @@ export default function App() {
       )}
 
       {/* Barra de Navegación Inferior — Fija permanentemente (botón circular SOS centrado simétricamente) */}
-      <nav className="shrink-0 bg-[#101114] border-t-2 border-white/15 px-1.5 sm:px-3 py-1.5 sm:py-2 z-40 safe-area-pb">
+      <nav className="shrink-0 uppa-frosted-bar border-t border-white/15 px-1.5 sm:px-3 py-1.5 sm:py-2 z-40 safe-area-pb">
         {(() => {
           const btnMapa = (
             <button
@@ -5053,12 +5093,12 @@ export default function App() {
               }}
               title="Ir al mapa o tocar nuevamente para cambiar de recorrido (incluye Estaciones de Trenes)"
               aria-label="Mapa"
-              className={`min-w-0 min-h-[52px] sm:min-h-[56px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 ${
+              className={`min-w-0 min-h-[52px] sm:min-h-[56px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 uppa-micro-lift ${
                 activeTab === 'map'
                   ? isTrainCorridorActive
-                    ? 'bg-sky-400 border-sky-300 text-[#101114] shadow-[0_0_12px_rgba(56,189,248,0.4)]'
-                    : 'bg-[#FFF19A] border-[#FFF19A] text-[#101114] shadow-[0_0_12px_rgba(255,241,154,0.3)]'
-                  : 'bg-[#202329] border-white/15 text-white hover:border-[#FFF19A]'
+                    ? 'bg-gradient-to-br from-sky-300 to-sky-500 border-sky-200 text-[#101114] shadow-[0_6px_18px_rgba(56,189,248,0.42),inset_0_1px_0_rgba(255,255,255,0.6)]'
+                    : 'bg-gradient-to-br from-[#FFF5AE] to-[#F9DA4A] border-white/80 text-[#101114] shadow-[0_6px_18px_rgba(255,241,154,0.34),inset_0_1px_0_rgba(255,255,255,0.7)]'
+                  : 'bg-white/[0.06] backdrop-blur-md border-white/15 text-white hover:border-[#FFF19A] hover:bg-white/[0.11] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
               }`}
             >
               {isTrainCorridorActive ? (
@@ -5082,12 +5122,12 @@ export default function App() {
               }}
               title="Pedir Auto/Moto o ver vehículos disponibles"
               aria-label="Taxis & Motos"
-              className={`relative min-w-0 min-h-[52px] sm:min-h-[56px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 ${
+              className={`relative min-w-0 min-h-[52px] sm:min-h-[56px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 uppa-micro-lift ${
                 activeTab === 'taxi' && !isViajanteProfile
-                  ? 'bg-[#B7F36B] border-[#B7F36B] text-[#101114] shadow-[0_0_12px_rgba(183,243,107,0.35)]'
+                  ? 'bg-gradient-to-br from-[#CAFB8D] to-[#9EE84B] border-white/80 text-[#101114] shadow-[0_6px_18px_rgba(183,243,107,0.38),inset_0_1px_0_rgba(255,255,255,0.7)]'
                   : !isDriverBlockedForNewRequests && activePendingTransportRequests.length > 0
-                  ? 'bg-red-500/20 border-red-400 text-red-100 shadow-[0_0_12px_rgba(239,68,68,0.5)] animate-pulse'
-                  : 'bg-[#202329] border-white/15 text-white hover:border-[#B7F36B]'
+                  ? 'bg-red-500/20 backdrop-blur-md border-red-400 text-red-100 shadow-[0_0_14px_rgba(239,68,68,0.5)] animate-pulse'
+                  : 'bg-white/[0.06] backdrop-blur-md border-white/15 text-white hover:border-[#B7F36B] hover:bg-white/[0.11] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
               }`}
             >
               <div className="flex items-center -space-x-1 shrink-0">
@@ -5157,12 +5197,12 @@ export default function App() {
                   : 'Activar rol Viajante para ver y agendar viajes compartidos'
               }
               aria-label="Viajante"
-              className={`relative min-w-0 min-h-[52px] sm:min-h-[56px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 ${
+              className={`relative min-w-0 min-h-[52px] sm:min-h-[56px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 uppa-micro-lift ${
                 isViajanteProfile && activeTab === 'taxi'
-                  ? 'bg-[#38BDF8] border-[#38BDF8] text-[#101114] shadow-[0_0_12px_rgba(56,189,248,0.4)]'
+                  ? 'bg-gradient-to-br from-sky-300 to-sky-500 border-white/80 text-[#101114] shadow-[0_6px_18px_rgba(56,189,248,0.42),inset_0_1px_0_rgba(255,255,255,0.65)]'
                   : activeRideRoleLock.isLocked && activeRideRoleLock.roleInRide !== 'viajante'
-                  ? 'bg-[#202329] border-amber-400/35 text-[#9299A5] opacity-65'
-                  : 'bg-[#202329] border-sky-400/35 text-sky-200 hover:border-[#38BDF8]'
+                  ? 'bg-white/[0.04] backdrop-blur-md border-amber-400/35 text-[#9299A5] opacity-65'
+                  : 'bg-sky-500/[0.08] backdrop-blur-md border-sky-400/35 text-sky-200 hover:border-[#38BDF8] hover:bg-sky-500/[0.14] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
               }`}
             >
               <Users className="w-5 h-5 shrink-0" />
@@ -5185,10 +5225,10 @@ export default function App() {
               }}
               title="Abrir chat comunitario por recorrido"
               aria-label="Chat"
-              className={`relative min-w-0 min-h-[52px] sm:min-h-[56px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 ${
+              className={`relative min-w-0 min-h-[52px] sm:min-h-[56px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 uppa-micro-lift ${
                 activeTab === 'chat'
-                  ? 'bg-[#FFF19A] border-[#FFF19A] text-[#101114] shadow-[0_0_12px_rgba(255,241,154,0.3)]'
-                  : 'bg-[#202329] border-white/15 text-white hover:border-[#FFF19A]'
+                  ? 'bg-gradient-to-br from-[#FFF5AE] to-[#F9DA4A] border-white/80 text-[#101114] shadow-[0_6px_18px_rgba(255,241,154,0.34),inset_0_1px_0_rgba(255,255,255,0.7)]'
+                  : 'bg-white/[0.06] backdrop-blur-md border-white/15 text-white hover:border-[#FFF19A] hover:bg-white/[0.11] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
               }`}
             >
               <MessageSquare className="w-5 h-5 shrink-0" />
@@ -5213,10 +5253,10 @@ export default function App() {
               }}
               title="Enviar ticket de consulta o soporte"
               aria-label="Ticket"
-              className={`min-w-0 min-h-[52px] sm:min-h-[56px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 ${
+              className={`min-w-0 min-h-[52px] sm:min-h-[56px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 uppa-micro-lift ${
                 isTicketModalOpen
-                  ? 'bg-[#FFF19A] border-[#FFF19A] text-[#101114] shadow-[0_0_12px_rgba(255,241,154,0.3)]'
-                  : 'bg-[#202329] border-white/15 text-white hover:border-[#FFF19A]'
+                  ? 'bg-gradient-to-br from-[#FFF5AE] to-[#F9DA4A] border-white/80 text-[#101114] shadow-[0_6px_18px_rgba(255,241,154,0.34)]'
+                  : 'bg-white/[0.06] backdrop-blur-md border-white/15 text-white hover:border-[#FFF19A] hover:bg-white/[0.11] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
               }`}
             >
               <Ticket className="w-5 h-5 shrink-0" />
@@ -5236,10 +5276,10 @@ export default function App() {
               }}
               title="Ver paradas y guía GPS del recorrido actual"
               aria-label="Paradas"
-              className={`min-w-0 min-h-[52px] sm:min-h-[56px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 ${
+              className={`min-w-0 min-h-[52px] sm:min-h-[56px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 uppa-micro-lift ${
                 isStopsPanelOpen && activeTab === 'map'
-                  ? 'bg-[#FFF19A] border-[#FFF19A] text-[#101114] shadow-[0_0_12px_rgba(255,241,154,0.35)]'
-                  : 'bg-[#202329] border-white/15 text-white hover:border-[#FFF19A]'
+                  ? 'bg-gradient-to-br from-[#FFF5AE] to-[#F9DA4A] border-white/80 text-[#101114] shadow-[0_6px_18px_rgba(255,241,154,0.35)]'
+                  : 'bg-white/[0.06] backdrop-blur-md border-white/15 text-white hover:border-[#FFF19A] hover:bg-white/[0.11] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
               }`}
             >
               <MapPin className="w-5 h-5 shrink-0" />
@@ -5259,10 +5299,10 @@ export default function App() {
               }}
               title="Compartir enlace y código QR de UPPA"
               aria-label="Compartir QR"
-              className={`min-w-0 min-h-[52px] sm:min-h-[56px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 ${
+              className={`min-w-0 min-h-[52px] sm:min-h-[56px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 uppa-micro-lift ${
                 isShareQrModalOpen
-                  ? 'bg-[#B7F36B] border-[#B7F36B] text-[#101114] shadow-[0_0_12px_rgba(183,243,107,0.45)]'
-                  : 'bg-[#202329] border-[#B7F36B]/45 text-[#B7F36B] hover:border-[#B7F36B]'
+                  ? 'bg-gradient-to-br from-[#CAFB8D] to-[#9EE84B] border-white/80 text-[#101114] shadow-[0_6px_18px_rgba(183,243,107,0.45)]'
+                  : 'bg-[#B7F36B]/[0.08] backdrop-blur-md border-[#B7F36B]/45 text-[#B7F36B] hover:border-[#B7F36B] hover:bg-[#B7F36B]/[0.14] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
               }`}
             >
               <QrCode className="w-5 h-5 shrink-0" />
@@ -5295,10 +5335,10 @@ export default function App() {
                   : 'Habilitar banner publicitario'
               }
               aria-label={isAdBannerEnabled ? 'Ocultar publicidad' : 'Mostrar publicidad'}
-              className={`min-w-0 min-h-[52px] sm:min-h-[56px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 ${
+              className={`min-w-0 min-h-[52px] sm:min-h-[56px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 uppa-micro-lift ${
                 isAdBannerEnabled
-                  ? 'bg-[#FFF19A]/15 border-[#FFF19A]/55 text-[#FFF19A] hover:border-[#FFF19A]'
-                  : 'bg-[#202329] border-white/15 text-[#9299A5] hover:border-[#FFF19A]/50 hover:text-white'
+                  ? 'bg-[#FFF19A]/15 backdrop-blur-md border-[#FFF19A]/55 text-[#FFF19A] hover:border-[#FFF19A] shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                  : 'bg-white/[0.05] backdrop-blur-md border-white/15 text-[#9299A5] hover:border-[#FFF19A]/50 hover:text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
               }`}
             >
               {isAdBannerEnabled ? (

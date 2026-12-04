@@ -340,10 +340,10 @@ export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> =
         <motion.section
           key="trenes-mitre-live-container"
           aria-label={`Estaciones de Trenes · Línea Mitre · ${activeStation.name}`}
-          initial={{ opacity: 0, y: 14 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: 14 }}
-          transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+          initial={{ opacity: 0, y: 14, filter: 'blur(6px)' }}
+          animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+          exit={{ opacity: 0, y: 14, filter: 'blur(6px)' }}
+          transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
           onMouseEnter={() => setContainerHovering(true)}
           onMouseLeave={() => {
             if (!isAiDetailsOpen) setContainerHovering(false);

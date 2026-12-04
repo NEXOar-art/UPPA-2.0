@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
 import { User, MapEvent, MensajeChatFirestore, CorridorId } from '../../types';
 import { isZarateLujanEvent } from '../../data/zarateLujanRoute';
 import { isZarateEscobarEvent } from '../../data/zarateEscobarRoute';
@@ -158,6 +159,10 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
   const [isSending, setIsSending] = useState<boolean>(false);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [showReactionPickerForId, setShowReactionPickerForId] = useState<string | null>(null);
+  const [reactionBursts, setReactionBursts] = useState<
+    { id: string; msgId: string; emoji: string; offsetX: number; delayMs: number }[]
+  >([]);
+  const [sendPulseActive, setSendPulseActive] = useState<boolean>(false);
   const [firestoreSyncIssue, setFirestoreSyncIssue] = useState<{
     path?: string | null;
     anonymousAuthBlocked?: boolean;
@@ -338,6 +343,8 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
     if (!textToSend) return;
 
     playChime();
+    setSendPulseActive(true);
+    setTimeout(() => setSendPulseActive(false), 450);
     setInputText('');
     const currentReply = replyingTo;
     setReplyingTo(null);
@@ -398,6 +405,20 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
   };
 
   const handleToggleReaction = (msgId: string, emoji: string) => {
+    const burstBase = `${msgId}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const newBursts = [-22, 0, 22].map((offsetX, idx) => ({
+      id: `${burstBase}_${idx}`,
+      msgId,
+      emoji,
+      offsetX,
+      delayMs: idx * 55,
+    }));
+    setReactionBursts((prev) => [...prev.slice(-12), ...newBursts]);
+    setTimeout(() => {
+      const ids = new Set(newBursts.map((b) => b.id));
+      setReactionBursts((prev) => prev.filter((b) => !ids.has(b.id)));
+    }, 950);
+
     setMessages((prev) =>
       prev.map((m) => {
         if (m.id !== msgId) return m;
@@ -493,16 +514,20 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
   const myUid = currentUser.uid || currentUser.id;
 
   return (
-    <div className="w-full h-full flex flex-col bg-[#101114] text-white overflow-hidden font-sans">
+    <div className="w-full h-full flex flex-col uppa-aurora-canvas text-white overflow-hidden font-sans relative">
       {/* Top Header */}
-      <div className="px-3 py-2.5 sm:px-4 border-b border-white/10 bg-[#202329] shrink-0">
+      <div className="px-3 py-2.5 sm:px-4 border-b border-white/15 uppa-frosted-bar shrink-0 relative z-20">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-[#101114] border-2 border-[#FFF19A]/45 flex items-center justify-center text-[#FFF19A] shrink-0">
+            <motion.div
+              whileHover={{ rotate: -6, scale: 1.06 }}
+              whileTap={{ scale: 0.94 }}
+              className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#FFF19A]/25 via-[#202329]/90 to-[#B7F36B]/15 border-2 border-[#FFF19A]/55 shadow-[0_0_16px_rgba(255,241,154,0.22),inset_0_1px_0_rgba(255,255,255,0.25)] flex items-center justify-center text-[#FFF19A] shrink-0"
+            >
               <MessageSquare className="w-4 h-4" />
-            </div>
+            </motion.div>
             <div className="flex items-center gap-2 min-w-0">
-              <h2 className="text-xs sm:text-sm font-black text-white font-display truncate uppercase tracking-tight">
+              <h2 className="text-xs sm:text-sm font-black bg-gradient-to-r from-white via-white to-[#FFF19A] bg-clip-text text-transparent font-display truncate uppercase tracking-tight">
                 Chat Comunitario
               </h2>
               {onOpenInfo && (
@@ -511,12 +536,12 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
                   onClick={onOpenInfo}
                   title="Ver funcionalidades del Chat Comunitario"
                   aria-label="Información de Chat Comunitario"
-                  className="w-6 h-6 rounded-full bg-[#101114] border border-white/20 hover:border-[#FFF19A] text-[#FFF19A] flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-all"
+                  className="w-6 h-6 rounded-full bg-white/10 backdrop-blur-md border border-white/25 hover:border-[#FFF19A] text-[#FFF19A] flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-all"
                 >
                   <Info className="w-3.5 h-3.5" />
                 </button>
               )}
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[9.5px] font-black bg-[#B7F36B]/15 text-[#B7F36B] border border-[#B7F36B]/45 shrink-0">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[9.5px] font-black bg-gradient-to-r from-[#B7F36B]/20 to-emerald-400/15 text-[#B7F36B] border border-[#B7F36B]/50 shadow-[0_0_12px_rgba(183,243,107,0.2)] shrink-0">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#B7F36B] animate-ping" />
                 <span>EN VIVO</span>
               </span>
@@ -527,20 +552,28 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            {actionNotice && (
-              <div className="px-2.5 py-1 rounded-lg bg-[#FFF19A] text-[#101114] text-[10px] font-black animate-in fade-in">
-                {actionNotice}
-              </div>
-            )}
+            <AnimatePresence>
+              {actionNotice && (
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.9, y: -4, filter: 'blur(6px)' }}
+                  animate={{ opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }}
+                  exit={{ opacity: 0, scale: 0.9, filter: 'blur(6px)' }}
+                  transition={{ duration: 0.2 }}
+                  className="px-2.5 py-1 rounded-lg bg-gradient-to-r from-[#FFF5AE] to-[#FFE866] text-[#101114] border border-white/70 shadow-[0_4px_14px_rgba(255,241,154,0.3)] text-[10px] font-black"
+                >
+                  {actionNotice}
+                </motion.div>
+              )}
+            </AnimatePresence>
 
-            <div className="flex items-center gap-1.5 bg-[#101114] px-2.5 py-1.5 rounded-xl border border-white/15 text-xs">
+            <div className="flex items-center gap-1.5 bg-white/[0.06] backdrop-blur-md px-2.5 py-1.5 rounded-xl border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] text-xs">
               <img
                 src={
                   currentUser.avatarUrl ||
                   `https://api.dicebear.com/7.x/bottts/svg?seed=${currentUser.id || 'usr'}&backgroundColor=101114`
                 }
                 alt={currentUser.name}
-                className="w-5 h-5 rounded-full border border-[#FFF19A]/50 object-cover"
+                className="w-5 h-5 rounded-full border border-[#FFF19A]/60 object-cover"
               />
               <span className="font-bold text-white text-[11px] max-w-[80px] sm:max-w-[110px] truncate">
                 {currentUser.name}
@@ -555,7 +588,7 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
               type="button"
               onClick={handleManualRefresh}
               disabled={isRefreshing}
-              className="w-10 h-10 rounded-xl bg-[#101114] hover:bg-white/10 text-[#9299A5] hover:text-white border border-white/15 transition-colors cursor-pointer flex items-center justify-center"
+              className="w-10 h-10 rounded-xl bg-white/[0.06] backdrop-blur-md hover:bg-white/12 text-[#9299A5] hover:text-white border border-white/20 hover:border-[#FFF19A]/50 transition-all cursor-pointer flex items-center justify-center shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]"
               title="Sincronizar mensajes recientes del chat"
             >
               <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin text-[#FFF19A]' : ''}`} />
@@ -565,7 +598,7 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
       </div>
 
       {/* Intelligent Search & Filter Bar */}
-      <div className="px-3 py-2 sm:px-4 border-b border-white/10 bg-[#101114] shrink-0">
+      <div className="px-3 py-2 sm:px-4 border-b border-white/10 bg-[#12151B]/75 backdrop-blur-xl shrink-0 relative z-20">
         <div className="flex items-center gap-1.5 sm:gap-2">
           <div className="relative flex-1 min-w-[110px]">
             <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#9299A5]" />
@@ -574,7 +607,7 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Buscar en el chat (ej: 228, Tenaris, chofer...)"
-              className="w-full min-h-[40px] pl-8 pr-8 rounded-xl bg-[#202329] border-2 border-white/15 text-xs text-white placeholder:text-[#9299A5] focus:outline-none focus:border-[#FFF19A] transition-colors"
+              className="w-full min-h-[40px] pl-8 pr-8 rounded-xl bg-white/[0.06] backdrop-blur-md border-2 border-white/15 text-xs text-white placeholder:text-[#9299A5] focus:outline-none focus:border-[#FFF19A]/80 focus:bg-white/[0.09] focus:shadow-[0_0_16px_rgba(255,241,154,0.16)] transition-all"
             />
             {searchQuery && (
               <button
@@ -598,8 +631,8 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
               }}
               className={`min-h-[40px] px-2.5 sm:px-3 rounded-xl border-2 text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer active:scale-95 ${
                 selectedChannel !== 'todos'
-                  ? currentChannelOption.activePillClass
-                  : 'bg-[#202329] hover:bg-white/10 text-white border-white/15'
+                  ? `${currentChannelOption.activePillClass} shadow-[0_4px_14px_rgba(255,255,255,0.14)]`
+                  : 'bg-white/[0.06] backdrop-blur-md hover:bg-white/12 text-white border-white/20 hover:border-white/35'
               }`}
               title="Elegir recorrido o canal al que va dirigido tu comentario"
             >
@@ -608,54 +641,62 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
                 {currentChannelOption.shortLabel}
               </span>
               <ChevronDown
-                className={`w-3.5 h-3.5 transition-transform ${
+                className={`w-3.5 h-3.5 transition-transform duration-200 ${
                   isChannelDropdownOpen ? 'rotate-180' : ''
                 }`}
               />
             </button>
 
-            {isChannelDropdownOpen && (
-              <div className="absolute right-0 sm:left-0 sm:right-auto top-full mt-1.5 w-72 rounded-2xl bg-[#202329] border-2 border-white/20 shadow-[0_8px_0_rgba(0,0,0,0.65)] p-1.5 z-50 animate-in fade-in slide-in-from-top-2 duration-150">
-                <div className="px-2.5 py-1.5 border-b border-white/10 mb-1 flex items-center justify-between">
-                  <span className="text-[10px] font-black uppercase tracking-wider text-[#FFF19A] font-mono">
-                    Recorrido / Canal
-                  </span>
-                  <span className="text-[9px] text-[#9299A5]">{CHANNEL_OPTIONS.length} opciones</span>
-                </div>
-                <div className="space-y-0.5 max-h-[300px] overflow-y-auto">
-                  {CHANNEL_OPTIONS.map((ch) => {
-                    const isSelected = selectedChannel === ch.id;
-                    return (
-                      <button
-                        key={ch.id}
-                        type="button"
-                        onClick={() => {
-                          setSelectedChannel(ch.id);
-                          setIsChannelDropdownOpen(false);
-                        }}
-                        title={`Ver y publicar mensajes en ${ch.label}`}
-                        className={`w-full text-left px-2.5 py-2 rounded-xl text-xs flex items-center gap-2.5 transition-all cursor-pointer ${
-                          isSelected
-                            ? `${ch.activePillClass} font-black`
-                            : 'text-white hover:bg-white/10 font-semibold'
-                        }`}
-                      >
-                        <span className="text-base">{ch.icon}</span>
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="truncate text-[11.5px]">{ch.label}</span>
-                            {isSelected && <Check className="w-3.5 h-3.5 shrink-0 stroke-[3]" />}
+            <AnimatePresence>
+              {isChannelDropdownOpen && (
+                <motion.div
+                  initial={{ opacity: 0, y: -8, scale: 0.95, filter: 'blur(8px)' }}
+                  animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
+                  exit={{ opacity: 0, y: -6, scale: 0.95, filter: 'blur(6px)' }}
+                  transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                  className="absolute right-0 sm:left-0 sm:right-auto top-full mt-1.5 w-72 rounded-2xl uppa-glass-ios p-1.5 z-50"
+                >
+                  <div className="px-2.5 py-1.5 border-b border-white/10 mb-1 flex items-center justify-between">
+                    <span className="text-[10px] font-black uppercase tracking-wider text-[#FFF19A] font-mono">
+                      Recorrido / Canal
+                    </span>
+                    <span className="text-[9px] text-[#9299A5]">{CHANNEL_OPTIONS.length} opciones</span>
+                  </div>
+                  <div className="space-y-0.5 max-h-[300px] overflow-y-auto">
+                    {CHANNEL_OPTIONS.map((ch) => {
+                      const isSelected = selectedChannel === ch.id;
+                      return (
+                        <button
+                          key={ch.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedChannel(ch.id);
+                            setIsChannelDropdownOpen(false);
+                          }}
+                          title={`Ver y publicar mensajes en ${ch.label}`}
+                          className={`w-full text-left px-2.5 py-2 rounded-xl text-xs flex items-center gap-2.5 transition-all cursor-pointer ${
+                            isSelected
+                              ? `${ch.activePillClass} font-black shadow-sm`
+                              : 'text-white hover:bg-white/10 font-semibold'
+                          }`}
+                        >
+                          <span className="text-base">{ch.icon}</span>
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="truncate text-[11.5px]">{ch.label}</span>
+                              {isSelected && <Check className="w-3.5 h-3.5 shrink-0 stroke-[3]" />}
+                            </div>
+                            <span className={`text-[9.5px] block truncate ${isSelected ? 'opacity-80' : 'text-[#9299A5]'}`}>
+                              {ch.desc}
+                            </span>
                           </div>
-                          <span className={`text-[9.5px] block truncate ${isSelected ? 'opacity-80' : 'text-[#9299A5]'}`}>
-                            {ch.desc}
-                          </span>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
 
           {/* Rol Dropdown */}
@@ -668,8 +709,8 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
               }}
               className={`min-h-[40px] px-2.5 sm:px-3 rounded-xl border-2 text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer active:scale-95 ${
                 roleFilter !== 'todos'
-                  ? 'bg-[#B7F36B] text-[#101114] border-white/25'
-                  : 'bg-[#202329] hover:bg-white/10 text-white border-white/15'
+                  ? 'bg-gradient-to-r from-[#CAFB8D] to-[#9EE84B] text-[#101114] border-white/50 shadow-[0_4px_14px_rgba(183,243,107,0.28)]'
+                  : 'bg-white/[0.06] backdrop-blur-md hover:bg-white/12 text-white border-white/20 hover:border-white/35'
               }`}
               title="Filtrar mensajes por rol de usuario"
             >
@@ -678,54 +719,62 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
                 {currentRoleOption.shortLabel}
               </span>
               <ChevronDown
-                className={`w-3.5 h-3.5 transition-transform ${
+                className={`w-3.5 h-3.5 transition-transform duration-200 ${
                   isRoleDropdownOpen ? 'rotate-180' : ''
                 }`}
               />
             </button>
 
-            {isRoleDropdownOpen && (
-              <div className="absolute right-0 top-full mt-1.5 w-60 rounded-2xl bg-[#202329] border-2 border-white/20 shadow-[0_8px_0_rgba(0,0,0,0.65)] p-1.5 z-50 animate-in fade-in slide-in-from-top-2 duration-150">
-                <div className="px-2.5 py-1.5 border-b border-white/10 mb-1 flex items-center justify-between">
-                  <span className="text-[10px] font-black uppercase tracking-wider text-[#B7F36B] font-mono">
-                    Filtrar por Rol
-                  </span>
-                  <span className="text-[9px] text-[#9299A5]">4 opciones</span>
-                </div>
-                <div className="space-y-0.5">
-                  {ROLE_OPTIONS.map((rf) => {
-                    const isSelected = roleFilter === rf.id;
-                    return (
-                      <button
-                        key={rf.id}
-                        type="button"
-                        onClick={() => {
-                          setRoleFilter(rf.id);
-                          setIsRoleDropdownOpen(false);
-                        }}
-                        title={`Mostrar mensajes de ${rf.label}`}
-                        className={`w-full text-left px-2.5 py-2 rounded-xl text-xs flex items-center gap-2.5 transition-all cursor-pointer ${
-                          isSelected
-                            ? 'bg-[#B7F36B] text-[#101114] font-black'
-                            : 'text-white hover:bg-white/10 font-semibold'
-                        }`}
-                      >
-                        <span className="text-base">{rf.icon}</span>
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center justify-between">
-                            <span className="truncate text-[11.5px]">{rf.label}</span>
-                            {isSelected && <Check className="w-3.5 h-3.5 text-[#101114] shrink-0 stroke-[3]" />}
+            <AnimatePresence>
+              {isRoleDropdownOpen && (
+                <motion.div
+                  initial={{ opacity: 0, y: -8, scale: 0.95, filter: 'blur(8px)' }}
+                  animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
+                  exit={{ opacity: 0, y: -6, scale: 0.95, filter: 'blur(6px)' }}
+                  transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                  className="absolute right-0 top-full mt-1.5 w-60 rounded-2xl uppa-glass-ios p-1.5 z-50"
+                >
+                  <div className="px-2.5 py-1.5 border-b border-white/10 mb-1 flex items-center justify-between">
+                    <span className="text-[10px] font-black uppercase tracking-wider text-[#B7F36B] font-mono">
+                      Filtrar por Rol
+                    </span>
+                    <span className="text-[9px] text-[#9299A5]">4 opciones</span>
+                  </div>
+                  <div className="space-y-0.5">
+                    {ROLE_OPTIONS.map((rf) => {
+                      const isSelected = roleFilter === rf.id;
+                      return (
+                        <button
+                          key={rf.id}
+                          type="button"
+                          onClick={() => {
+                            setRoleFilter(rf.id);
+                            setIsRoleDropdownOpen(false);
+                          }}
+                          title={`Mostrar mensajes de ${rf.label}`}
+                          className={`w-full text-left px-2.5 py-2 rounded-xl text-xs flex items-center gap-2.5 transition-all cursor-pointer ${
+                            isSelected
+                              ? 'bg-gradient-to-r from-[#CAFB8D] to-[#9EE84B] text-[#101114] font-black shadow-sm'
+                              : 'text-white hover:bg-white/10 font-semibold'
+                          }`}
+                        >
+                          <span className="text-base">{rf.icon}</span>
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center justify-between">
+                              <span className="truncate text-[11.5px]">{rf.label}</span>
+                              {isSelected && <Check className="w-3.5 h-3.5 text-[#101114] shrink-0 stroke-[3]" />}
+                            </div>
+                            <span className={`text-[9.5px] block truncate ${isSelected ? 'text-[#101114]/80' : 'text-[#9299A5]'}`}>
+                              {rf.desc}
+                            </span>
                           </div>
-                          <span className={`text-[9.5px] block truncate ${isSelected ? 'text-[#101114]/80' : 'text-[#9299A5]'}`}>
-                            {rf.desc}
-                          </span>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
 
           {hasActiveFilters && (
@@ -736,7 +785,7 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
                 setRoleFilter('todos');
                 setSearchQuery('');
               }}
-              className="min-h-[40px] px-2.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-400/40 text-[11px] font-bold flex items-center gap-1 transition-all shrink-0 cursor-pointer"
+              className="min-h-[40px] px-2.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-400/40 backdrop-blur-md text-[11px] font-bold flex items-center gap-1 transition-all shrink-0 cursor-pointer uppa-blur-pop"
               title="Restablecer todos los filtros del chat"
             >
               <RotateCcw className="w-3.5 h-3.5" />
@@ -775,7 +824,7 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
 
       {/* Context Event Pin Banner */}
       {activeContextEvent && (
-        <div className="p-2.5 bg-[#202329] border-b border-[#FFF19A]/30 px-4 flex items-center justify-between text-xs text-white">
+        <div className="p-2.5 bg-gradient-to-r from-[#282419]/85 via-[#202329]/85 to-[#161920]/90 backdrop-blur-xl border-b border-[#FFF19A]/35 px-4 flex items-center justify-between text-xs text-white uppa-blur-motion">
           <div className="flex items-center gap-2 min-w-0">
             <Zap className="w-3.5 h-3.5 text-[#FFF19A] shrink-0" />
             <div className="min-w-0 truncate">
@@ -803,11 +852,15 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
       )}
 
       {/* Message Stream */}
-      <div className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-3.5">
+      <div className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-4">
         {filteredMessages.length === 0 ? (
           searchQuery ? (
-            <div className="text-center text-xs text-[#9299A5] py-16 space-y-3 max-w-sm mx-auto">
-              <div className="w-12 h-12 rounded-2xl bg-[#202329] border-2 border-[#FFF19A]/40 flex items-center justify-center mx-auto text-[#FFF19A]">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96, filter: 'blur(8px)' }}
+              animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
+              className="text-center text-xs text-[#9299A5] py-16 space-y-3 max-w-sm mx-auto"
+            >
+              <div className="w-12 h-12 rounded-2xl uppa-frosted-card border-2 border-[#FFF19A]/45 flex items-center justify-center mx-auto text-[#FFF19A]">
                 <MessageSquare className="w-6 h-6" />
               </div>
               <h3 className="font-black text-sm text-white uppercase tracking-tight">
@@ -816,11 +869,11 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
               <p className="text-[11.5px] leading-relaxed text-[#9299A5]">
                 Probá buscando con otra palabra o limpiando el filtro.
               </p>
-            </div>
+            </motion.div>
           ) : (
             <div className="h-full min-h-[160px] flex items-center justify-center">
-              <div className="w-12 h-12 rounded-2xl bg-[#202329] border border-white/10 flex items-center justify-center text-[#9299A5]/60">
-                <MessageSquare className="w-5 h-5" />
+              <div className="w-14 h-14 rounded-2xl uppa-frosted-card flex items-center justify-center text-[#9299A5]/70">
+                <MessageSquare className="w-6 h-6" />
               </div>
             </div>
           )
@@ -838,19 +891,30 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
             const RoleIcon = roleInfo.icon;
             const isDriver = msg.rol === 'chofer_moto' || msg.rol === 'chofer_auto' || msg.rol === 'driver';
             const cleanDriverPhone = (msg.telefonoContacto || '').replace(/\D/g, '');
+            const msgBursts = reactionBursts.filter((b) => b.msgId === msg.id);
 
             return (
-              <div
+              <motion.div
                 key={msg.id}
-                className={`flex gap-2.5 max-w-full ${isMe ? 'flex-row-reverse' : 'flex-row'} group animate-in fade-in duration-200`}
+                initial={{ opacity: 0, y: 12, scale: 0.96, filter: 'blur(7px)' }}
+                animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
+                transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+                className={`flex gap-2.5 max-w-full ${isMe ? 'flex-row-reverse' : 'flex-row'} group`}
               >
-                <img
+                <motion.img
+                  whileHover={{ scale: 1.08 }}
                   src={
                     msg.avatarUrl ||
                     `https://api.dicebear.com/7.x/bottts/svg?seed=${msg.usuarioId}&backgroundColor=101114`
                   }
                   alt={msg.nombreUsuario}
-                  className="w-8 h-8 rounded-full border border-white/15 shrink-0 bg-[#202329] object-cover mt-0.5"
+                  className={`w-8 h-8 rounded-full border shrink-0 bg-[#202329] object-cover mt-0.5 shadow-md ${
+                    isMe
+                      ? 'border-[#FFF19A]/60 shadow-[0_0_12px_rgba(255,241,154,0.2)]'
+                      : isDriver
+                      ? 'border-[#B7F36B]/55 shadow-[0_0_12px_rgba(183,243,107,0.18)]'
+                      : 'border-white/20'
+                  }`}
                 />
 
                 <div className={`flex flex-col ${isMe ? 'items-end' : 'items-start'} max-w-[85%] sm:max-w-[75%]`}>
@@ -866,7 +930,7 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
                       {msg.nombreUsuario}
                       {isMe ? ' (Tú)' : ''}
                     </button>
-                    <span className={`px-1.5 py-0.5 rounded text-[9.5px] font-bold border flex items-center gap-0.5 ${roleInfo.bg}`}>
+                    <span className={`px-1.5 py-0.5 rounded text-[9.5px] font-bold border backdrop-blur-sm flex items-center gap-0.5 ${roleInfo.bg}`}>
                       <RoleIcon className="w-2.5 h-2.5" />
                       <span>{roleInfo.label}</span>
                     </span>
@@ -874,7 +938,7 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
                       const msgChannel = CHANNEL_OPTIONS.find((c) => c.id === msg.salaId);
                       if (!msgChannel) return null;
                       return (
-                        <span className={`px-1.5 py-0.5 rounded text-[9px] font-black border flex items-center gap-1 ${msgChannel.badgeClass}`}>
+                        <span className={`px-1.5 py-0.5 rounded text-[9px] font-black border backdrop-blur-sm flex items-center gap-1 ${msgChannel.badgeClass}`}>
                           <span>{msgChannel.icon}</span>
                           <span>{msgChannel.shortLabel}</span>
                         </span>
@@ -887,19 +951,43 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
                   </div>
 
                   {msg.replyTo && (
-                    <div className="mb-1 p-1.5 rounded-xl bg-[#101114] border-l-2 border-[#FFF19A] text-[10px] text-[#9299A5] max-w-full truncate">
+                    <div className="mb-1 px-2.5 py-1.5 rounded-xl bg-white/[0.06] backdrop-blur-md border border-white/10 border-l-2 border-l-[#FFF19A] text-[10px] text-[#9299A5] max-w-full truncate">
                       <strong className="text-[#FFF19A]">@{msg.replyTo.nombreUsuario}: </strong>
                       <span>{msg.replyTo.texto}</span>
                     </div>
                   )}
 
-                  <div
-                    className={`p-3 rounded-2xl text-xs leading-relaxed relative border-2 ${
+                  <motion.div
+                    whileHover={{ y: -1.5 }}
+                    transition={{ type: 'spring', stiffness: 420, damping: 28 }}
+                    className={`p-3 rounded-2xl text-xs leading-relaxed relative border backdrop-blur-xl transition-shadow ${
                       isMe
-                        ? 'bg-[#202329] text-white border-[#FFF19A]/60 rounded-tr-xs shadow-[3px_3px_0px_#000000]'
-                        : 'bg-[#202329] text-white border-white/15 rounded-tl-xs shadow-[3px_3px_0px_#000000]'
+                        ? 'bg-gradient-to-br from-[#2B291E]/85 via-[#22252D]/90 to-[#16181F]/95 text-white border-[#FFF19A]/55 rounded-tr-xs shadow-[inset_0_1px_0_rgba(255,241,154,0.28),0_10px_24px_rgba(0,0,0,0.45)] group-hover:shadow-[inset_0_1px_0_rgba(255,241,154,0.35),0_12px_28px_rgba(255,241,154,0.12)]'
+                        : isDriver
+                        ? 'bg-gradient-to-br from-[#1F2A23]/82 via-[#20242D]/88 to-[#16181F]/94 text-white border-[#B7F36B]/40 rounded-tl-xs shadow-[inset_0_1px_0_rgba(183,243,107,0.22),0_10px_24px_rgba(0,0,0,0.45)]'
+                        : 'bg-gradient-to-br from-[#282D38]/78 via-[#1E222A]/88 to-[#16181F]/94 text-white border-white/18 rounded-tl-xs shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_10px_24px_rgba(0,0,0,0.45)] group-hover:border-white/30'
                     }`}
                   >
+                    {/* Floating Emoji Reaction Bursts */}
+                    {msgBursts.length > 0 && (
+                      <div className="absolute -top-2 left-1/2 -translate-x-1/2 pointer-events-none z-30">
+                        {msgBursts.map((burst) => (
+                          <span
+                            key={burst.id}
+                            className="uppa-emoji-burst absolute text-base select-none drop-shadow-[0_4px_10px_rgba(0,0,0,0.75)]"
+                            style={
+                              {
+                                '--burst-x': `${burst.offsetX}px`,
+                                animationDelay: `${burst.delayMs}ms`,
+                              } as React.CSSProperties
+                            }
+                          >
+                            {burst.emoji}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
                     <p className="whitespace-pre-wrap break-words text-[12.5px]">{msg.texto}</p>
 
                     {isDriver && !isMe && (
@@ -922,7 +1010,7 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
                           type="button"
                           onClick={() => setReplyingTo({ id: msg.id, nombreUsuario: msg.nombreUsuario, texto: msg.texto })}
                           title={`Responder a ${msg.nombreUsuario} en el chat`}
-                          className="px-3 min-h-[36px] rounded-xl bg-[#101114] hover:bg-white/10 border border-white/15 text-white text-[11px] font-bold cursor-pointer"
+                          className="px-3 min-h-[36px] rounded-xl bg-white/[0.06] hover:bg-white/12 border border-white/20 text-white text-[11px] font-bold cursor-pointer backdrop-blur-md transition-all"
                         >
                           Responder acá
                         </button>
@@ -932,16 +1020,20 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
                     {msg.reacciones && Object.keys(msg.reacciones).length > 0 && (
                       <div className="mt-2 flex flex-wrap gap-1">
                         {Object.entries(msg.reacciones).map(([emoji, count]) => (
-                          <button
-                            key={emoji}
+                          <motion.button
+                            key={`${emoji}_${count}`}
+                            initial={{ scale: 0.85 }}
+                            animate={{ scale: 1 }}
+                            whileHover={{ scale: 1.08 }}
+                            whileTap={{ scale: 0.9 }}
                             type="button"
                             onClick={() => handleToggleReaction(msg.id, emoji)}
                             title={`Sumar reacción ${emoji}`}
-                            className="px-2 py-0.5 rounded-lg bg-[#101114] border border-white/15 text-[11px] flex items-center gap-1 hover:border-[#FFF19A] transition-colors cursor-pointer"
+                            className="px-2 py-0.5 rounded-lg bg-white/[0.07] backdrop-blur-md border border-white/20 text-[11px] flex items-center gap-1 hover:border-[#FFF19A] hover:bg-[#FFF19A]/15 transition-colors cursor-pointer"
                           >
                             <span>{emoji}</span>
-                            <span className="font-mono text-[10px] text-[#9299A5]">{count}</span>
-                          </button>
+                            <span className="font-mono text-[10px] text-[#FFF19A] font-bold">{count}</span>
+                          </motion.button>
                         ))}
                       </div>
                     )}
@@ -949,12 +1041,12 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
                     <div
                       className={`absolute -bottom-3.5 ${
                         isMe ? 'left-2' : 'right-2'
-                      } hidden group-hover:flex items-center gap-1 bg-[#101114] border border-white/20 px-1.5 py-0.5 rounded-full shadow-lg text-[10px] z-10`}
+                      } hidden group-hover:flex items-center gap-0.5 uppa-glass-ios px-1.5 py-0.5 rounded-full text-[10px] z-10 uppa-blur-pop`}
                     >
                       <button
                         type="button"
                         onClick={() => setShowReactionPickerForId(showReactionPickerForId === msg.id ? null : msg.id)}
-                        className="p-1.5 hover:text-[#FFF19A] text-[#9299A5] cursor-pointer"
+                        className="p-1.5 hover:text-[#FFF19A] text-[#9299A5] cursor-pointer transition-transform hover:scale-110"
                         title="Reaccionar con emoji"
                       >
                         <Smile className="w-3.5 h-3.5" />
@@ -962,7 +1054,7 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
                       <button
                         type="button"
                         onClick={() => setReplyingTo({ id: msg.id, nombreUsuario: msg.nombreUsuario, texto: msg.texto })}
-                        className="p-1.5 hover:text-[#FFF19A] text-[#9299A5] cursor-pointer"
+                        className="p-1.5 hover:text-[#FFF19A] text-[#9299A5] cursor-pointer transition-transform hover:scale-110"
                         title="Responder este mensaje"
                       >
                         <Reply className="w-3.5 h-3.5" />
@@ -970,7 +1062,7 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
                       <button
                         type="button"
                         onClick={() => handleMention(msg.nombreUsuario)}
-                        className="p-1.5 hover:text-[#B7F36B] text-[#9299A5] cursor-pointer"
+                        className="p-1.5 hover:text-[#B7F36B] text-[#9299A5] cursor-pointer transition-transform hover:scale-110"
                         title={`Mencionar a ${msg.nombreUsuario}`}
                       >
                         <AtSign className="w-3.5 h-3.5" />
@@ -979,7 +1071,7 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
                         <button
                           type="button"
                           onClick={() => handleDelete(msg.id)}
-                          className="p-1.5 hover:text-rose-400 text-[#9299A5] cursor-pointer"
+                          className="p-1.5 hover:text-rose-400 text-[#9299A5] cursor-pointer transition-transform hover:scale-110"
                           title="Borrar mi mensaje"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -988,7 +1080,7 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
                         <button
                           type="button"
                           onClick={() => handleReport(msg.id)}
-                          className="p-1.5 hover:text-[#FFF19A] text-[#9299A5] cursor-pointer"
+                          className="p-1.5 hover:text-[#FFF19A] text-[#9299A5] cursor-pointer transition-transform hover:scale-110"
                           title="Reportar mensaje inapropiado"
                         >
                           <Flag className="w-3.5 h-3.5" />
@@ -996,24 +1088,34 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
                       )}
                     </div>
 
-                    {showReactionPickerForId === msg.id && (
-                      <div className="absolute -bottom-11 left-0 bg-[#101114] border-2 border-[#FFF19A]/45 p-1.5 rounded-full shadow-2xl flex items-center gap-1.5 z-20 animate-in zoom-in-95">
-                        {QUICK_REACTIONS.map((emoji) => (
-                          <button
-                            key={emoji}
-                            type="button"
-                            onClick={() => handleToggleReaction(msg.id, emoji)}
-                            title={`Reaccionar con ${emoji}`}
-                            className="w-7 h-7 rounded-full hover:bg-white/10 flex items-center justify-center text-sm cursor-pointer transition-transform hover:scale-125"
-                          >
-                            {emoji}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
+                    <AnimatePresence>
+                      {showReactionPickerForId === msg.id && (
+                        <motion.div
+                          initial={{ opacity: 0, scale: 0.85, y: 4, filter: 'blur(6px)' }}
+                          animate={{ opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }}
+                          exit={{ opacity: 0, scale: 0.85, filter: 'blur(6px)' }}
+                          transition={{ duration: 0.16 }}
+                          className="absolute -bottom-11 left-0 uppa-glass-ios border-2 border-[#FFF19A]/55 p-1.5 rounded-full flex items-center gap-1.5 z-20"
+                        >
+                          {QUICK_REACTIONS.map((emoji) => (
+                            <motion.button
+                              key={emoji}
+                              whileHover={{ scale: 1.32, y: -2 }}
+                              whileTap={{ scale: 0.85 }}
+                              type="button"
+                              onClick={() => handleToggleReaction(msg.id, emoji)}
+                              title={`Reaccionar con ${emoji}`}
+                              className="w-7 h-7 rounded-full hover:bg-white/15 flex items-center justify-center text-sm cursor-pointer"
+                            >
+                              {emoji}
+                            </motion.button>
+                          ))}
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </motion.div>
                 </div>
-              </div>
+              </motion.div>
             );
           })
         )}
@@ -1021,27 +1123,35 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
       </div>
 
       {/* Reply Context Bar */}
-      {replyingTo && (
-        <div className="px-4 py-2 bg-[#202329] border-t border-[#FFF19A]/40 flex items-center justify-between text-xs text-white animate-in fade-in">
-          <div className="flex items-center gap-2 truncate">
-            <Reply className="w-3.5 h-3.5 text-[#FFF19A] shrink-0" />
-            <span className="truncate">
-              Respondiendo a <strong className="text-[#FFF19A]">@{replyingTo.nombreUsuario}</strong>: "{replyingTo.texto}"
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setReplyingTo(null)}
-            className="p-1.5 text-[#9299A5] hover:text-white cursor-pointer"
-            title="Cancelar respuesta"
+      <AnimatePresence>
+        {replyingTo && (
+          <motion.div
+            initial={{ opacity: 0, y: 8, filter: 'blur(6px)' }}
+            animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+            exit={{ opacity: 0, y: 8, filter: 'blur(6px)' }}
+            transition={{ duration: 0.18 }}
+            className="px-4 py-2 bg-gradient-to-r from-[#2A2618]/85 to-[#1B1E25]/90 backdrop-blur-xl border-t border-[#FFF19A]/45 flex items-center justify-between text-xs text-white"
           >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
+            <div className="flex items-center gap-2 truncate">
+              <Reply className="w-3.5 h-3.5 text-[#FFF19A] shrink-0" />
+              <span className="truncate">
+                Respondiendo a <strong className="text-[#FFF19A]">@{replyingTo.nombreUsuario}</strong>: "{replyingTo.texto}"
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setReplyingTo(null)}
+              className="p-1.5 text-[#9299A5] hover:text-white cursor-pointer"
+              title="Cancelar respuesta"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Identity & Target Corridor Footer */}
-      <div className="px-3 pt-2 pb-0.5 bg-[#202329] border-t border-white/10 flex items-center justify-between gap-2 text-[11px] text-[#9299A5]">
+      <div className="px-3 pt-2 pb-1 bg-[#181B22]/85 backdrop-blur-xl border-t border-white/15 flex items-center justify-between gap-2 text-[11px] text-[#9299A5]">
         <div className="flex items-center gap-1.5 min-w-0 truncate">
           <span className="hidden sm:inline">Publicarás como:</span>
           <strong className="text-white font-bold truncate">{currentUser.name}</strong>
@@ -1051,7 +1161,7 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
           type="button"
           onClick={() => setIsChannelDropdownOpen((prev) => !prev)}
           title="Cambiar el recorrido al que va dirigido tu mensaje"
-          className={`px-2 py-0.5 rounded-md border text-[10px] font-black inline-flex items-center gap-1 shrink-0 cursor-pointer transition-all ${currentChannelOption.badgeClass}`}
+          className={`px-2 py-0.5 rounded-md border backdrop-blur-md text-[10px] font-black inline-flex items-center gap-1 shrink-0 cursor-pointer transition-all hover:scale-[1.02] ${currentChannelOption.badgeClass}`}
         >
           <Radio className="w-2.5 h-2.5 animate-pulse" />
           <span className="text-[10px] opacity-80">Dirigido a:</span>
@@ -1061,7 +1171,10 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
       </div>
 
       {/* Input Bar */}
-      <form onSubmit={handleSendMessage} className="p-3 bg-[#202329] flex items-center gap-2 shrink-0">
+      <form
+        onSubmit={handleSendMessage}
+        className="p-3 uppa-frosted-bar border-t border-white/10 flex items-center gap-2 shrink-0"
+      >
         <input
           ref={inputRef}
           type="text"
@@ -1073,17 +1186,25 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
               ? `Escribí un mensaje visible para toda la comunidad como ${currentUser.name}...`
               : `Escribí tu comentario para ${currentChannelOption.label} como ${currentUser.name}...`
           }
-          className="flex-1 min-h-[44px] px-4 rounded-xl bg-[#101114] border-2 border-white/15 text-xs text-white focus:outline-none focus:border-[#FFF19A] placeholder:text-[#9299A5]"
+          className={`flex-1 min-h-[44px] px-4 rounded-xl bg-white/[0.06] backdrop-blur-md border-2 text-xs text-white focus:outline-none focus:bg-white/[0.09] placeholder:text-[#9299A5] transition-all ${
+            sendPulseActive
+              ? 'border-[#B7F36B] shadow-[0_0_20px_rgba(183,243,107,0.3)]'
+              : inputText.trim()
+              ? 'border-[#FFF19A]/70 shadow-[0_0_18px_rgba(255,241,154,0.16)]'
+              : 'border-white/15 focus:border-[#FFF19A]/75'
+          }`}
         />
-        <button
+        <motion.button
+          whileHover={inputText.trim() ? { scale: 1.04, y: -1 } : undefined}
+          whileTap={inputText.trim() ? { scale: 0.94 } : undefined}
           type="submit"
           disabled={!inputText.trim() || isSending}
-          className="min-h-[44px] px-4 rounded-xl uppa-cta-yellow font-black text-xs flex items-center justify-center gap-1.5 transition-all disabled:opacity-40 cursor-pointer active:scale-95"
+          className="min-h-[44px] px-4 rounded-xl uppa-cta-yellow font-black text-xs flex items-center justify-center gap-1.5 transition-all disabled:opacity-40 cursor-pointer group"
           title="Publicar mensaje en el chat comunitario"
         >
-          <Send className="w-4 h-4" />
+          <Send className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
           <span className="hidden sm:inline">Enviar</span>
-        </button>
+        </motion.button>
       </form>
     </div>
   );

@@ -40,84 +40,167 @@
   }
 }
 
-/* Luxury Dark UI + Minimalist Automotive + Soft Neo-Brutalism Surfaces */
+/* Luxury Dark UI + Frosted Glassmorphism + Modern Fused Gradients */
 .glass-panel {
-  background: rgba(32, 35, 41, 0.96);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1.5px solid rgba(255, 255, 255, 0.16);
-  box-shadow: 0 6px 0 rgba(0, 0, 0, 0.55), 0 18px 40px rgba(0, 0, 0, 0.65);
+  background: linear-gradient(
+    155deg,
+    rgba(38, 43, 52, 0.80) 0%,
+    rgba(21, 24, 30, 0.88) 58%,
+    rgba(16, 17, 20, 0.92) 100%
+  );
+  backdrop-filter: blur(24px) saturate(170%);
+  -webkit-backdrop-filter: blur(24px) saturate(170%);
+  border: 1.5px solid rgba(255, 255, 255, 0.20);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.05),
+    0 12px 32px rgba(0, 0, 0, 0.58),
+    0 4px 12px rgba(0, 0, 0, 0.42);
 }
 
 .glass-card {
-  background: #202329;
-  border: 1.5px solid rgba(255, 255, 255, 0.14);
-  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.45);
+  background: linear-gradient(
+    150deg,
+    rgba(38, 42, 51, 0.76) 0%,
+    rgba(24, 27, 33, 0.86) 100%
+  );
+  backdrop-filter: blur(18px) saturate(155%);
+  -webkit-backdrop-filter: blur(18px) saturate(155%);
+  border: 1.5px solid rgba(255, 255, 255, 0.16);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.15),
+    0 8px 24px rgba(0, 0, 0, 0.42);
+  transition:
+    transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    border-color 200ms ease,
+    box-shadow 220ms ease;
+}
+
+.glass-card:hover {
+  border-color: rgba(255, 255, 255, 0.28);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 12px 28px rgba(0, 0, 0, 0.52);
 }
 
 .glass-pill {
-  background: #202329;
-  border: 1.5px solid rgba(255, 255, 255, 0.14);
-  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+  background: linear-gradient(
+    135deg,
+    rgba(40, 44, 54, 0.78) 0%,
+    rgba(22, 25, 31, 0.88) 100%
+  );
+  backdrop-filter: blur(14px) saturate(150%);
+  -webkit-backdrop-filter: blur(14px) saturate(150%);
+  border: 1.5px solid rgba(255, 255, 255, 0.18);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 4px 14px rgba(0, 0, 0, 0.36);
 }
 
 .glass-button {
-  background: #202329;
-  border: 1.5px solid rgba(255, 255, 255, 0.16);
+  background: linear-gradient(
+    145deg,
+    rgba(42, 47, 57, 0.82) 0%,
+    rgba(25, 28, 34, 0.90) 100%
+  );
+  backdrop-filter: blur(14px) saturate(150%);
+  -webkit-backdrop-filter: blur(14px) saturate(150%);
+  border: 1.5px solid rgba(255, 255, 255, 0.18);
   color: #FFFFFF;
-  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
-  transition: transform 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 4px 12px rgba(0, 0, 0, 0.40);
+  transition:
+    transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    border-color 180ms ease,
+    background 180ms ease,
+    box-shadow 180ms ease;
 }
 
 .glass-button:hover {
-  background: #2A2E36;
-  border-color: rgba(255, 241, 154, 0.55);
+  background: linear-gradient(
+    145deg,
+    rgba(52, 58, 70, 0.88) 0%,
+    rgba(32, 36, 44, 0.94) 100%
+  );
+  border-color: rgba(255, 241, 154, 0.58);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.25),
+    0 6px 18px rgba(255, 241, 154, 0.14);
 }
 
 .glass-button:active {
-  transform: translateY(1px) scale(0.98);
+  transform: translateY(1px) scale(0.97);
 }
 
-/* Explicit UPPA Neo-Brutalist Automotive Utility Classes */
+/* Explicit UPPA Frosted Automotive Utility Classes */
 .uppa-surface {
-  background-color: #202329;
-  border: 1.5px solid rgba(255, 255, 255, 0.14);
-  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.45);
+  background: linear-gradient(
+    155deg,
+    rgba(36, 40, 48, 0.82) 0%,
+    rgba(22, 25, 31, 0.90) 100%
+  );
+  backdrop-filter: blur(16px) saturate(155%);
+  -webkit-backdrop-filter: blur(16px) saturate(155%);
+  border: 1.5px solid rgba(255, 255, 255, 0.16);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 6px 20px rgba(0, 0, 0, 0.45);
 }
 
 .uppa-cta-yellow {
-  background-color: #FFF19A;
+  background: linear-gradient(135deg, #FFF5AE 0%, #FFE866 55%, #F9DA4A 100%);
   color: #101114;
-  border: 1.5px solid #FFFFFF;
-  box-shadow: 0 3px 0 #0A0B0D;
+  border: 1.5px solid rgba(255, 255, 255, 0.85);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.72),
+    0 4px 14px rgba(255, 241, 154, 0.24),
+    0 3px 0 #0A0B0D;
   font-weight: 800;
-  transition: transform 0.15s ease, filter 0.15s ease;
+  transition:
+    transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    filter 160ms ease,
+    box-shadow 180ms ease;
 }
 
 .uppa-cta-yellow:hover {
   filter: brightness(1.04);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    0 6px 22px rgba(255, 241, 154, 0.36),
+    0 3px 0 #0A0B0D;
 }
 
 .uppa-cta-yellow:active {
-  transform: translateY(1px);
+  transform: translateY(1px) scale(0.97);
   box-shadow: 0 1px 0 #0A0B0D;
 }
 
 .uppa-cta-green {
-  background-color: #B7F36B;
+  background: linear-gradient(135deg, #CAFB8D 0%, #B7F36B 55%, #94E13E 100%);
   color: #101114;
-  border: 1.5px solid #FFFFFF;
-  box-shadow: 0 3px 0 #0A0B0D;
+  border: 1.5px solid rgba(255, 255, 255, 0.85);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.72),
+    0 4px 14px rgba(183, 243, 107, 0.24),
+    0 3px 0 #0A0B0D;
   font-weight: 800;
-  transition: transform 0.15s ease, filter 0.15s ease;
+  transition:
+    transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    filter 160ms ease,
+    box-shadow 180ms ease;
 }
 
 .uppa-cta-green:hover {
   filter: brightness(1.04);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    0 6px 22px rgba(183, 243, 107, 0.38),
+    0 3px 0 #0A0B0D;
 }
 
 .uppa-cta-green:active {
-  transform: translateY(1px);
+  transform: translateY(1px) scale(0.97);
   box-shadow: 0 1px 0 #0A0B0D;
 }
 
@@ -132,17 +215,25 @@
 }
 
 .leaflet-popup-content-wrapper {
-  background: #202329 !important;
+  background: linear-gradient(
+    155deg,
+    rgba(36, 40, 49, 0.86) 0%,
+    rgba(16, 18, 23, 0.94) 100%
+  ) !important;
+  backdrop-filter: blur(20px) saturate(165%) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(165%) !important;
   color: #FFFFFF !important;
-  border: 1.5px solid rgba(255, 241, 154, 0.35) !important;
+  border: 1.5px solid rgba(255, 241, 154, 0.42) !important;
   border-radius: 18px !important;
-  box-shadow: 0 6px 0 rgba(0, 0, 0, 0.55), 0 18px 40px rgba(0, 0, 0, 0.75) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.20),
+    0 14px 36px rgba(0, 0, 0, 0.72) !important;
   padding: 0 !important;
 }
 
 .leaflet-popup-tip {
-  background: #202329 !important;
-  border: 1px solid rgba(255, 241, 154, 0.35) !important;
+  background: rgba(22, 25, 31, 0.92) !important;
+  border: 1px solid rgba(255, 241, 154, 0.42) !important;
 }
 
 .leaflet-popup-content {
@@ -435,15 +526,165 @@ button:not(:disabled):active,
 .uppa-glass-ios {
   background: linear-gradient(
     145deg,
-    rgba(32, 35, 41, 0.78),
-    rgba(16, 17, 20, 0.86)
+    rgba(36, 41, 50, 0.78) 0%,
+    rgba(19, 21, 27, 0.88) 55%,
+    rgba(14, 16, 20, 0.92) 100%
   );
-  backdrop-filter: blur(22px) saturate(160%);
-  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  backdrop-filter: blur(24px) saturate(175%);
+  -webkit-backdrop-filter: blur(24px) saturate(175%);
   border: 1.5px solid rgba(255, 255, 255, 0.24);
   box-shadow:
-    0 12px 34px rgba(0, 0, 0, 0.55),
-    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+    0 14px 36px rgba(0, 0, 0, 0.58),
+    inset 0 1px 0 rgba(255, 255, 255, 0.26),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.06);
+}
+
+/* Modern Fused Aurora Gradient Canvas (makes frosted glass layers shine subtly) */
+.uppa-aurora-canvas {
+  background-color: #101114;
+  background-image:
+    radial-gradient(62% 45% at 12% 8%, rgba(255, 241, 154, 0.08) 0%, rgba(255, 241, 154, 0) 68%),
+    radial-gradient(55% 48% at 88% 18%, rgba(56, 189, 248, 0.07) 0%, rgba(56, 189, 248, 0) 68%),
+    radial-gradient(60% 50% at 78% 88%, rgba(183, 243, 107, 0.075) 0%, rgba(183, 243, 107, 0) 70%),
+    linear-gradient(180deg, #101114 0%, #13161C 52%, #101114 100%);
+}
+
+.uppa-frosted-bar {
+  background: linear-gradient(
+    180deg,
+    rgba(28, 31, 38, 0.80) 0%,
+    rgba(16, 17, 20, 0.88) 100%
+  );
+  backdrop-filter: blur(22px) saturate(170%);
+  -webkit-backdrop-filter: blur(22px) saturate(170%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 8px 26px rgba(0, 0, 0, 0.45);
+}
+
+.uppa-frosted-card {
+  background: linear-gradient(
+    145deg,
+    rgba(35, 39, 48, 0.74) 0%,
+    rgba(21, 24, 30, 0.86) 55%,
+    rgba(16, 17, 21, 0.92) 100%
+  );
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  border: 1.5px solid rgba(255, 255, 255, 0.16);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 10px 28px rgba(0, 0, 0, 0.48);
+  transition:
+    transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    border-color 200ms ease,
+    box-shadow 220ms ease;
+}
+
+.uppa-frosted-card:hover {
+  border-color: rgba(255, 255, 255, 0.28);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 14px 34px rgba(0, 0, 0, 0.56);
+}
+
+.uppa-micro-lift {
+  transition:
+    transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    border-color 180ms ease,
+    box-shadow 200ms ease;
+}
+
+.uppa-micro-lift:hover {
+  transform: translateY(-1.5px);
+}
+
+/* Blur Motion Entrances */
+@keyframes uppa-blur-motion-in {
+  0% {
+    opacity: 0;
+    filter: blur(9px);
+    transform: translateY(10px) scale(0.975);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0px);
+    transform: translateY(0) scale(1);
+  }
+}
+
+.uppa-blur-motion {
+  animation: uppa-blur-motion-in 300ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes uppa-blur-pop-in {
+  0% {
+    opacity: 0;
+    filter: blur(8px);
+    transform: translateY(-6px) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0px);
+    transform: translateY(0) scale(1);
+  }
+}
+
+.uppa-blur-pop {
+  animation: uppa-blur-pop-in 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes uppa-blur-sheet-up {
+  0% {
+    opacity: 0;
+    filter: blur(10px);
+    transform: translateY(18px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0px);
+    transform: translateY(0) scale(1);
+  }
+}
+
+.uppa-blur-sheet {
+  animation: uppa-blur-sheet-up 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes uppa-emoji-burst-float {
+  0% {
+    opacity: 0;
+    filter: blur(3px);
+    transform: translate(0, 6px) scale(0.55) rotate(-8deg);
+  }
+  20% {
+    opacity: 1;
+    filter: blur(0px);
+    transform: translate(var(--burst-x, 0px), -10px) scale(1.25) rotate(6deg);
+  }
+  100% {
+    opacity: 0;
+    filter: blur(4px);
+    transform: translate(calc(var(--burst-x, 0px) * 1.4), -46px) scale(0.85) rotate(-10deg);
+  }
+}
+
+.uppa-emoji-burst {
+  animation: uppa-emoji-burst-float 850ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  pointer-events: none;
+}
+
+@keyframes uppa-chat-glow-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(255, 241, 154, 0.25);
+  }
+  50% {
+    box-shadow: 0 0 18px 2px rgba(255, 241, 154, 0.22);
+  }
+}
+
+.uppa-chat-glow-pulse {
+  animation: uppa-chat-glow-pulse 2.8s ease-in-out infinite;
 }
 
 @keyframes uppa-fade-elevate {
@@ -772,8 +1013,16 @@ button:not(:disabled):active,
   .uppa-code-popup-titilando,
   .uppa-subir-vehiculo-titilando,
   .uppa-driver-online-titilando,
-  .uppa-viaje-compartido-naranja-titilando {
+  .uppa-viaje-compartido-naranja-titilando,
+  .uppa-blur-motion,
+  .uppa-blur-pop,
+  .uppa-blur-sheet,
+  .uppa-emoji-burst,
+  .uppa-chat-glow-pulse {
     animation: none !important;
+  }
+  .uppa-micro-lift:hover {
+    transform: none !important;
   }
   button:not(:disabled):active,
   [role="button"]:not([aria-disabled="true"]):active,
