@@ -4,6 +4,7 @@ import { ThumbsUp, MessageSquare, X, MapPin } from 'lucide-react';
 import { isCoordinateAddress } from '../../utils/geolocation';
 import { isZarateLujanEvent } from '../../data/zarateLujanRoute';
 import { isZarateEscobarEvent } from '../../data/zarateEscobarRoute';
+import { isLinea194Event } from '../../data/linea194Route';
 
 interface EventBottomSheetProps {
   event: MapEvent | null;
@@ -58,6 +59,7 @@ export const EventBottomSheet: React.FC<EventBottomSheetProps> = ({
   const isBusLocation = event.type === 'bus_location';
   const isZlEvent = isZarateLujanEvent(event);
   const isZeEvent = !isZlEvent && isZarateEscobarEvent(event);
+  const is194Event = !isZlEvent && !isZeEvent && isLinea194Event(event);
   const dirLabel = isZlEvent
     ? event.direction === 'hacia_zarate' || event.sentido === 'hacia_zarate'
       ? '➡️ De Luján hacia Zárate'
@@ -66,6 +68,10 @@ export const EventBottomSheet: React.FC<EventBottomSheetProps> = ({
     ? event.direction === 'hacia_zarate' || event.sentido === 'hacia_zarate'
       ? '➡️ De Escobar hacia Zárate'
       : '⬅️ De Zárate hacia Escobar'
+    : is194Event
+    ? event.direction === 'hacia_zarate' || event.sentido === 'hacia_zarate'
+      ? '➡️ De Once hacia Zárate'
+      : '⬅️ De Zárate hacia Once'
     : event.direction === 'hacia_zarate' || event.sentido === 'hacia_zarate'
     ? '➡️ De Campana hacia Zárate'
     : '⬅️ De Zárate hacia Malvinas';
@@ -91,6 +97,8 @@ export const EventBottomSheet: React.FC<EventBottomSheetProps> = ({
                       ? 'bg-fuchsia-500/20 text-fuchsia-200 border-fuchsia-400/50'
                       : isZeEvent
                       ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/50'
+                      : is194Event
+                      ? 'bg-orange-500/20 text-orange-200 border-orange-400/50'
                       : 'bg-cyan-500/15 text-cyan-200 border-cyan-400/40'
                   }`}
                 >
@@ -98,6 +106,8 @@ export const EventBottomSheet: React.FC<EventBottomSheetProps> = ({
                     ? 'Zárate ↔ Luján'
                     : isZeEvent
                     ? 'Zárate ↔ Escobar'
+                    : is194Event
+                    ? 'Línea 194 · Zárate ↔ Once'
                     : 'Zárate ↔ Campana'}
                 </span>
                 <span className="text-[11px] text-[#9299A5] font-mono">{event.reportedAt}</span>

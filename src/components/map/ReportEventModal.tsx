@@ -10,6 +10,7 @@ import {
 import { UserLocation } from '../../utils/geolocation';
 import { ZARATE_LUJAN_ROUTE_ID } from '../../data/zarateLujanRoute';
 import { ZARATE_ESCOBAR_ROUTE_ID } from '../../data/zarateEscobarRoute';
+import { LINEA_194_ROUTE_ID } from '../../data/linea194Route';
 
 interface ReportEventModalProps {
   isOpen: boolean;
@@ -54,6 +55,8 @@ export const ReportEventModal: React.FC<ReportEventModalProps> = ({
       ? ZARATE_LUJAN_ROUTE_ID
       : activeCorridor === 'zarate-escobar'
       ? ZARATE_ESCOBAR_ROUTE_ID
+      : activeCorridor === 'linea-194'
+      ? LINEA_194_ROUTE_ID
       : routes[0]?.id || 'route-zarate-malvinas'
   );
   const [comment, setComment] = useState('');
@@ -67,21 +70,36 @@ export const ReportEventModal: React.FC<ReportEventModalProps> = ({
     if (activeCorridor === 'zarate-lujan') {
       setSelectedRouteId(ZARATE_LUJAN_ROUTE_ID);
       setBusDirection((prev) =>
-        prev === 'hacia_malvinas' || prev === 'hacia_escobar' ? 'hacia_lujan' : prev
+        prev === 'hacia_malvinas' || prev === 'hacia_escobar' || prev === 'hacia_once'
+          ? 'hacia_lujan'
+          : prev
       );
     } else if (activeCorridor === 'zarate-escobar') {
       setSelectedRouteId(ZARATE_ESCOBAR_ROUTE_ID);
       setBusDirection((prev) =>
-        prev === 'hacia_malvinas' || prev === 'hacia_lujan' ? 'hacia_escobar' : prev
+        prev === 'hacia_malvinas' || prev === 'hacia_lujan' || prev === 'hacia_once'
+          ? 'hacia_escobar'
+          : prev
+      );
+    } else if (activeCorridor === 'linea-194') {
+      setSelectedRouteId(LINEA_194_ROUTE_ID);
+      setBusDirection((prev) =>
+        prev === 'hacia_malvinas' || prev === 'hacia_lujan' || prev === 'hacia_escobar'
+          ? 'hacia_once'
+          : prev
       );
     } else {
       setSelectedRouteId((prev) =>
-        prev === ZARATE_LUJAN_ROUTE_ID || prev === ZARATE_ESCOBAR_ROUTE_ID
+        prev === ZARATE_LUJAN_ROUTE_ID ||
+        prev === ZARATE_ESCOBAR_ROUTE_ID ||
+        prev === LINEA_194_ROUTE_ID
           ? routes[0]?.id || 'route-zarate-malvinas'
           : prev
       );
       setBusDirection((prev) =>
-        prev === 'hacia_lujan' || prev === 'hacia_escobar' ? 'hacia_malvinas' : prev
+        prev === 'hacia_lujan' || prev === 'hacia_escobar' || prev === 'hacia_once'
+          ? 'hacia_malvinas'
+          : prev
       );
     }
   }, [isOpen, activeCorridor, routes]);
@@ -90,6 +108,7 @@ export const ReportEventModal: React.FC<ReportEventModalProps> = ({
 
   const isZarateLujan = selectedRouteId === ZARATE_LUJAN_ROUTE_ID;
   const isZarateEscobar = selectedRouteId === ZARATE_ESCOBAR_ROUTE_ID;
+  const isLinea194 = selectedRouteId === LINEA_194_ROUTE_ID;
   const currentOption = EVENT_OPTIONS.find((o) => o.type === selectedType) || EVENT_OPTIONS[0];
   const isBusLocation = selectedType === 'bus_location';
 
@@ -137,6 +156,10 @@ export const ReportEventModal: React.FC<ReportEventModalProps> = ({
       ? busDirection === 'hacia_zarate'
         ? 'hacia_zarate'
         : 'hacia_escobar'
+      : isLinea194
+      ? busDirection === 'hacia_zarate'
+        ? 'hacia_zarate'
+        : 'hacia_once'
       : busDirection === 'hacia_zarate'
       ? 'hacia_zarate'
       : 'hacia_malvinas';
@@ -151,6 +174,10 @@ export const ReportEventModal: React.FC<ReportEventModalProps> = ({
       ? preciseFix.inferredDirection === 'hacia_zarate'
         ? 'hacia_zarate'
         : 'hacia_escobar'
+      : isLinea194
+      ? preciseFix.inferredDirection === 'hacia_zarate'
+        ? 'hacia_zarate'
+        : 'hacia_once'
       : preciseFix.inferredDirection || 'hacia_malvinas';
 
     const eventTitle = isBusLocation
@@ -162,6 +189,10 @@ export const ReportEventModal: React.FC<ReportEventModalProps> = ({
         ? `Ubicación de colectivo ahora · ${
             normalizedDir === 'hacia_zarate' ? 'De Escobar hacia Zárate' : 'De Zárate hacia Escobar'
           }`
+        : isLinea194
+        ? `Ubicación de colectivo ahora · ${
+            normalizedDir === 'hacia_zarate' ? 'De Once hacia Zárate' : 'De Zárate hacia Once'
+          }`
         : `Ubicación de colectivo ahora (${
             normalizedDir === 'hacia_zarate' ? 'De Campana hacia Zárate' : 'De Zárate hacia Malvinas'
           })`
@@ -169,7 +200,13 @@ export const ReportEventModal: React.FC<ReportEventModalProps> = ({
 
     onSubmit({
       routeId: selectedRouteId,
-      ruta: isZarateLujan ? 'zarate-lujan' : isZarateEscobar ? 'zarate-escobar' : 'campana-zarate',
+      ruta: isZarateLujan
+        ? 'zarate-lujan'
+        : isZarateEscobar
+        ? 'zarate-escobar'
+        : isLinea194
+        ? 'linea-194'
+        : 'campana-zarate',
       type: selectedType,
       title: eventTitle,
       description: comment.trim(),
@@ -282,6 +319,8 @@ export const ReportEventModal: React.FC<ReportEventModalProps> = ({
                       ? 'Colectivo de Luján hacia Zárate'
                       : isZarateEscobar
                       ? 'Colectivo de Escobar hacia Zárate'
+                      : isLinea194
+                      ? 'Colectivo Línea 194 de Once hacia Zárate'
                       : 'Colectivo de Campana hacia Zárate'
                   }
                   className={`min-h-[44px] py-2 px-2.5 rounded-xl text-[11px] font-black transition-all flex items-center justify-center gap-1 border cursor-pointer ${
@@ -290,6 +329,8 @@ export const ReportEventModal: React.FC<ReportEventModalProps> = ({
                         ? 'bg-fuchsia-600 text-white border-fuchsia-300'
                         : isZarateEscobar
                         ? 'bg-emerald-600 text-white border-emerald-300'
+                        : isLinea194
+                        ? 'bg-orange-500 text-[#101114] border-orange-300'
                         : 'bg-red-600 text-white border-red-300'
                       : 'bg-[#202329] border-white/15 text-[#9299A5] hover:text-white'
                   }`}
@@ -300,6 +341,8 @@ export const ReportEventModal: React.FC<ReportEventModalProps> = ({
                       ? 'Luján → Zárate'
                       : isZarateEscobar
                       ? 'Escobar → Zárate'
+                      : isLinea194
+                      ? 'Once → Zárate'
                       : 'Hacia Zárate'}
                   </span>
                 </button>
@@ -311,6 +354,8 @@ export const ReportEventModal: React.FC<ReportEventModalProps> = ({
                         ? 'hacia_lujan'
                         : isZarateEscobar
                         ? 'hacia_escobar'
+                        : isLinea194
+                        ? 'hacia_once'
                         : 'hacia_malvinas'
                     )
                   }
@@ -319,6 +364,8 @@ export const ReportEventModal: React.FC<ReportEventModalProps> = ({
                       ? 'Colectivo de Zárate hacia Luján'
                       : isZarateEscobar
                       ? 'Colectivo de Zárate hacia Escobar'
+                      : isLinea194
+                      ? 'Colectivo Línea 194 de Zárate hacia Once'
                       : 'Colectivo de Zárate hacia Malvinas'
                   }
                   className={`min-h-[44px] py-2 px-2.5 rounded-xl text-[11px] font-black transition-all flex items-center justify-center gap-1 border cursor-pointer ${
@@ -327,6 +374,8 @@ export const ReportEventModal: React.FC<ReportEventModalProps> = ({
                         ? 'bg-purple-600 text-white border-purple-300'
                         : isZarateEscobar
                         ? 'bg-teal-600 text-white border-teal-300'
+                        : isLinea194
+                        ? 'bg-amber-500 text-[#101114] border-amber-300'
                         : 'bg-blue-600 text-white border-blue-300'
                       : 'bg-[#202329] border-white/15 text-[#9299A5] hover:text-white'
                   }`}
@@ -337,6 +386,8 @@ export const ReportEventModal: React.FC<ReportEventModalProps> = ({
                       ? 'Zárate → Luján'
                       : isZarateEscobar
                       ? 'Zárate → Escobar'
+                      : isLinea194
+                      ? 'Zárate → Once'
                       : 'Hacia Malvinas'}
                   </span>
                 </button>
@@ -347,6 +398,8 @@ export const ReportEventModal: React.FC<ReportEventModalProps> = ({
                   ? 'Corredor Zárate–Luján'
                   : isZarateEscobar
                   ? 'Corredor Zárate–Escobar'
+                  : isLinea194
+                  ? 'Línea 194 · Zárate–Once'
                   : 'Corredor Zárate–Campana'}
                 ) quedará visible 1 minuto en el mapa.
               </p>

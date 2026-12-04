@@ -34,7 +34,7 @@ export interface ExtractedChatInsight {
   author: string;
   timestampMs: number;
   ageLabel: string;
-  direction?: 'hacia_zarate' | 'hacia_malvinas' | 'hacia_lujan' | 'hacia_escobar' | 'general';
+  direction?: 'hacia_zarate' | 'hacia_malvinas' | 'hacia_lujan' | 'hacia_escobar' | 'hacia_once' | 'general';
   severity: 'positive' | 'info' | 'warning' | 'critical';
   source: 'chat' | 'event';
 }
@@ -166,6 +166,16 @@ const KNOWN_CORRIDOR_LANDMARKS = Array.from(
     'perito moreno',
     'varela',
     'peron',
+    '194',
+    'once',
+    'miserere',
+    'carmela',
+    'salmini',
+    'jean jaures',
+    'belen de escobar',
+    'pacheco',
+    'garin',
+    'maschwitz',
   ])
 );
 
@@ -173,10 +183,10 @@ function detectChatDirection(
   normText: string,
   salaId?: string,
   corridor?: CorridorId
-): 'hacia_zarate' | 'hacia_malvinas' | 'hacia_lujan' | 'hacia_escobar' | undefined {
+): 'hacia_zarate' | 'hacia_malvinas' | 'hacia_lujan' | 'hacia_escobar' | 'hacia_once' | undefined {
   const zaratePatterns = [
     /(?:hacia|para|rumbo a|sentido|yendo a|va a|a|hasta)\s+(?:la\s+)?(?:ciudad\s+de\s+)?(?:terminal\s+de\s+)?zarate/,
-    /(?:campana|malvinas|lujan|escobar)\s*(?:->|a|hacia)\s*zarate/,
+    /(?:campana|malvinas|lujan|escobar|once)\s*(?:->|a|hacia)\s*zarate/,
     /\bhacia zarate\b/,
     /\ba zarate\b/,
     /\bpara zarate\b/,
@@ -195,6 +205,14 @@ function detectChatDirection(
     /\ba escobar\b/,
     /\bpara escobar\b/,
   ];
+  const oncePatterns = [
+    /(?:hacia|para|rumbo a|sentido|yendo a|va a|a|hasta)\s+(?:la\s+)?(?:terminal\s+(?:de\s+)?)?once/,
+    /zarate\s*(?:->|a|hacia)\s*once/,
+    /\bhacia once\b/,
+    /\ba once\b/,
+    /\bpara once\b/,
+    /\bplaza miserere\b/,
+  ];
   const malvinasPatterns = [
     /(?:hacia|para|rumbo a|sentido|yendo a|va a|a|hasta)\s+(?:b[°º]?\s*|barrio\s+)?malvinas/,
     /(?:hacia|para|rumbo a|sentido|yendo a|va a|a|hasta)\s+campana/,
@@ -210,38 +228,44 @@ function detectChatDirection(
   const hitsZarate = zaratePatterns.some((re) => re.test(normText));
   const hitsLujan = lujanPatterns.some((re) => re.test(normText));
   const hitsEscobar = escobarPatterns.some((re) => re.test(normText));
+  const hitsOnce = oncePatterns.some((re) => re.test(normText));
   const hitsMalvinas = malvinasPatterns.some((re) => re.test(normText));
 
-  if (hitsZarate && !hitsLujan && !hitsEscobar && !hitsMalvinas) return 'hacia_zarate';
+  if (hitsZarate && !hitsLujan && !hitsEscobar && !hitsOnce && !hitsMalvinas) return 'hacia_zarate';
   if (hitsLujan && !hitsZarate) return 'hacia_lujan';
+  if (hitsOnce && !hitsZarate) return 'hacia_once';
   if (hitsEscobar && !hitsZarate) return 'hacia_escobar';
   if (hitsMalvinas && !hitsZarate) return 'hacia_malvinas';
   if (salaId === 'campana-zarate') return 'hacia_zarate';
   if (salaId === 'zarate-campana') return 'hacia_malvinas';
   if (corridor === 'zarate-lujan' && hitsLujan) return 'hacia_lujan';
   if (corridor === 'zarate-escobar' && hitsEscobar) return 'hacia_escobar';
+  if (corridor === 'linea-194' && hitsOnce) return 'hacia_once';
   return undefined;
 }
 
 function formatDirectionLabel(
-  dir: 'hacia_zarate' | 'hacia_malvinas' | 'hacia_lujan' | 'hacia_escobar' | undefined,
+  dir: 'hacia_zarate' | 'hacia_malvinas' | 'hacia_lujan' | 'hacia_escobar' | 'hacia_once' | undefined,
   corridor?: CorridorId
 ): string {
   if (dir === 'hacia_zarate') return 'Hacia Zárate';
   if (dir === 'hacia_lujan') return 'Hacia Luján';
   if (dir === 'hacia_escobar') return 'Hacia Escobar';
+  if (dir === 'hacia_once') return 'Hacia Once';
   if (dir === 'hacia_malvinas') return 'Hacia Malvinas / Campana';
   if (corridor === 'zarate-lujan') return 'Zárate ↔ Luján';
   if (corridor === 'zarate-escobar') return 'Zárate ↔ Escobar';
+  if (corridor === 'linea-194') return 'Línea 194 · Zárate ↔ Once';
   return 'Corredor 228';
 }
 
 function formatShortDestArrow(
-  dir: 'hacia_zarate' | 'hacia_malvinas' | 'hacia_lujan' | 'hacia_escobar' | undefined
+  dir: 'hacia_zarate' | 'hacia_malvinas' | 'hacia_lujan' | 'hacia_escobar' | 'hacia_once' | undefined
 ): string {
   if (dir === 'hacia_zarate') return ' (→ Zárate)';
   if (dir === 'hacia_lujan') return ' (→ Luján)';
   if (dir === 'hacia_escobar') return ' (→ Escobar)';
+  if (dir === 'hacia_once') return ' (→ Once)';
   if (dir === 'hacia_malvinas') return ' (→ Malvinas)';
   return '';
 }
@@ -490,7 +514,10 @@ export function analyzeLiveCommunityChat(
       if (direction === 'hacia_zarate' && !delayZarate) {
         delayZarate = insight;
       } else if (
-        (direction === 'hacia_malvinas' || direction === 'hacia_lujan' || direction === 'hacia_escobar') &&
+        (direction === 'hacia_malvinas' ||
+          direction === 'hacia_lujan' ||
+          direction === 'hacia_escobar' ||
+          direction === 'hacia_once') &&
         !delayMalvinas
       ) {
         delayMalvinas = insight;
@@ -639,11 +666,12 @@ export function analyzeLiveCommunityChat(
   for (const ev of activeEvents) {
     const ts = ev.createdAtMs || nowTs;
     const ageLabel = formatRelativeAgeLabel(ts, nowTs);
-    const evDir: 'hacia_zarate' | 'hacia_malvinas' | 'hacia_lujan' | 'hacia_escobar' | 'general' =
+    const evDir: 'hacia_zarate' | 'hacia_malvinas' | 'hacia_lujan' | 'hacia_escobar' | 'hacia_once' | 'general' =
       ev.direction === 'hacia_zarate' ||
       ev.direction === 'hacia_malvinas' ||
       ev.direction === 'hacia_lujan' ||
-      ev.direction === 'hacia_escobar'
+      ev.direction === 'hacia_escobar' ||
+      ev.direction === 'hacia_once'
         ? ev.direction
         : 'general';
     const dirLabel = formatDirectionLabel(evDir === 'general' ? undefined : evDir, corridor);
@@ -668,7 +696,10 @@ export function analyzeLiveCommunityChat(
       };
       if (evDir === 'hacia_zarate' && !delayZarate) delayZarate = insight;
       else if (
-        (evDir === 'hacia_malvinas' || evDir === 'hacia_lujan' || evDir === 'hacia_escobar') &&
+        (evDir === 'hacia_malvinas' ||
+          evDir === 'hacia_lujan' ||
+          evDir === 'hacia_escobar' ||
+          evDir === 'hacia_once') &&
         !delayMalvinas
       ) {
         delayMalvinas = insight;
@@ -800,6 +831,8 @@ export function analyzeLiveCommunityChat(
           ? 'Luján'
           : corridor === 'zarate-escobar'
           ? 'Escobar'
+          : corridor === 'linea-194'
+          ? 'Once'
           : 'Malvinas';
       parts.push(`Retraso a ${returnDestName}: "${delayMalvinas.excerpt}" (${delayMalvinas.ageLabel})`);
     }

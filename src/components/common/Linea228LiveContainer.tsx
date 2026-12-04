@@ -13,6 +13,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { LINEA_228_STOPS } from '../../data/linea228Stops';
 import { ZARATE_LUJAN_STOPS, isZarateLujanEvent } from '../../data/zarateLujanRoute';
 import { ZARATE_ESCOBAR_STOPS, isZarateEscobarEvent } from '../../data/zarateEscobarRoute';
+import { LINEA_194_STOPS, isLinea194Event } from '../../data/linea194Route';
 import { playMicroSound } from '../../utils/soundEffects';
 import { BusDirection, CorridorId, MapEvent, MensajeChatFirestore } from '../../types';
 import { calculateRealBusSpeed } from '../../utils/busSpeedEstimator';
@@ -56,6 +57,7 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
 }) => {
   const isZarateLujan = activeCorridor === 'zarate-lujan';
   const isZarateEscobar = activeCorridor === 'zarate-escobar';
+  const isLinea194 = activeCorridor === 'linea-194';
 
   // Oculto por defecto para dejar el mapa limpio; aparece al tocar la pantalla o el botón Mapa.
   // Si el usuario toca "X", queda cerrado y NO reaparece al tocar la pantalla hasta que presione el botón Mapa.
@@ -135,6 +137,8 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
       ? 'zarate-lujan'
       : isZarateEscobarEvent(ev)
       ? 'zarate-escobar'
+      : isLinea194Event(ev)
+      ? 'linea-194'
       : 'zarate-campana';
 
   const corridorBusEvents = useMemo(
@@ -163,15 +167,18 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
             ? e.direction === 'hacia_lujan'
             : isZarateEscobar
             ? e.direction === 'hacia_escobar'
+            : isLinea194
+            ? e.direction === 'hacia_once'
             : e.direction === 'hacia_malvinas') &&
           nowTs - (e.createdAtMs || 0) < 60000
       ).length,
-    [corridorBusEvents, nowTs, isZarateLujan, isZarateEscobar]
+    [corridorBusEvents, nowTs, isZarateLujan, isZarateEscobar, isLinea194]
   );
 
   const corridorMeta = useMemo(() => {
     if (isZarateLujan) {
       return {
+        lineTitle: 'Línea 228',
         corridorTitle: 'Zárate ↔ Luján',
         stopsCount: ZARATE_LUJAN_STOPS.length,
         toZarateShort: 'Luján → Zárate',
@@ -190,6 +197,7 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
     }
     if (isZarateEscobar) {
       return {
+        lineTitle: 'Línea 228',
         corridorTitle: 'Zárate ↔ Escobar',
         stopsCount: ZARATE_ESCOBAR_STOPS.length,
         toZarateShort: 'Escobar → Zárate',
@@ -206,7 +214,27 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
           'bg-gradient-to-r from-teal-400 to-teal-500 hover:brightness-105 text-[#101114] border-teal-200/80',
       };
     }
+    if (isLinea194) {
+      return {
+        lineTitle: 'Línea 194',
+        corridorTitle: 'Zárate ↔ Once',
+        stopsCount: LINEA_194_STOPS.length,
+        toZarateShort: 'Once → Zárate',
+        toReturnShort: 'Zárate → Once',
+        toZarateFull: 'Colectivo Línea 194 de Once hacia Zárate',
+        toReturnFull: 'Colectivo Línea 194 de Zárate hacia Once',
+        returnDirection: 'hacia_once' as BusDirection,
+        returnDestLabel: 'Once',
+        accentBorder: 'border-orange-400/60',
+        iconBox: 'bg-orange-500 text-[#101114] border-orange-300/75',
+        zarateBtnClass:
+          'bg-gradient-to-r from-orange-400 to-orange-500 hover:brightness-105 text-[#101114] border-orange-200/85',
+        returnBtnClass:
+          'bg-gradient-to-r from-amber-400 to-amber-500 hover:brightness-105 text-[#101114] border-amber-200/85',
+      };
+    }
     return {
+      lineTitle: 'Línea 228',
       corridorTitle: 'Zárate ↔ Campana',
       stopsCount: LINEA_228_STOPS.length,
       toZarateShort: 'Campana → Zárate',
@@ -222,7 +250,7 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
       returnBtnClass:
         'bg-[#B7F36B] hover:brightness-95 text-[#101114] border-[#101114]',
     };
-  }, [isZarateLujan, isZarateEscobar]);
+  }, [isZarateLujan, isZarateEscobar, isLinea194]);
 
   // Análisis de Sentimiento IA EN VIVO estrictamente filtrado al recorrido activo
   const corridorAiMetrics = useMemo(() => {
@@ -236,26 +264,69 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
       const txt = m.texto || '';
       if (activeCorridor === 'zarate-lujan') {
         if (sala === 'zarate-lujan') return true;
-        if (sala === 'campana-zarate' || sala === 'zarate-campana' || sala === 'zarate-escobar') {
+        if (
+          sala === 'campana-zarate' ||
+          sala === 'zarate-campana' ||
+          sala === 'zarate-escobar' ||
+          sala === 'linea-194'
+        ) {
           return false;
         }
-        if (txt.includes('[Zárate ↔ Escobar]') || txt.includes('[Zárate ↔ Campana]')) {
+        if (
+          txt.includes('[Zárate ↔ Escobar]') ||
+          txt.includes('[Zárate ↔ Campana]') ||
+          txt.includes('[Línea 194')
+        ) {
           return false;
         }
         return sala === 'general' || sala === 'todos' || txt.includes('[Zárate ↔ Luján]');
       }
       if (activeCorridor === 'zarate-escobar') {
         if (sala === 'zarate-escobar') return true;
-        if (sala === 'campana-zarate' || sala === 'zarate-campana' || sala === 'zarate-lujan') {
+        if (
+          sala === 'campana-zarate' ||
+          sala === 'zarate-campana' ||
+          sala === 'zarate-lujan' ||
+          sala === 'linea-194'
+        ) {
           return false;
         }
-        if (txt.includes('[Zárate ↔ Luján]') || txt.includes('[Zárate ↔ Campana]')) {
+        if (
+          txt.includes('[Zárate ↔ Luján]') ||
+          txt.includes('[Zárate ↔ Campana]') ||
+          txt.includes('[Línea 194')
+        ) {
           return false;
         }
         return sala === 'general' || sala === 'todos' || txt.includes('[Zárate ↔ Escobar]');
       }
-      if (sala === 'zarate-lujan' || sala === 'zarate-escobar') return false;
-      if (txt.includes('[Zárate ↔ Luján]') || txt.includes('[Zárate ↔ Escobar]')) return false;
+      if (activeCorridor === 'linea-194') {
+        if (sala === 'linea-194') return true;
+        if (
+          sala === 'campana-zarate' ||
+          sala === 'zarate-campana' ||
+          sala === 'zarate-lujan' ||
+          sala === 'zarate-escobar'
+        ) {
+          return false;
+        }
+        if (
+          txt.includes('[Zárate ↔ Luján]') ||
+          txt.includes('[Zárate ↔ Escobar]') ||
+          txt.includes('[Zárate ↔ Campana]')
+        ) {
+          return false;
+        }
+        return sala === 'general' || sala === 'todos' || txt.includes('[Línea 194');
+      }
+      if (sala === 'zarate-lujan' || sala === 'zarate-escobar' || sala === 'linea-194') return false;
+      if (
+        txt.includes('[Zárate ↔ Luján]') ||
+        txt.includes('[Zárate ↔ Escobar]') ||
+        txt.includes('[Línea 194')
+      ) {
+        return false;
+      }
       return true;
     });
 
@@ -480,7 +551,7 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
       {isVisible && (
         <motion.section
           key="linea-228-live-container"
-          aria-label={`Línea 228 · ${corridorMeta.corridorTitle}`}
+          aria-label={`${corridorMeta.lineTitle} · ${corridorMeta.corridorTitle}`}
           initial={{ opacity: 0, y: 14, filter: 'blur(6px)' }}
           animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
           exit={{ opacity: 0, y: 14, filter: 'blur(6px)' }}
@@ -495,7 +566,7 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
           <div
             className={`uppa-glass-ios rounded-2xl border-2 ${corridorMeta.accentBorder} shadow-[0_10px_28px_rgba(0,0,0,0.78)] p-2 sm:p-2.5 space-y-1.5`}
           >
-            {/* Cabecera compacta Línea 228 con icono del colectivo + resumen en vivo del recorrido */}
+            {/* Cabecera compacta con icono del colectivo + resumen en vivo del recorrido */}
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <div
@@ -506,7 +577,7 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5 flex-wrap leading-none">
                     <h3 className="text-xs sm:text-sm font-black text-white tracking-tight">
-                      Línea 228
+                      {corridorMeta.lineTitle}
                     </h3>
                     <span className="text-[11px] font-bold text-[#FFF19A] truncate">
                       {corridorMeta.corridorTitle}

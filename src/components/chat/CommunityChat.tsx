@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { User, MapEvent, MensajeChatFirestore, CorridorId } from '../../types';
 import { isZarateLujanEvent } from '../../data/zarateLujanRoute';
 import { isZarateEscobarEvent } from '../../data/zarateEscobarRoute';
+import { isLinea194Event } from '../../data/linea194Route';
 import {
   subscribeToChat,
   enviarMensajeChat,
@@ -54,6 +55,7 @@ export type ChannelType =
   | 'zarate-campana'
   | 'zarate-lujan'
   | 'zarate-escobar'
+  | 'linea-194'
   | 'general';
 export type RoleFilter = 'todos' | 'choferes' | 'pasajeros' | 'colectivos';
 
@@ -114,6 +116,15 @@ export const CHANNEL_OPTIONS: ChannelOptionConfig[] = [
     badgeClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-400/45',
   },
   {
+    id: 'linea-194',
+    label: 'Línea 194 · Zárate ↔ Once',
+    shortLabel: 'Línea 194 (Once)',
+    icon: '🟠',
+    desc: 'Panamericana · Zárate, Campana, Carmela, Belén de Escobar y Terminal Once',
+    activePillClass: 'bg-orange-500 text-[#101114] border-[#101114]',
+    badgeClass: 'bg-orange-500/15 text-orange-300 border-orange-400/45',
+  },
+  {
     id: 'general',
     label: 'General & Avisos',
     shortLabel: 'General',
@@ -136,6 +147,7 @@ const QUICK_REACTIONS = ['👍', '🚌', '🛵', '🚕', '❤️', '⚠️'];
 function resolveDefaultChannelForCorridor(corridor?: CorridorId): ChannelType {
   if (corridor === 'zarate-lujan') return 'zarate-lujan';
   if (corridor === 'zarate-escobar') return 'zarate-escobar';
+  if (corridor === 'linea-194') return 'linea-194';
   return 'todos';
 }
 
@@ -293,6 +305,8 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
         setSelectedChannel('zarate-lujan');
       } else if (isZarateEscobarEvent(activeContextEvent)) {
         setSelectedChannel('zarate-escobar');
+      } else if (isLinea194Event(activeContextEvent)) {
+        setSelectedChannel('linea-194');
       } else if (activeContextEvent.direction === 'hacia_zarate') {
         setSelectedChannel('campana-zarate');
       } else if (activeContextEvent.direction === 'hacia_malvinas') {

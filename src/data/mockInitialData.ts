@@ -20,6 +20,12 @@ import {
   ZARATE_ESCOBAR_STOPS,
   ZARATE_ESCOBAR_COORDINATES,
 } from './zarateEscobarRoute';
+import {
+  LINEA_194_ROUTE_ID,
+  LINEA_194_ROUTE_COLOR,
+  LINEA_194_STOPS,
+  LINEA_194_COORDINATES,
+} from './linea194Route';
 
 export const INITIAL_USER: User = {
   id: 'usr-comunidad',
@@ -101,6 +107,20 @@ export const MOCK_ROUTES: TransitRoute[] = [
     lastUpdated: 'En vivo',
     coordinates: ZARATE_ESCOBAR_COORDINATES,
     stops: ZARATE_ESCOBAR_STOPS,
+  },
+  {
+    id: LINEA_194_ROUTE_ID,
+    name: 'Línea 194 · Zárate ↔ Once (Panamericana)',
+    shortName: 'Línea 194 · Zárate ↔ Once',
+    code: '194',
+    description: 'Recorrido expreso y común Línea 194 uniendo Terminal Zárate, Campana, Carmela, Belén de Escobar y Terminal Once (CABA).',
+    color: LINEA_194_ROUTE_COLOR,
+    status: 'normal',
+    frequencyMinutes: 20,
+    currentDelayMinutes: 0,
+    lastUpdated: 'En vivo',
+    coordinates: LINEA_194_COORDINATES,
+    stops: LINEA_194_STOPS,
   },
   {
     id: 'route-colectora-interurbano',

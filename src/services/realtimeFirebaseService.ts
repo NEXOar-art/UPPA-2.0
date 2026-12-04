@@ -592,7 +592,8 @@ function readBusActivity24hStore(nowMs: number = Date.now()): BusLocationActivit
         (p.direction === 'hacia_zarate' ||
           p.direction === 'hacia_malvinas' ||
           p.direction === 'hacia_lujan' ||
-          p.direction === 'hacia_escobar') &&
+          p.direction === 'hacia_escobar' ||
+          p.direction === 'hacia_once') &&
         typeof p.createdAtMs === 'number' &&
         Number.isFinite(p.createdAtMs) &&
         nowMs - p.createdAtMs <= BUS_ACTIVITY_WINDOW_MS &&
@@ -691,11 +692,14 @@ export function subscribeToReportes(
               ) {
                 const isZL = data.ruta === 'zarate-lujan' || data.sentido === 'hacia_lujan';
                 const isZE = data.ruta === 'zarate-escobar' || data.sentido === 'hacia_escobar';
+                const is194 = data.ruta === 'linea-194' || data.sentido === 'hacia_once';
                 const dir: BusDirection =
                   data.sentido === 'hacia_lujan'
                     ? 'hacia_lujan'
                     : data.sentido === 'hacia_escobar'
                     ? 'hacia_escobar'
+                    : data.sentido === 'hacia_once'
+                    ? 'hacia_once'
                     : data.sentido === 'hacia_zarate' ||
                       (data.sentido !== 'hacia_malvinas' && data.ruta === 'campana-zarate')
                     ? 'hacia_zarate'
@@ -703,11 +707,19 @@ export function subscribeToReportes(
                     ? 'hacia_lujan'
                     : isZE
                     ? 'hacia_escobar'
+                    : is194
+                    ? 'hacia_once'
                     : 'hacia_malvinas';
                 recentBusPoints.push({
                   id: data.id,
                   direction: dir,
-                  corridor: isZL ? 'zarate-lujan' : isZE ? 'zarate-escobar' : 'zarate-campana',
+                  corridor: isZL
+                    ? 'zarate-lujan'
+                    : isZE
+                    ? 'zarate-escobar'
+                    : is194
+                    ? 'linea-194'
+                    : 'zarate-campana',
                   createdAtMs: createdMs,
                 });
               }
@@ -767,16 +779,21 @@ export async function crearReporte(data: {
   const resolvedExpiresAtMs = computeEventExpiresAtMs(data.tipo, now, data.expiresAtMs);
   const isZarateLujan = data.ruta === 'zarate-lujan' || data.sentido === 'hacia_lujan';
   const isZarateEscobar = data.ruta === 'zarate-escobar' || data.sentido === 'hacia_escobar';
+  const isLinea194 = data.ruta === 'linea-194' || data.sentido === 'hacia_once';
   const resolvedCorridor: CorridorId = isZarateLujan
     ? 'zarate-lujan'
     : isZarateEscobar
     ? 'zarate-escobar'
+    : isLinea194
+    ? 'linea-194'
     : 'zarate-campana';
   const resolvedSentido: BusDirection =
     data.sentido === 'hacia_lujan'
       ? 'hacia_lujan'
       : data.sentido === 'hacia_escobar'
       ? 'hacia_escobar'
+      : data.sentido === 'hacia_once'
+      ? 'hacia_once'
       : data.sentido === 'hacia_zarate'
       ? 'hacia_zarate'
       : data.sentido === 'hacia_malvinas'
@@ -785,6 +802,8 @@ export async function crearReporte(data: {
       ? 'hacia_lujan'
       : isZarateEscobar
       ? 'hacia_escobar'
+      : isLinea194
+      ? 'hacia_once'
       : data.ruta === 'campana-zarate'
       ? 'hacia_zarate'
       : 'hacia_malvinas';
@@ -811,7 +830,15 @@ export async function crearReporte(data: {
       descripcion: data.descripcion,
       ubicacion: data.ubicacion,
       ...(cleanCalle ? { calle: cleanCalle } : {}),
-      ruta: data.ruta || (isZarateLujan ? 'zarate-lujan' : isZarateEscobar ? 'zarate-escobar' : 'campana-zarate'),
+      ruta:
+        data.ruta ||
+        (isZarateLujan
+          ? 'zarate-lujan'
+          : isZarateEscobar
+          ? 'zarate-escobar'
+          : isLinea194
+          ? 'linea-194'
+          : 'campana-zarate'),
       sentido: resolvedSentido,
       ...(data.velocidadKmH !== undefined ? { velocidadKmH: data.velocidadKmH } : {}),
       ...(data.rumboGrados !== undefined && data.rumboGrados !== null ? { rumboGrados: data.rumboGrados } : {}),
@@ -833,11 +860,15 @@ export async function crearReporte(data: {
         ? 'De Zárate hacia Luján'
         : resolvedSentido === 'hacia_escobar'
         ? 'De Zárate hacia Escobar'
+        : resolvedSentido === 'hacia_once'
+        ? 'De Zárate hacia Once'
         : resolvedSentido === 'hacia_zarate'
         ? isZarateLujan
           ? 'De Luján hacia Zárate'
           : isZarateEscobar
           ? 'De Escobar hacia Zárate'
+          : isLinea194
+          ? 'De Once hacia Zárate'
           : 'De Campana hacia Zárate'
         : 'De Zárate hacia Malvinas';
 
@@ -878,7 +909,15 @@ export async function crearReporte(data: {
       descripcion: data.descripcion,
       ubicacion: data.ubicacion,
       ...(cleanCalle ? { calle: cleanCalle } : {}),
-      ruta: data.ruta || (isZarateLujan ? 'zarate-lujan' : isZarateEscobar ? 'zarate-escobar' : 'campana-zarate'),
+      ruta:
+        data.ruta ||
+        (isZarateLujan
+          ? 'zarate-lujan'
+          : isZarateEscobar
+          ? 'zarate-escobar'
+          : isLinea194
+          ? 'linea-194'
+          : 'campana-zarate'),
       sentido: resolvedSentido,
       velocidadKmH: data.velocidadKmH,
       rumboGrados: data.rumboGrados ?? null,
@@ -900,11 +939,15 @@ export async function crearReporte(data: {
         ? 'De Zárate hacia Luján'
         : resolvedSentido === 'hacia_escobar'
         ? 'De Zárate hacia Escobar'
+        : resolvedSentido === 'hacia_once'
+        ? 'De Zárate hacia Once'
         : resolvedSentido === 'hacia_zarate'
         ? isZarateLujan
           ? 'De Luján hacia Zárate'
           : isZarateEscobar
           ? 'De Escobar hacia Zárate'
+          : isLinea194
+          ? 'De Once hacia Zárate'
           : 'De Campana hacia Zárate'
         : 'De Zárate hacia Malvinas';
 
