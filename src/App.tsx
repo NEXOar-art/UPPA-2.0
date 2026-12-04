@@ -5397,6 +5397,7 @@ export default function App() {
             currentUserPhone={currentUser.phone}
             initialOrigin={userLocation?.address || 'Campana Centro (Plaza Eduardo Costa)'}
             userLocation={userLocation}
+            isPasajeroRole={isPasajeroProfile}
             onOpenTaxiTab={() => setActiveTab('taxi')}
             onSuccess={() => {
               showToast('¡Aviso emitido! Solo los choferes disponibles recibirán tu solicitud.');

@@ -37,6 +37,7 @@ interface PedirTransporteModalProps {
   currentUserPhone?: string;
   initialOrigin?: string;
   userLocation?: { lat: number; lng: number; address?: string } | null;
+  isPasajeroRole?: boolean;
   onSuccess?: (solicitud: SolicitudTransporteFirestore) => void;
   onOpenTaxiTab?: () => void;
 }
@@ -49,6 +50,7 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
   currentUserPhone = '',
   initialOrigin = 'Campana Centro (Plaza Eduardo Costa)',
   userLocation,
+  isPasajeroRole = true,
   onSuccess,
   onOpenTaxiTab,
 }) => {
@@ -458,11 +460,15 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
             </div>
           </div>
 
-          {/* Opción: Publicar en Viaje Compartido (Solo visible para rol Viajante) */}
+          {/* Opción: Publicar en Viaje Compartido (Borde naranja titilante -> verde al habilitar, exclusivo rol Pasajero) */}
           <div
             className={`p-3 rounded-2xl border-2 transition-all space-y-2 ${
               viajeCompartido
-                ? 'bg-[#101114] border-[#B7F36B] shadow-[0_0_18px_rgba(183,243,107,0.18)]'
+                ? isPasajeroRole
+                  ? 'bg-green-500/10 border-green-400 shadow-[0_0_20px_rgba(74,222,128,0.32)]'
+                  : 'bg-[#101114] border-[#B7F36B] shadow-[0_0_18px_rgba(183,243,107,0.18)]'
+                : isPasajeroRole
+                ? 'bg-[#101114] border-orange-500 uppa-viaje-compartido-naranja-titilando hover:border-orange-400'
                 : 'bg-[#101114] border-white/15 hover:border-[#B7F36B]/40'
             }`}
           >
@@ -476,7 +482,11 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
                 <div
                   className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
                     viajeCompartido
-                      ? 'bg-[#B7F36B] text-[#101114]'
+                      ? isPasajeroRole
+                        ? 'bg-green-400 text-[#101114]'
+                        : 'bg-[#B7F36B] text-[#101114]'
+                      : isPasajeroRole
+                      ? 'bg-orange-500/20 text-orange-400 border border-orange-400/50'
                       : 'bg-[#202329] text-[#B7F36B] border border-white/10'
                   }`}
                 >
@@ -488,7 +498,11 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
                     <span
                       className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase ${
                         viajeCompartido
-                          ? 'bg-[#B7F36B] text-[#101114]'
+                          ? isPasajeroRole
+                            ? 'bg-green-400 text-[#101114]'
+                            : 'bg-[#B7F36B] text-[#101114]'
+                          : isPasajeroRole
+                          ? 'bg-orange-500/20 text-orange-300 border border-orange-400/40'
                           : 'bg-[#202329] text-[#9299A5] border border-white/10'
                       }`}
                     >
@@ -504,7 +518,13 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
               </div>
               <div
                 className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 flex items-center ${
-                  viajeCompartido ? 'bg-[#B7F36B] justify-end' : 'bg-[#202329] border border-white/15 justify-start'
+                  viajeCompartido
+                    ? isPasajeroRole
+                      ? 'bg-green-400 justify-end'
+                      : 'bg-[#B7F36B] justify-end'
+                    : isPasajeroRole
+                    ? 'bg-[#202329] border border-orange-400/60 justify-start'
+                    : 'bg-[#202329] border border-white/15 justify-start'
                 }`}
               >
                 <span className="w-5 h-5 rounded-full bg-[#101114] shadow" />

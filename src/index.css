@@ -738,6 +738,25 @@ button:not(:disabled):active,
   animation: uppa-driver-online-blink 1.05s ease-in-out infinite;
 }
 
+@keyframes uppa-shared-ride-orange-blink {
+  0%, 100% {
+    border-color: #f97316;
+    box-shadow:
+      0 0 0 0 rgba(249, 115, 22, 0.72),
+      0 0 18px 2px rgba(249, 115, 22, 0.42);
+  }
+  50% {
+    border-color: #fdba74;
+    box-shadow:
+      0 0 0 5px rgba(249, 115, 22, 0),
+      0 0 24px 4px rgba(251, 146, 60, 0.65);
+  }
+}
+
+.uppa-viaje-compartido-naranja-titilando {
+  animation: uppa-shared-ride-orange-blink 1.05s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .uppa-vehicle-approach-track,
   .uppa-road-scroll,
@@ -752,7 +771,8 @@ button:not(:disabled):active,
   .uppa-calificar-destello::after,
   .uppa-code-popup-titilando,
   .uppa-subir-vehiculo-titilando,
-  .uppa-driver-online-titilando {
+  .uppa-driver-online-titilando,
+  .uppa-viaje-compartido-naranja-titilando {
     animation: none !important;
   }
   button:not(:disabled):active,
