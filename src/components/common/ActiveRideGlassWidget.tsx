@@ -22,6 +22,8 @@ import {
   Radio,
   Users,
   ShieldCheck,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 
 export interface ActiveRideGlassWidgetProps {
@@ -38,22 +40,22 @@ export interface ActiveRideGlassWidgetProps {
 }
 
 const PROGRESS_STEPS = [
-  { id: 'searching', label: 'Buscando unidad' },
-  { id: 'found', label: 'Unidad asignada' },
-  { id: 'en_route', label: 'En camino' },
-  { id: 'arriving', label: 'GPS / Llegando' },
-  { id: 'started', label: 'Viaje en curso' },
-  { id: 'finished', label: 'Viaje finalizado' },
+  { id: 'searching', label: 'Pedido' },
+  { id: 'found', label: 'Chofer' },
+  { id: 'en_route', label: 'Código' },
+  { id: 'arriving', label: 'Subida' },
+  { id: 'started', label: 'En viaje' },
+  { id: 'finished', label: 'Fin' },
 ] as const;
 
 const SHARED_PROGRESS_STEPS = [
-  { id: 'searching', label: 'Buscando unidad' },
-  { id: 'found', label: 'Unidad asignada' },
-  { id: 'en_route', label: 'En camino' },
-  { id: 'shared_boarding', label: 'Viaje Compartido' },
-  { id: 'arriving', label: 'GPS / Llegando' },
-  { id: 'started', label: 'Viaje en curso' },
-  { id: 'finished', label: 'Viaje finalizado' },
+  { id: 'searching', label: 'Pedido' },
+  { id: 'found', label: 'Equipo' },
+  { id: 'en_route', label: 'Código' },
+  { id: 'shared_boarding', label: 'Viaje Comp.' },
+  { id: 'arriving', label: 'Pasajero' },
+  { id: 'started', label: 'En viaje' },
+  { id: 'finished', label: 'Fin' },
 ] as const;
 
 function resolveTimestampMs(ts: unknown): number {
@@ -93,6 +95,7 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
   compact = false,
 }) => {
   const [internalNow, setInternalNow] = useState<number>(() => Date.now());
+  const [isDniExpanded, setIsDniExpanded] = useState<boolean>(false);
 
   useEffect(() => {
     if (typeof nowTimestamp === 'number') return;
@@ -106,10 +109,21 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
     solicitud.tipoVehiculoRequerido === 'moto' ||
     matchedDriver?.vehicleType === 'moto';
 
-  // Compute real GPS distance and ETA if coordinates exist
+  // Distancia GPS real del prestador hacia el objetivo actual (pasajero o viajante)
   const { distKm, etaMin, isNear } = useMemo(() => {
-    const pLat = solicitud.origenCoords?.lat ?? userLocation?.lat;
-    const pLng = solicitud.origenCoords?.lng ?? userLocation?.lng;
+    const useViajanteAsTarget = Boolean(
+      solicitud.viajeCompartido &&
+        solicitud.viajanteId &&
+        solicitud.pasajeroSubioVehiculo &&
+        !solicitud.viajanteSubioVehiculo &&
+        solicitud.viajanteCoords
+    );
+    const pLat = useViajanteAsTarget
+      ? solicitud.viajanteCoords?.lat
+      : solicitud.origenCoords?.lat ?? userLocation?.lat;
+    const pLng = useViajanteAsTarget
+      ? solicitud.viajanteCoords?.lng
+      : solicitud.origenCoords?.lng ?? userLocation?.lng;
     const dLat = matchedDriver?.lat;
     const dLng = matchedDriver?.lng;
 
@@ -134,8 +148,19 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
       etaMin: null as number | null,
       isNear: false,
     };
-  }, [solicitud.origenCoords, userLocation, matchedDriver, isMoto]);
+  }, [
+    solicitud.origenCoords,
+    solicitud.viajanteCoords,
+    solicitud.viajeCompartido,
+    solicitud.viajanteId,
+    solicitud.pasajeroSubioVehiculo,
+    solicitud.viajanteSubioVehiculo,
+    userLocation,
+    matchedDriver,
+    isMoto,
+  ]);
 
+  const isSharedRide = Boolean(solicitud.viajeCompartido);
   const isSharedRideWithViajante = Boolean(solicitud.viajeCompartido && solicitud.viajanteId);
   const isViajanteBoarded = Boolean(solicitud.viajanteSubioVehiculo);
   const isPassengerBoarded = Boolean(solicitud.pasajeroSubioVehiculo);
@@ -144,10 +169,11 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
   const isTripInTransit =
     Boolean(solicitud.codigoValidado) &&
     solicitud.estado !== 'completado' &&
-    (!isSharedRideWithViajante || isViajanteBoarded);
-  const isWaitingForPassengerPickup =
+    (!isSharedRideWithViajante || (isPassengerBoarded && isViajanteBoarded));
+
+  const isWaitingForPickupOrBoarding =
     (solicitud.estado === 'aceptado' || solicitud.estado === 'en_camino') &&
-    (!solicitud.codigoValidado || (isSharedRideWithViajante && !isViajanteBoarded));
+    !isTripInTransit;
 
   const elapsedSeconds = useMemo(() => {
     const anchorMs =
@@ -157,43 +183,29 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
     return Math.max(0, Math.floor((effectiveNow - anchorMs) / 1000));
   }, [effectiveNow, solicitud.estado, solicitud.fechaAceptado, solicitud.fechaSolicitud]);
 
-  // Progreso real (6 pasos normal, 7 pasos con Viaje Compartido).
-  // En Viaje Compartido con Viajante: el ítem "Viaje Compartido" (index 3) solo se cumple
-  // cuando el Viajante aprieta "SUBIR AL VEHICULO"; recién ahí avanza a los siguientes ítems.
   const currentStepIndex = useMemo(() => {
     if (isSharedRideWithViajante) {
       if (solicitud.estado === 'completado') return 6;
-      if (!isViajanteBoarded) {
-        if (solicitud.estado === 'aceptado' || solicitud.estado === 'en_camino') {
-          return 3; // Ítem "Viaje Compartido" pendiente de que suba el Viajante
-        }
-        return 0;
-      }
-      if (solicitud.codigoValidado) return 6; // "Viaje en curso" activo, esperando finalizar
-      if (solicitud.gpsActivadoChofer) return 5;
-      return 4; // Ya subió el Viajante -> avanza a "GPS / Llegando"
+      if (solicitud.estado === 'pendiente') return 1;
+      if (!solicitud.codigoValidado) return 2;
+      if (!isPassengerBoarded) return 4;
+      if (!isViajanteBoarded) return 3;
+      return 5;
     }
 
     if (solicitud.estado === 'completado') return 5;
-    if (solicitud.codigoValidado) return 5; // Paso 5 completado, esperando que el chofer finalice al llegar
-    if (solicitud.gpsActivadoChofer) return 4;
-    if (solicitud.estado === 'aceptado' || solicitud.estado === 'en_camino') {
-      if (isNear) return 3; // Llegando
-      if (solicitud.estado === 'en_camino' || matchedDriver) return 2; // En camino
-      return 1; // Conductor encontrado
-    }
-    return 0; // Buscando unidad
+    if (solicitud.estado === 'pendiente') return 0;
+    if (!solicitud.codigoValidado) return 2;
+    if (!isPassengerBoarded) return 3;
+    return 4;
   }, [
     isSharedRideWithViajante,
     isViajanteBoarded,
+    isPassengerBoarded,
     solicitud.estado,
     solicitud.codigoValidado,
-    solicitud.gpsActivadoChofer,
-    isNear,
-    matchedDriver,
   ]);
 
-  // Trigger subtle micro-sound when progress advances or match happens
   const prevStepRef = useRef<number>(currentStepIndex);
   const prevEstadoRef = useRef<string>(solicitud.estado);
   const [showMatchBanner, setShowMatchBanner] = useState<boolean>(false);
@@ -239,22 +251,95 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
     solicitud.estado !== 'pendiente' &&
     Boolean(solicitud.choferNombre || matchedDriver);
 
-  const etaHeadline =
-    solicitud.estado === 'pendiente'
-      ? 'Buscando móvil'
-      : solicitud.estado === 'completado'
-      ? 'Finalizado'
-      : isSharedRideWithViajante && isPassengerBoarded && !isViajanteBoarded
-      ? 'Pasajero a bordo · Ir por Viajante'
-      : isSharedRideWithViajante && !isViajanteBoarded
-      ? 'Programado · Subida Viajante'
-      : isTripInTransit
-      ? 'Viaje en transcurso'
-      : solicitud.gpsActivadoChofer
-      ? 'GPS hacia pasajero'
-      : etaMin !== null
-      ? `~${etaMin} min`
-      : 'En camino';
+  // Mensaje ultra simple ("¿Qué toca ahora?") entendible a primera vista
+  const nextTurnGuide = useMemo(() => {
+    if (solicitud.estado === 'completado') {
+      return {
+        tone: 'green' as const,
+        title: '¡Viaje completado!',
+        detail: 'Todos llegaron a destino.',
+      };
+    }
+    if (solicitud.estado === 'pendiente') {
+      if (isSharedRide && !solicitud.viajanteId) {
+        return {
+          tone: 'yellow' as const,
+          title: 'Esperando chofer y viajante',
+          detail: 'Cuando un móvil acepte, arranca el viaje.',
+        };
+      }
+      return {
+        tone: 'yellow' as const,
+        title: 'Buscando un móvil libre',
+        detail: 'En cuanto acepte un chofer verás su ubicación.',
+      };
+    }
+    if (!solicitud.codigoValidado) {
+      return {
+        tone: 'yellow' as const,
+        title: isDriverViewer
+          ? 'Pedile el código al pasajero'
+          : isViajanteViewer
+          ? 'Pasajero y chofer validando código'
+          : 'Mostrá tu código al chofer',
+        detail: isDriverViewer
+          ? 'Ingresalo abajo para activar el GPS.'
+          : isViajanteViewer
+          ? 'Apenas subas o avancen, se habilita tu viaje.'
+          : 'Con el código validado confirmás que es tu móvil.',
+      };
+    }
+    if (!isPassengerBoarded) {
+      return {
+        tone: 'green' as const,
+        title: isDriverViewer
+          ? `Buscando a ${solicitud.nombrePasajero}`
+          : isViajanteViewer
+          ? `Chofer buscando a ${solicitud.nombrePasajero}`
+          : '¡Tocá SUBIR AL VEHICULO!',
+        detail: isDriverViewer
+          ? 'Cuando suba el pasajero confirmará en su pantalla.'
+          : isViajanteViewer
+          ? 'Luego el chofer irá a tu punto de espera.'
+          : isSharedRideWithViajante
+          ? `Al subir, guiamos al chofer hacia ${solicitud.viajanteNombre}.`
+          : 'Confirmá apenas subas para iniciar el traslado.',
+      };
+    }
+    if (isSharedRideWithViajante && !isViajanteBoarded) {
+      return {
+        tone: 'sky' as const,
+        title: isViajanteViewer
+          ? '¡Tu turno! Tocá SUBIR AL VEHICULO'
+          : isDriverViewer
+          ? `Ir a buscar a ${solicitud.viajanteNombre || 'Viajante'}`
+          : `Pasajero arriba · Yendo por ${solicitud.viajanteNombre || 'Viajante'}`,
+        detail: isViajanteViewer
+          ? 'Confirmá tu subida para viajar rumbo a destino.'
+          : 'El viaje sigue en curso apenas suba el viajante.',
+      };
+    }
+    return {
+      tone: 'green' as const,
+      title: `Todos a bordo · Rumbo a ${solicitud.destino}`,
+      detail: isDriverViewer
+        ? 'Al llegar a destino tocá FINALIZAR Y PASAR A DISPONIBLE.'
+        : 'El chofer finalizará el viaje al llegar.',
+    };
+  }, [
+    solicitud.estado,
+    solicitud.codigoValidado,
+    solicitud.nombrePasajero,
+    solicitud.viajanteNombre,
+    solicitud.viajanteId,
+    solicitud.destino,
+    isSharedRide,
+    isSharedRideWithViajante,
+    isPassengerBoarded,
+    isViajanteBoarded,
+    isDriverViewer,
+    isViajanteViewer,
+  ]);
 
   const realRatingText =
     typeof matchedDriver?.rating === 'number' && matchedDriver.rating > 0
@@ -263,31 +348,47 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
 
   const realVehicleModel =
     matchedDriver?.vehicleModel ||
-    (isMoto ? 'Moto Taxi Habilitada' : 'Auto Taxi Habilitado');
+    (isMoto ? 'Moto Taxi' : 'Auto Taxi');
 
   const realLocationText =
     matchedDriver?.zone || solicitud.origen || 'Zárate ↔ Campana';
 
-  const progressPercent =
-    solicitud.estado === 'completado'
-      ? 100
-      : isSharedRideWithViajante && !isViajanteBoarded
-      ? Math.round((3 / activeSteps.length) * 100)
-      : isTripInTransit
-      ? 88
-      : Math.round(((currentStepIndex + 1) / activeSteps.length) * 100);
+  const progressPercent = useMemo(() => {
+    if (solicitud.estado === 'completado') return 100;
+    if (solicitud.estado === 'pendiente') return isSharedRideWithViajante ? 28 : 16;
+    if (!solicitud.codigoValidado) return 42;
+    if (!isPassengerBoarded) return 60;
+    if (isSharedRideWithViajante && !isViajanteBoarded) return 76;
+    return 90;
+  }, [
+    solicitud.estado,
+    solicitud.codigoValidado,
+    isPassengerBoarded,
+    isSharedRideWithViajante,
+    isViajanteBoarded,
+  ]);
+
+  const dniFlags = useMemo(
+    () =>
+      getVisibleDnisForSolicitud(solicitud, {
+        isPasajero: !isDriverViewer && !isViajanteViewer,
+        isAcceptedChofer: Boolean(isDriverViewer),
+        isLinkedViajante: Boolean(isViajanteViewer),
+      }),
+    [solicitud, isDriverViewer, isViajanteViewer]
+  );
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 12, scale: 0.96 }}
+      initial={{ opacity: 0, y: 12, scale: 0.97 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={{ type: 'spring', stiffness: 320, damping: 24 }}
       className="uppa-glass-ios rounded-3xl p-3.5 sm:p-4 text-white space-y-3 relative overflow-hidden"
     >
-      {/* Subtle luminous top shimmer hairline */}
+      {/* Top shimmer hairline */}
       <div className="absolute inset-x-6 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/45 to-transparent pointer-events-none" />
 
-      {/* iOS Glass Header: Viaje activo · Nombre · Estado + Tiempo en curso */}
+      {/* Cabecera simple + reloj + Mapa/Cerrar */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <LottieMicroIcon
@@ -297,11 +398,7 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
           <div className="min-w-0">
             <div className="text-[10px] font-black uppercase tracking-wider text-[#9299A5] leading-none flex items-center gap-1.5 flex-wrap">
               <span>
-                {isDriverViewer
-                  ? 'Servicio en transcurso'
-                  : isViajanteViewer
-                  ? 'Viaje Compartido'
-                  : 'Viaje en transcurso'}
+                {isSharedRide ? 'Viaje Compartido' : 'Tu Viaje'}
               </span>
               {isSharedRideWithViajante && solicitud.estado !== 'completado' && (
                 <span className="px-1.5 py-0.2 rounded bg-sky-400/20 border border-sky-300/60 text-sky-300 text-[9px] font-black">
@@ -309,19 +406,19 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
                 </span>
               )}
               {solicitud.estado !== 'completado' && (
-                <span className="inline-flex items-center gap-0.5 text-[#FFF19A] font-mono">
+                <span className="inline-flex items-center gap-0.5 text-[#FFF19A] font-mono tabular-nums">
                   <Clock className="w-2.5 h-2.5" />
                   <span>{formatElapsedMMSS(elapsedSeconds)}</span>
                 </span>
               )}
             </div>
             <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-              <span className="text-sm font-black text-white truncate max-w-[160px]">
+              <span className="text-sm font-black text-white truncate max-w-[180px]">
                 {isDriverViewer ? solicitud.nombrePasajero : driverName}
               </span>
               <span className="text-[#9299A5] text-xs">·</span>
-              <span className="text-xs font-mono font-black text-[#B7F36B]">
-                {etaHeadline}
+              <span className="text-xs font-black text-[#B7F36B] truncate">
+                {nextTurnGuide.title}
               </span>
             </div>
           </div>
@@ -333,7 +430,7 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
               type="button"
               onClick={onLocateOnMap}
               title="Ver ubicación y ruta en el mapa"
-              className="min-h-[36px] px-2.5 py-1 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-[11px] font-bold text-[#FFF19A] flex items-center gap-1 cursor-pointer"
+              className="min-h-[36px] px-2.5 py-1 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-[11px] font-bold text-[#FFF19A] flex items-center gap-1 cursor-pointer uppa-micro-lift"
             >
               <Navigation className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Mapa</span>
@@ -344,9 +441,9 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
               type="button"
               onClick={onOpenTaxiTab}
               title="Ver detalle completo en Taxis & Motos"
-              className="min-h-[36px] px-2.5 py-1 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-[11px] font-bold text-white flex items-center gap-1 cursor-pointer"
+              className="min-h-[36px] px-2.5 py-1 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-[11px] font-bold text-white flex items-center gap-1 cursor-pointer uppa-micro-lift"
             >
-              <span>Detalle</span>
+              <span>Ver Pasos</span>
             </button>
           )}
           {onClose && (
@@ -363,7 +460,7 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
         </div>
       </div>
 
-      {/* Efecto Especial UPPA: Match Colaborativo (👤 + 🚗 se unen) */}
+      {/* Match banner */}
       {(showMatchBanner || (hasDriverAssigned && currentStepIndex === 1)) && (
         <div className="rounded-2xl bg-[#B7F36B]/12 border border-[#B7F36B]/50 px-3 py-2 flex items-center justify-between gap-2 uppa-card-enter">
           <div className="flex items-center gap-2">
@@ -381,12 +478,12 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
             <div className="min-w-0">
               <div className="text-[11px] font-black text-[#B7F36B] flex items-center gap-1">
                 <Sparkles className="w-3 h-3 shrink-0" />
-                <span>Match Colaborativo</span>
+                <span>¡Conectados!</span>
               </div>
               <div className="text-[10px] text-white/85 truncate">
                 {isDriverViewer
-                  ? `Conectado con ${solicitud.nombrePasajero}`
-                  : `${driverName} aceptó tu traslado`}
+                  ? `Viaje con ${solicitud.nombrePasajero}`
+                  : `${driverName} va en camino`}
               </div>
             </div>
           </div>
@@ -396,297 +493,246 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
         </div>
       )}
 
-      {/* Avatar Vivo del Conductor (solo vista Pasajero para no redundar al chofer consigo mismo) */}
-      {!isDriverViewer && hasDriverAssigned && (
-        <div className="rounded-2xl bg-[#101114]/65 border border-white/15 p-2.5 sm:p-3 flex items-center justify-between gap-2.5 uppa-card-enter">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="relative w-11 h-11 rounded-2xl bg-[#202329] border border-[#FFF19A]/50 overflow-hidden flex items-center justify-center shrink-0 shadow-md">
-              {matchedDriver?.avatarUrl ? (
-                <img
-                  src={matchedDriver.avatarUrl}
-                  alt={driverName}
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                <span className="text-sm font-black text-[#FFF19A]">
-                  {driverName.charAt(0).toUpperCase()}
-                </span>
-              )}
-              <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-[#B7F36B] border-2 border-[#101114]" />
-            </div>
-
-            <div className="min-w-0 space-y-0.5">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="text-xs font-black text-white truncate">
-                  {driverName}
-                </span>
-                <span
-                  className="inline-flex items-center gap-0.5 text-[11px] font-mono font-black text-[#FFF19A]"
-                  title="Calificación real del conductor"
-                >
-                  <Star className="w-3 h-3 fill-[#FFF19A] text-[#FFF19A]" />
-                  <span>{realRatingText}</span>
-                </span>
-              </div>
-
-              <div className="flex items-center gap-1.5 text-[10.5px] text-white/90 truncate">
-                {isMoto ? (
-                  <Bike className="w-3 h-3 text-[#B7F36B] shrink-0" />
-                ) : (
-                  <Car className="w-3 h-3 text-[#FFF19A] shrink-0" />
-                )}
-                <span className="truncate font-semibold">{realVehicleModel}</span>
-                {matchedDriver?.patente && (
-                  <span className="px-1.5 py-0.2 rounded bg-white text-[#101114] font-mono font-black text-[9.5px] uppercase shrink-0">
-                    {matchedDriver.patente}
-                  </span>
-                )}
-              </div>
-
-              <div className="flex items-center gap-1 text-[10px] text-[#9299A5] truncate">
-                <MapPin className="w-3 h-3 text-[#B7F36B] shrink-0" />
-                <span className="truncate">
-                  {realLocationText}
-                  {distKm !== null
-                    ? ` · a ${distKm < 1 ? `${Math.round(distKm * 1000)} m` : `${distKm} km`}`
-                    : ''}
-                </span>
-              </div>
+      {/* RADAR DE PARTICIPANTES Y UBICACIÓN EN VIVO (Quiénes participan + Dónde está cada uno) */}
+      <div
+        className={`grid gap-2 ${
+          isSharedRideWithViajante ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-1 sm:grid-cols-2'
+        }`}
+      >
+        {/* 1. Pasajero */}
+        <div
+          className={`p-2.5 rounded-2xl border transition-colors flex flex-col justify-between gap-1.5 ${
+            isPassengerBoarded
+              ? 'bg-[#B7F36B]/12 border-[#B7F36B]/55'
+              : 'bg-[#101114]/75 border-white/15'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="text-[10px] font-black uppercase tracking-wider text-[#FFF19A] flex items-center gap-1">
+              <span>🧑</span>
+              <span>Pasajero</span>
+            </span>
+            <span
+              className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase shrink-0 ${
+                isPassengerBoarded
+                  ? 'bg-[#B7F36B] text-[#101114]'
+                  : solicitud.codigoValidado
+                  ? 'bg-[#FFF19A] text-[#101114]'
+                  : 'bg-white/10 text-white/80'
+              }`}
+            >
+              {isPassengerBoarded
+                ? 'A bordo ✓'
+                : solicitud.codigoValidado
+                ? 'Por subir'
+                : 'En espera'}
+            </span>
+          </div>
+          <div className="min-w-0">
+            <div className="text-xs font-black text-white truncate">{solicitud.nombrePasajero}</div>
+            <div className="text-[10.5px] text-[#9299A5] flex items-center gap-1 truncate mt-0.5">
+              <MapPin className="w-3 h-3 text-[#B7F36B] shrink-0" />
+              <span className="truncate">{solicitud.origen}</span>
             </div>
           </div>
         </div>
-      )}
 
-      {/* Código de Viaje para el Pasajero al concretarse la asignación (nunca visible al chofer ni viajante) */}
-      {!isDriverViewer &&
-        !isViajanteViewer &&
-        (solicitud.estado === 'aceptado' || solicitud.estado === 'en_camino') &&
-        solicitud.codigoSeguridad && (
+        {/* 2. Viajante (si es Viaje Compartido vinculado) */}
+        {isSharedRideWithViajante && (
           <div
-            className={`rounded-2xl border-2 p-3 space-y-2 uppa-card-enter ${
-              solicitud.codigoValidado
-                ? 'bg-[#B7F36B]/15 border-[#B7F36B]'
-                : 'bg-[#101114]/90 border-[#FFF19A]'
+            className={`p-2.5 rounded-2xl border transition-colors flex flex-col justify-between gap-1.5 ${
+              isViajanteBoarded
+                ? 'bg-[#B7F36B]/12 border-[#B7F36B]/55'
+                : isPassengerBoarded
+                ? 'bg-sky-500/15 border-sky-300/70'
+                : 'bg-[#101114]/75 border-sky-400/35'
             }`}
           >
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <span className="text-[10.5px] font-black uppercase tracking-wider text-[#FFF19A] flex items-center gap-1.5">
-                <KeyRound className="w-3.5 h-3.5 shrink-0" />
-                <span>Código de Viaje</span>
+            <div className="flex items-center justify-between gap-1.5">
+              <span className="text-[10px] font-black uppercase tracking-wider text-sky-300 flex items-center gap-1">
+                <span>👥</span>
+                <span>Viajante</span>
               </span>
               <span
-                className={`px-2 py-0.5 rounded text-[9.5px] font-black uppercase ${
-                  solicitud.codigoValidado
+                className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase shrink-0 ${
+                  isViajanteBoarded
                     ? 'bg-[#B7F36B] text-[#101114]'
-                    : 'bg-[#FFF19A] text-[#101114]'
+                    : isPassengerBoarded
+                    ? 'bg-sky-300 text-[#101114]'
+                    : 'bg-sky-400/20 text-sky-200 border border-sky-300/40'
                 }`}
               >
-                {solicitud.codigoValidado ? 'Viaje verificado' : 'Verificá tu móvil'}
+                {isViajanteBoarded
+                  ? 'A bordo ✓'
+                  : isPassengerBoarded
+                  ? 'Por subir'
+                  : 'Esperando'}
               </span>
             </div>
-
-            {solicitud.codigoValidado ? (
-              <div className="flex items-center gap-2 text-xs text-[#B7F36B] font-bold">
-                <CheckCircle2 className="w-4 h-4 shrink-0" />
-                <span>Código {solicitud.codigoSeguridad} validado · Es tu viaje indicado.</span>
+            <div className="min-w-0">
+              <div className="text-xs font-black text-white truncate">
+                {solicitud.viajanteNombre || 'Viajante'}
               </div>
-            ) : (
-              <>
-                <div className="flex items-center gap-3">
-                  <div className="px-3.5 py-1.5 rounded-xl bg-[#202329] border-2 border-[#FFF19A] font-mono text-xl font-black tracking-widest text-[#FFF19A] select-all shrink-0">
-                    {solicitud.codigoSeguridad}
-                  </div>
-                  <div className="text-[11px] text-white/90 leading-snug">
-                    Mostrá o enviá este código a <strong className="text-[#B7F36B]">{driverName}</strong> para confirmar que es el viaje indicado.
-                  </div>
-                </div>
-                {solicitud.choferTelefono && (
-                  <a
-                    href={`https://wa.me/${solicitud.choferTelefono.replace(/\D/g, '')}?text=${encodeURIComponent(
-                      `Hola ${driverName}! Soy ${solicitud.nombrePasajero}. Mi código de viaje en UPPA es: ${solicitud.codigoSeguridad}`
-                    )}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="w-full min-h-[38px] px-3 py-1.5 rounded-xl uppa-cta-green font-black text-[11px] flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <MessageCircle className="w-3.5 h-3.5 shrink-0" />
-                    <span>Enviar Código ({solicitud.codigoSeguridad}) por WhatsApp</span>
-                  </a>
-                )}
-              </>
-            )}
+              <div className="text-[10.5px] text-sky-200/85 flex items-center gap-1 truncate mt-0.5">
+                <MapPin className="w-3 h-3 text-sky-300 shrink-0" />
+                <span className="truncate">{solicitud.viajanteOrigen || 'En ruta'}</span>
+              </div>
+            </div>
           </div>
         )}
 
-      {/* Identidades Verificadas por DNI (Estricto: solo participantes del viaje aceptado) */}
-      {(() => {
-        const dniFlags = getVisibleDnisForSolicitud(solicitud, {
-          isPasajero: !isDriverViewer && !isViajanteViewer,
-          isAcceptedChofer: Boolean(isDriverViewer),
-          isLinkedViajante: Boolean(isViajanteViewer),
-        });
-        if (!dniFlags.canShowAnyDni) return null;
-        return (
-          <div className="rounded-2xl bg-[#101114]/85 border border-[#B7F36B]/45 px-3 py-2 space-y-1.5 uppa-card-enter">
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <span className="text-[10px] font-black uppercase tracking-wider text-[#B7F36B] flex items-center gap-1.5">
-                <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                <span>Identidades Verificadas (Solo participantes)</span>
-              </span>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 text-[10.5px]">
-              {dniFlags.showPasajeroDni && solicitud.pasajeroDni && (
-                <div className="px-2 py-1 rounded-lg bg-[#202329] border border-white/10">
-                  <span className="text-[9.5px] text-[#9299A5] block">Pasajero</span>
-                  <span className="font-mono font-black text-white">
-                    DNI {formatDniDisplay(solicitud.pasajeroDni)}
-                  </span>
-                </div>
-              )}
-              {dniFlags.showChoferDni && solicitud.choferDni && (
-                <div className="px-2 py-1 rounded-lg bg-[#202329] border border-white/10">
-                  <span className="text-[9.5px] text-[#9299A5] block">Prestador</span>
-                  <span className="font-mono font-black text-[#FFF19A]">
-                    DNI {formatDniDisplay(solicitud.choferDni)}
-                  </span>
-                </div>
-              )}
-              {dniFlags.showViajanteDni && solicitud.viajanteDni && (
-                <div className="px-2 py-1 rounded-lg bg-[#202329] border border-sky-400/35">
-                  <span className="text-[9.5px] text-sky-300 block">Viajante</span>
-                  <span className="font-mono font-black text-white">
-                    DNI {formatDniDisplay(solicitud.viajanteDni)}
-                  </span>
-                </div>
-              )}
-            </div>
-          </div>
-        );
-      })()}
-
-      {/* Indicador de Viaje Compartido Programado (visible para Prestador, Pasajero y Viajante hasta finalizar) */}
-      {isSharedRideWithViajante && (
+        {/* 3. Prestador / Chofer */}
         <div
-          className={`rounded-2xl border px-3 py-2.5 space-y-1.5 uppa-card-enter ${
-            isViajanteBoarded
-              ? 'bg-[#B7F36B]/12 border-[#B7F36B]/60'
-              : 'bg-sky-500/12 border-sky-400/60'
+          className={`p-2.5 rounded-2xl border transition-colors flex flex-col justify-between gap-1.5 ${
+            hasDriverAssigned
+              ? 'bg-[#101114]/85 border-[#B7F36B]/55'
+              : 'bg-[#101114]/65 border-[#FFF19A]/35'
           }`}
         >
-          <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="text-[10px] font-black uppercase tracking-wider text-[#B7F36B] flex items-center gap-1">
+              <span>{isMoto ? '🛵' : '🚕'}</span>
+              <span>Prestador</span>
+            </span>
             <span
-              className={`text-[10.5px] font-black uppercase tracking-wider flex items-center gap-1.5 ${
-                isViajanteBoarded ? 'text-[#B7F36B]' : 'text-sky-300'
+              className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase shrink-0 ${
+                isTripInTransit
+                  ? 'bg-[#B7F36B] text-[#101114]'
+                  : hasDriverAssigned
+                  ? 'bg-[#FFF19A] text-[#101114]'
+                  : 'bg-white/10 text-[#9299A5]'
               }`}
             >
-              <Users className="w-3.5 h-3.5 shrink-0" />
-              <span>Viaje Compartido</span>
+              {isTripInTransit
+                ? 'En viaje'
+                : hasDriverAssigned
+                ? etaMin !== null
+                  ? `~${etaMin} min`
+                  : 'Asignado'
+                : 'Buscando'}
             </span>
-            <div className="flex items-center gap-1.5 flex-wrap">
-              {solicitud.estado !== 'completado' && (
-                <span className="px-2 py-0.5 rounded bg-sky-300 text-[#101114] text-[9.5px] font-black uppercase">
-                  Programado
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs font-black text-white truncate">{driverName}</span>
+              {hasDriverAssigned && !isDriverViewer && (
+                <span className="inline-flex items-center gap-0.5 text-[10px] font-mono font-black text-[#FFF19A] shrink-0">
+                  <Star className="w-2.5 h-2.5 fill-[#FFF19A]" />
+                  {realRatingText}
                 </span>
               )}
-              {isPassengerBoarded && (
-                <span className="px-2 py-0.5 rounded bg-[#B7F36B] text-[#101114] text-[9.5px] font-black uppercase">
-                  Pasajero a bordo ✓
-                </span>
+            </div>
+            <div className="text-[10.5px] text-[#9299A5] flex items-center gap-1 truncate mt-0.5">
+              {isMoto ? (
+                <Bike className="w-3 h-3 text-[#FFF19A] shrink-0" />
+              ) : (
+                <Car className="w-3 h-3 text-[#B7F36B] shrink-0" />
               )}
-              <span
-                className={`px-2 py-0.5 rounded text-[9.5px] font-black uppercase ${
-                  isViajanteBoarded
-                    ? 'bg-[#B7F36B] text-[#101114]'
-                    : 'bg-[#FFF19A] text-[#101114]'
-                }`}
-              >
-                {isViajanteBoarded ? 'Viajante a bordo ✓' : 'Esperando subida Viajante'}
+              <span className="truncate">
+                {hasDriverAssigned
+                  ? `${realVehicleModel}${matchedDriver?.patente ? ` · ${matchedDriver.patente}` : ''}${
+                      distKm !== null
+                        ? ` · ${distKm < 1 ? `${Math.round(distKm * 1000)} m` : `${distKm} km`}`
+                        : ''
+                    }`
+                  : realLocationText}
               </span>
             </div>
           </div>
-          <p className="text-[11px] text-white font-semibold leading-snug">
-            Viajante sumado: <strong className="text-sky-300">{solicitud.viajanteNombre}</strong>
-            {solicitud.viajanteOrigen ? ` (${solicitud.viajanteOrigen})` : ''}
-          </p>
-          <p className="text-[10px] leading-snug text-white/85">
-            {isViajanteBoarded
-              ? 'Ítem "Viaje Compartido" cumplido · El proceso continúa como Programado hasta que el chofer finalice el viaje.'
-              : 'El proceso figura como Programado para prestador y pasajero. Recién cuando el Viajante presione "SUBIR AL VEHICULO" se cumplirá el ítem "Viaje Compartido" y avanzarán los siguientes pasos.'}
-          </p>
-          {solicitud.ordenRecogidaSugerido && (
-            <div className="p-2 rounded-xl bg-[#101114]/85 border border-sky-400/35 text-[10.5px] space-y-0.5">
-              <div className="font-black text-[#FFF19A]">
-                1° Buscar primero a:{' '}
-                <span className="text-white">
-                  {solicitud.ordenRecogidaSugerido === 'viajante_primero'
-                    ? `${solicitud.viajanteNombre} (Viajante)`
-                    : `${solicitud.nombrePasajero} (Pasajero)`}
-                </span>{' '}
-                ➔ 2°{' '}
-                <span className="text-sky-300">
-                  {solicitud.ordenRecogidaSugerido === 'viajante_primero'
-                    ? `${solicitud.nombrePasajero} (Pasajero)`
-                    : `${solicitud.viajanteNombre} (Viajante)`}
-                </span>
-              </div>
-              {solicitud.razonOrdenRecogida && (
-                <p className="text-[10px] text-[#9299A5] leading-snug">
-                  {solicitud.razonOrdenRecogida}
-                </p>
-              )}
-            </div>
+        </div>
+      </div>
+
+      {/* Orden óptimo visual en 1 línea si es Viaje Compartido */}
+      {isSharedRideWithViajante && solicitud.ordenRecogidaSugerido && (
+        <div className="px-3 py-2 rounded-2xl bg-sky-500/10 border border-sky-400/40 flex items-center justify-between gap-2 flex-wrap text-[11px]">
+          <div className="flex items-center gap-1.5 font-black flex-wrap">
+            <Users className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+            <span className="text-sky-200">Orden:</span>
+            <span className="px-2 py-0.5 rounded-lg bg-[#B7F36B] text-[#101114]">
+              1° {solicitud.ordenRecogidaSugerido === 'viajante_primero'
+                ? solicitud.viajanteNombre || 'Viajante'
+                : solicitud.nombrePasajero}
+            </span>
+            <span className="text-[#FFF19A]">➔</span>
+            <span className="px-2 py-0.5 rounded-lg bg-[#101114] border border-sky-300/40 text-sky-200">
+              2° {solicitud.ordenRecogidaSugerido === 'viajante_primero'
+                ? solicitud.nombrePasajero
+                : solicitud.viajanteNombre || 'Viajante'}
+            </span>
+          </div>
+          {typeof solicitud.ahorroEstimadoKm === 'number' && solicitud.ahorroEstimadoKm > 0 && (
+            <span className="text-[10px] font-mono font-black text-[#B7F36B] shrink-0">
+              Ahorro -{solicitud.ahorroEstimadoKm} km
+            </span>
           )}
         </div>
       )}
 
-      {/* ANIMACIÓN INTELIGENTE DEL TRANSCURSO DEL VIAJE (Buscando -> Acercándose al encuentro -> Viaje en Transcurso hacia Destino) */}
+      {/* Código de Viaje para Pasajero cuando aún no se valida (visible también desde el mapa) */}
+      {!isDriverViewer &&
+        !isViajanteViewer &&
+        (solicitud.estado === 'aceptado' || solicitud.estado === 'en_camino') &&
+        solicitud.codigoSeguridad &&
+        !solicitud.codigoValidado && (
+          <div className="rounded-2xl border-2 p-2.5 bg-[#101114]/90 border-[#FFF19A] space-y-2 uppa-card-enter">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <span className="text-[10.5px] font-black uppercase tracking-wider text-[#FFF19A] flex items-center gap-1.5">
+                <KeyRound className="w-3.5 h-3.5 shrink-0" />
+                <span>Código Secreto</span>
+              </span>
+              <span className="px-2 py-0.5 rounded text-[9.5px] font-black uppercase bg-[#FFF19A] text-[#101114]">
+                Solo vos lo ves
+              </span>
+            </div>
+            <div className="flex items-center gap-3">
+              <div className="px-3.5 py-1.5 rounded-xl bg-[#202329] border-2 border-[#FFF19A] font-mono text-xl font-black tracking-widest text-[#FFF19A] select-all shrink-0">
+                {solicitud.codigoSeguridad}
+              </div>
+              <p className="text-[11px] text-white/90 leading-snug">
+                Mostrale este número a <strong className="text-[#B7F36B]">{driverName}</strong> al subir.
+              </p>
+            </div>
+            {solicitud.choferTelefono && (
+              <a
+                href={`https://wa.me/${solicitud.choferTelefono.replace(/\D/g, '')}?text=${encodeURIComponent(
+                  `Hola ${driverName}! Soy ${solicitud.nombrePasajero}. Mi código de viaje en UPPA es: ${solicitud.codigoSeguridad}`
+                )}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full min-h-[38px] px-3 py-1.5 rounded-xl uppa-cta-green font-black text-[11px] flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                <span>Enviar Código ({solicitud.codigoSeguridad}) por WhatsApp</span>
+              </a>
+            )}
+          </div>
+        )}
+
+      {/* ANIMACIÓN INTELIGENTE DEL TRANSCURSO DEL VIAJE */}
       {solicitud.estado !== 'completado' && (
         <div
-          className={`rounded-2xl border px-3 py-2.5 space-y-2 transition-colors ${
-            isTripInTransit
+          className={`rounded-2xl border px-3 py-2 space-y-2 transition-colors ${
+            nextTurnGuide.tone === 'sky'
+              ? 'bg-sky-500/10 border-sky-400/55'
+              : isTripInTransit
               ? 'bg-[#B7F36B]/10 border-[#B7F36B]/55'
               : solicitud.gpsActivadoChofer
               ? 'bg-[#FFF19A]/10 border-[#FFF19A]/50'
               : 'bg-[#101114]/70 border-white/15'
           }`}
         >
-          {/* Cabecera contextual inteligente */}
           <div className="flex items-center justify-between gap-2 text-[10.5px] font-bold">
-            <span className="flex items-center gap-1.5 text-[#B7F36B] min-w-0 truncate">
-              <Radio className="w-3.5 h-3.5 animate-pulse shrink-0" />
-              <span className="truncate">
-                {solicitud.estado === 'pendiente'
-                  ? 'Buscando unidad disponible en tu zona...'
-                  : isSharedRideWithViajante && isPassengerBoarded && !isViajanteBoarded
-                  ? isDriverViewer
-                    ? `Pasajero a bordo · Ir a buscar a ${solicitud.viajanteNombre || 'Viajante'}`
-                    : `Pasajero a bordo · Buscando a ${solicitud.viajanteNombre || 'Viajante'}`
-                  : isTripInTransit
-                  ? isDriverViewer
-                    ? `En viaje hacia: ${solicitud.destino}`
-                    : `Viajando hacia: ${solicitud.destino}`
-                  : solicitud.gpsActivadoChofer
-                  ? isDriverViewer
-                    ? `GPS activo hacia ${solicitud.nombrePasajero}`
-                    : `${driverName} en camino con GPS en vivo`
-                  : isDriverViewer
-                  ? `Acercándose al punto de encuentro (${solicitud.nombrePasajero})`
-                  : `${driverName} acercándose al punto de encuentro`}
-              </span>
+            <span className="flex items-center gap-1.5 text-white min-w-0 truncate">
+              <Radio className="w-3.5 h-3.5 text-[#B7F36B] animate-pulse shrink-0" />
+              <span className="truncate">{nextTurnGuide.detail}</span>
             </span>
             <span className="px-2 py-0.5 rounded-md bg-[#101114] border border-white/15 text-[#FFF19A] font-mono text-[10px] shrink-0">
-              {solicitud.estado === 'pendiente'
-                ? formatElapsedMMSS(elapsedSeconds)
-                : isTripInTransit
-                ? `En curso · ${formatElapsedMMSS(elapsedSeconds)}`
-                : etaMin !== null
-                ? `~${etaMin} min`
+              {isNear && isWaitingForPickupOrBoarding
+                ? 'Muy cerca'
                 : formatElapsedMMSS(elapsedSeconds)}
             </span>
           </div>
 
-          {/* Corredor animado acorde a la etapa real */}
           {solicitud.estado === 'pendiente' && (
             <div className="relative h-8 flex items-center justify-between px-2 rounded-xl bg-[#101114]/75 border border-white/10 overflow-hidden">
               <div className="relative flex items-center justify-center w-6 h-6 shrink-0">
@@ -707,15 +753,12 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
             </div>
           )}
 
-          {isWaitingForPassengerPickup && (
+          {isWaitingForPickupOrBoarding && (
             <div className="relative h-8 flex items-center justify-between overflow-hidden px-2 rounded-xl bg-[#101114]/80 border border-white/10">
               <div className="absolute inset-x-4 top-1/2 -translate-y-1/2 border-t-2 border-dashed border-[#FFF19A]/50" />
               <div className="relative z-10 flex-1 pr-7 overflow-hidden">
                 <div className="w-full uppa-vehicle-approach-track">
-                  <span
-                    className="text-base leading-none inline-block"
-                    aria-hidden="true"
-                  >
+                  <span className="text-base leading-none inline-block" aria-hidden="true">
                     {isMoto ? '🛵' : '🚗'}
                   </span>
                 </div>
@@ -731,29 +774,22 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
 
           {isTripInTransit && (
             <div className="space-y-1.5">
-              <div className="relative h-10 flex items-center justify-between px-2.5 rounded-xl bg-[#101114]/90 border border-[#B7F36B]/45 overflow-hidden">
-                {/* Ruta dinámica deslizándose bajo el vehículo */}
+              <div className="relative h-9 flex items-center justify-between px-2.5 rounded-xl bg-[#101114]/90 border border-[#B7F36B]/45 overflow-hidden">
                 <div className="absolute inset-x-8 top-1/2 -translate-y-1/2 h-[3px] uppa-road-scroll opacity-90" />
-
-                {/* Origen */}
                 <div className="relative z-10 flex items-center gap-1 bg-[#202329] px-1.5 py-0.5 rounded-md border border-white/15 shrink-0">
                   <span className="text-[11px]" aria-hidden="true">📍</span>
-                  <span className="text-[9px] font-black text-[#9299A5] uppercase">Inicio</span>
+                  <span className="text-[9px] font-black text-[#9299A5] uppercase">Salida</span>
                 </div>
-
-                {/* Vehículo en movimiento continuo hacia Destino */}
                 <div className="relative z-10 flex-1 flex items-center justify-center">
                   <div className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#202329]/90 border border-[#B7F36B]/50 shadow-[0_0_12px_rgba(183,243,107,0.3)]">
                     <span className="uppa-vehicle-cruise text-base leading-none" aria-hidden="true">
                       {isMoto ? '🛵' : '🚗'}
                     </span>
                     <span className="text-[9.5px] font-black uppercase tracking-wider text-[#B7F36B]">
-                      En curso
+                      Rumbo a destino
                     </span>
                   </div>
                 </div>
-
-                {/* Destino con pulso */}
                 <div className="relative z-10 flex items-center justify-center w-7 h-7 shrink-0">
                   <span className="absolute inset-0 rounded-full bg-[#B7F36B]/45 uppa-beacon-ring" />
                   <span className="relative z-10 w-6 h-6 rounded-lg bg-[#B7F36B] text-[#101114] flex items-center justify-center">
@@ -761,38 +797,30 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
                   </span>
                 </div>
               </div>
-
               <div className="flex items-center justify-between gap-2 text-[10px] text-[#9299A5] px-0.5">
                 <span className="truncate">
-                  <strong className="text-white">Origen:</strong> {solicitud.origen}
+                  <strong className="text-white">Desde:</strong> {solicitud.origen}
                 </span>
                 <span className="truncate text-right text-[#FFF19A]">
-                  <strong>Destino:</strong> {solicitud.destino}
+                  <strong>Hasta:</strong> {solicitud.destino}
                 </span>
               </div>
-
-              <p className="text-[10px] text-[#B7F36B]/95 font-semibold leading-tight">
-                {isDriverViewer
-                  ? 'El viaje permanece activo en pantalla hasta que presiones "FINALIZAR Y PASAR A DISPONIBLE".'
-                  : 'Tu viaje está en transcurso y permanecerá activo hasta que el chofer finalice el traslado.'}
-              </p>
             </div>
           )}
         </div>
       )}
 
-      {/* Barra de Progreso Inteligente (6 pasos normal / 7 pasos en Viaje Compartido) */}
-      <div className="space-y-2">
+      {/* Barra de Progreso Rápido (compacta y visual) */}
+      <div className="space-y-1.5">
         <div className="flex items-center justify-between text-[10px] font-bold">
           <span className="text-[#FFF19A]">
-            {activeSteps[currentStepIndex]?.label}
+            {activeSteps[currentStepIndex]?.label || 'En curso'}
           </span>
           <span className="font-mono text-[#9299A5] tabular-nums">
-            Paso {currentStepIndex + 1}/{activeSteps.length} · {progressPercent}%
+            Paso {currentStepIndex + 1} de {activeSteps.length} · {progressPercent}%
           </span>
         </div>
 
-        {/* Track bar */}
         <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
           <motion.div
             className="h-full rounded-full bg-gradient-to-r from-[#FFF19A] to-[#B7F36B]"
@@ -801,66 +829,38 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
           />
         </div>
 
-        {/* Step checklist */}
-        <div className={`grid ${compact ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-3'} gap-1.5 pt-0.5`}>
-          {activeSteps.map((step, idx) => {
-            let isCompleted = false;
-            let isCurrent = false;
-
-            if (isSharedRideWithViajante) {
-              if (solicitud.estado === 'completado') {
-                isCompleted = true;
-                isCurrent = false;
-              } else if (!isViajanteBoarded) {
-                isCompleted = idx < currentStepIndex;
-                isCurrent = idx === currentStepIndex;
-              } else {
-                isCompleted =
-                  idx < currentStepIndex ||
-                  (idx === 5 && (Boolean(solicitud.gpsActivadoChofer) || Boolean(solicitud.codigoValidado)));
-                isCurrent =
-                  idx === currentStepIndex &&
-                  !(idx === 5 && (Boolean(solicitud.gpsActivadoChofer) || Boolean(solicitud.codigoValidado)));
-              }
-            } else {
-              isCompleted =
-                idx < currentStepIndex ||
-                (idx === 4 && (Boolean(solicitud.gpsActivadoChofer) || Boolean(solicitud.codigoValidado))) ||
-                (idx === 5 && solicitud.estado === 'completado');
-              isCurrent =
-                idx === currentStepIndex &&
-                !(idx === 4 && (Boolean(solicitud.gpsActivadoChofer) || Boolean(solicitud.codigoValidado))) &&
-                !(idx === 5 && solicitud.estado === 'completado');
-            }
-
+        <div className={`grid ${compact ? 'grid-cols-3' : 'grid-cols-3 sm:grid-cols-6'} gap-1 pt-0.5`}>
+          {activeSteps.slice(0, compact ? 6 : activeSteps.length).map((step, idx) => {
+            const isCompleted = solicitud.estado === 'completado' || idx < currentStepIndex;
+            const isCurrent = solicitud.estado !== 'completado' && idx === currentStepIndex;
             return (
               <div
                 key={step.id}
-                className={`px-2 py-1.5 rounded-xl border text-[10px] flex items-center gap-1.5 transition-all duration-300 ${
+                className={`px-1.5 py-1 rounded-lg border text-[9.5px] flex items-center gap-1 transition-all duration-300 ${
                   isCompleted
-                    ? 'bg-[#B7F36B]/15 border-[#B7F36B]/50 text-[#B7F36B] font-bold'
+                    ? 'bg-[#B7F36B]/15 border-[#B7F36B]/45 text-[#B7F36B] font-bold'
                     : isCurrent
                     ? step.id === 'shared_boarding'
                       ? 'bg-sky-400/20 border-sky-300 text-white font-black'
                       : 'bg-[#FFF19A]/15 border-[#FFF19A]/70 text-white font-black'
-                    : 'bg-white/[0.03] border-white/10 text-[#9299A5]'
+                    : 'bg-white/[0.02] border-white/10 text-[#9299A5]/70'
                 }`}
               >
                 <span
-                  className={`w-4 h-4 rounded-full flex items-center justify-center shrink-0 ${
+                  className={`w-3.5 h-3.5 rounded-full flex items-center justify-center shrink-0 ${
                     isCompleted
-                      ? 'bg-[#B7F36B] text-[#101114] uppa-check-pop'
+                      ? 'bg-[#B7F36B] text-[#101114]'
                       : isCurrent
                       ? step.id === 'shared_boarding'
-                        ? 'bg-sky-300 text-[#101114] animate-pulse'
-                        : 'bg-[#FFF19A] text-[#101114] animate-pulse'
+                        ? 'bg-sky-300 text-[#101114]'
+                        : 'bg-[#FFF19A] text-[#101114]'
                       : 'bg-white/10 text-[#9299A5]'
                   }`}
                 >
                   {isCompleted ? (
-                    <Check className="w-2.5 h-2.5 stroke-[3]" />
+                    <Check className="w-2 h-2 stroke-[3]" />
                   ) : (
-                    <span className="text-[8.5px] font-mono font-black">{idx + 1}</span>
+                    <span className="text-[8px] font-mono font-black">{idx + 1}</span>
                   )}
                 </span>
                 <span className="truncate leading-tight">{step.label}</span>
@@ -869,6 +869,55 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
           })}
         </div>
       </div>
+
+      {/* Identidades Verificadas por DNI en segundo plano desplegable para no saturar */}
+      {dniFlags.canShowAnyDni && (
+        <div className="pt-0.5">
+          <button
+            type="button"
+            onClick={() => setIsDniExpanded((prev) => !prev)}
+            className="w-full px-2.5 py-1.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-[10px] font-bold text-[#9299A5] hover:text-white flex items-center justify-between gap-2 cursor-pointer transition-colors"
+          >
+            <span className="flex items-center gap-1.5">
+              <ShieldCheck className="w-3.5 h-3.5 text-[#B7F36B]" />
+              <span>Ver identidades verificadas (DNI)</span>
+            </span>
+            {isDniExpanded ? (
+              <ChevronUp className="w-3.5 h-3.5 text-[#FFF19A]" />
+            ) : (
+              <ChevronDown className="w-3.5 h-3.5 text-[#FFF19A]" />
+            )}
+          </button>
+          {isDniExpanded && (
+            <div className="mt-1.5 grid grid-cols-1 sm:grid-cols-3 gap-1.5 text-[10.5px] uppa-blur-pop">
+              {dniFlags.showPasajeroDni && solicitud.pasajeroDni && (
+                <div className="px-2 py-1 rounded-lg bg-[#101114]/80 border border-white/10">
+                  <span className="text-[9px] text-[#9299A5] block">Pasajero</span>
+                  <span className="font-mono font-black text-white">
+                    DNI {formatDniDisplay(solicitud.pasajeroDni)}
+                  </span>
+                </div>
+              )}
+              {dniFlags.showChoferDni && solicitud.choferDni && (
+                <div className="px-2 py-1 rounded-lg bg-[#101114]/80 border border-white/10">
+                  <span className="text-[9px] text-[#9299A5] block">Prestador</span>
+                  <span className="font-mono font-black text-[#FFF19A]">
+                    DNI {formatDniDisplay(solicitud.choferDni)}
+                  </span>
+                </div>
+              )}
+              {dniFlags.showViajanteDni && solicitud.viajanteDni && (
+                <div className="px-2 py-1 rounded-lg bg-[#101114]/80 border border-sky-400/35">
+                  <span className="text-[9px] text-sky-300 block">Viajante</span>
+                  <span className="font-mono font-black text-white">
+                    DNI {formatDniDisplay(solicitud.viajanteDni)}
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
     </motion.div>
   );
 };

@@ -201,6 +201,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
   const [viajanteLinkAceptaMap, setViajanteLinkAceptaMap] = useState<Record<string, boolean>>({});
   const [isMyDriverCardOpen, setIsMyDriverCardOpen] = useState<boolean>(false);
   const [isPassengerConsoleOpen, setIsPassengerConsoleOpen] = useState<boolean>(true);
+  const [isViajanteConsoleOpen, setIsViajanteConsoleOpen] = useState<boolean>(false);
   const prevViajesProgCountRef = useRef<number>(0);
   const prevHasPassengerRideRef = useRef<boolean>(false);
 
@@ -2134,149 +2135,80 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                       }
                     />
 
-                    {/* Origen y Destino */}
-                    <div className="p-3 rounded-2xl bg-[#101114] border border-white/15 space-y-1.5 text-xs">
-                      <div className="flex items-start gap-2 text-white">
-                        <MapPin className="w-4 h-4 text-[#B7F36B] shrink-0 mt-0.5" />
-                        <div>
-                          <span className="text-[10px] font-bold uppercase text-[#9299A5] block">
-                            Origen (Recogida GPS)
+                    {/* Paso 1: Contacto rápido con los participantes */}
+                    <div className="p-3 rounded-2xl bg-[#101114]/85 border border-[#B7F36B]/45 space-y-2">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span className="text-xs font-black text-[#B7F36B] flex items-center gap-2">
+                          <span className="w-5 h-5 rounded-full bg-[#B7F36B] text-[#101114] text-[10px] font-black flex items-center justify-center shrink-0">
+                            1
                           </span>
-                          <span className="font-bold">{sol.origen}</span>
-                        </div>
+                          <span>Pasajero asignado: {sol.nombrePasajero}</span>
+                        </span>
+                        <span className="px-2 py-0.5 rounded-md bg-[#B7F36B]/15 text-[#B7F36B] text-[10px] font-black uppercase">
+                          Conectados
+                        </span>
                       </div>
-                      <div className="flex items-start gap-2 text-white pt-1 border-t border-white/10">
-                        <Navigation className="w-4 h-4 text-[#FFF19A] shrink-0 mt-0.5" />
-                        <div>
-                          <span className="text-[10px] font-bold uppercase text-[#9299A5] block">Destino</span>
-                          <span className="font-semibold text-[#FFF19A]">{sol.destino}</span>
-                        </div>
-                      </div>
-                    </div>
 
-                    {/* Viaje Compartido + Orden Óptimo de Recogida (para el Chofer) */}
-                    {sol.viajeCompartido && sol.viajanteId && sol.ordenRecogidaSugerido && (
-                      <div className="p-3 rounded-2xl bg-[#101114] border-2 border-[#B7F36B]/70 space-y-2 text-xs shadow-[0_0_18px_rgba(183,243,107,0.16)]">
-                        <div className="flex items-center justify-between gap-2 flex-wrap">
-                          <span className="text-[11px] font-black uppercase tracking-wide text-[#B7F36B] flex items-center gap-1.5">
-                            <Users className="w-4 h-4" />
-                            <span>Viaje Compartido · Orden Óptimo de Recogida</span>
-                          </span>
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="px-2 py-0.5 rounded bg-sky-300 text-[#101114] font-black text-[10px] uppercase">
-                              Programado
-                            </span>
-                            <span
-                              className={`px-2 py-0.5 rounded font-black text-[10px] uppercase ${
-                                sol.viajanteSubioVehiculo
-                                  ? 'bg-[#B7F36B] text-[#101114]'
-                                  : 'bg-[#FFF19A] text-[#101114]'
-                              }`}
-                            >
-                              {sol.viajanteSubioVehiculo ? 'Viajante a bordo ✓' : 'Esperando subida'}
-                            </span>
-                            {typeof sol.ahorroEstimadoKm === 'number' && sol.ahorroEstimadoKm > 0 && (
-                              <span className="px-2 py-0.5 rounded bg-[#B7F36B] text-[#101114] font-mono font-black text-[10px]">
-                                -{sol.ahorroEstimadoKm} km ahorrados
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                        <div className="p-2.5 rounded-xl bg-[#202329] border border-white/10 flex flex-wrap items-center gap-2 font-black text-xs">
-                          <span className="px-2 py-0.5 rounded-md bg-[#B7F36B] text-[#101114]">
-                            1° Buscar a:{' '}
-                            {sol.ordenRecogidaSugerido === 'viajante_primero'
-                              ? sol.viajanteNombre || 'Viajante'
-                              : sol.nombrePasajero}
-                          </span>
-                          <ArrowRight className="w-3.5 h-3.5 text-[#FFF19A]" />
-                          <span className="px-2 py-0.5 rounded-md bg-[#FFF19A]/15 text-[#FFF19A] border border-[#FFF19A]/40">
-                            2° Sumar a:{' '}
-                            {sol.ordenRecogidaSugerido === 'viajante_primero'
-                              ? sol.nombrePasajero
-                              : sol.viajanteNombre || 'Viajante'}
-                          </span>
-                        </div>
-                        {sol.razonOrdenRecogida && (
-                          <p className="text-[11px] text-[#9299A5] leading-snug">{sol.razonOrdenRecogida}</p>
+                      <div className="flex flex-wrap gap-2">
+                        {hasPhone ? (
+                          <a
+                            href={`https://wa.me/${fullPhone}?text=${encodeURIComponent(
+                              `Hola ${sol.nombrePasajero}! Soy tu chofer (${sol.choferNombre || currentUserName}) de UPPA. Ya acepté tu viaje hacia ${sol.destino} y voy en camino. Pasame tu código de viaje al abordar.`
+                            )}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title={`Abrir WhatsApp con el pasajero +${cleanPhone}`}
+                            className="flex-1 min-w-[180px] min-h-[42px] py-2 px-3 rounded-xl uppa-cta-green font-black text-xs flex items-center justify-center gap-2 cursor-pointer"
+                          >
+                            <MessageCircle className="w-4 h-4 shrink-0" />
+                            <span>WhatsApp Pasajero</span>
+                          </a>
+                        ) : (
+                          <p className="text-[11px] text-[#FFF19A] leading-snug">
+                            Sin WhatsApp cargado · Te mostrará el código en persona.
+                          </p>
                         )}
-                        <div className="flex items-center justify-between gap-2 text-[11px] pt-1 border-t border-white/10 flex-wrap">
-                          <span className="text-white">
-                            Viajante: <strong>{sol.viajanteNombre}</strong> ({sol.viajanteOrigen || 'En ruta'})
-                          </span>
-                          {sol.viajanteTelefono && (
-                            <a
-                              href={`https://wa.me/${
-                                sol.viajanteTelefono.replace(/\D/g, '').startsWith('54')
-                                  ? sol.viajanteTelefono.replace(/\D/g, '')
-                                  : `549${sol.viajanteTelefono.replace(/\D/g, '')}`
-                              }?text=${encodeURIComponent(
-                                `Hola ${sol.viajanteNombre}! Soy el chofer asignado (${sol.choferNombre || currentUserName}) al Viaje Compartido con ${sol.nombrePasajero} hacia ${sol.destino}.`
-                              )}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="px-2.5 py-1 rounded-lg uppa-cta-green font-black text-[10.5px] inline-flex items-center gap-1"
-                            >
-                              <MessageCircle className="w-3.5 h-3.5" />
-                              <span>WhatsApp Viajante</span>
-                            </a>
-                          )}
-                        </div>
-                      </div>
-                    )}
 
-                    {/* WhatsApp del Pasajero */}
-                    <div className="p-3 rounded-2xl bg-[#101114] border-2 border-[#B7F36B]/50 space-y-2">
-                      <div className="flex items-center justify-between text-xs gap-2 flex-wrap">
-                        <span className="text-[#9299A5] font-bold flex items-center gap-1.5">
-                          <Phone className="w-3.5 h-3.5 text-[#B7F36B]" />
-                          <span>WhatsApp del Pasajero:</span>
-                        </span>
-                        <span className="font-mono text-[#B7F36B] font-black">
-                          {hasPhone ? `+${cleanPhone}` : 'No informado por el pasajero'}
-                        </span>
+                        {sol.viajeCompartido && sol.viajanteId && sol.viajanteTelefono && (
+                          <a
+                            href={`https://wa.me/${
+                              sol.viajanteTelefono.replace(/\D/g, '').startsWith('54')
+                                ? sol.viajanteTelefono.replace(/\D/g, '')
+                                : `549${sol.viajanteTelefono.replace(/\D/g, '')}`
+                            }?text=${encodeURIComponent(
+                              `Hola ${sol.viajanteNombre}! Soy el chofer asignado (${sol.choferNombre || currentUserName}) al Viaje Compartido con ${sol.nombrePasajero} hacia ${sol.destino}.`
+                            )}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="flex-1 min-w-[180px] min-h-[42px] py-2 px-3 rounded-xl bg-sky-400/15 hover:bg-sky-400/25 border border-sky-300/60 text-sky-200 font-black text-xs flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                          >
+                            <MessageCircle className="w-4 h-4 shrink-0 text-sky-300" />
+                            <span>WhatsApp Viajante ({sol.viajanteNombre})</span>
+                          </a>
+                        )}
                       </div>
-
-                      {hasPhone ? (
-                        <a
-                          href={`https://wa.me/${fullPhone}?text=${encodeURIComponent(
-                            `Hola ${sol.nombrePasajero}! Soy tu chofer (${sol.choferNombre || currentUserName}) de UPPA. Ya acepté tu viaje hacia ${sol.destino} y voy en camino. Pasame tu código de viaje al abordar.`
-                          )}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          title={`Abrir WhatsApp con el pasajero +${cleanPhone}`}
-                          className="w-full min-h-[44px] py-2 px-3 rounded-xl uppa-cta-green font-black text-xs flex items-center justify-center gap-2 cursor-pointer"
-                        >
-                          <MessageCircle className="w-4 h-4 shrink-0" />
-                          <span>WhatsApp Pasajero (+{cleanPhone})</span>
-                        </a>
-                      ) : (
-                        <p className="text-[11px] text-[#FFF19A] leading-snug">
-                          El pasajero no cargó número de WhatsApp; te mostrará su Código de Viaje en pantalla al subir.
-                        </p>
-                      )}
                     </div>
 
-                    {/* Validación del Código de Viaje del Pasajero */}
+                    {/* Paso 2: Validar Código del Pasajero */}
                     {!sol.codigoValidado ? (
-                      <div className="p-3 rounded-2xl bg-[#101114] border border-[#FFF19A]/45 space-y-2.5">
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="text-[#FFF19A] font-black flex items-center gap-1.5">
-                            <KeyRound className="w-3.5 h-3.5" />
-                            <span>Código de Viaje del Pasajero:</span>
+                      <div className="p-3.5 rounded-2xl bg-[#101114] border-2 border-[#FFF19A] shadow-[0_0_20px_rgba(255,241,154,0.16)] space-y-2.5">
+                        <div className="flex items-center justify-between text-xs gap-2 flex-wrap">
+                          <span className="text-[#FFF19A] font-black flex items-center gap-2">
+                            <span className="w-5 h-5 rounded-full bg-[#FFF19A] text-[#101114] text-[10px] font-black flex items-center justify-center shrink-0">
+                              2
+                            </span>
+                            <span>Pedile y validá el Código de Viaje</span>
                           </span>
                           {typeof sol.intentosFallidosCodigo === 'number' &&
                             sol.intentosFallidosCodigo > 0 && (
                               <span className="text-rose-300 font-mono font-bold text-[10.5px]">
-                                {3 - sol.intentosFallidosCodigo} intentos restantes
+                                {3 - sol.intentosFallidosCodigo} intentos
                               </span>
                             )}
                         </div>
 
-                        <p className="text-[11px] text-[#9299A5] leading-snug">
-                          Ingresá y validá el código que te envió el pasajero para habilitar{' '}
-                          <strong className="text-[#FFF19A]">Ir a buscar al pasajero</strong> y{' '}
-                          <strong className="text-[#B7F36B]">Finalizar y pasar a disponible</strong>.
+                        <p className="text-[11px] text-white/80 leading-snug">
+                          Ingresá el código de <strong className="text-white">{sol.nombrePasajero}</strong> para habilitar el GPS y el viaje.
                         </p>
 
                         <div className="flex items-center gap-2">
@@ -2290,14 +2222,14 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                               setCodeErrors((prev) => ({ ...prev, [sol.id]: '' }));
                             }}
                             placeholder="CÓDIGO"
-                            className="flex-1 min-h-[40px] px-3 rounded-xl bg-[#202329] border border-[#FFF19A]/50 font-mono text-sm font-black text-[#FFF19A] placeholder-[#9299A5] uppercase tracking-widest focus:outline-none focus:border-[#FFF19A]"
+                            className="flex-1 min-h-[42px] px-3 rounded-xl bg-[#202329] border border-[#FFF19A]/50 font-mono text-sm font-black text-[#FFF19A] placeholder-[#9299A5] uppercase tracking-widest focus:outline-none focus:border-[#FFF19A]"
                           />
                           <button
                             type="button"
                             disabled={isValidatingCode[sol.id] || !(codeInputs[sol.id] || '').trim()}
                             onClick={() => handleVerifyCode(sol.id)}
                             title="Validar el código de viaje entregado por el pasajero"
-                            className="min-h-[40px] px-4 rounded-xl bg-[#B7F36B] hover:bg-[#c5f784] disabled:opacity-40 text-[#101114] font-black text-xs flex items-center gap-1 transition-all cursor-pointer shrink-0"
+                            className="min-h-[42px] px-4 rounded-xl bg-[#B7F36B] hover:bg-[#c5f784] disabled:opacity-40 text-[#101114] font-black text-xs flex items-center gap-1 transition-all cursor-pointer shrink-0"
                           >
                             {isValidatingCode[sol.id] ? '...' : 'Validar'}
                           </button>
@@ -2349,14 +2281,51 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                         )}
                       </div>
                     ) : (
-                      <>
-                        <div className="p-3 rounded-2xl bg-[#B7F36B]/15 border border-[#B7F36B] text-[#B7F36B] text-xs flex items-center gap-2 font-black">
+                      <div className="px-3 py-2 rounded-xl bg-[#B7F36B]/15 border border-[#B7F36B]/55 text-[#B7F36B] text-xs flex items-center justify-between gap-2 font-black">
+                        <span className="flex items-center gap-2">
                           <CheckCircle2 className="w-4 h-4 shrink-0" />
-                          <span>Código verificado · Viaje habilitado en curso</span>
-                        </div>
+                          <span>Paso 2 · Código verificado</span>
+                        </span>
+                        <span className="text-[10px] uppercase">Listo</span>
+                      </div>
+                    )}
 
-                        {/* Botón GPS: Ir a buscar al pasajero o al viajante (solo visible tras validar código) */}
-                        <div className="space-y-2">
+                    {/* Paso 3 y Paso 4: GPS de recogida y Cierre del viaje */}
+                    {!sol.codigoValidado ? (
+                      <div className="px-3 py-2.5 rounded-2xl bg-[#101114]/45 border border-white/10 text-[11px] text-[#9299A5] flex items-center gap-2 opacity-65">
+                        <span className="w-5 h-5 rounded-full bg-white/10 text-[#9299A5] text-[10px] font-black flex items-center justify-center shrink-0">
+                          3
+                        </span>
+                        <span>GPS de recogida y botón Finalizar se habilitan al validar el código.</span>
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        {/* Paso 3: Buscar al pasajero o viajante con GPS */}
+                        <div className="p-3.5 rounded-2xl bg-[#101114] border-2 border-[#FFF19A]/65 space-y-2.5">
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <span className="text-xs font-black text-[#FFF19A] flex items-center gap-2">
+                              <span className="w-5 h-5 rounded-full bg-[#FFF19A] text-[#101114] text-[10px] font-black flex items-center justify-center shrink-0">
+                                3
+                              </span>
+                              <span>
+                                {isTargetViajante
+                                  ? `Buscá a ${sol.viajanteNombre || 'Viajante'}`
+                                  : `Buscá a ${sol.nombrePasajero}`}
+                              </span>
+                            </span>
+                            {sol.viajeCompartido && sol.viajanteId && (
+                              <span className="text-[10px] font-black text-sky-300">
+                                {sol.pasajeroSubioVehiculo ? 'Pasajero arriba ✓' : '1° Pasajero'}
+                              </span>
+                            )}
+                          </div>
+
+                          <p className="text-[11px] text-white/80 leading-snug">
+                            {isTargetViajante
+                              ? `El pasajero ya subió. Ahora el GPS apunta hacia ${sol.viajanteOrigen || 'el viajante'}.`
+                              : `Punto de encuentro: ${sol.origen}`}
+                          </p>
+
                           <button
                             type="button"
                             onClick={() => {
@@ -2386,25 +2355,47 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                                 ? 'Abrir navegación giro a giro en Google Maps hasta el viajante'
                                 : 'Abrir navegación giro a giro en Google Maps hasta el pasajero'
                             }
-                            className="w-full min-h-[40px] py-2 px-3 rounded-xl bg-[#101114] hover:border-[#FFF19A] border border-white/20 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                            className="w-full min-h-[40px] py-2 px-3 rounded-xl bg-[#202329] hover:border-[#FFF19A] border border-white/20 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                           >
                             <ExternalLink className="w-3.5 h-3.5 text-[#FFF19A]" />
                             <span>Abrir Google Maps GPS</span>
                           </a>
                         </div>
 
-                        {/* Botón maestro de cierre de viaje (solo visible tras validar código; requiere que el Viajante haya subido si es compartido) */}
+                        {/* Paso 4: Finalizar viaje y pasar a disponible */}
                         {(() => {
                           const isBlockedBySharedBoarding = Boolean(
                             sol.viajeCompartido && sol.viajanteId && !sol.viajanteSubioVehiculo
                           );
                           return (
-                            <div className="pt-1 border-t border-white/10 space-y-1.5">
-                              {isBlockedBySharedBoarding && (
-                                <div className="p-2.5 rounded-xl bg-sky-500/15 border border-sky-400/50 text-sky-200 text-[11px] font-semibold leading-snug">
-                                  Ítem <strong>&quot;Viaje Compartido&quot;</strong> pendiente: este viaje figura como <strong>Programado</strong> hasta que el Viajante presione <strong>&quot;SUBIR AL VEHICULO&quot;</strong> para avanzar y poder finalizar.
-                                </div>
-                              )}
+                            <div
+                              className={`p-3.5 rounded-2xl border-2 space-y-2 ${
+                                isBlockedBySharedBoarding
+                                  ? 'bg-sky-500/10 border-sky-400/50'
+                                  : 'bg-[#101114] border-[#B7F36B]/75'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2 flex-wrap">
+                                <span
+                                  className={`text-xs font-black flex items-center gap-2 ${
+                                    isBlockedBySharedBoarding ? 'text-sky-300' : 'text-[#B7F36B]'
+                                  }`}
+                                >
+                                  <span
+                                    className={`w-5 h-5 rounded-full text-[#101114] text-[10px] font-black flex items-center justify-center shrink-0 ${
+                                      isBlockedBySharedBoarding ? 'bg-sky-300' : 'bg-[#B7F36B]'
+                                    }`}
+                                  >
+                                    4
+                                  </span>
+                                  <span>
+                                    {isBlockedBySharedBoarding
+                                      ? `Esperando que suba ${sol.viajanteNombre || 'Viajante'}`
+                                      : `Al llegar a ${sol.destino}`}
+                                  </span>
+                                </span>
+                              </div>
+
                               <button
                                 type="button"
                                 disabled={isBlockedBySharedBoarding}
@@ -2423,13 +2414,10 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                                     : 'FINALIZAR Y PASAR A DISPONIBLE'}
                                 </span>
                               </button>
-                              <p className="text-[10.5px] text-center text-[#9299A5] leading-snug">
-                                El seguimiento animado permanece activo para vos y el pasajero hasta que presiones este botón.
-                              </p>
                             </div>
                           );
                         })()}
-                      </>
+                      </div>
                     )}
                   </div>
                 );
@@ -2622,124 +2610,145 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                             compact={true}
                           />
 
-                          {/* Acción del Viajante: Botón con hover "SUBIR AL VEHICULO" */}
-                          {isDriverAssigned ? (
-                            isViajanteBoarded ? (
-                              <div className="p-3 rounded-2xl bg-[#B7F36B]/15 border-2 border-[#B7F36B] text-[#B7F36B] text-xs font-black flex items-center justify-between gap-2 flex-wrap">
-                                <span className="flex items-center gap-2">
-                                  <CheckCircle2 className="w-4 h-4 shrink-0" />
-                                  <span>Subiste al vehículo · Ítem &quot;Viaje Compartido&quot; cumplido</span>
-                                </span>
-                                <span className="px-2 py-0.5 rounded bg-[#B7F36B] text-[#101114] text-[10px] uppercase">
-                                  Avanzando
-                                </span>
-                              </div>
-                            ) : (
-                              <div className="p-3 rounded-2xl bg-[#101114] border-2 border-sky-400/70 space-y-2">
-                                <p className="text-[11px] text-sky-200 font-semibold leading-snug">
-                                  El chofer <strong>{sol.choferNombre || 'asignado'}</strong> ya aceptó el viaje. Cuando subas al vehículo, apretá este botón para cumplir el ítem <strong>&quot;Viaje Compartido&quot;</strong> y habilitar el avance del recorrido:
-                                </p>
-                                <button
-                                  type="button"
-                                  disabled={boardingSolicitudId === sol.id}
-                                  onClick={() => handleViajanteBoardVehicle(sol)}
-                                  title="Confirmar que subiste al vehículo para cumplir el ítem Viaje Compartido y avanzar con el viaje"
-                                  className={`w-full min-h-[46px] py-2.5 px-4 rounded-2xl uppa-cta-green font-black text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer transition-all duration-200 hover:brightness-110 hover:-translate-y-0.5 hover:shadow-[0_0_24px_rgba(183,243,107,0.75)] active:translate-y-0 disabled:opacity-50 ${
-                                    boardingSolicitudId === sol.id ? '' : 'uppa-subir-vehiculo-titilando'
-                                  }`}
-                                >
-                                  {boardingSolicitudId !== sol.id && (
-                                    <span className="relative flex h-2.5 w-2.5 shrink-0">
-                                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#101114] opacity-75" />
-                                      <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-[#101114]" />
-                                    </span>
-                                  )}
-                                  <Car className="w-4 h-4 shrink-0" />
-                                  <span>
-                                    {boardingSolicitudId === sol.id
-                                      ? 'Confirmando subida...'
-                                      : 'SUBIR AL VEHICULO'}
-                                  </span>
-                                </button>
-                              </div>
-                            )
-                          ) : (
-                            <div className="p-2.5 rounded-xl bg-[#101114] border border-[#FFF19A]/40 text-[11px] text-[#FFF19A] font-semibold">
-                              ⏳ Esperando que un prestador acepte el viaje. Apenas acepte podrás presionar &quot;SUBIR AL VEHICULO&quot;.
-                            </div>
-                          )}
-
-                          {!isDriverAssigned && (
-                            <div className="p-2.5 rounded-xl bg-[#101114] border border-white/15 text-[11px] text-[#9299A5] flex items-center gap-2">
-                              <Lock className="w-3.5 h-3.5 text-[#FFF19A] shrink-0" />
-                              <span>
-                                Los <strong className="text-white">DNI</strong> de los participantes permanecen ocultos hasta que un prestador acepte este viaje compartido.
-                              </span>
-                            </div>
-                          )}
-
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                            <div className="p-2.5 rounded-xl bg-[#101114] border border-white/10">
-                              <span className="text-[10px] font-bold uppercase text-[#9299A5] block">Pasajero</span>
-                              <span className="font-black text-white">{sol.nombrePasajero}</span>
-                              <p className="text-[11px] text-[#B7F36B] mt-0.5">📍 {sol.origen}</p>
-                            </div>
-                            <div className="p-2.5 rounded-xl bg-[#101114] border border-white/10">
-                              <span className="text-[10px] font-bold uppercase text-[#9299A5] block">Destino Común</span>
-                              <span className="font-black text-[#FFF19A]">{sol.destino}</span>
-                              <p className="text-[11px] text-[#9299A5] mt-0.5">
-                                Punto de espera: {sol.viajanteOrigen || 'Confirmada'}
-                              </p>
-                            </div>
-                          </div>
-
-                          {sol.ordenRecogidaSugerido && (
-                            <div className="p-3 rounded-2xl bg-[#101114] border-2 border-[#FFF19A]/70 space-y-2">
+                          {/* Tarjetas por paso para el Viajante (fáciles de seguir a simple vista) */}
+                          <div className="space-y-2">
+                            {/* Paso 1: Equipo conectado + WhatsApp */}
+                            <div className="p-3 rounded-2xl bg-[#101114]/85 border border-[#B7F36B]/45 space-y-2">
                               <div className="flex items-center justify-between gap-2 flex-wrap">
-                                <span className="text-[11px] font-black text-[#FFF19A] flex items-center gap-1.5 uppercase">
-                                  <Route className="w-4 h-4" />
-                                  <span>Orden Eficiente de Recogida</span>
-                                </span>
-                                {typeof sol.ahorroEstimadoKm === 'number' && sol.ahorroEstimadoKm > 0 && (
-                                  <span className="px-2 py-0.5 rounded bg-[#B7F36B] text-[#101114] font-mono font-black text-[10px]">
-                                    -{sol.ahorroEstimadoKm} km estimados
+                                <span className="text-xs font-black text-[#B7F36B] flex items-center gap-2">
+                                  <span className="w-5 h-5 rounded-full bg-[#B7F36B] text-[#101114] text-[10px] font-black flex items-center justify-center shrink-0">
+                                    1
                                   </span>
-                                )}
-                              </div>
-                              <div className="flex flex-wrap items-center gap-2 text-xs font-black">
-                                <span className="px-2.5 py-1 rounded-lg bg-[#B7F36B] text-[#101114]">
-                                  1° Buscar primero a:{' '}
-                                  {sol.ordenRecogidaSugerido === 'viajante_primero'
-                                    ? sol.viajanteNombre || currentUserName
-                                    : sol.nombrePasajero}
+                                  <span>Compartís viaje con {sol.nombrePasajero}</span>
                                 </span>
-                                <ArrowRight className="w-3.5 h-3.5 text-[#FFF19A]" />
-                                <span className="px-2.5 py-1 rounded-lg bg-[#202329] text-[#FFF19A] border border-[#FFF19A]/40">
-                                  2° Sumar a:{' '}
-                                  {sol.ordenRecogidaSugerido === 'viajante_primero'
-                                    ? sol.nombrePasajero
-                                    : sol.viajanteNombre || currentUserName}
+                                <span className="text-[10px] font-bold text-[#FFF19A]">
+                                  Destino: {sol.destino}
                                 </span>
                               </div>
-                              {sol.razonOrdenRecogida && (
-                                <p className="text-[11px] text-[#9299A5] leading-snug">{sol.razonOrdenRecogida}</p>
+
+                              {cleanPhone.length >= 6 && (
+                                <a
+                                  href={`https://wa.me/${fullPhone}?text=${encodeURIComponent(
+                                    `Hola ${sol.nombrePasajero}! Soy ${currentUserName} (Viajante en UPPA). Ya vinculé nuestro Viaje Compartido hacia ${sol.destino} para dividir los gastos del traslado.`
+                                  )}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="w-full min-h-[40px] py-2 px-3 rounded-xl uppa-cta-green font-black text-xs flex items-center justify-center gap-2"
+                                >
+                                  <MessageCircle className="w-4 h-4" />
+                                  <span>Coordinar gastos por WhatsApp</span>
+                                </a>
                               )}
                             </div>
-                          )}
 
-                          {cleanPhone.length >= 6 && (
-                            <a
-                              href={`https://wa.me/${fullPhone}?text=${encodeURIComponent(
-                                `Hola ${sol.nombrePasajero}! Soy ${currentUserName} (Viajante en UPPA). Ya vinculé nuestro Viaje Compartido hacia ${sol.destino} para dividir los gastos del traslado.`
-                              )}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="w-full min-h-[42px] py-2 px-3 rounded-xl uppa-cta-green font-black text-xs flex items-center justify-center gap-2"
+                            {/* Paso 2: Chofer y código */}
+                            {!isDriverAssigned ? (
+                              <div className="p-3 rounded-2xl bg-[#101114] border-2 border-[#FFF19A]/70 text-xs space-y-1">
+                                <div className="font-black text-[#FFF19A] flex items-center gap-2">
+                                  <span className="w-5 h-5 rounded-full bg-[#FFF19A] text-[#101114] text-[10px] font-black flex items-center justify-center shrink-0">
+                                    2
+                                  </span>
+                                  <span>Esperando que un chofer acepte</span>
+                                </div>
+                                <p className="text-[11px] text-white/75 pl-7">
+                                  Apenas acepte un móvil se activa tu botón para subir.
+                                </p>
+                              </div>
+                            ) : (
+                              <div className="px-3 py-2 rounded-xl bg-[#B7F36B]/12 border border-[#B7F36B]/45 text-xs flex items-center justify-between gap-2 flex-wrap">
+                                <span className="font-black text-[#B7F36B] flex items-center gap-2">
+                                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                                  <span>
+                                    Paso 2 · Chofer: {sol.choferNombre || 'Asignado'}
+                                  </span>
+                                </span>
+                                <span className="text-[10px] font-bold text-white/80">
+                                  {sol.codigoValidado
+                                    ? sol.pasajeroSubioVehiculo
+                                      ? 'Pasajero a bordo ✓'
+                                      : 'Código validado ✓'
+                                    : 'Validando código'}
+                                </span>
+                              </div>
+                            )}
+
+                            {/* Paso 3: Tu subida al vehículo */}
+                            {isDriverAssigned ? (
+                              isViajanteBoarded ? (
+                                <div className="p-3 rounded-2xl bg-[#B7F36B]/15 border-2 border-[#B7F36B] text-[#B7F36B] text-xs font-black flex items-center justify-between gap-2 flex-wrap">
+                                  <span className="flex items-center gap-2">
+                                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                                    <span>Paso 3 · ¡Ya subiste al vehículo! Rumbo a {sol.destino}</span>
+                                  </span>
+                                  <span className="px-2 py-0.5 rounded bg-[#B7F36B] text-[#101114] text-[10px] uppercase">
+                                    A bordo
+                                  </span>
+                                </div>
+                              ) : (
+                                <div className="p-3.5 rounded-2xl bg-[#101114] border-2 border-sky-400 shadow-[0_0_20px_rgba(56,189,248,0.18)] space-y-2.5">
+                                  <div className="flex items-center gap-2 text-xs font-black text-sky-300">
+                                    <span className="w-5 h-5 rounded-full bg-sky-300 text-[#101114] text-[10px] font-black flex items-center justify-center shrink-0">
+                                      3
+                                    </span>
+                                    <span>¡Tu turno! Tocá cuando subas al vehículo</span>
+                                  </div>
+                                  <p className="text-[11px] text-white/80 leading-snug">
+                                    Cuando subas al móvil de <strong className="text-white">{sol.choferNombre || 'tu chofer'}</strong>, apretá este botón para avanzar el viaje:
+                                  </p>
+                                  <button
+                                    type="button"
+                                    disabled={boardingSolicitudId === sol.id}
+                                    onClick={() => handleViajanteBoardVehicle(sol)}
+                                    title="Confirmar que subiste al vehículo para cumplir el ítem Viaje Compartido y avanzar con el viaje"
+                                    className={`w-full min-h-[46px] py-2.5 px-4 rounded-2xl uppa-cta-green font-black text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer transition-all duration-200 hover:brightness-110 hover:-translate-y-0.5 hover:shadow-[0_0_24px_rgba(183,243,107,0.75)] active:translate-y-0 disabled:opacity-50 ${
+                                      boardingSolicitudId === sol.id ? '' : 'uppa-subir-vehiculo-titilando'
+                                    }`}
+                                  >
+                                    {boardingSolicitudId !== sol.id && (
+                                      <span className="relative flex h-2.5 w-2.5 shrink-0">
+                                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#101114] opacity-75" />
+                                        <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-[#101114]" />
+                                      </span>
+                                    )}
+                                    <Car className="w-4 h-4 shrink-0" />
+                                    <span>
+                                      {boardingSolicitudId === sol.id
+                                        ? 'Confirmando subida...'
+                                        : 'SUBIR AL VEHICULO'}
+                                    </span>
+                                  </button>
+                                </div>
+                              )
+                            ) : (
+                              <div className="px-3 py-2.5 rounded-2xl bg-[#101114]/45 border border-white/10 text-[11px] text-[#9299A5] flex items-center gap-2 opacity-65">
+                                <span className="w-5 h-5 rounded-full bg-white/10 text-[#9299A5] text-[10px] font-black flex items-center justify-center shrink-0">
+                                  3
+                                </span>
+                                <span>El botón SUBIR AL VEHICULO aparece cuando acepte el chofer.</span>
+                              </div>
+                            )}
+                            {/* Paso 4: Llegada a destino */}
+                            <div
+                              className={`px-3 py-2 rounded-2xl border text-[11px] flex items-center gap-2 ${
+                                isViajanteBoarded && sol.codigoValidado
+                                  ? 'bg-[#B7F36B]/10 border-[#B7F36B]/45 text-white font-bold'
+                                  : 'bg-[#101114]/45 border-white/10 text-[#9299A5] opacity-65'
+                              }`}
                             >
-                              <MessageCircle className="w-4 h-4" />
-                              <span>Coordinar Gastos con {sol.nombrePasajero} (WhatsApp)</span>
-                            </a>
-                          )}
+                              <span
+                                className={`w-5 h-5 rounded-full text-[10px] font-black flex items-center justify-center shrink-0 ${
+                                  isViajanteBoarded && sol.codigoValidado
+                                    ? 'bg-[#B7F36B] text-[#101114]'
+                                    : 'bg-white/10 text-[#9299A5]'
+                                }`}
+                              >
+                                4
+                              </span>
+                              <span>
+                                Llegada a <strong className="text-[#FFF19A]">{sol.destino}</strong> · El chofer finaliza al llegar.
+                              </span>
+                            </div>
+                          </div>
                         </div>
                       );
                     })}
@@ -2763,11 +2772,13 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                       <div className="p-3 rounded-2xl bg-[#101114] border border-white/15 space-y-2.5">
                         <div className="flex items-center justify-between gap-2 flex-wrap">
                           <span className="text-[10.5px] font-black text-[#B7F36B] uppercase tracking-wider flex items-center gap-1.5">
-                            <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                            <span>Datos Personales del Viajante</span>
+                            <span className="w-4 h-4 rounded-full bg-[#B7F36B] text-[#101114] text-[9px] font-black flex items-center justify-center shrink-0">
+                              1
+                            </span>
+                            <span>Tus Datos</span>
                           </span>
                           <span className="text-[10px] text-[#9299A5]">
-                            DNI oculto hasta aceptar viaje compartido
+                            DNI privado hasta aceptar viaje
                           </span>
                         </div>
 
@@ -2802,6 +2813,14 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                           </div>
                         </div>
                       </div>
+
+                      <div className="p-3 rounded-2xl bg-[#101114]/70 border border-white/10 space-y-2.5">
+                        <div className="text-[10.5px] font-black text-[#FFF19A] uppercase tracking-wider flex items-center gap-1.5">
+                          <span className="w-4 h-4 rounded-full bg-[#FFF19A] text-[#101114] text-[9px] font-black flex items-center justify-center shrink-0">
+                            2
+                          </span>
+                          <span>¿Cuándo y dónde viajás?</span>
+                        </div>
 
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                         <div>
@@ -2868,6 +2887,14 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                             className="w-full min-h-[40px] px-3 rounded-xl bg-[#101114] border border-white/15 text-xs text-white placeholder-[#9299A5] focus:outline-none focus:border-[#FFF19A]"
                           />
                         </div>
+                      </div>
+                      </div>
+
+                      <div className="text-[10.5px] font-black text-sky-300 uppercase tracking-wider flex items-center gap-1.5 pt-0.5">
+                        <span className="w-4 h-4 rounded-full bg-sky-300 text-[#101114] text-[9px] font-black flex items-center justify-center shrink-0">
+                          3
+                        </span>
+                        <span>Contacto y SOS opcional</span>
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -3365,109 +3392,52 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                           }
                         />
 
-                        <div
-                          className={`p-3.5 rounded-2xl border-2 text-xs bg-[#101114] ${
-                            sol.estado === 'aceptado' || sol.estado === 'en_camino'
-                              ? 'border-[#B7F36B]'
-                              : 'border-[#FFF19A]/40'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-1 mb-1.5 flex-wrap">
-                            <span className="font-black text-white flex items-center gap-1.5">
-                              {sol.tipoVehiculoRequerido === 'moto' ? (
-                                <Bike className="w-4 h-4 text-[#FFF19A]" />
-                              ) : (
-                                <Car className="w-4 h-4 text-[#B7F36B]" />
-                              )}
-                              <span>{sol.tipoVehiculoRequerido === 'moto' ? 'Moto Taxi' : 'Auto Taxi'}</span>
-                              {sol.viajeCompartido && (
-                                <>
-                                  <span className="px-2 py-0.5 rounded bg-[#B7F36B]/20 border border-[#B7F36B]/50 text-[#B7F36B] text-[9.5px] font-black uppercase">
-                                    Viaje Compartido
-                                  </span>
-                                  {sol.viajanteId && sol.estado !== 'completado' && (
-                                    <span className="px-2 py-0.5 rounded bg-sky-300 text-[#101114] text-[9.5px] font-black uppercase">
-                                      Programado
-                                    </span>
-                                  )}
-                                </>
-                              )}
-                            </span>
-                            {sol.estado === 'pendiente' && (
-                              <span className="px-2 py-0.5 rounded text-[10px] font-mono font-black bg-[#FFF19A] text-[#101114]">
-                                Buscando chofer ({formattedTimer})
+                        {/* Pasos claros en tarjetas para el Pasajero */}
+                        <div className="space-y-2 text-xs">
+                          {/* Paso 1: Estado del pedido y Viaje Compartido */}
+                          <div
+                            className={`p-3 rounded-2xl border space-y-2 ${
+                              sol.estado === 'aceptado' || sol.estado === 'en_camino'
+                                ? 'bg-[#B7F36B]/12 border-[#B7F36B]/50'
+                                : 'bg-[#101114] border-[#FFF19A]/50'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2 flex-wrap">
+                              <span className="font-black text-white flex items-center gap-2">
+                                <span
+                                  className={`w-5 h-5 rounded-full text-[#101114] text-[10px] font-black flex items-center justify-center shrink-0 ${
+                                    sol.estado === 'aceptado' || sol.estado === 'en_camino'
+                                      ? 'bg-[#B7F36B]'
+                                      : 'bg-[#FFF19A]'
+                                  }`}
+                                >
+                                  {sol.estado === 'aceptado' || sol.estado === 'en_camino' ? '✓' : '1'}
+                                </span>
+                                <span>
+                                  {sol.estado === 'pendiente'
+                                    ? `Buscando ${sol.tipoVehiculoRequerido === 'moto' ? 'Moto Taxi' : 'Auto Taxi'}`
+                                    : `Chofer asignado: ${sol.choferNombre || 'En camino'}`}
+                                </span>
                               </span>
-                            )}
-                            {(sol.estado === 'aceptado' || sol.estado === 'en_camino') && (
-                              <span className="px-2 py-0.5 rounded text-[10px] font-black bg-[#B7F36B] text-[#101114]">
-                                ✓ Chofer: {sol.choferNombre || 'En camino'}
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-[11px] text-white">📍 Origen: {sol.origen}</p>
-                          <p className="text-[11px] text-[#9299A5]">🏁 Destino: {sol.destino}</p>
-                          {sol.estado === 'pendiente' && (
-                            <p className="text-[10.5px] text-[#9299A5] mt-1 flex items-center gap-1.5">
-                              <Lock className="w-3 h-3 text-[#FFF19A] shrink-0" />
-                              <span>Tu DNI queda oculto hasta que un prestador acepte el viaje.</span>
-                            </p>
-                          )}
 
-                          {/* Bloque de Viajante Vinculado + Orden Sugerido para compartir gastos */}
-                          {sol.viajeCompartido && (
-                            <div className="mt-2.5 p-2.5 rounded-xl bg-[#202329] border border-[#B7F36B]/50 space-y-1.5">
-                              {sol.viajanteId ? (
-                                <>
-                                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                                    <span className="text-[10.5px] font-black text-[#B7F36B] flex items-center gap-1.5">
-                                      <Users className="w-3.5 h-3.5" />
-                                      <span>Compartido con Viajante: {sol.viajanteNombre}</span>
-                                    </span>
-                                    <div className="flex items-center gap-1.5 flex-wrap">
-                                      <span className="px-1.5 py-0.5 rounded bg-sky-300 text-[#101114] font-black text-[9.5px] uppercase">
-                                        Programado
+                              {sol.estado === 'pendiente' && (
+                                <span className="px-2 py-0.5 rounded text-[10px] font-mono font-black bg-[#FFF19A] text-[#101114]">
+                                  {formattedTimer}
+                                </span>
+                              )}
+                            </div>
+
+                            {/* Resumen simple de Viaje Compartido */}
+                            {sol.viajeCompartido && (
+                              <div className="pt-1 border-t border-white/10 flex items-center justify-between gap-2 flex-wrap">
+                                {sol.viajanteId ? (
+                                  <>
+                                    <span className="text-[11px] font-bold text-sky-200 flex items-center gap-1.5">
+                                      <Users className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+                                      <span>
+                                        Con <strong>{sol.viajanteNombre}</strong> ·{' '}
+                                        {sol.viajanteSubioVehiculo ? 'A bordo ✓' : 'Esperando subida'}
                                       </span>
-                                      <span
-                                        className={`px-1.5 py-0.5 rounded font-black text-[9.5px] uppercase ${
-                                          sol.viajanteSubioVehiculo
-                                            ? 'bg-[#B7F36B] text-[#101114]'
-                                            : 'bg-[#FFF19A] text-[#101114]'
-                                        }`}
-                                      >
-                                        {sol.viajanteSubioVehiculo
-                                          ? 'Viajante a bordo ✓'
-                                          : 'Esperando subida'}
-                                      </span>
-                                      {typeof sol.ahorroEstimadoKm === 'number' && sol.ahorroEstimadoKm > 0 && (
-                                        <span className="px-1.5 py-0.5 rounded bg-[#B7F36B] text-[#101114] font-mono font-black text-[9.5px]">
-                                          -{sol.ahorroEstimadoKm} km
-                                        </span>
-                                      )}
-                                    </div>
-                                  </div>
-                                  {sol.ordenRecogidaSugerido && (
-                                    <div className="text-[11px] font-black text-white flex items-center gap-1.5 flex-wrap">
-                                      <span className="px-2 py-0.5 rounded bg-[#B7F36B] text-[#101114]">
-                                        1° Ir por{' '}
-                                        {sol.ordenRecogidaSugerido === 'viajante_primero'
-                                          ? sol.viajanteNombre || 'Viajante'
-                                          : sol.nombrePasajero}
-                                      </span>
-                                      <ArrowRight className="w-3 h-3 text-[#FFF19A]" />
-                                      <span className="px-2 py-0.5 rounded bg-[#101114] text-[#FFF19A] border border-[#FFF19A]/40">
-                                        2° Sumar a{' '}
-                                        {sol.ordenRecogidaSugerido === 'viajante_primero'
-                                          ? sol.nombrePasajero
-                                          : sol.viajanteNombre || 'Viajante'}
-                                      </span>
-                                    </div>
-                                  )}
-                                  {sol.razonOrdenRecogida && (
-                                    <p className="text-[10.5px] text-[#9299A5] leading-snug">{sol.razonOrdenRecogida}</p>
-                                  )}
-                                  <div className="flex items-center justify-between gap-2 flex-wrap pt-1 border-t border-white/10">
-                                    <span className="text-[10.5px] text-white/80">
-                                      Partida Viajante: {sol.viajanteOrigen || 'A coordinar'}
                                     </span>
                                     {sol.viajanteTelefono && (
                                       <a
@@ -3483,48 +3453,44 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                                         className="px-2.5 py-1 rounded-lg uppa-cta-green font-black text-[10px] inline-flex items-center gap-1"
                                       >
                                         <MessageCircle className="w-3 h-3" />
-                                        <span>Coordinar gastos</span>
+                                        <span>WhatsApp Viajante</span>
                                       </a>
                                     )}
-                                  </div>
-                                </>
-                              ) : (
-                                <div className="text-[10.5px] text-[#B7F36B] flex items-center gap-1.5 font-semibold">
-                                  <Sparkles className="w-3.5 h-3.5 shrink-0 animate-pulse" />
-                                  <span>
-                                    Publicado en 2° plano exclusivamente para usuarios Viajante para repartir gastos. Vos seguís validando el código con el chofer.
+                                  </>
+                                ) : (
+                                  <span className="text-[10.5px] text-[#B7F36B] flex items-center gap-1.5 font-semibold">
+                                    <Sparkles className="w-3.5 h-3.5 shrink-0 animate-pulse" />
+                                    <span>Viaje Compartido abierto: esperando un Viajante para dividir gastos.</span>
                                   </span>
-                                </div>
-                              )}
-                            </div>
-                          )}
+                                )}
+                              </div>
+                            )}
+                          </div>
 
+                          {/* Paso 2: Mostrar Código Secreto al Chofer */}
                           {(sol.estado === 'aceptado' || sol.estado === 'en_camino') && (
                             <>
                               {!sol.codigoValidado ? (
-                                <div className="mt-2.5 p-3 rounded-xl bg-[#202329] border-2 border-[#FFF19A] space-y-2">
-                                  <div className="flex items-center justify-between gap-1 flex-wrap">
-                                    <span className="text-[10.5px] font-black uppercase text-[#FFF19A] tracking-wider flex items-center gap-1.5">
-                                      <KeyRound className="w-3.5 h-3.5" />
-                                      <span>Código de Viaje (Confirmación)</span>
+                                <div className="p-3.5 rounded-2xl bg-[#101114] border-2 border-[#FFF19A] shadow-[0_0_20px_rgba(255,241,154,0.16)] space-y-2.5">
+                                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                                    <span className="text-xs font-black text-[#FFF19A] flex items-center gap-2">
+                                      <span className="w-5 h-5 rounded-full bg-[#FFF19A] text-[#101114] text-[10px] font-black flex items-center justify-center shrink-0">
+                                        2
+                                      </span>
+                                      <span>Mostrale este Código al Chofer</span>
                                     </span>
-                                    <span className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase bg-[#FFF19A] text-[#101114]">
+                                    <span className="px-2 py-0.5 rounded text-[9.5px] font-black uppercase bg-[#FFF19A] text-[#101114]">
                                       Solo vos lo ves
                                     </span>
                                   </div>
 
-                                  <div className="flex items-center gap-3 pt-0.5">
-                                    <div className="px-3.5 py-1.5 rounded-xl bg-[#101114] border-2 border-[#FFF19A] font-mono text-xl font-black tracking-widest text-[#FFF19A] select-all">
+                                  <div className="flex items-center gap-3">
+                                    <div className="px-3.5 py-1.5 rounded-xl bg-[#202329] border-2 border-[#FFF19A] font-mono text-xl font-black tracking-widest text-[#FFF19A] select-all shrink-0">
                                       {sol.codigoSeguridad || '----'}
                                     </div>
-                                    <div className="text-[11px] text-[#9299A5] leading-tight space-y-0.5">
-                                      <p className="font-bold text-white">
-                                        Pasáselo al chofer al subirte al vehículo.
-                                      </p>
-                                      <p className="text-[10px]">
-                                        Te confirma que es el viaje indicado antes de iniciar el traslado.
-                                      </p>
-                                    </div>
+                                    <p className="text-[11px] text-white/85 leading-snug">
+                                      Pasáselo a <strong className="text-[#B7F36B]">{sol.choferNombre || 'tu chofer'}</strong> para confirmar que es tu móvil.
+                                    </p>
                                   </div>
 
                                   {sol.choferTelefono && (
@@ -3535,76 +3501,106 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                                       target="_blank"
                                       rel="noopener noreferrer"
                                       title="Enviar tu código de viaje al WhatsApp del chofer asignado"
-                                      className="mt-2 w-full min-h-[42px] py-2 px-3 rounded-xl uppa-cta-green font-black text-xs flex items-center justify-center gap-1.5"
+                                      className="w-full min-h-[42px] py-2 px-3 rounded-xl uppa-cta-green font-black text-xs flex items-center justify-center gap-1.5"
                                     >
                                       <MessageCircle className="w-4 h-4" />
-                                      <span>
-                                        Enviar Código ({sol.codigoSeguridad}) a {sol.choferNombre || 'Chofer'}
-                                      </span>
+                                      <span>Enviar Código ({sol.codigoSeguridad}) por WhatsApp</span>
                                     </a>
                                   )}
                                 </div>
                               ) : (
-                                <div className="mt-2 space-y-2">
-                                  <div className="p-2.5 rounded-xl bg-[#B7F36B]/15 border border-[#B7F36B] text-[#B7F36B] text-xs flex items-center gap-2">
+                                <div className="px-3 py-2 rounded-xl bg-[#B7F36B]/12 border border-[#B7F36B]/45 text-[#B7F36B] text-xs font-black flex items-center justify-between gap-2">
+                                  <span className="flex items-center gap-2">
                                     <CheckCircle2 className="w-4 h-4 shrink-0" />
-                                    <div>
-                                      <span className="font-black text-white block">
-                                        ¡Código {sol.codigoSeguridad} verificado! Es tu viaje indicado.
-                                      </span>
-                                      <span className="text-[10.5px]">
-                                        Viaje habilitado y en curso con {sol.choferNombre || 'tu chofer'}.
-                                      </span>
-                                    </div>
-                                  </div>
-
-                                  {sol.pasajeroSubioVehiculo ? (
-                                    <div className="p-2.5 rounded-xl bg-[#B7F36B]/15 border-2 border-[#B7F36B] text-[#B7F36B] text-xs font-black flex items-center justify-between gap-2 flex-wrap">
-                                      <span className="flex items-center gap-2">
-                                        <CheckCircle2 className="w-4 h-4 shrink-0" />
-                                        <span>
-                                          {sol.viajeCompartido && sol.viajanteId
-                                            ? 'Subiste al vehículo · El prestador ya fue guiado hacia el viajante'
-                                            : 'Subiste al vehículo · Viaje confirmado'}
-                                        </span>
-                                      </span>
-                                      <span className="px-2 py-0.5 rounded bg-[#B7F36B] text-[#101114] text-[10px] uppercase">
-                                        A bordo
-                                      </span>
-                                    </div>
-                                  ) : (
-                                    <div className="p-3 rounded-2xl bg-[#202329] border-2 border-[#B7F36B]/70 space-y-2">
-                                      <p className="text-[11px] text-white font-semibold leading-snug">
-                                        {sol.viajeCompartido && sol.viajanteId
-                                          ? 'Código validado. Cuando subas al vehículo, apretá este botón para confirmar tu abordaje y guiar al prestador hacia el viajante:'
-                                          : 'Código validado. Cuando subas al vehículo, apretá este botón para confirmar tu abordaje y completar el proceso:'}
-                                      </p>
-                                      <button
-                                        type="button"
-                                        disabled={passengerBoardingSolicitudId === sol.id}
-                                        onClick={() => handlePassengerBoardVehicle(sol)}
-                                        title="Confirmar que subiste al vehículo para continuar el proceso del viaje"
-                                        className={`w-full min-h-[46px] py-2.5 px-4 rounded-2xl uppa-cta-green font-black text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer transition-all duration-200 hover:brightness-110 hover:-translate-y-0.5 hover:shadow-[0_0_24px_rgba(183,243,107,0.75)] active:translate-y-0 disabled:opacity-50 ${
-                                          passengerBoardingSolicitudId === sol.id ? '' : 'uppa-subir-vehiculo-titilando'
-                                        }`}
-                                      >
-                                        {passengerBoardingSolicitudId !== sol.id && (
-                                          <span className="relative flex h-2.5 w-2.5 shrink-0">
-                                            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#101114] opacity-75" />
-                                            <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-[#101114]" />
-                                          </span>
-                                        )}
-                                        <Car className="w-4 h-4 shrink-0" />
-                                        <span>
-                                          {passengerBoardingSolicitudId === sol.id
-                                            ? 'Confirmando subida...'
-                                            : 'SUBIR AL VEHICULO'}
-                                        </span>
-                                      </button>
-                                    </div>
-                                  )}
+                                    <span>Paso 2 · Código {sol.codigoSeguridad} verificado</span>
+                                  </span>
+                                  <span className="text-[10px] uppercase">Listo</span>
                                 </div>
                               )}
+
+                              {/* Paso 3: Subir al Vehículo */}
+                              {!sol.codigoValidado ? (
+                                <div className="px-3 py-2.5 rounded-2xl bg-[#101114]/45 border border-white/10 text-[11px] text-[#9299A5] flex items-center gap-2 opacity-65">
+                                  <span className="w-5 h-5 rounded-full bg-white/10 text-[#9299A5] text-[10px] font-black flex items-center justify-center shrink-0">
+                                    3
+                                  </span>
+                                  <span>Cuando valide el código tocás SUBIR AL VEHICULO.</span>
+                                </div>
+                              ) : sol.pasajeroSubioVehiculo ? (
+                                <div className="p-3 rounded-2xl bg-[#B7F36B]/15 border-2 border-[#B7F36B] text-[#B7F36B] text-xs font-black flex items-center justify-between gap-2 flex-wrap">
+                                  <span className="flex items-center gap-2">
+                                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                                    <span>
+                                      Paso 3 ·{' '}
+                                      {sol.viajeCompartido && sol.viajanteId && !sol.viajanteSubioVehiculo
+                                        ? `Ya subiste · Chofer yendo por ${sol.viajanteNombre || 'Viajante'}`
+                                        : `Ya subiste · Viajando hacia ${sol.destino}`}
+                                    </span>
+                                  </span>
+                                  <span className="px-2 py-0.5 rounded bg-[#B7F36B] text-[#101114] text-[10px] uppercase">
+                                    A bordo
+                                  </span>
+                                </div>
+                              ) : (
+                                <div className="p-3.5 rounded-2xl bg-[#101114] border-2 border-[#B7F36B] shadow-[0_0_22px_rgba(183,243,107,0.18)] space-y-2.5">
+                                  <div className="flex items-center gap-2 text-xs font-black text-[#B7F36B]">
+                                    <span className="w-5 h-5 rounded-full bg-[#B7F36B] text-[#101114] text-[10px] font-black flex items-center justify-center shrink-0">
+                                      3
+                                    </span>
+                                    <span>¿Ya subiste al vehículo?</span>
+                                  </div>
+                                  <p className="text-[11px] text-white/85 leading-snug">
+                                    {sol.viajeCompartido && sol.viajanteId
+                                      ? `Tocá el botón al subir para guiar al chofer hacia ${sol.viajanteNombre || 'tu viajante'}:`
+                                      : 'Tocá este botón apenas subas al vehículo para continuar el viaje:'}
+                                  </p>
+                                  <button
+                                    type="button"
+                                    disabled={passengerBoardingSolicitudId === sol.id}
+                                    onClick={() => handlePassengerBoardVehicle(sol)}
+                                    title="Confirmar que subiste al vehículo para continuar el proceso del viaje"
+                                    className={`w-full min-h-[46px] py-2.5 px-4 rounded-2xl uppa-cta-green font-black text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer transition-all duration-200 hover:brightness-110 hover:-translate-y-0.5 hover:shadow-[0_0_24px_rgba(183,243,107,0.75)] active:translate-y-0 disabled:opacity-50 ${
+                                      passengerBoardingSolicitudId === sol.id ? '' : 'uppa-subir-vehiculo-titilando'
+                                    }`}
+                                  >
+                                    {passengerBoardingSolicitudId !== sol.id && (
+                                      <span className="relative flex h-2.5 w-2.5 shrink-0">
+                                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#101114] opacity-75" />
+                                        <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-[#101114]" />
+                                      </span>
+                                    )}
+                                    <Car className="w-4 h-4 shrink-0" />
+                                    <span>
+                                      {passengerBoardingSolicitudId === sol.id
+                                        ? 'Confirmando subida...'
+                                        : 'SUBIR AL VEHICULO'}
+                                    </span>
+                                  </button>
+                                </div>
+                              )}
+                              {/* Paso 4: Llegada a destino */}
+                              <div
+                                className={`px-3 py-2 rounded-2xl border text-[11px] flex items-center gap-2 ${
+                                  sol.pasajeroSubioVehiculo &&
+                                  (!sol.viajeCompartido || !sol.viajanteId || sol.viajanteSubioVehiculo)
+                                    ? 'bg-[#B7F36B]/10 border-[#B7F36B]/45 text-white font-bold'
+                                    : 'bg-[#101114]/45 border-white/10 text-[#9299A5] opacity-65'
+                                }`}
+                              >
+                                <span
+                                  className={`w-5 h-5 rounded-full text-[10px] font-black flex items-center justify-center shrink-0 ${
+                                    sol.pasajeroSubioVehiculo &&
+                                    (!sol.viajeCompartido || !sol.viajanteId || sol.viajanteSubioVehiculo)
+                                      ? 'bg-[#B7F36B] text-[#101114]'
+                                      : 'bg-white/10 text-[#9299A5]'
+                                  }`}
+                                >
+                                  4
+                                </span>
+                                <span>
+                                  Llegada a <strong className="text-[#FFF19A]">{sol.destino}</strong> · El chofer cierra el viaje al llegar.
+                                </span>
+                              </div>
                             </>
                           )}
                         </div>
@@ -3715,20 +3711,32 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
           const consoleStats = consoleVehicleType === 'auto' ? autoTaxisStats : motoTaxisStats;
           const hasPassengerActiveRide =
             !isPrestadorLogueado && !isViajanteLogueado && myPassengerSolicitudes.length > 0;
+          const showConsoleToggle = isViajanteLogueado || hasPassengerActiveRide;
+          const isConsoleOpen = isViajanteLogueado
+            ? isViajanteConsoleOpen
+            : !hasPassengerActiveRide || isPassengerConsoleOpen;
 
           return (
             <div className="space-y-2.5">
-              {hasPassengerActiveRide && (
+              {showConsoleToggle && (
                 <button
                   type="button"
-                  onClick={() => setIsPassengerConsoleOpen((prev) => !prev)}
-                  aria-expanded={isPassengerConsoleOpen}
+                  onClick={() =>
+                    isViajanteLogueado
+                      ? setIsViajanteConsoleOpen((prev) => !prev)
+                      : setIsPassengerConsoleOpen((prev) => !prev)
+                  }
+                  aria-expanded={isConsoleOpen}
                   className="w-full max-w-[460px] mx-auto px-3.5 py-2.5 rounded-2xl uppa-frosted-card border border-white/20 hover:border-[#FFF19A]/60 flex items-center justify-between gap-2 text-xs font-black text-white transition-all cursor-pointer uppa-micro-lift"
                 >
                   <span className="flex items-center gap-2 min-w-0">
                     <Car className="w-4 h-4 text-[#FFF19A] shrink-0" />
                     <span className="truncate">
-                      {isPassengerConsoleOpen
+                      {isViajanteLogueado
+                        ? isViajanteConsoleOpen
+                          ? 'Ocultar Disponibilidad de Auto Taxi'
+                          : 'Disponibilidad de Auto Taxi'
+                        : isPassengerConsoleOpen
                         ? 'Ocultar Unidades (Taxis & Motos)'
                         : 'Ver Unidades Disponibles (Taxis & Motos)'}
                     </span>
@@ -3737,7 +3745,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                     <span>
                       {autoCount} autos · {motoCount} motos
                     </span>
-                    {isPassengerConsoleOpen ? (
+                    {isConsoleOpen ? (
                       <ChevronUp className="w-4 h-4 text-[#FFF19A]" />
                     ) : (
                       <ChevronDown className="w-4 h-4 text-[#FFF19A]" />
@@ -3746,8 +3754,8 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                 </button>
               )}
 
-              {(!hasPassengerActiveRide || isPassengerConsoleOpen) && (
-                <div className="w-full max-w-[460px] mx-auto rounded-3xl uppa-frosted-card border border-white/20 p-3.5 sm:p-4 space-y-3 uppa-blur-motion">
+              {isConsoleOpen && (
+                <div className="w-full max-w-[460px] mx-auto rounded-3xl uppa-frosted-card border border-white/20 p-3.5 sm:p-4 space-y-3 uppa-blur-pop">
               {/* Fila de Estado Superior */}
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div
@@ -4361,6 +4369,13 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
             </div>
 
             <form onSubmit={handleCreateRideRequest} className="space-y-3.5">
+              <div className="text-[10.5px] font-black text-[#FFF19A] uppercase tracking-wider flex items-center gap-1.5">
+                <span className="w-4 h-4 rounded-full bg-[#FFF19A] text-[#101114] text-[9px] font-black flex items-center justify-center shrink-0">
+                  1
+                </span>
+                <span>¿Dónde estás y adónde vas?</span>
+              </div>
+
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <label className="text-xs font-bold text-white flex items-center gap-1.5">
@@ -4420,11 +4435,13 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
               <div className="p-3 rounded-2xl bg-[#101114] border border-white/15 space-y-2.5">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <span className="text-[11px] font-black text-[#B7F36B] uppercase tracking-wider flex items-center gap-1.5">
-                    <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                    <span>Datos Personales (Seguridad)</span>
+                    <span className="w-4 h-4 rounded-full bg-[#B7F36B] text-[#101114] text-[9px] font-black flex items-center justify-center shrink-0">
+                      2
+                    </span>
+                    <span>Tus Datos Seguros</span>
                   </span>
                   <span className="text-[10px] text-[#9299A5]">
-                    DNI visible solo al aceptar el viaje
+                    DNI privado hasta aceptar viaje
                   </span>
                 </div>
 
@@ -4495,7 +4512,12 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
               </div>
 
               <div>
-                <label className="text-xs font-bold text-white block mb-1">Vehículo Requerido</label>
+                <label className="text-xs font-bold text-white flex items-center gap-1.5 mb-1">
+                  <span className="w-4 h-4 rounded-full bg-[#FFF19A] text-[#101114] text-[9px] font-black flex items-center justify-center shrink-0">
+                    3
+                  </span>
+                  <span>Elegí vehículo y Viaje Compartido</span>
+                </label>
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
