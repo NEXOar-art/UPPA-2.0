@@ -38,11 +38,13 @@ import {
   playMicroSound,
   startBoardingReminderAlarm,
   stopBoardingReminderAlarm,
+  stopViajanteMatchAlarm,
 } from '../../utils/soundEffects';
 import { ActiveRideGlassWidget } from '../common/ActiveRideGlassWidget';
 import {
   computeSharedRideMatch,
   analyzeOptimalPickupOrder,
+  evaluateViajanteScheduledCompatibility,
   getSpanishDayOfWeek,
   getTodayIsoDate,
   getCurrentHHmm,
@@ -85,6 +87,9 @@ import {
   Route,
   ChevronDown,
   ChevronUp,
+  BellRing,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { PoliticasTransporteModal } from './PoliticasTransporteModal';
 import { CalificarChoferModal } from './CalificarChoferModal';
@@ -104,6 +109,9 @@ interface TaxiMarketplaceProps {
   onRequirePasajeroRole?: () => void;
   userLocation?: UserLocation | null;
   onOpenInfo?: () => void;
+  viajanteCompatAlarmRinging?: boolean;
+  viajanteCompatAlarmMuted?: boolean;
+  onToggleViajanteCompatAlarm?: () => void;
 }
 
 export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
@@ -121,6 +129,9 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
   onRequirePasajeroRole,
   userLocation,
   onOpenInfo,
+  viajanteCompatAlarmRinging = false,
+  viajanteCompatAlarmMuted = false,
+  onToggleViajanteCompatAlarm,
 }) => {
   const [featuredIndex, setFeaturedIndex] = useState<number>(0);
   const [solicitudes, setSolicitudes] = useState<SolicitudTransporteFirestore[]>([]);
@@ -204,6 +215,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
   const [isViajanteConsoleOpen, setIsViajanteConsoleOpen] = useState<boolean>(false);
   const prevViajesProgCountRef = useRef<number>(0);
   const prevHasPassengerRideRef = useRef<boolean>(false);
+  const compatFeedRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const handleTripFinishedReset = (ev: Event) => {
@@ -678,7 +690,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
     };
     const scored = activeBg
       .map((vp) => ({ vp, match: computeSharedRideMatch(syntheticSol, vp) }))
-      .filter((x) => x.match.score >= 38)
+      .filter((x) => x.match.score >= 30)
       .sort((a, b) => b.match.score - a.match.score);
     return scored.length > 0 ? scored[0] : null;
   }, [
@@ -702,7 +714,20 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
       .map((sol) => {
         let bestMatch: { vp: ViajeProgramadoFirestore; match: ReturnType<typeof computeSharedRideMatch> } | null = null;
         for (const vp of activeBg) {
-          const m = computeSharedRideMatch(sol, vp);
+          const baseMatch = computeSharedRideMatch(sol, vp);
+          const isDirectTag = Boolean(sol.matchedViajeProgramadoId && sol.matchedViajeProgramadoId === vp.id);
+          const effectiveScore = isDirectTag
+            ? Math.max(baseMatch.score, sol.matchedViajeProgramadoScore || 78)
+            : baseMatch.score;
+          const m =
+            effectiveScore !== baseMatch.score
+              ? {
+                  ...baseMatch,
+                  score: effectiveScore,
+                  nivel: (effectiveScore >= 65 ? 'alta' : effectiveScore >= 38 ? 'media' : 'baja') as 'alta' | 'media' | 'baja',
+                  razones: ['Pasajero aceptó Viaje Compartido compatible', ...baseMatch.razones],
+                }
+              : baseMatch;
           if (!bestMatch || m.score > bestMatch.match.score) {
             bestMatch = { vp, match: m };
           }
@@ -760,6 +785,23 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
     );
   }, [isViajanteLogueado, visibleSolicitudes, currentUserId, currentUserName]);
 
+  // Evaluación del Indicador Testigo de Compatibilidad para Viajes Programados
+  const viajanteCompatInfo = useMemo(() => {
+    if (!isViajanteLogueado) {
+      return evaluateViajanteScheduledCompatibility({
+        myViajesProgramados: [],
+        solicitudes: [],
+        myLinkedSharedRides: [],
+      });
+    }
+    return evaluateViajanteScheduledCompatibility({
+      myViajesProgramados,
+      solicitudes: visibleSolicitudes,
+      myLinkedSharedRides,
+      minScore: 30,
+    });
+  }, [isViajanteLogueado, myViajesProgramados, visibleSolicitudes, myLinkedSharedRides]);
+
   // Ocultar agenda automáticamente al haber viaje programado para destacar "Tus Viajes Programados"
   useEffect(() => {
     const count = myViajesProgramados.length;
@@ -804,6 +846,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
 
   useEffect(() => {
     if (shouldRingPassengerBoardingAlarm || shouldRingViajanteBoardingAlarm) {
+      stopViajanteMatchAlarm();
       startBoardingReminderAlarm(5000, 60000);
     } else {
       stopBoardingReminderAlarm();
@@ -1201,6 +1244,9 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
         viajeCompartido: reqViajeCompartido,
         viajeCompartidoFecha: getTodayIsoDate(),
         viajeCompartidoHora: getCurrentHHmm(),
+        matchedViajeProgramadoId: reqViajeCompartido && reqBackgroundMatch ? reqBackgroundMatch.vp.id : null,
+        matchedViajeProgramadoScore:
+          reqViajeCompartido && reqBackgroundMatch ? reqBackgroundMatch.match.score : null,
       });
       setIsRequestRideOpen(false);
       setAceptaPoliticasRide(false);
@@ -2537,12 +2583,38 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
             {/* Panel exclusivo para el Rol VIAJANTE: Viajes Compartidos + Viajes Programados + Orden de Recogida */}
             {isViajanteLogueado && (
               <div className="space-y-4 uppa-blur-motion">
-                {/* Banner principal del Modo Viajante */}
-                <div className="p-4 rounded-3xl uppa-frosted-card border border-[#B7F36B]/60 shadow-[0_12px_30px_rgba(0,0,0,0.55),0_0_24px_rgba(183,243,107,0.12)] space-y-2">
+                {/* Banner principal del Modo Viajante + Indicador Testigo de Compatibilidad */}
+                <div
+                  className={`p-4 rounded-3xl uppa-frosted-card border-2 space-y-3 transition-all ${
+                    viajanteCompatInfo.mode === 'compatible'
+                      ? 'border-amber-400 uppa-viajante-testigo-amber'
+                      : viajanteCompatInfo.mode === 'emparejado'
+                      ? 'border-[#B7F36B] uppa-viajante-testigo-green'
+                      : 'border-[#B7F36B]/60 shadow-[0_12px_30px_rgba(0,0,0,0.55),0_0_24px_rgba(183,243,107,0.12)]'
+                  }`}
+                >
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <div className="flex items-center gap-2.5">
-                      <div className="w-10 h-10 rounded-xl bg-[#B7F36B] text-[#101114] flex items-center justify-center shrink-0">
+                      <div className="relative w-10 h-10 rounded-xl bg-[#B7F36B] text-[#101114] flex items-center justify-center shrink-0">
                         <Users className="w-5 h-5" />
+                        {viajanteCompatInfo.mode === 'compatible' && (
+                          <span
+                            title="Testigo activo: compatibilidad detectada"
+                            className="absolute -top-1.5 -right-1.5 flex h-4 w-4"
+                          >
+                            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-90" />
+                            <span className="relative inline-flex rounded-full h-4 w-4 bg-amber-400 border-2 border-[#101114]" />
+                          </span>
+                        )}
+                        {viajanteCompatInfo.mode === 'emparejado' && (
+                          <span
+                            title="Testigo activo: viaje compartido emparejado"
+                            className="absolute -top-1.5 -right-1.5 flex h-4 w-4"
+                          >
+                            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                            <span className="relative inline-flex rounded-full h-4 w-4 bg-emerald-400 border-2 border-[#101114]" />
+                          </span>
+                        )}
                       </div>
                       <div>
                         <div className="text-[10px] font-black uppercase tracking-wider text-[#B7F36B]">
@@ -2560,6 +2632,141 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                   <p className="text-[11.5px] text-[#9299A5] leading-relaxed">
                     Ves únicamente pedidos publicados como <strong className="text-white">Viaje Compartido</strong> para repartir gastos del vehículo.
                   </p>
+
+                  {/* Indicador Testigo Visual con Alarma y Color para Viajes Programados */}
+                  {viajanteCompatInfo.mode !== 'none' && (
+                    <div
+                      role={viajanteCompatInfo.mode === 'compatible' ? 'alert' : 'status'}
+                      className={`p-3 rounded-2xl border-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 transition-all ${
+                        viajanteCompatInfo.mode === 'compatible'
+                          ? 'bg-gradient-to-r from-amber-500/20 via-orange-500/15 to-[#B7F36B]/15 border-amber-400 shadow-[0_0_24px_rgba(245,158,11,0.28)]'
+                          : viajanteCompatInfo.mode === 'emparejado'
+                          ? 'bg-gradient-to-r from-[#B7F36B]/20 to-emerald-500/15 border-[#B7F36B] shadow-[0_0_20px_rgba(183,243,107,0.24)]'
+                          : 'bg-[#101114]/85 border-sky-400/35'
+                      }`}
+                    >
+                      <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+                        {/* Luz Testigo LED */}
+                        <div
+                          className={`relative w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border-2 ${
+                            viajanteCompatInfo.mode === 'compatible'
+                              ? 'bg-amber-400 text-[#101114] border-white shadow-[0_0_16px_rgba(251,191,36,0.9)]'
+                              : viajanteCompatInfo.mode === 'emparejado'
+                              ? 'bg-[#B7F36B] text-[#101114] border-white shadow-[0_0_14px_rgba(183,243,107,0.85)]'
+                              : 'bg-sky-500/20 text-sky-300 border-sky-400/50'
+                          }`}
+                        >
+                          {viajanteCompatInfo.mode === 'compatible' && (
+                            <span className="animate-ping absolute inset-0 rounded-xl bg-amber-300 opacity-65" />
+                          )}
+                          {viajanteCompatInfo.mode === 'compatible' ? (
+                            <BellRing className="w-4 h-4 relative z-10 animate-bounce" />
+                          ) : viajanteCompatInfo.mode === 'emparejado' ? (
+                            <CheckCircle2 className="w-4 h-4 relative z-10" />
+                          ) : (
+                            <span className="w-3 h-3 rounded-full bg-sky-300 animate-pulse" />
+                          )}
+                        </div>
+
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span
+                              className={`text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md ${
+                                viajanteCompatInfo.mode === 'compatible'
+                                  ? 'bg-amber-400 text-[#101114]'
+                                  : viajanteCompatInfo.mode === 'emparejado'
+                                  ? 'bg-[#B7F36B] text-[#101114]'
+                                  : 'bg-sky-500/25 text-sky-200 border border-sky-400/40'
+                              }`}
+                            >
+                              {viajanteCompatInfo.mode === 'compatible'
+                                ? `Testigo · ¡Compatibilidad ${viajanteCompatInfo.bestCompatible?.score || ''}%!`
+                                : viajanteCompatInfo.mode === 'emparejado'
+                                ? 'Testigo Verde · Viaje Emparejado'
+                                : 'Testigo Activo · Monitoreando'}
+                            </span>
+                            {viajanteCompatInfo.mode === 'compatible' && viajanteCompatAlarmRinging && !viajanteCompatAlarmMuted && (
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-400/25 border border-amber-300/60 text-amber-100 text-[9px] font-bold uppercase animate-pulse">
+                                <Volume2 className="w-2.5 h-2.5" />
+                                Alarma sonora
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-white font-semibold mt-1 leading-snug">
+                            {viajanteCompatInfo.mode === 'compatible' && viajanteCompatInfo.bestCompatible ? (
+                              <>
+                                <strong className="text-amber-300">
+                                  {viajanteCompatInfo.bestCompatible.sol.nombrePasajero}
+                                </strong>{' '}
+                                aceptó Viaje Compartido hacia{' '}
+                                <strong className="text-[#B7F36B]">
+                                  {viajanteCompatInfo.bestCompatible.sol.destino}
+                                </strong>{' '}
+                                (coincide con tu viaje de las {viajanteCompatInfo.bestCompatible.vp.hora} hs).
+                              </>
+                            ) : viajanteCompatInfo.mode === 'emparejado' ? (
+                              <>
+                                Tu viaje programado ya está vinculado y aceptado en Viaje Compartido con{' '}
+                                <strong className="text-[#B7F36B]">
+                                  {viajanteCompatInfo.emparejadoTrips[0]?.sol?.nombrePasajero ||
+                                    viajanteCompatInfo.emparejadoTrips[0]?.vp.pasajeroVinculadoNombre ||
+                                    'tu pasajero'}
+                                </strong>
+                                .
+                              </>
+                            ) : (
+                              'El testigo cambiará de color y sonará la alarma apenas un pasajero acepte un Viaje Compartido compatible con tu programación.'
+                            )}
+                          </p>
+                        </div>
+                      </div>
+
+                      {viajanteCompatInfo.mode === 'compatible' && (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {onToggleViajanteCompatAlarm && (
+                            <button
+                              type="button"
+                              onClick={onToggleViajanteCompatAlarm}
+                              title={
+                                viajanteCompatAlarmRinging && !viajanteCompatAlarmMuted
+                                  ? 'Silenciar alarma de compatibilidad'
+                                  : 'Probar / activar alarma sonora'
+                              }
+                              className={`min-h-[34px] px-2.5 py-1 rounded-xl border text-[11px] font-black flex items-center gap-1 cursor-pointer transition-all ${
+                                viajanteCompatAlarmRinging && !viajanteCompatAlarmMuted
+                                  ? 'bg-amber-500/25 border-amber-300 text-amber-100 hover:bg-amber-500/40'
+                                  : 'bg-[#101114] border-white/20 text-white/85 hover:border-amber-300'
+                              }`}
+                            >
+                              {viajanteCompatAlarmRinging && !viajanteCompatAlarmMuted ? (
+                                <>
+                                  <Volume2 className="w-3.5 h-3.5 animate-pulse text-amber-300" />
+                                  <span>Silenciar</span>
+                                </>
+                              ) : (
+                                <>
+                                  <VolumeX className="w-3.5 h-3.5 text-white/75" />
+                                  <span>Alarma</span>
+                                </>
+                              )}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              compatFeedRef.current?.scrollIntoView({
+                                behavior: 'smooth',
+                                block: 'center',
+                              })
+                            }
+                            className="min-h-[34px] px-3 py-1 rounded-xl uppa-cta-green font-black text-[11px] cursor-pointer shrink-0"
+                          >
+                            Ver compatible
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* 1. Viajes Compartidos Vinculados + Análisis Inteligente de Recogida */}
@@ -3023,30 +3230,52 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                         const remMin = Math.floor(remSec / 60);
                         const remS = remSec % 60;
                         const remLabel = `${remMin}:${remS.toString().padStart(2, '0')}`;
+                        const vpTestigo = viajanteCompatInfo.perViaje[vp.id] || { status: 'esperando' };
                         return (
                           <div
                             key={vp.id}
-                            className="p-2.5 rounded-xl bg-[#101114] border border-white/15 text-xs flex items-start justify-between gap-2"
+                            className={`p-2.5 rounded-xl bg-[#101114] border-2 text-xs flex items-start justify-between gap-2 transition-all ${
+                              vpTestigo.status === 'compatible'
+                                ? 'border-amber-400 uppa-viajante-testigo-amber'
+                                : vpTestigo.status === 'emparejado' || vp.estado === 'emparejado'
+                                ? 'border-[#B7F36B] uppa-viajante-testigo-green'
+                                : 'border-white/15'
+                            }`}
                           >
-                            <div className="min-w-0 space-y-0.5">
+                            <div className="min-w-0 space-y-1">
                               <div className="flex items-center gap-1.5 flex-wrap">
                                 <span className="font-black text-[#FFF19A]">
                                   {vp.diaSemana} {vp.fecha} · {vp.hora} hs
                                 </span>
                                 <span
-                                  className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase ${
-                                    vp.estado === 'emparejado'
+                                  className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase inline-flex items-center gap-1 ${
+                                    vpTestigo.status === 'compatible'
+                                      ? 'bg-amber-400 text-[#101114]'
+                                      : vpTestigo.status === 'emparejado' || vp.estado === 'emparejado'
                                       ? 'bg-[#B7F36B] text-[#101114]'
                                       : vp.publicadoSegundoPlano
-                                      ? 'bg-[#B7F36B]/20 text-[#B7F36B] border border-[#B7F36B]/40'
+                                      ? 'bg-sky-500/20 text-sky-200 border border-sky-400/40'
                                       : 'bg-[#202329] text-[#9299A5]'
                                   }`}
                                 >
-                                  {vp.estado === 'emparejado'
-                                    ? 'Emparejado'
-                                    : vp.publicadoSegundoPlano
-                                    ? '2° Plano Activo'
-                                    : 'Privado'}
+                                  <span
+                                    className={`w-2 h-2 rounded-full ${
+                                      vpTestigo.status === 'compatible'
+                                        ? 'bg-[#101114] animate-ping'
+                                        : vpTestigo.status === 'emparejado' || vp.estado === 'emparejado'
+                                        ? 'bg-[#101114]'
+                                        : 'bg-sky-300 animate-pulse'
+                                    }`}
+                                  />
+                                  <span>
+                                    {vpTestigo.status === 'compatible'
+                                      ? `Testigo Compatible ${vpTestigo.score || ''}%`
+                                      : vpTestigo.status === 'emparejado' || vp.estado === 'emparejado'
+                                      ? 'Testigo Emparejado'
+                                      : vp.publicadoSegundoPlano
+                                      ? 'Testigo en espera'
+                                      : 'Privado'}
+                                  </span>
                                 </span>
                                 <span
                                   className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-bold ${
@@ -3062,6 +3291,17 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                               <p className="text-[11px] text-white truncate">
                                 📍 {vp.direccionEspera || vp.origen} ➔ {vp.destino}
                               </p>
+                              {vpTestigo.status === 'compatible' && vpTestigo.pasajeroNombre && (
+                                <p className="text-[10.5px] font-bold text-amber-300 truncate">
+                                  🔔 Pasajero {vpTestigo.pasajeroNombre} aceptó Viaje Compartido ➔{' '}
+                                  {vpTestigo.pasajeroDestino}
+                                </p>
+                              )}
+                              {vpTestigo.status === 'emparejado' && vpTestigo.pasajeroNombre && (
+                                <p className="text-[10.5px] font-bold text-[#B7F36B] truncate">
+                                  ✅ Compartiendo viaje con {vpTestigo.pasajeroNombre}
+                                </p>
+                              )}
                               <p className="text-[10px] text-[#9299A5] truncate">
                                 Viajante: {vp.viajanteNombre} · {vp.viajanteDni ? 'DNI verificado (privado)' : 'Sin DNI'}
                               </p>
@@ -3082,7 +3322,10 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                 )}
 
                 {/* 3. Feed Inteligente: Viajes Compartidos Publicados por Pasajeros */}
-                <div className="p-4 rounded-3xl uppa-frosted-card border border-[#FFF19A]/40 space-y-3 uppa-blur-motion">
+                <div
+                  ref={compatFeedRef}
+                  className="p-4 rounded-3xl uppa-frosted-card border border-[#FFF19A]/40 space-y-3 uppa-blur-motion"
+                >
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <span className="text-xs sm:text-sm font-black text-white flex items-center gap-2">
                       <Sparkles className="w-4 h-4 text-[#B7F36B]" />
@@ -4620,16 +4863,15 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                 </button>
 
                 {reqViajeCompartido && reqBackgroundMatch && (
-                  <div className="p-2 rounded-lg bg-[#B7F36B]/15 border border-[#B7F36B]/50 flex items-start gap-2 text-[10.5px]">
+                  <div className="p-2 rounded-lg bg-[#B7F36B]/15 border border-[#B7F36B]/60 flex items-start gap-2 text-[10.5px]">
                     <Sparkles className="w-3.5 h-3.5 text-[#B7F36B] shrink-0 mt-0.5 animate-pulse" />
                     <div>
                       <span className="font-black text-[#B7F36B]">
-                        Coincidencia {reqBackgroundMatch.match.score}% con Viaje Programado de{' '}
-                        {reqBackgroundMatch.vp.viajanteNombre}
+                        ¡Compatibilidad {reqBackgroundMatch.match.score}% con Viaje Programado de{' '}
+                        {reqBackgroundMatch.vp.viajanteNombre}!
                       </span>
                       <p className="text-white/80">
-                        {reqBackgroundMatch.vp.diaSemana} {reqBackgroundMatch.vp.fecha} ({reqBackgroundMatch.vp.hora} hs) ·{' '}
-                        {reqBackgroundMatch.match.razones.slice(0, 2).join(' · ')}
+                        {reqBackgroundMatch.vp.diaSemana} {reqBackgroundMatch.vp.fecha} ({reqBackgroundMatch.vp.hora} hs) · Al emitir, se activará el testigo con alarma al Viajante.
                       </p>
                     </div>
                   </div>

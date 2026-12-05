@@ -1839,6 +1839,8 @@ export async function crearSolicitudTransporte(data: {
   viajeCompartido?: boolean;
   viajeCompartidoFecha?: string;
   viajeCompartidoHora?: string;
+  matchedViajeProgramadoId?: string | null;
+  matchedViajeProgramadoScore?: number | null;
 }): Promise<SolicitudTransporteFirestore> {
   const localId = `sol-${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
   const now = Date.now();
@@ -1885,6 +1887,11 @@ export async function crearSolicitudTransporte(data: {
     ahorroEstimadoKm: null,
     viajanteSubioVehiculo: false,
     viajanteSubioVehiculoEn: null,
+    matchedViajeProgramadoId: data.matchedViajeProgramadoId || null,
+    matchedViajeProgramadoScore:
+      typeof data.matchedViajeProgramadoScore === 'number'
+        ? data.matchedViajeProgramadoScore
+        : null,
   };
 
   // 1. Guardar de inmediato en caché local

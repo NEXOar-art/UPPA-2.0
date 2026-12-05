@@ -9,7 +9,8 @@ export type MicroSoundType =
   | 'ui_tap'
   | 'passenger_approach_alarm'
   | 'driver_request_alarm'
-  | 'boarding_subir_alarm';
+  | 'boarding_subir_alarm'
+  | 'viajante_match_alarm';
 
 interface ToneSegment {
   startSec: number;
@@ -90,6 +91,15 @@ const SOUND_RECIPES: Record<MicroSoundType, { totalSec: number; volume: number; 
     tones: [
       { startSec: 0, durSec: 0.14, freqStart: 783.99, freqEnd: 987.77, gain: 0.28, wave: 'sine' },
       { startSec: 0.18, durSec: 0.22, freqStart: 987.77, freqEnd: 1318.51, gain: 0.3, wave: 'triangle' },
+    ],
+  },
+  viajante_match_alarm: {
+    totalSec: 0.56,
+    volume: 0.85,
+    tones: [
+      { startSec: 0, durSec: 0.14, freqStart: 587.33, freqEnd: 783.99, gain: 0.32, wave: 'sine' },
+      { startSec: 0.16, durSec: 0.14, freqStart: 880.0, freqEnd: 1046.5, gain: 0.34, wave: 'triangle' },
+      { startSec: 0.32, durSec: 0.2, freqStart: 1174.66, freqEnd: 1318.51, gain: 0.36, wave: 'sine' },
     ],
   },
 };
@@ -472,5 +482,105 @@ export function startBoardingReminderAlarm(
 
   return () => stopBoardingReminderAlarm();
 }
+
+let viajanteMatchAlarmInterval: ReturnType<typeof setInterval> | null = null;
+let viajanteMatchAlarmTimeout: ReturnType<typeof setTimeout> | null = null;
+let viajanteMatchAlarmActive = false;
+let viajanteMatchUnlockCleanup: (() => void) | null = null;
+
+function clearViajanteMatchUnlockListeners(): void {
+  if (viajanteMatchUnlockCleanup) {
+    viajanteMatchUnlockCleanup();
+    viajanteMatchUnlockCleanup = null;
+  }
+}
+
+function playViajanteMatchPulse(): void {
+  try {
+    const ctx = (Howler as unknown as { ctx?: AudioContext }).ctx;
+    if (ctx && ctx.state === 'suspended') {
+      void ctx.resume().catch(() => {});
+    }
+    const howl = getOrCreateHowl('viajante_match_alarm');
+    if (howl) {
+      howl.volume(0.85);
+      howl.play();
+    }
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate([160, 70, 160]);
+    }
+  } catch {
+    // Graceful no-op on restricted autoplay environments
+  }
+}
+
+/**
+ * Detiene inmediatamente la alarma sonora de compatibilidad de viaje programado para Viajante.
+ */
+export function stopViajanteMatchAlarm(): void {
+  viajanteMatchAlarmActive = false;
+  clearViajanteMatchUnlockListeners();
+  if (viajanteMatchAlarmInterval) {
+    clearInterval(viajanteMatchAlarmInterval);
+    viajanteMatchAlarmInterval = null;
+  }
+  if (viajanteMatchAlarmTimeout) {
+    clearTimeout(viajanteMatchAlarmTimeout);
+    viajanteMatchAlarmTimeout = null;
+  }
+  try {
+    const howl = howlCache['viajante_match_alarm'];
+    if (howl) {
+      howl.stop();
+    }
+  } catch {}
+}
+
+/**
+ * Alerta sonora distintiva para el Viajante cuando un Viaje Programado detecta
+ * compatibilidad con un Pasajero que aceptó Viaje Compartido.
+ */
+export function startViajanteMatchAlarm(
+  durationMs: number = 45000,
+  onAutoStop?: () => void
+): () => void {
+  stopViajanteMatchAlarm();
+  viajanteMatchAlarmActive = true;
+
+  playViajanteMatchPulse();
+
+  try {
+    const ctx = (Howler as unknown as { ctx?: AudioContext }).ctx;
+    if (typeof window !== 'undefined' && (!ctx || ctx.state === 'suspended')) {
+      const handleUnlock = () => {
+        clearViajanteMatchUnlockListeners();
+        if (viajanteMatchAlarmActive) {
+          playViajanteMatchPulse();
+        }
+      };
+      window.addEventListener('pointerdown', handleUnlock, { passive: true, once: true });
+      window.addEventListener('keydown', handleUnlock, { passive: true, once: true });
+      window.addEventListener('touchstart', handleUnlock, { passive: true, once: true });
+      viajanteMatchUnlockCleanup = () => {
+        window.removeEventListener('pointerdown', handleUnlock);
+        window.removeEventListener('keydown', handleUnlock);
+        window.removeEventListener('touchstart', handleUnlock);
+      };
+    }
+  } catch {}
+
+  viajanteMatchAlarmInterval = setInterval(() => {
+    if (!viajanteMatchAlarmActive) return;
+    playViajanteMatchPulse();
+  }, 2600);
+
+  viajanteMatchAlarmTimeout = setTimeout(() => {
+    stopViajanteMatchAlarm();
+    onAutoStop?.();
+  }, durationMs);
+
+  return () => stopViajanteMatchAlarm();
+}
+
 
 

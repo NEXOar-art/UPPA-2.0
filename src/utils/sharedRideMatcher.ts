@@ -425,3 +425,165 @@ export function analyzeOptimalPickupOrder(params: {
     razon: `Conviene buscar primero a ${params.pasajeroNombre} (titular de la solicitud y del código de abordaje) en ${params.pasajeroOrigen} y luego sumar a ${params.viajanteNombre} en ${params.viajanteOrigen} rumbo a ${params.destino}.`,
   };
 }
+
+export type ViajanteCompatibilityMode = 'none' | 'waiting' | 'compatible' | 'emparejado';
+
+export interface ViajanteScheduledMatchInfo {
+  vp: ViajeProgramadoFirestore;
+  sol: SolicitudTransporteFirestore;
+  score: number;
+  nivel: 'alta' | 'media' | 'baja';
+  razones: string[];
+}
+
+export interface PerViajeCompatibilityStatus {
+  status: 'esperando' | 'compatible' | 'emparejado';
+  score?: number;
+  pasajeroNombre?: string;
+  pasajeroOrigen?: string;
+  pasajeroDestino?: string;
+  solicitudId?: string;
+  razones?: string[];
+}
+
+export interface ViajanteCompatibilityEvaluation {
+  mode: ViajanteCompatibilityMode;
+  bestCompatible: ViajanteScheduledMatchInfo | null;
+  compatibleMatches: ViajanteScheduledMatchInfo[];
+  emparejadoTrips: { vp: ViajeProgramadoFirestore; sol: SolicitudTransporteFirestore | null }[];
+  perViaje: Record<string, PerViajeCompatibilityStatus>;
+  alertKey: string;
+}
+
+/**
+ * Evalúa en tiempo real si los Viajes Programados de un Viajante tienen
+ * compatibilidad con pedidos de Pasajeros que aceptaron Viaje Compartido,
+ * o si ya fueron emparejados/vinculados.
+ */
+export function evaluateViajanteScheduledCompatibility(params: {
+  myViajesProgramados: ViajeProgramadoFirestore[];
+  solicitudes: SolicitudTransporteFirestore[];
+  myLinkedSharedRides?: SolicitudTransporteFirestore[];
+  minScore?: number;
+}): ViajanteCompatibilityEvaluation {
+  const {
+    myViajesProgramados,
+    solicitudes,
+    myLinkedSharedRides = [],
+    minScore = 30,
+  } = params;
+
+  const perViaje: Record<string, PerViajeCompatibilityStatus> = {};
+  const compatibleMatches: ViajanteScheduledMatchInfo[] = [];
+  const emparejadoTrips: { vp: ViajeProgramadoFirestore; sol: SolicitudTransporteFirestore | null }[] = [];
+
+  if (myViajesProgramados.length === 0 && myLinkedSharedRides.length === 0) {
+    return {
+      mode: 'none',
+      bestCompatible: null,
+      compatibleMatches: [],
+      emparejadoTrips: [],
+      perViaje,
+      alertKey: '',
+    };
+  }
+
+  const openSharedRequests = solicitudes.filter(
+    (sol) =>
+      Boolean(sol.viajeCompartido) &&
+      !sol.viajanteId &&
+      sol.estado !== 'completado' &&
+      sol.estado !== 'cancelado' &&
+      sol.estado !== 'anulado' &&
+      sol.estado !== 'expirada'
+  );
+
+  for (const vp of myViajesProgramados) {
+    const linkedSol =
+      myLinkedSharedRides.find(
+        (s) =>
+          s.viajeProgramadoId === vp.id ||
+          (vp.solicitudVinculadaId && s.id === vp.solicitudVinculadaId)
+      ) ||
+      (vp.solicitudVinculadaId
+        ? solicitudes.find((s) => s.id === vp.solicitudVinculadaId) || null
+        : null);
+
+    if (vp.estado === 'emparejado' || linkedSol) {
+      perViaje[vp.id] = {
+        status: 'emparejado',
+        pasajeroNombre: linkedSol?.nombrePasajero || vp.pasajeroVinculadoNombre || 'Pasajero',
+        pasajeroOrigen: linkedSol?.origen,
+        pasajeroDestino: linkedSol?.destino || vp.destino,
+        solicitudId: linkedSol?.id || vp.solicitudVinculadaId || undefined,
+      };
+      emparejadoTrips.push({ vp, sol: linkedSol || null });
+      continue;
+    }
+
+    let bestForVp: ViajanteScheduledMatchInfo | null = null;
+    for (const sol of openSharedRequests) {
+      const baseMatch = computeSharedRideMatch(sol, vp);
+      const isDirectTag = Boolean(sol.matchedViajeProgramadoId && sol.matchedViajeProgramadoId === vp.id);
+      const effectiveScore = isDirectTag
+        ? Math.max(baseMatch.score, sol.matchedViajeProgramadoScore || 78)
+        : baseMatch.score;
+
+      if (effectiveScore >= minScore) {
+        const razones = isDirectTag && !baseMatch.razones.some((r) => r.includes('Pasajero'))
+          ? ['Pasajero aceptó Viaje Compartido compatible', ...baseMatch.razones]
+          : baseMatch.razones;
+        if (!bestForVp || effectiveScore > bestForVp.score) {
+          bestForVp = {
+            vp,
+            sol,
+            score: effectiveScore,
+            nivel: effectiveScore >= 65 ? 'alta' : effectiveScore >= 38 ? 'media' : 'baja',
+            razones,
+          };
+        }
+      }
+    }
+
+    if (bestForVp) {
+      perViaje[vp.id] = {
+        status: 'compatible',
+        score: bestForVp.score,
+        pasajeroNombre: bestForVp.sol.nombrePasajero,
+        pasajeroOrigen: bestForVp.sol.origen,
+        pasajeroDestino: bestForVp.sol.destino,
+        solicitudId: bestForVp.sol.id,
+        razones: bestForVp.razones,
+      };
+      compatibleMatches.push(bestForVp);
+    } else {
+      perViaje[vp.id] = { status: 'esperando' };
+    }
+  }
+
+  compatibleMatches.sort((a, b) => b.score - a.score);
+  const bestCompatible = compatibleMatches[0] || null;
+
+  let mode: ViajanteCompatibilityMode = 'waiting';
+  if (compatibleMatches.length > 0) {
+    mode = 'compatible';
+  } else if (emparejadoTrips.length > 0 || myLinkedSharedRides.length > 0) {
+    mode = 'emparejado';
+  } else if (myViajesProgramados.length === 0) {
+    mode = 'none';
+  }
+
+  const compatSig = compatibleMatches.map((m) => `${m.vp.id}:${m.sol.id}`).join('|');
+  const empSig = emparejadoTrips.map((e) => `${e.vp.id}:${e.sol?.id || ''}`).join('|');
+  const alertKey = `${mode}__${compatSig}__${empSig}`;
+
+  return {
+    mode,
+    bestCompatible,
+    compatibleMatches,
+    emparejadoTrips,
+    perViaje,
+    alertKey,
+  };
+}
+

@@ -132,7 +132,7 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
 
     const scored = activeBg
       .map((vp) => ({ vp, match: computeSharedRideMatch(syntheticSol, vp) }))
-      .filter((x) => x.match.score >= 38)
+      .filter((x) => x.match.score >= 30)
       .sort((a, b) => b.match.score - a.match.score);
 
     return scored.length > 0 ? scored[0] : null;
@@ -192,6 +192,9 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
         viajeCompartido,
         viajeCompartidoFecha: getTodayIsoDate(),
         viajeCompartidoHora: getCurrentHHmm(),
+        matchedViajeProgramadoId: viajeCompartido && backgroundMatchInfo ? backgroundMatchInfo.vp.id : null,
+        matchedViajeProgramadoScore:
+          viajeCompartido && backgroundMatchInfo ? backgroundMatchInfo.match.score : null,
       });
 
       setSuccessMsg(
@@ -532,17 +535,17 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
             </button>
 
             {viajeCompartido && backgroundMatchInfo && (
-              <div className="p-2.5 rounded-xl bg-[#B7F36B]/15 border border-[#B7F36B]/50 flex items-start gap-2 text-[11px] animate-in fade-in">
+              <div className="p-2.5 rounded-xl bg-[#B7F36B]/15 border border-[#B7F36B]/60 flex items-start gap-2 text-[11px] animate-in fade-in">
                 <Sparkles className="w-4 h-4 text-[#B7F36B] shrink-0 mt-0.5 animate-pulse" />
                 <div className="min-w-0">
                   <div className="font-black text-[#B7F36B] flex items-center gap-1.5 flex-wrap">
-                    <span>Coincidencia en 2° plano · {backgroundMatchInfo.match.score}%</span>
+                    <span>¡Compatibilidad {backgroundMatchInfo.match.score}% con Viajante!</span>
                     <span className="text-white font-semibold">
-                      con {backgroundMatchInfo.vp.viajanteNombre}
+                      {backgroundMatchInfo.vp.viajanteNombre}
                     </span>
                   </div>
                   <p className="text-[10px] text-white/85 mt-0.5">
-                    Viaje programado {backgroundMatchInfo.vp.diaSemana} {backgroundMatchInfo.vp.fecha} ({backgroundMatchInfo.vp.hora} hs) · {backgroundMatchInfo.match.razones.slice(0, 2).join(' · ')}
+                    Viaje programado {backgroundMatchInfo.vp.diaSemana} {backgroundMatchInfo.vp.fecha} ({backgroundMatchInfo.vp.hora} hs) · Al emitir, se activará el testigo con alarma en el panel del Viajante.
                   </p>
                 </div>
               </div>

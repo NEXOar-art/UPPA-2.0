@@ -316,6 +316,8 @@ export interface SolicitudTransporteFirestore {
   pasajeroSubioVehiculoEn?: number | null;
   pasajeroSosTelefono?: string | null;
   viajanteSosTelefono?: string | null;
+  matchedViajeProgramadoId?: string | null;
+  matchedViajeProgramadoScore?: number | null;
 }
 
 export interface ViajeProgramadoFirestore {

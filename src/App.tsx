@@ -113,6 +113,8 @@ import {
   playMicroSound,
   startDriverRequestAlarm,
   stopDriverRequestAlarm,
+  startViajanteMatchAlarm,
+  stopViajanteMatchAlarm,
 } from './utils/soundEffects';
 import {
   ActiveDriverSession,
@@ -150,6 +152,7 @@ import { ensureFirebaseAuthSession } from './config/firebase';
 
 import { getActiveRideRoleLock } from './utils/activeRideLock';
 import { buildSosWhatsAppUrl, normalizeSosPhone } from './utils/sosWhatsapp';
+import { evaluateViajanteScheduledCompatibility } from './utils/sharedRideMatcher';
 import {
   MapPin,
   Car,
@@ -3057,6 +3060,150 @@ export default function App() {
     }
   }, [isDriverAlarmRinging, isDriverAlarmMuted]);
 
+  // Indicador Testigo + Alarma global para Viajante cuando un Pasajero activa Viaje Compartido compatible con su viaje programado
+  const myViajesProgramadosForAlert = useMemo(() => {
+    if (!isViajanteProfile) return [];
+    const myIds = new Set([currentUser.id, currentUser.uid].filter(Boolean) as string[]);
+    const rawCleanName = (currentUser.name || currentUser.nombre || '').trim().toLowerCase();
+    const myCleanName =
+      rawCleanName && rawCleanName !== 'pasajero' && rawCleanName !== 'comunidad uppa'
+        ? rawCleanName
+        : '';
+
+    return viajesProgramadosList.filter((vp) => {
+      if (vp.estado !== 'activo' && vp.estado !== 'emparejado') return false;
+      if (isViajeProgramadoExpired(vp, requestNowTick)) return false;
+      if (vp.solicitudVinculadaId) {
+        const linked = solicitudesList.find((s) => s.id === vp.solicitudVinculadaId);
+        if (
+          linked &&
+          (linked.estado === 'completado' ||
+            linked.estado === 'cancelado' ||
+            linked.estado === 'anulado' ||
+            linked.estado === 'expirada')
+        ) {
+          return false;
+        }
+      }
+      const matchId = Boolean(vp.viajanteId && myIds.has(vp.viajanteId));
+      const matchName = Boolean(myCleanName && vp.viajanteNombre?.trim().toLowerCase() === myCleanName);
+      return matchId || matchName;
+    });
+  }, [
+    isViajanteProfile,
+    currentUser.id,
+    currentUser.uid,
+    currentUser.name,
+    currentUser.nombre,
+    viajesProgramadosList,
+    solicitudesList,
+    requestNowTick,
+  ]);
+
+  const activeSolicitudesForViajanteAlert = useMemo(() => {
+    return solicitudesList.filter(
+      (sol) =>
+        sol.estado !== 'cancelado' &&
+        sol.estado !== 'expirada' &&
+        sol.estado !== 'anulado' &&
+        sol.estado !== 'completado' &&
+        !isSolicitudExpired(sol, requestNowTick)
+    );
+  }, [solicitudesList, requestNowTick]);
+
+  const myViajanteSharedRidesForAlert = useMemo(() => {
+    if (!isViajanteProfile) return [];
+    const myIds = new Set([currentUser.id, currentUser.uid].filter(Boolean) as string[]);
+    const rawCleanName = (currentUser.name || currentUser.nombre || '').trim().toLowerCase();
+    const myCleanName =
+      rawCleanName && rawCleanName !== 'pasajero' && rawCleanName !== 'comunidad uppa'
+        ? rawCleanName
+        : '';
+
+    return activeSolicitudesForViajanteAlert.filter((sol) => {
+      if (!sol.viajeCompartido) return false;
+      const matchId = Boolean(sol.viajanteId && myIds.has(sol.viajanteId));
+      const matchName = Boolean(myCleanName && sol.viajanteNombre?.trim().toLowerCase() === myCleanName);
+      return matchId || matchName;
+    });
+  }, [
+    isViajanteProfile,
+    activeSolicitudesForViajanteAlert,
+    currentUser.id,
+    currentUser.uid,
+    currentUser.name,
+    currentUser.nombre,
+  ]);
+
+  const isViajanteAwaitingBoarding = useMemo(() => {
+    return myViajanteSharedRidesForAlert.some(
+      (sol) =>
+        (sol.estado === 'aceptado' || sol.estado === 'en_camino') && !sol.viajanteSubioVehiculo
+    );
+  }, [myViajanteSharedRidesForAlert]);
+
+  const viajanteCompatInfo = useMemo(() => {
+    return evaluateViajanteScheduledCompatibility({
+      myViajesProgramados: myViajesProgramadosForAlert,
+      solicitudes: activeSolicitudesForViajanteAlert,
+      myLinkedSharedRides: myViajanteSharedRidesForAlert,
+      minScore: 30,
+    });
+  }, [myViajesProgramadosForAlert, activeSolicitudesForViajanteAlert, myViajanteSharedRidesForAlert]);
+
+  const [isViajanteMatchAlarmMuted, setIsViajanteMatchAlarmMuted] = useState(false);
+  const [isViajanteMatchAlarmRinging, setIsViajanteMatchAlarmRinging] = useState(false);
+  const seenViajanteCompatKeyRef = useRef<string>('');
+
+  useEffect(() => {
+    if (!isViajanteProfile || isViajanteAwaitingBoarding || viajanteCompatInfo.mode !== 'compatible') {
+      stopViajanteMatchAlarm();
+      setIsViajanteMatchAlarmRinging(false);
+      if (viajanteCompatInfo.mode !== 'compatible') {
+        setIsViajanteMatchAlarmMuted(false);
+        seenViajanteCompatKeyRef.current = '';
+      }
+      return;
+    }
+
+    if (
+      viajanteCompatInfo.alertKey &&
+      seenViajanteCompatKeyRef.current !== viajanteCompatInfo.alertKey
+    ) {
+      seenViajanteCompatKeyRef.current = viajanteCompatInfo.alertKey;
+      setIsViajanteMatchAlarmMuted(false);
+      setIsViajanteMatchAlarmRinging(true);
+      startViajanteMatchAlarm(45000, () => {
+        setIsViajanteMatchAlarmRinging(false);
+      });
+    }
+  }, [
+    isViajanteProfile,
+    isViajanteAwaitingBoarding,
+    viajanteCompatInfo.mode,
+    viajanteCompatInfo.alertKey,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      stopViajanteMatchAlarm();
+    };
+  }, []);
+
+  const handleToggleViajanteMatchAlarm = useCallback(() => {
+    if (isViajanteMatchAlarmRinging && !isViajanteMatchAlarmMuted) {
+      stopViajanteMatchAlarm();
+      setIsViajanteMatchAlarmMuted(true);
+      setIsViajanteMatchAlarmRinging(false);
+    } else {
+      setIsViajanteMatchAlarmMuted(false);
+      setIsViajanteMatchAlarmRinging(true);
+      startViajanteMatchAlarm(45000, () => {
+        setIsViajanteMatchAlarmRinging(false);
+      });
+    }
+  }, [isViajanteMatchAlarmRinging, isViajanteMatchAlarmMuted]);
+
   // Registrar IDs de viajes propios del pasajero mientras están activos para detectar su finalización al instante
   useEffect(() => {
     if (myLiveActiveSolicitud?.id) {
@@ -4519,6 +4666,137 @@ export default function App() {
         );
       })()}
 
+      {/* Indicador Testigo Global para Viajante (cuando navega en Mapa/Chat/Tren y su Viaje Programado tiene compatibilidad o emparejamiento) */}
+      {isViajanteProfile &&
+        activeTab !== 'taxi' &&
+        (viajanteCompatInfo.mode === 'compatible' || viajanteCompatInfo.mode === 'emparejado') &&
+        (() => {
+          const isCompat = viajanteCompatInfo.mode === 'compatible';
+          const best = viajanteCompatInfo.bestCompatible;
+          const emp = viajanteCompatInfo.emparejadoTrips[0];
+          const soundActive = isViajanteMatchAlarmRinging && !isViajanteMatchAlarmMuted;
+
+          return (
+            <div
+              role="status"
+              aria-live="polite"
+              className={`w-full px-2.5 sm:px-4 py-1.5 flex items-center justify-between gap-2 text-xs z-30 shrink-0 border-b-2 ${
+                isCompat
+                  ? 'uppa-viajante-testigo-amber bg-gradient-to-r from-amber-950/95 via-[#202329] to-lime-950/95 border-amber-400 shadow-[0_6px_22px_rgba(245,158,11,0.42)]'
+                  : 'uppa-viajante-testigo-green bg-gradient-to-r from-emerald-950/95 via-[#182420] to-emerald-950/95 border-[#B7F36B] shadow-[0_6px_20px_rgba(183,243,107,0.3)]'
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  playMicroSound('ui_tap');
+                  setActiveTab('taxi');
+                }}
+                className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer group"
+                title="Abrir Viajante para ver compatibilidad"
+              >
+                <span
+                  className={`relative flex items-center justify-center w-7 h-7 rounded-xl shrink-0 ${
+                    isCompat
+                      ? 'bg-amber-400 text-[#101114] shadow-[0_0_12px_rgba(245,158,11,0.9)]'
+                      : 'bg-[#B7F36B] text-[#101114] shadow-[0_0_12px_rgba(183,243,107,0.85)]'
+                  }`}
+                >
+                  {isCompat && (
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-xl bg-amber-300 opacity-65" />
+                  )}
+                  {isCompat ? (
+                    <BellRing className="w-4 h-4 relative z-10 animate-bounce" />
+                  ) : (
+                    <CheckCircle2 className="w-4 h-4 relative z-10" />
+                  )}
+                </span>
+
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 flex-wrap leading-tight">
+                    <span
+                      className={`text-[10.5px] sm:text-xs font-black uppercase tracking-wide ${
+                        isCompat ? 'text-amber-200' : 'text-[#B7F36B]'
+                      }`}
+                    >
+                      {isCompat
+                        ? `Testigo Viajante · ¡Compatibilidad ${best?.score || ''}%!`
+                        : 'Testigo Viajante · Viaje Compartido Emparejado'}
+                    </span>
+                    {isCompat && soundActive && (
+                      <span className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-400/50 text-amber-200 text-[9px] font-bold uppercase animate-pulse">
+                        <Volume2 className="w-2.5 h-2.5" />
+                        Alarma activa
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[10.5px] text-white/90 truncate leading-tight mt-0.5">
+                    {isCompat && best ? (
+                      <>
+                        Pasajero <strong className="text-[#FFF19A]">{best.sol.nombrePasajero}</strong> aceptó compartido:{' '}
+                        {best.sol.origen} ➔ <strong className="text-[#B7F36B]">{best.sol.destino}</strong>
+                      </>
+                    ) : emp ? (
+                      <>
+                        Compartido con{' '}
+                        <strong className="text-[#FFF19A]">
+                          {emp.sol?.nombrePasajero || emp.vp.pasajeroVinculadoNombre || 'Pasajero'}
+                        </strong>{' '}
+                        ({emp.vp.origen} ➔ {emp.vp.destino})
+                      </>
+                    ) : (
+                      'Tu viaje programado está emparejado con un pasajero.'
+                    )}
+                  </p>
+                </div>
+              </button>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                {isCompat && (
+                  <button
+                    type="button"
+                    onClick={handleToggleViajanteMatchAlarm}
+                    title={soundActive ? 'Silenciar alarma de compatibilidad' : 'Activar alarma de compatibilidad'}
+                    aria-label={soundActive ? 'Silenciar alarma de compatibilidad' : 'Activar alarma de compatibilidad'}
+                    className={`min-h-[32px] px-2 py-1 rounded-xl border font-bold text-[10px] sm:text-[11px] flex items-center gap-1 cursor-pointer active:scale-95 transition-all ${
+                      soundActive
+                        ? 'bg-amber-400/25 border-amber-300 text-amber-100 hover:bg-amber-400/40'
+                        : 'bg-white/10 border-white/20 text-white/80 hover:bg-white/15'
+                    }`}
+                  >
+                    {soundActive ? (
+                      <>
+                        <Volume2 className="w-3.5 h-3.5 animate-pulse text-amber-300" />
+                        <span className="hidden sm:inline">Silenciar</span>
+                      </>
+                    ) : (
+                      <>
+                        <VolumeX className="w-3.5 h-3.5 text-white/70" />
+                        <span className="hidden sm:inline">Alarma</span>
+                      </>
+                    )}
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    playMicroSound('ui_tap');
+                    setActiveTab('taxi');
+                  }}
+                  className={`min-h-[32px] px-2.5 sm:px-3 py-1 rounded-xl border border-[#101114] font-black text-[10.5px] sm:text-xs shrink-0 cursor-pointer active:scale-95 transition-all ${
+                    isCompat
+                      ? 'bg-amber-300 hover:brightness-95 text-[#101114]'
+                      : 'bg-[#B7F36B] hover:brightness-95 text-[#101114]'
+                  }`}
+                >
+                  {isCompat ? 'Ver en Viajante' : 'Ver Viaje'}
+                </button>
+              </div>
+            </div>
+          );
+        })()}
+
       {/* Driver GPS Status Bar with Real-time Countdown Timer - EXCLUSIVO en la sección "mapa" y SOLO para el prestador de servicio habilitado con tiempo real abonado */}
       {activeTab === 'map' && isPrestandoServicioTaxi && isDriverHabilitado && driverPaidEndsAt > Date.now() && (
         <DriverConnectionBar
@@ -4984,6 +5262,9 @@ export default function App() {
                       : `📍 Ubicación de ${solicitud.nombrePasajero} habilitada en GPS`
                   );
                 }}
+                viajanteCompatAlarmRinging={isViajanteMatchAlarmRinging}
+                viajanteCompatAlarmMuted={isViajanteMatchAlarmMuted}
+                onToggleViajanteCompatAlarm={handleToggleViajanteMatchAlarm}
               />
             </Suspense>
           </motion.div>
@@ -5278,13 +5559,18 @@ export default function App() {
             </button>
           );
 
+          const isViajanteLockedOut =
+            activeRideRoleLock.isLocked && activeRideRoleLock.roleInRide !== 'viajante';
+          const viajanteLedMode =
+            isViajanteProfile && !isViajanteLockedOut ? viajanteCompatInfo.mode : 'none';
+
           const btnViajante = (
             <button
               type="button"
               onClick={() => {
                 playMicroSound('ui_tap');
                 setIsStopsPanelOpen(false);
-                if (activeRideRoleLock.isLocked && activeRideRoleLock.roleInRide !== 'viajante') {
+                if (isViajanteLockedOut) {
                   showToast(activeRideRoleLock.message);
                   return;
                 }
@@ -5294,15 +5580,25 @@ export default function App() {
                 setActiveTab('taxi');
               }}
               title={
-                activeRideRoleLock.isLocked && activeRideRoleLock.roleInRide !== 'viajante'
+                isViajanteLockedOut
                   ? activeRideRoleLock.message
+                  : viajanteLedMode === 'compatible'
+                  ? `Testigo Viajante: ¡Compatibilidad ${viajanteCompatInfo.bestCompatible?.score || ''}% en tu viaje programado!`
+                  : viajanteLedMode === 'emparejado'
+                  ? 'Testigo Viajante: Viaje Compartido Emparejado'
+                  : viajanteLedMode === 'waiting'
+                  ? 'Testigo Viajante activo: monitoreando compatibilidad de tu viaje programado'
                   : 'Activar rol Viajante para ver y agendar viajes compartidos'
               }
               aria-label="Viajante"
               className={`relative min-w-0 min-h-[52px] sm:min-h-[56px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 uppa-micro-lift ${
-                isViajanteProfile && activeTab === 'taxi'
+                viajanteLedMode === 'compatible'
+                  ? 'uppa-viajante-testigo-amber bg-gradient-to-br from-amber-400/25 via-lime-400/15 to-amber-500/25 border-amber-400 text-amber-100 shadow-[0_0_16px_rgba(245,158,11,0.5)]'
+                  : viajanteLedMode === 'emparejado'
+                  ? 'uppa-viajante-testigo-green bg-gradient-to-br from-emerald-400/20 to-[#B7F36B]/20 border-[#B7F36B] text-[#E4FFD0] shadow-[0_0_14px_rgba(183,243,107,0.4)]'
+                  : isViajanteProfile && activeTab === 'taxi'
                   ? 'bg-gradient-to-br from-sky-300 to-sky-500 border-white/80 text-[#101114] shadow-[0_6px_18px_rgba(56,189,248,0.42),inset_0_1px_0_rgba(255,255,255,0.65)]'
-                  : activeRideRoleLock.isLocked && activeRideRoleLock.roleInRide !== 'viajante'
+                  : isViajanteLockedOut
                   ? 'bg-white/[0.04] backdrop-blur-md border-amber-400/35 text-[#9299A5] opacity-65'
                   : 'bg-sky-500/[0.08] backdrop-blur-md border-sky-400/35 text-sky-200 hover:border-[#38BDF8] hover:bg-sky-500/[0.14] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
               }`}
@@ -5311,8 +5607,26 @@ export default function App() {
               <span className="text-[10px] sm:text-xs font-black leading-tight whitespace-nowrap shrink-0">
                 Viajante
               </span>
-              {activeRideRoleLock.isLocked && activeRideRoleLock.roleInRide !== 'viajante' && (
+              {isViajanteLockedOut && (
                 <Lock className="w-3 h-3 text-amber-300 absolute top-1.5 right-1.5" />
+              )}
+              {viajanteLedMode === 'compatible' && (
+                <span className="absolute top-1.5 right-1.5 flex h-3 w-3" aria-hidden="true">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-300 opacity-85" />
+                  <span className="relative inline-flex rounded-full h-3 w-3 bg-amber-400 border border-[#101114] shadow-[0_0_8px_#F59E0B]" />
+                </span>
+              )}
+              {viajanteLedMode === 'emparejado' && (
+                <span
+                  className="absolute top-1.5 right-1.5 inline-flex h-2.5 w-2.5 rounded-full bg-[#B7F36B] border border-[#101114] shadow-[0_0_8px_#B7F36B]"
+                  aria-hidden="true"
+                />
+              )}
+              {viajanteLedMode === 'waiting' && (
+                <span
+                  className="absolute top-1.5 right-1.5 inline-flex h-2 w-2 rounded-full bg-sky-300 border border-[#101114]"
+                  aria-hidden="true"
+                />
               )}
             </button>
           );
