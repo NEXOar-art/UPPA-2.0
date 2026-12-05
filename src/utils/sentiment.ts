@@ -34,7 +34,14 @@ export interface ExtractedChatInsight {
   author: string;
   timestampMs: number;
   ageLabel: string;
-  direction?: 'hacia_zarate' | 'hacia_malvinas' | 'hacia_lujan' | 'hacia_escobar' | 'hacia_once' | 'general';
+  direction?:
+    | 'hacia_zarate'
+    | 'hacia_malvinas'
+    | 'hacia_lujan'
+    | 'hacia_escobar'
+    | 'hacia_once'
+    | 'hacia_escobar_204'
+    | 'general';
   severity: 'positive' | 'info' | 'warning' | 'critical';
   source: 'chat' | 'event';
 }
@@ -176,6 +183,27 @@ const KNOWN_CORRIDOR_LANDMARKS = Array.from(
     'pacheco',
     'garin',
     'maschwitz',
+    '204',
+    'dorrego',
+    'ochoa',
+    'bidegain',
+    'badegain',
+    'jacob',
+    'chiclana',
+    'sivori',
+    'bertolini',
+    'falucho',
+    'del pino',
+    'uruguay',
+    'fremi',
+    'harrichabalet',
+    'country el bosque',
+    'sofitel',
+    'los laureles',
+    'los cerros',
+    'los inmigrantes',
+    'corrientes',
+    '25 de mayo',
   ])
 );
 
@@ -183,7 +211,14 @@ function detectChatDirection(
   normText: string,
   salaId?: string,
   corridor?: CorridorId
-): 'hacia_zarate' | 'hacia_malvinas' | 'hacia_lujan' | 'hacia_escobar' | 'hacia_once' | undefined {
+):
+  | 'hacia_zarate'
+  | 'hacia_malvinas'
+  | 'hacia_lujan'
+  | 'hacia_escobar'
+  | 'hacia_once'
+  | 'hacia_escobar_204'
+  | undefined {
   const zaratePatterns = [
     /(?:hacia|para|rumbo a|sentido|yendo a|va a|a|hasta)\s+(?:la\s+)?(?:ciudad\s+de\s+)?(?:terminal\s+de\s+)?zarate/,
     /(?:campana|malvinas|lujan|escobar|once)\s*(?:->|a|hacia)\s*zarate/,
@@ -234,37 +269,56 @@ function detectChatDirection(
   if (hitsZarate && !hitsLujan && !hitsEscobar && !hitsOnce && !hitsMalvinas) return 'hacia_zarate';
   if (hitsLujan && !hitsZarate) return 'hacia_lujan';
   if (hitsOnce && !hitsZarate) return 'hacia_once';
-  if (hitsEscobar && !hitsZarate) return 'hacia_escobar';
+  if (hitsEscobar && !hitsZarate) {
+    return corridor === 'linea-204' || salaId === 'linea-204' ? 'hacia_escobar_204' : 'hacia_escobar';
+  }
   if (hitsMalvinas && !hitsZarate) return 'hacia_malvinas';
   if (salaId === 'campana-zarate') return 'hacia_zarate';
   if (salaId === 'zarate-campana') return 'hacia_malvinas';
   if (corridor === 'zarate-lujan' && hitsLujan) return 'hacia_lujan';
   if (corridor === 'zarate-escobar' && hitsEscobar) return 'hacia_escobar';
+  if (corridor === 'linea-204' && hitsEscobar) return 'hacia_escobar_204';
   if (corridor === 'linea-194' && hitsOnce) return 'hacia_once';
   return undefined;
 }
 
 function formatDirectionLabel(
-  dir: 'hacia_zarate' | 'hacia_malvinas' | 'hacia_lujan' | 'hacia_escobar' | 'hacia_once' | undefined,
+  dir:
+    | 'hacia_zarate'
+    | 'hacia_malvinas'
+    | 'hacia_lujan'
+    | 'hacia_escobar'
+    | 'hacia_once'
+    | 'hacia_escobar_204'
+    | undefined,
   corridor?: CorridorId
 ): string {
   if (dir === 'hacia_zarate') return 'Hacia Zárate';
   if (dir === 'hacia_lujan') return 'Hacia Luján';
   if (dir === 'hacia_escobar') return 'Hacia Escobar';
   if (dir === 'hacia_once') return 'Hacia Once';
+  if (dir === 'hacia_escobar_204') return 'Hacia Escobar (204)';
   if (dir === 'hacia_malvinas') return 'Hacia Malvinas / Campana';
   if (corridor === 'zarate-lujan') return 'Zárate ↔ Luján';
   if (corridor === 'zarate-escobar') return 'Zárate ↔ Escobar';
   if (corridor === 'linea-194') return 'Línea 194 · Zárate ↔ Once';
+  if (corridor === 'linea-204') return 'Línea 204 · Zárate ↔ Escobar';
   return 'Corredor 228';
 }
 
 function formatShortDestArrow(
-  dir: 'hacia_zarate' | 'hacia_malvinas' | 'hacia_lujan' | 'hacia_escobar' | 'hacia_once' | undefined
+  dir:
+    | 'hacia_zarate'
+    | 'hacia_malvinas'
+    | 'hacia_lujan'
+    | 'hacia_escobar'
+    | 'hacia_once'
+    | 'hacia_escobar_204'
+    | undefined
 ): string {
   if (dir === 'hacia_zarate') return ' (→ Zárate)';
   if (dir === 'hacia_lujan') return ' (→ Luján)';
-  if (dir === 'hacia_escobar') return ' (→ Escobar)';
+  if (dir === 'hacia_escobar' || dir === 'hacia_escobar_204') return ' (→ Escobar)';
   if (dir === 'hacia_once') return ' (→ Once)';
   if (dir === 'hacia_malvinas') return ' (→ Malvinas)';
   return '';
@@ -517,7 +571,8 @@ export function analyzeLiveCommunityChat(
         (direction === 'hacia_malvinas' ||
           direction === 'hacia_lujan' ||
           direction === 'hacia_escobar' ||
-          direction === 'hacia_once') &&
+          direction === 'hacia_once' ||
+          direction === 'hacia_escobar_204') &&
         !delayMalvinas
       ) {
         delayMalvinas = insight;
@@ -666,12 +721,20 @@ export function analyzeLiveCommunityChat(
   for (const ev of activeEvents) {
     const ts = ev.createdAtMs || nowTs;
     const ageLabel = formatRelativeAgeLabel(ts, nowTs);
-    const evDir: 'hacia_zarate' | 'hacia_malvinas' | 'hacia_lujan' | 'hacia_escobar' | 'hacia_once' | 'general' =
+    const evDir:
+      | 'hacia_zarate'
+      | 'hacia_malvinas'
+      | 'hacia_lujan'
+      | 'hacia_escobar'
+      | 'hacia_once'
+      | 'hacia_escobar_204'
+      | 'general' =
       ev.direction === 'hacia_zarate' ||
       ev.direction === 'hacia_malvinas' ||
       ev.direction === 'hacia_lujan' ||
       ev.direction === 'hacia_escobar' ||
-      ev.direction === 'hacia_once'
+      ev.direction === 'hacia_once' ||
+      ev.direction === 'hacia_escobar_204'
         ? ev.direction
         : 'general';
     const dirLabel = formatDirectionLabel(evDir === 'general' ? undefined : evDir, corridor);
@@ -699,7 +762,8 @@ export function analyzeLiveCommunityChat(
         (evDir === 'hacia_malvinas' ||
           evDir === 'hacia_lujan' ||
           evDir === 'hacia_escobar' ||
-          evDir === 'hacia_once') &&
+          evDir === 'hacia_once' ||
+          evDir === 'hacia_escobar_204') &&
         !delayMalvinas
       ) {
         delayMalvinas = insight;
@@ -829,7 +893,7 @@ export function analyzeLiveCommunityChat(
       const returnDestName =
         corridor === 'zarate-lujan'
           ? 'Luján'
-          : corridor === 'zarate-escobar'
+          : corridor === 'zarate-escobar' || corridor === 'linea-204'
           ? 'Escobar'
           : corridor === 'linea-194'
           ? 'Once'

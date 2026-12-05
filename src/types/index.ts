@@ -78,8 +78,14 @@ export type EventType =
   | 'control'      // 👮 Control policial / tránsito (3.5 horas)
   | 'inundacion';  // 🌧️ Calle anegada / inundada (10 horas)
 
-export type CorridorId = 'zarate-campana' | 'zarate-lujan' | 'zarate-escobar' | 'linea-194';
-export type BusDirection = 'hacia_malvinas' | 'hacia_zarate' | 'hacia_lujan' | 'hacia_escobar' | 'hacia_once';
+export type CorridorId = 'zarate-campana' | 'zarate-lujan' | 'zarate-escobar' | 'linea-194' | 'linea-204';
+export type BusDirection =
+  | 'hacia_malvinas'
+  | 'hacia_zarate'
+  | 'hacia_lujan'
+  | 'hacia_escobar'
+  | 'hacia_once'
+  | 'hacia_escobar_204';
 
 export interface MapEvent {
   id: string;

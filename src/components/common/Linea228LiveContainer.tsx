@@ -14,6 +14,7 @@ import { LINEA_228_STOPS } from '../../data/linea228Stops';
 import { ZARATE_LUJAN_STOPS, isZarateLujanEvent } from '../../data/zarateLujanRoute';
 import { ZARATE_ESCOBAR_STOPS, isZarateEscobarEvent } from '../../data/zarateEscobarRoute';
 import { LINEA_194_STOPS, isLinea194Event } from '../../data/linea194Route';
+import { LINEA_204_STOPS, isLinea204Event } from '../../data/linea204Route';
 import { playMicroSound } from '../../utils/soundEffects';
 import { BusDirection, CorridorId, MapEvent, MensajeChatFirestore } from '../../types';
 import { calculateRealBusSpeed } from '../../utils/busSpeedEstimator';
@@ -58,6 +59,7 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
   const isZarateLujan = activeCorridor === 'zarate-lujan';
   const isZarateEscobar = activeCorridor === 'zarate-escobar';
   const isLinea194 = activeCorridor === 'linea-194';
+  const isLinea204 = activeCorridor === 'linea-204';
 
   // Oculto por defecto para dejar el mapa limpio; aparece al tocar la pantalla o el botón Mapa.
   // Si el usuario toca "X", queda cerrado y NO reaparece al tocar la pantalla hasta que presione el botón Mapa.
@@ -139,6 +141,8 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
       ? 'zarate-escobar'
       : isLinea194Event(ev)
       ? 'linea-194'
+      : isLinea204Event(ev)
+      ? 'linea-204'
       : 'zarate-campana';
 
   const corridorBusEvents = useMemo(
@@ -169,10 +173,12 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
             ? e.direction === 'hacia_escobar'
             : isLinea194
             ? e.direction === 'hacia_once'
+            : isLinea204
+            ? e.direction === 'hacia_escobar_204'
             : e.direction === 'hacia_malvinas') &&
           nowTs - (e.createdAtMs || 0) < 60000
       ).length,
-    [corridorBusEvents, nowTs, isZarateLujan, isZarateEscobar, isLinea194]
+    [corridorBusEvents, nowTs, isZarateLujan, isZarateEscobar, isLinea194, isLinea204]
   );
 
   const corridorMeta = useMemo(() => {
@@ -233,6 +239,25 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
           'bg-gradient-to-r from-amber-400 to-amber-500 hover:brightness-105 text-[#101114] border-amber-200/85',
       };
     }
+    if (isLinea204) {
+      return {
+        lineTitle: 'Línea 204',
+        corridorTitle: 'Zárate ↔ Escobar',
+        stopsCount: LINEA_204_STOPS.length,
+        toZarateShort: 'Escobar → Zárate',
+        toReturnShort: 'Zárate → Escobar',
+        toZarateFull: 'Colectivo Línea 204 de Escobar hacia Zárate',
+        toReturnFull: 'Colectivo Línea 204 de Zárate hacia Escobar',
+        returnDirection: 'hacia_escobar_204' as BusDirection,
+        returnDestLabel: 'Escobar (204)',
+        accentBorder: 'border-indigo-400/60',
+        iconBox: 'bg-indigo-500 text-white border-indigo-300/75',
+        zarateBtnClass:
+          'bg-gradient-to-r from-indigo-500 to-indigo-600 hover:brightness-110 text-white border-indigo-300/80',
+        returnBtnClass:
+          'bg-gradient-to-r from-violet-500 to-violet-600 hover:brightness-110 text-white border-violet-300/80',
+      };
+    }
     return {
       lineTitle: 'Línea 228',
       corridorTitle: 'Zárate ↔ Campana',
@@ -250,7 +275,7 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
       returnBtnClass:
         'bg-[#B7F36B] hover:brightness-95 text-[#101114] border-[#101114]',
     };
-  }, [isZarateLujan, isZarateEscobar, isLinea194]);
+  }, [isZarateLujan, isZarateEscobar, isLinea194, isLinea204]);
 
   // Análisis de Sentimiento IA EN VIVO estrictamente filtrado al recorrido activo
   const corridorAiMetrics = useMemo(() => {
@@ -268,14 +293,16 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
           sala === 'campana-zarate' ||
           sala === 'zarate-campana' ||
           sala === 'zarate-escobar' ||
-          sala === 'linea-194'
+          sala === 'linea-194' ||
+          sala === 'linea-204'
         ) {
           return false;
         }
         if (
           txt.includes('[Zárate ↔ Escobar]') ||
           txt.includes('[Zárate ↔ Campana]') ||
-          txt.includes('[Línea 194')
+          txt.includes('[Línea 194') ||
+          txt.includes('[Línea 204')
         ) {
           return false;
         }
@@ -287,14 +314,16 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
           sala === 'campana-zarate' ||
           sala === 'zarate-campana' ||
           sala === 'zarate-lujan' ||
-          sala === 'linea-194'
+          sala === 'linea-194' ||
+          sala === 'linea-204'
         ) {
           return false;
         }
         if (
           txt.includes('[Zárate ↔ Luján]') ||
           txt.includes('[Zárate ↔ Campana]') ||
-          txt.includes('[Línea 194')
+          txt.includes('[Línea 194') ||
+          txt.includes('[Línea 204')
         ) {
           return false;
         }
@@ -306,24 +335,55 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
           sala === 'campana-zarate' ||
           sala === 'zarate-campana' ||
           sala === 'zarate-lujan' ||
-          sala === 'zarate-escobar'
+          sala === 'zarate-escobar' ||
+          sala === 'linea-204'
         ) {
           return false;
         }
         if (
           txt.includes('[Zárate ↔ Luján]') ||
           txt.includes('[Zárate ↔ Escobar]') ||
-          txt.includes('[Zárate ↔ Campana]')
+          txt.includes('[Zárate ↔ Campana]') ||
+          txt.includes('[Línea 204')
         ) {
           return false;
         }
         return sala === 'general' || sala === 'todos' || txt.includes('[Línea 194');
       }
-      if (sala === 'zarate-lujan' || sala === 'zarate-escobar' || sala === 'linea-194') return false;
+      if (activeCorridor === 'linea-204') {
+        if (sala === 'linea-204') return true;
+        if (
+          sala === 'campana-zarate' ||
+          sala === 'zarate-campana' ||
+          sala === 'zarate-lujan' ||
+          sala === 'zarate-escobar' ||
+          sala === 'linea-194'
+        ) {
+          return false;
+        }
+        if (
+          txt.includes('[Zárate ↔ Luján]') ||
+          txt.includes('[Zárate ↔ Escobar]') ||
+          txt.includes('[Zárate ↔ Campana]') ||
+          txt.includes('[Línea 194')
+        ) {
+          return false;
+        }
+        return sala === 'general' || sala === 'todos' || txt.includes('[Línea 204');
+      }
+      if (
+        sala === 'zarate-lujan' ||
+        sala === 'zarate-escobar' ||
+        sala === 'linea-194' ||
+        sala === 'linea-204'
+      ) {
+        return false;
+      }
       if (
         txt.includes('[Zárate ↔ Luján]') ||
         txt.includes('[Zárate ↔ Escobar]') ||
-        txt.includes('[Línea 194')
+        txt.includes('[Línea 194') ||
+        txt.includes('[Línea 204')
       ) {
         return false;
       }

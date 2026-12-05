@@ -26,6 +26,12 @@ import {
   LINEA_194_STOPS,
   LINEA_194_COORDINATES,
 } from './linea194Route';
+import {
+  LINEA_204_ROUTE_ID,
+  LINEA_204_ROUTE_COLOR,
+  LINEA_204_STOPS,
+  LINEA_204_COORDINATES,
+} from './linea204Route';
 
 export const INITIAL_USER: User = {
   id: 'usr-comunidad',
@@ -121,6 +127,20 @@ export const MOCK_ROUTES: TransitRoute[] = [
     lastUpdated: 'En vivo',
     coordinates: LINEA_194_COORDINATES,
     stops: LINEA_194_STOPS,
+  },
+  {
+    id: LINEA_204_ROUTE_ID,
+    name: 'Línea 204 · Terminal Zárate ↔ Terminal Escobar',
+    shortName: 'Línea 204 · Zárate ↔ Escobar',
+    code: '204',
+    description: 'Recorrido Línea 204 uniendo Terminal de Zárate, RP 6, Campana centro, 6 de Julio, Colectora Sur/Oeste, Sofitel y Terminal Escobar.',
+    color: LINEA_204_ROUTE_COLOR,
+    status: 'normal',
+    frequencyMinutes: 22,
+    currentDelayMinutes: 0,
+    lastUpdated: 'En vivo',
+    coordinates: LINEA_204_COORDINATES,
+    stops: LINEA_204_STOPS,
   },
   {
     id: 'route-colectora-interurbano',
