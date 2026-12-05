@@ -10,8 +10,10 @@ import {
   Bike,
   ShieldCheck,
   Hand,
+  Send,
 } from 'lucide-react';
 import { SolicitudTransporteFirestore, TaxiListing } from '../../types';
+import { enviarCodigoSeguridadAlChofer } from '../../services/realtimeFirebaseService';
 
 interface PassengerCodeAlertPopupProps {
   solicitud: SolicitudTransporteFirestore;
@@ -146,7 +148,7 @@ export const PassengerCodeAlertPopup: React.FC<PassengerCodeAlertPopupProps> = (
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
             <button
               type="button"
               onClick={handleCopy}
@@ -161,6 +163,24 @@ export const PassengerCodeAlertPopup: React.FC<PassengerCodeAlertPopupProps> = (
               <span>{copied ? 'Listo' : 'Copiar'}</span>
             </button>
 
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onDeactivateBlink();
+                void enviarCodigoSeguridadAlChofer(solicitud.id);
+              }}
+              title="Notificar al instante en la app que enviaste el código"
+              className={`min-h-[34px] px-2.5 py-1 rounded-lg border text-[10.5px] font-black flex items-center gap-1 cursor-pointer transition-all ${
+                solicitud.codigoEnviadoPasajero
+                  ? 'bg-[#B7F36B]/20 text-[#B7F36B] border-[#B7F36B]'
+                  : 'bg-[#FFF19A] hover:bg-[#fff6b8] text-[#101114] border-[#101114]'
+              }`}
+            >
+              <Send className="w-3 h-3 shrink-0" />
+              <span>{solicitud.codigoEnviadoPasajero ? 'Enviado ✓' : 'Enviar ya'}</span>
+            </button>
+
             {fullPhone ? (
               <a
                 href={`https://wa.me/${fullPhone}?text=${encodeURIComponent(
@@ -171,12 +191,13 @@ export const PassengerCodeAlertPopup: React.FC<PassengerCodeAlertPopupProps> = (
                 onClick={(e) => {
                   e.stopPropagation();
                   onDeactivateBlink();
+                  void enviarCodigoSeguridadAlChofer(solicitud.id);
                 }}
                 title="Enviar código por WhatsApp"
                 className="min-h-[34px] px-2.5 py-1 rounded-lg uppa-cta-green font-black text-[10.5px] flex items-center gap-1 cursor-pointer"
               >
                 <MessageCircle className="w-3.5 h-3.5 shrink-0" />
-                <span>Enviar</span>
+                <span>WhatsApp</span>
               </a>
             ) : (
               onGoToTaxiTab && (

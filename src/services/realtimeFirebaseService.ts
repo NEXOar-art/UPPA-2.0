@@ -2233,25 +2233,94 @@ export async function actualizarUbicacionPasajeroSolicitud(
 }
 
 /**
+ * Registra al instante que el pasajero envió el código al prestador (por WhatsApp o en la app),
+ * notificando al prestador sin esperar demoras de red.
+ */
+export async function enviarCodigoSeguridadAlChofer(solicitudId: string): Promise<void> {
+  if (!solicitudId) return;
+  const now = Date.now();
+  const cached = getCached<SolicitudTransporteFirestore[]>('solicitudes', MOCK_INITIAL_SOLICITUDES);
+  const existing = cached.find((s) => s.id === solicitudId);
+  const patch: Partial<SolicitudTransporteFirestore> = {
+    codigoEnviadoPasajero: true,
+    codigoEnviadoEn: now,
+    actualizadoEn: now,
+  };
+
+  setCached(
+    'solicitudes',
+    cached.map((s) => (s.id === solicitudId ? { ...s, ...patch } : s))
+  );
+
+  try {
+    solicitudesBroadcastChannel?.postMessage({
+      type: 'UPDATE_SOLICITUD',
+      solicitudId,
+      patch,
+    });
+  } catch {}
+
+  if (typeof window !== 'undefined') {
+    try {
+      window.dispatchEvent(
+        new CustomEvent('uppa-solicitudes-local-sync', {
+          detail: { solicitudId, patch },
+        })
+      );
+    } catch {}
+  }
+
+  triggerInAppPushNotification(
+    '🔐 Código Enviado por el Pasajero',
+    `${existing?.nombrePasajero || 'El pasajero'} envió su código de viaje. Validalo para arrancar al instante.`,
+    'transporte',
+    { solicitudId, choferId: existing?.choferId }
+  );
+
+  void (async () => {
+    try {
+      await ensureFirebaseAuthSession();
+      const docRef = doc(db, COL_SOLICITUDES, solicitudId);
+      await updateDoc(docRef, {
+        ...patch,
+        actualizadoEn: serverTimestamp(),
+      });
+      notifyFirestoreSyncHealthy(`${COL_SOLICITUDES}/${solicitudId}`);
+    } catch (err) {
+      reportFirestorePermissionIssue(err, OperationType.UPDATE, `${COL_SOLICITUDES}/${solicitudId}`);
+    }
+  })();
+}
+
+/**
  * Valida el código alfanumérico provisto por el pasajero al subir al vehículo.
- * Si es correcto: habilita el viaje y pasa a estado 'en_camino'.
- * Si es incorrecto: contabiliza intento en Firestore/caché y si supera 3 intentos, el viaje queda anulado.
+ * Optimizado para respuesta instantánea: valida contra caché local si está disponible,
+ * activa GPS hacia el pasajero automáticamente y sincroniza Firestore sin bloquear el arranque del viaje.
  */
 export async function validarCodigoSeguridadViaje(
   solicitudId: string,
   codigoIngresado: string,
   choferId?: string
-): Promise<{ success: boolean; error?: string; anular?: boolean; codigoValidado?: boolean }> {
+): Promise<{
+  success: boolean;
+  error?: string;
+  anular?: boolean;
+  codigoValidado?: boolean;
+  patch?: Partial<SolicitudTransporteFirestore>;
+}> {
   const cached = getCached<SolicitudTransporteFirestore[]>('solicitudes', MOCK_INITIAL_SOLICITUDES);
   let sol = cached.find((s) => s.id === solicitudId);
 
-  try {
-    const docRef = doc(db, COL_SOLICITUDES, solicitudId);
-    const snap = await getDoc(docRef);
-    if (snap.exists()) {
-      sol = { id: snap.id, ...(snap.data() as Omit<SolicitudTransporteFirestore, 'id'>) };
-    }
-  } catch {}
+  // Solo consultar Firestore si no tenemos la solicitud o su código en caché local
+  if (!sol || !sol.codigoSeguridad) {
+    try {
+      const docRef = doc(db, COL_SOLICITUDES, solicitudId);
+      const snap = await getDoc(docRef);
+      if (snap.exists()) {
+        sol = { id: snap.id, ...(snap.data() as Omit<SolicitudTransporteFirestore, 'id'>) };
+      }
+    } catch {}
+  }
 
   if (!sol) {
     return { success: false, error: 'Solicitud no encontrada.' };
@@ -2267,12 +2336,15 @@ export async function validarCodigoSeguridadViaje(
   const enteredCode = (codigoIngresado || '').trim().toUpperCase();
 
   if (expectedCode && enteredCode === expectedCode) {
-    // Código correcto -> Habilitar viaje en curso
-    const patch = {
+    // Código correcto -> Habilitar viaje en curso y GPS de recogida al instante
+    const now = Date.now();
+    const patch: Partial<SolicitudTransporteFirestore> = {
       estado: 'en_camino' as const,
       codigoValidado: true,
-      codigoValidadoEn: Date.now(),
-      actualizadoEn: Date.now(),
+      codigoValidadoEn: now,
+      gpsActivadoChofer: true,
+      gpsActivadoEn: now,
+      actualizadoEn: now,
     };
 
     setCached(
@@ -2299,26 +2371,28 @@ export async function validarCodigoSeguridadViaje(
     }
 
     triggerInAppPushNotification(
-      '🔐 ¡Código Correcto!',
-      `El chofer validó tu código de seguridad. ¡Buen viaje!`,
+      '🚀 ¡Código Validado · Viaje Iniciado!',
+      `Código correcto. El viaje hacia ${sol.destino} comenzó al instante.`,
       'transporte',
       { solicitudId, choferId: sol.choferId }
     );
 
-    try {
-      await ensureFirebaseAuthSession();
-      const docRef = doc(db, COL_SOLICITUDES, solicitudId);
-      await updateDoc(docRef, {
-        ...patch,
-        actualizadoEn: serverTimestamp(),
-      });
-      notifyFirestoreSyncHealthy(`${COL_SOLICITUDES}/${solicitudId}`);
-    } catch (err) {
-      console.warn('Firestore validarCodigoSeguridadViaje:', err);
-      reportFirestorePermissionIssue(err, OperationType.UPDATE, `${COL_SOLICITUDES}/${solicitudId}`);
-    }
+    void (async () => {
+      try {
+        await ensureFirebaseAuthSession();
+        const docRef = doc(db, COL_SOLICITUDES, solicitudId);
+        await updateDoc(docRef, {
+          ...patch,
+          actualizadoEn: serverTimestamp(),
+        });
+        notifyFirestoreSyncHealthy(`${COL_SOLICITUDES}/${solicitudId}`);
+      } catch (err) {
+        console.warn('Firestore validarCodigoSeguridadViaje:', err);
+        reportFirestorePermissionIssue(err, OperationType.UPDATE, `${COL_SOLICITUDES}/${solicitudId}`);
+      }
+    })();
 
-    return { success: true, codigoValidado: true };
+    return { success: true, codigoValidado: true, patch };
   }
 
   // Código incorrecto -> incrementar intentos en caché y Firestore, o anular
@@ -2348,16 +2422,28 @@ export async function validarCodigoSeguridadViaje(
     });
   } catch {}
 
-  try {
-    await ensureFirebaseAuthSession();
-    const docRef = doc(db, COL_SOLICITUDES, solicitudId);
-    await updateDoc(docRef, {
-      intentosFallidosCodigo: intentos,
-      actualizadoEn: serverTimestamp(),
-    });
-  } catch (err) {
-    reportFirestorePermissionIssue(err, OperationType.UPDATE, `${COL_SOLICITUDES}/${solicitudId}`);
+  if (typeof window !== 'undefined') {
+    try {
+      window.dispatchEvent(
+        new CustomEvent('uppa-solicitudes-local-sync', {
+          detail: { solicitudId, patch },
+        })
+      );
+    } catch {}
   }
+
+  void (async () => {
+    try {
+      await ensureFirebaseAuthSession();
+      const docRef = doc(db, COL_SOLICITUDES, solicitudId);
+      await updateDoc(docRef, {
+        intentosFallidosCodigo: intentos,
+        actualizadoEn: serverTimestamp(),
+      });
+    } catch (err) {
+      reportFirestorePermissionIssue(err, OperationType.UPDATE, `${COL_SOLICITUDES}/${solicitudId}`);
+    }
+  })();
 
   return {
     success: false,

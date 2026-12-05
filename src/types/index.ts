@@ -281,6 +281,8 @@ export interface SolicitudTransporteFirestore {
   choferDni?: string | null;
   choferTelefono?: string | null;
   codigoSeguridad?: string; // Código alfanumérico generado al aceptar, visible solo para el pasajero
+  codigoEnviadoPasajero?: boolean; // True cuando el pasajero presiona Enviar Código al chofer
+  codigoEnviadoEn?: number;
   codigoValidado?: boolean; // True cuando el chofer ingresa el código correcto al subir al vehículo
   codigoValidadoEn?: number;
   gpsActivadoChofer?: boolean; // True cuando el prestador presiona el botón de GPS hacia el pasajero (Paso 5)

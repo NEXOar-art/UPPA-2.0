@@ -4,6 +4,7 @@ import { SolicitudTransporteFirestore, TaxiListing } from '../../types';
 import { getDistanceKm } from '../../utils/geolocation';
 import { getVisibleDnisForSolicitud, formatDniDisplay } from '../../utils/dniPrivacy';
 import { playMicroSound } from '../../utils/soundEffects';
+import { enviarCodigoSeguridadAlChofer } from '../../services/realtimeFirebaseService';
 import { LottieMicroIcon } from './LottieMicroIcon';
 import {
   Check,
@@ -24,6 +25,7 @@ import {
   ShieldCheck,
   ChevronDown,
   ChevronUp,
+  Send,
 } from 'lucide-react';
 
 export interface ActiveRideGlassWidgetProps {
@@ -275,18 +277,27 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
       };
     }
     if (!solicitud.codigoValidado) {
+      const codeWasSent = Boolean(solicitud.codigoEnviadoPasajero);
       return {
         tone: 'yellow' as const,
         title: isDriverViewer
-          ? 'Pedile el código al pasajero'
+          ? codeWasSent
+            ? '⚡ ¡Pasajero envió el código! Validalo ya'
+            : 'Pedile el código al pasajero'
           : isViajanteViewer
           ? 'Pasajero y chofer validando código'
-          : 'Mostrá tu código al chofer',
+          : codeWasSent
+          ? 'Código enviado · Chofer validando'
+          : 'Enviá o mostrá tu código al chofer',
         detail: isDriverViewer
-          ? 'Ingresalo abajo para activar el GPS.'
+          ? codeWasSent
+            ? 'Ingresalo para arrancar el viaje al instante con GPS activo.'
+            : 'Ingresalo abajo para activar el GPS y arrancar al instante.'
           : isViajanteViewer
-          ? 'Apenas subas o avancen, se habilita tu viaje.'
-          : 'Con el código validado confirmás que es tu móvil.',
+          ? 'Apenas validen el código arranca el viaje en segundos.'
+          : codeWasSent
+          ? 'En cuanto el chofer valide el código arranca el viaje al instante.'
+          : 'Con el código validado arranca el viaje sin demoras.',
       };
     }
     if (!isPassengerBoarded) {
@@ -329,6 +340,7 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
   }, [
     solicitud.estado,
     solicitud.codigoValidado,
+    solicitud.codigoEnviadoPasajero,
     solicitud.nombrePasajero,
     solicitud.viajanteNombre,
     solicitud.viajanteId,
@@ -680,8 +692,14 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
                 <KeyRound className="w-3.5 h-3.5 shrink-0" />
                 <span>Código Secreto</span>
               </span>
-              <span className="px-2 py-0.5 rounded text-[9.5px] font-black uppercase bg-[#FFF19A] text-[#101114]">
-                Solo vos lo ves
+              <span
+                className={`px-2 py-0.5 rounded text-[9.5px] font-black uppercase ${
+                  solicitud.codigoEnviadoPasajero
+                    ? 'bg-[#B7F36B] text-[#101114]'
+                    : 'bg-[#FFF19A] text-[#101114]'
+                }`}
+              >
+                {solicitud.codigoEnviadoPasajero ? 'Código enviado ✓' : 'Solo vos lo ves'}
               </span>
             </div>
             <div className="flex items-center gap-3">
@@ -689,22 +707,45 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
                 {solicitud.codigoSeguridad}
               </div>
               <p className="text-[11px] text-white/90 leading-snug">
-                Mostrale este número a <strong className="text-[#B7F36B]">{driverName}</strong> al subir.
+                Enviáselo a <strong className="text-[#B7F36B]">{driverName}</strong> para iniciar el viaje al instante.
               </p>
             </div>
-            {solicitud.choferTelefono && (
-              <a
-                href={`https://wa.me/${solicitud.choferTelefono.replace(/\D/g, '')}?text=${encodeURIComponent(
-                  `Hola ${driverName}! Soy ${solicitud.nombrePasajero}. Mi código de viaje en UPPA es: ${solicitud.codigoSeguridad}`
-                )}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="w-full min-h-[38px] px-3 py-1.5 rounded-xl uppa-cta-green font-black text-[11px] flex items-center justify-center gap-1.5 cursor-pointer"
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  playMicroSound('ui_tap');
+                  void enviarCodigoSeguridadAlChofer(solicitud.id);
+                }}
+                title="Avisar al instante en la app que ya enviaste tu código"
+                className={`flex-1 min-w-[140px] min-h-[38px] px-3 py-1.5 rounded-xl font-black text-[11px] flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
+                  solicitud.codigoEnviadoPasajero
+                    ? 'bg-[#B7F36B]/20 border border-[#B7F36B] text-[#B7F36B]'
+                    : 'bg-[#FFF19A] hover:bg-[#fff6b8] text-[#101114]'
+                }`}
               >
-                <MessageCircle className="w-3.5 h-3.5 shrink-0" />
-                <span>Enviar Código ({solicitud.codigoSeguridad}) por WhatsApp</span>
-              </a>
-            )}
+                <Send className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {solicitud.codigoEnviadoPasajero ? 'Código enviado ✓' : 'Enviar en UPPA'}
+                </span>
+              </button>
+              {solicitud.choferTelefono && (
+                <a
+                  href={`https://wa.me/${solicitud.choferTelefono.replace(/\D/g, '')}?text=${encodeURIComponent(
+                    `Hola ${driverName}! Soy ${solicitud.nombrePasajero}. Mi código de viaje en UPPA es: ${solicitud.codigoSeguridad}`
+                  )}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => {
+                    void enviarCodigoSeguridadAlChofer(solicitud.id);
+                  }}
+                  className="flex-1 min-w-[160px] min-h-[38px] px-3 py-1.5 rounded-xl uppa-cta-green font-black text-[11px] flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                  <span>WhatsApp ({solicitud.codigoSeguridad})</span>
+                </a>
+              )}
+            </div>
           </div>
         )}
 
@@ -870,22 +911,30 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
         </div>
       </div>
 
-      {/* Identidades Verificadas por DNI en segundo plano desplegable para no saturar */}
+      {/* Identidades Verificadas por DNI en segundo plano desplegable con titileo en blanco fuerte en todo momento */}
       {dniFlags.canShowAnyDni && (
         <div className="pt-0.5">
           <button
             type="button"
-            onClick={() => setIsDniExpanded((prev) => !prev)}
-            className="w-full px-2.5 py-1.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-[10px] font-bold text-[#9299A5] hover:text-white flex items-center justify-between gap-2 cursor-pointer transition-colors"
+            onClick={() => {
+              playMicroSound('ui_tap');
+              setIsDniExpanded((prev) => !prev);
+            }}
+            title="Ver identidades verificadas por DNI de los participantes"
+            className="w-full px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 border-2 border-white text-[11px] font-black text-white flex items-center justify-between gap-2 cursor-pointer transition-colors uppa-dni-identidades-titilando"
           >
-            <span className="flex items-center gap-1.5">
-              <ShieldCheck className="w-3.5 h-3.5 text-[#B7F36B]" />
+            <span className="flex items-center gap-1.5 text-white drop-shadow-[0_0_6px_rgba(255,255,255,0.65)]">
+              <span className="relative flex h-2 w-2 shrink-0">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-95" />
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-white" />
+              </span>
+              <ShieldCheck className="w-4 h-4 text-white shrink-0" />
               <span>Ver identidades verificadas (DNI)</span>
             </span>
             {isDniExpanded ? (
-              <ChevronUp className="w-3.5 h-3.5 text-[#FFF19A]" />
+              <ChevronUp className="w-4 h-4 text-white shrink-0" />
             ) : (
-              <ChevronDown className="w-3.5 h-3.5 text-[#FFF19A]" />
+              <ChevronDown className="w-4 h-4 text-white shrink-0" />
             )}
           </button>
           {isDniExpanded && (

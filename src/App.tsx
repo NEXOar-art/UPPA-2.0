@@ -3524,6 +3524,16 @@ export default function App() {
     playMicroSound('ride_accepted');
   }, [passengerPendingCodeSolicitud?.id]);
 
+  const announcedValidatedRideIdsRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!myLiveActiveSolicitud?.id || !myLiveActiveSolicitud.codigoValidado) return;
+    const solId = myLiveActiveSolicitud.id;
+    if (announcedValidatedRideIdsRef.current.has(solId)) return;
+    announcedValidatedRideIdsRef.current.add(solId);
+    playMicroSound('payment_done');
+    showToast('🚀 ¡Código validado! Tu viaje comenzó, tocá SUBIR AL VEHICULO al abordar.');
+  }, [myLiveActiveSolicitud?.id, myLiveActiveSolicitud?.codigoValidado]);
+
   // Mantener coordenadas de rastreo sincronizadas en vivo cada 3s para mapa de conductor y pasajero
   const liveActiveTrackingTaxi = useMemo(() => {
     if (!activeTrackingTaxi) return null;

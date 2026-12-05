@@ -18,6 +18,7 @@ import {
   setDriverDisponibilidad,
   syncDriverDisponibilidadToFirestore,
   validarCodigoSeguridadViaje,
+  enviarCodigoSeguridadAlChofer,
   anularViajePorCodigo,
   activarGpsHaciaPasajero,
   finalizarViajeDeChofer,
@@ -1633,11 +1634,23 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
           [solId]: res.error || 'Código de viaje incorrecto.',
         }));
       } else {
+        const appliedPatch = res.patch || {
+          estado: 'en_camino' as const,
+          codigoValidado: true,
+          codigoValidadoEn: Date.now(),
+          gpsActivadoChofer: true,
+          gpsActivadoEn: Date.now(),
+        };
+        setSolicitudes((prev) =>
+          prev.map((s) => (s.id === solId ? { ...s, ...appliedPatch } : s))
+        );
         playMicroSound('payment_done');
         setCodeSuccesses((prev) => ({
           ...prev,
-          [solId]: '¡Código validado! Viaje confirmado en curso.',
+          [solId]: '¡Código validado! Viaje iniciado y GPS activo al instante.',
         }));
+        setRideSuccessNotice('🚀 ¡Código correcto! El proceso del viaje comenzó al instante.');
+        setTimeout(() => setRideSuccessNotice(null), 5000);
       }
     } catch (err: any) {
       setCodeErrors((prev) => ({
@@ -2341,8 +2354,15 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                         </div>
 
                         <p className="text-[11px] text-white/80 leading-snug">
-                          Ingresá el código de <strong className="text-white">{sol.nombrePasajero}</strong> para habilitar el GPS y el viaje.
+                          Ingresá el código de <strong className="text-white">{sol.nombrePasajero}</strong> para iniciar el viaje al instante y habilitar GPS.
                         </p>
+
+                        {sol.codigoEnviadoPasajero && (
+                          <div className="px-2.5 py-1.5 rounded-xl bg-[#B7F36B]/15 border border-[#B7F36B]/70 text-[#B7F36B] text-[11px] font-black flex items-center gap-1.5 animate-in fade-in">
+                            <Zap className="w-3.5 h-3.5 shrink-0" />
+                            <span>¡El pasajero ya envió el código! Validalo para comenzar sin esperar.</span>
+                          </div>
+                        )}
 
                         <div className="flex items-center gap-2">
                           <input
@@ -2354,6 +2374,16 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                               setCodeInputs((prev) => ({ ...prev, [sol.id]: val }));
                               setCodeErrors((prev) => ({ ...prev, [sol.id]: '' }));
                             }}
+                            onKeyDown={(e) => {
+                              if (
+                                e.key === 'Enter' &&
+                                (codeInputs[sol.id] || '').trim() &&
+                                !isValidatingCode[sol.id]
+                              ) {
+                                e.preventDefault();
+                                handleVerifyCode(sol.id);
+                              }
+                            }}
                             placeholder="CÓDIGO"
                             className="flex-1 min-h-[42px] px-3 rounded-xl bg-[#202329] border border-[#FFF19A]/50 font-mono text-sm font-black text-[#FFF19A] placeholder-[#9299A5] uppercase tracking-widest focus:outline-none focus:border-[#FFF19A]"
                           />
@@ -2361,7 +2391,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                             type="button"
                             disabled={isValidatingCode[sol.id] || !(codeInputs[sol.id] || '').trim()}
                             onClick={() => handleVerifyCode(sol.id)}
-                            title="Validar el código de viaje entregado por el pasajero"
+                            title="Validar el código de viaje entregado por el pasajero e iniciar al instante"
                             className="min-h-[42px] px-4 rounded-xl bg-[#B7F36B] hover:bg-[#c5f784] disabled:opacity-40 text-[#101114] font-black text-xs flex items-center gap-1 transition-all cursor-pointer shrink-0"
                           >
                             {isValidatingCode[sol.id] ? '...' : 'Validar'}
@@ -3819,10 +3849,16 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                                       <span className="w-5 h-5 rounded-full bg-[#FFF19A] text-[#101114] text-[10px] font-black flex items-center justify-center shrink-0">
                                         2
                                       </span>
-                                      <span>Mostrale este Código al Chofer</span>
+                                      <span>Enviá este Código al Chofer</span>
                                     </span>
-                                    <span className="px-2 py-0.5 rounded text-[9.5px] font-black uppercase bg-[#FFF19A] text-[#101114]">
-                                      Solo vos lo ves
+                                    <span
+                                      className={`px-2 py-0.5 rounded text-[9.5px] font-black uppercase ${
+                                        sol.codigoEnviadoPasajero
+                                          ? 'bg-[#B7F36B] text-[#101114]'
+                                          : 'bg-[#FFF19A] text-[#101114]'
+                                      }`}
+                                    >
+                                      {sol.codigoEnviadoPasajero ? 'Código enviado ✓' : 'Solo vos lo ves'}
                                     </span>
                                   </div>
 
@@ -3831,24 +3867,52 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                                       {sol.codigoSeguridad || '----'}
                                     </div>
                                     <p className="text-[11px] text-white/85 leading-snug">
-                                      Pasáselo a <strong className="text-[#B7F36B]">{sol.choferNombre || 'tu chofer'}</strong> para confirmar que es tu móvil.
+                                      Pasáselo a <strong className="text-[#B7F36B]">{sol.choferNombre || 'tu chofer'}</strong> para arrancar el viaje al instante.
                                     </p>
                                   </div>
 
-                                  {sol.choferTelefono && (
-                                    <a
-                                      href={`https://wa.me/${sol.choferTelefono.replace(/\D/g, '')}?text=${encodeURIComponent(
-                                        `Hola ${sol.choferNombre || 'Chofer'}! Soy ${sol.nombrePasajero}. Mi código de viaje de UPPA es: ${sol.codigoSeguridad}`
-                                      )}`}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      title="Enviar tu código de viaje al WhatsApp del chofer asignado"
-                                      className="w-full min-h-[42px] py-2 px-3 rounded-xl uppa-cta-green font-black text-xs flex items-center justify-center gap-1.5"
+                                  <div className="flex flex-wrap gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        playMicroSound('ui_tap');
+                                        void enviarCodigoSeguridadAlChofer(sol.id);
+                                        setRideSuccessNotice('🔐 Aviso enviado al chofer. Apenas lo valide comienza el viaje al instante.');
+                                        setTimeout(() => setRideSuccessNotice(null), 4000);
+                                      }}
+                                      title="Enviar aviso inmediato al chofer en UPPA"
+                                      className={`flex-1 min-w-[160px] min-h-[42px] py-2 px-3 rounded-xl font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
+                                        sol.codigoEnviadoPasajero
+                                          ? 'bg-[#B7F36B]/20 border border-[#B7F36B] text-[#B7F36B]'
+                                          : 'bg-[#FFF19A] hover:bg-[#fff6b8] text-[#101114]'
+                                      }`}
                                     >
-                                      <MessageCircle className="w-4 h-4" />
-                                      <span>Enviar Código ({sol.codigoSeguridad}) por WhatsApp</span>
-                                    </a>
-                                  )}
+                                      <Zap className="w-4 h-4 shrink-0" />
+                                      <span>
+                                        {sol.codigoEnviadoPasajero
+                                          ? 'Enviado al chofer ✓'
+                                          : 'Enviar Código en UPPA'}
+                                      </span>
+                                    </button>
+
+                                    {sol.choferTelefono && (
+                                      <a
+                                        href={`https://wa.me/${sol.choferTelefono.replace(/\D/g, '')}?text=${encodeURIComponent(
+                                          `Hola ${sol.choferNombre || 'Chofer'}! Soy ${sol.nombrePasajero}. Mi código de viaje de UPPA es: ${sol.codigoSeguridad}`
+                                        )}`}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        onClick={() => {
+                                          void enviarCodigoSeguridadAlChofer(sol.id);
+                                        }}
+                                        title="Enviar tu código de viaje al WhatsApp del chofer asignado"
+                                        className="flex-1 min-w-[180px] min-h-[42px] py-2 px-3 rounded-xl uppa-cta-green font-black text-xs flex items-center justify-center gap-1.5"
+                                      >
+                                        <MessageCircle className="w-4 h-4" />
+                                        <span>Enviar ({sol.codigoSeguridad}) por WhatsApp</span>
+                                      </a>
+                                    )}
+                                  </div>
                                 </div>
                               ) : (
                                 <div className="px-3 py-2 rounded-xl bg-[#B7F36B]/12 border border-[#B7F36B]/45 text-[#B7F36B] text-xs font-black flex items-center justify-between gap-2">
