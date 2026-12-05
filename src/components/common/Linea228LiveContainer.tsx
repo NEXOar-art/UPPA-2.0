@@ -29,7 +29,7 @@ import {
   ViajeProgramadoFirestore,
 } from '../../types';
 import { calculateRealBusSpeed } from '../../utils/busSpeedEstimator';
-import { getDistanceKm } from '../../utils/geolocation';
+import { getExactDistanceKm } from '../../utils/geolocation';
 import { analyzeLiveCommunityChat } from '../../utils/sentiment';
 import { useGeminiMobilityInsight } from '../../hooks/useGeminiMobilityInsight';
 import { AiMobilitySafetyDetails } from './AiMobilitySafetyDetails';
@@ -494,7 +494,7 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
     ) {
       const refLat = userLocation?.lat ?? -34.185;
       const refLng = userLocation?.lng ?? -58.952;
-      const distKm = getDistanceKm(refLat, refLng, latestBusWithCoords.lat, latestBusWithCoords.lng);
+      const distKm = getExactDistanceKm(refLat, refLng, latestBusWithCoords.lat, latestBusWithCoords.lng);
       const elapsedMins = latestBusWithCoords.createdAtMs
         ? Math.max(0, (nowTs - latestBusWithCoords.createdAtMs) / 60000)
         : 1;

@@ -1,4 +1,8 @@
-import { getDistanceKm } from './geolocation';
+import {
+  getDistanceMeters,
+  getExactDistanceKm,
+  GPS_TARGET_ACCURACY_METERS,
+} from './geolocation';
 
 export interface GpsPositionSample {
   lat: number;
@@ -9,7 +13,7 @@ export interface GpsPositionSample {
   accuracy: number;
 }
 
-// Buffer continuo en segundo plano (hasta 10 muestras GPS recientes)
+// Buffer continuo en segundo plano (hasta 12 muestras GPS recientes de alta precisión)
 let gpsSampleBuffer: GpsPositionSample[] = [];
 
 /**
@@ -56,11 +60,9 @@ export function inferCorridorDirectionFromHeading(
     return null;
   }
   const h = ((headingDeg % 360) + 360) % 360;
-  // Rumbo Norte / Noroeste / Noreste (260°..360° o 0°..65°) -> hacia Zárate
   if (h >= 260 || h <= 65) {
     return 'hacia_zarate';
   }
-  // Rumbo Sur / Sureste / Suroeste (95°..245°) -> hacia Malvinas
   if (h >= 95 && h <= 245) {
     return 'hacia_malvinas';
   }
@@ -68,7 +70,9 @@ export function inferCorridorDirectionFromHeading(
 }
 
 /**
- * Registra una muestra continua de GPS (velocidad, rumbo y precisión) en segundo plano.
+ * Registra una muestra continua de GPS aplicando filtro táctico ±50m:
+ * si ya contamos con un bloqueo reciente ≤ 50m, descarta lecturas ruidosas > 50m
+ * para evitar deriva de rumbo/velocidad/coordenadas.
  */
 export function recordGpsSample(coords: {
   latitude: number;
@@ -78,8 +82,30 @@ export function recordGpsSample(coords: {
   accuracy?: number;
   timestamp?: number;
 }) {
+  if (
+    !Number.isFinite(coords.latitude) ||
+    !Number.isFinite(coords.longitude) ||
+    (coords.latitude === 0 && coords.longitude === 0)
+  ) {
+    return;
+  }
+
   const now = coords.timestamp || Date.now();
+  const sampleAccuracy =
+    coords.accuracy && Number.isFinite(coords.accuracy) && coords.accuracy > 0
+      ? Math.round(coords.accuracy)
+      : 15;
   const prev = gpsSampleBuffer[gpsSampleBuffer.length - 1];
+
+  // Si existe una lectura reciente dentro de ±50m (< 20s), ignorar lecturas ruidosas > 50m
+  if (
+    prev &&
+    prev.accuracy <= GPS_TARGET_ACCURACY_METERS &&
+    now - prev.timestamp <= 20000 &&
+    sampleAccuracy > GPS_TARGET_ACCURACY_METERS
+  ) {
+    return;
+  }
 
   let resolvedHeading: number | null =
     coords.heading != null && Number.isFinite(coords.heading) && coords.heading >= 0
@@ -87,8 +113,8 @@ export function recordGpsSample(coords: {
       : null;
 
   if (resolvedHeading === null && prev) {
-    const movedKm = getDistanceKm(prev.lat, prev.lng, coords.latitude, coords.longitude);
-    if (movedKm >= 0.004) {
+    const movedMeters = getDistanceMeters(prev.lat, prev.lng, coords.latitude, coords.longitude);
+    if (movedMeters >= 4) {
       resolvedHeading = computeBearingDeg(
         prev.lat,
         prev.lng,
@@ -106,11 +132,11 @@ export function recordGpsSample(coords: {
     timestamp: now,
     speedMps: coords.speed != null && Number.isFinite(coords.speed) && coords.speed >= 0 ? coords.speed : null,
     headingDeg: resolvedHeading,
-    accuracy: coords.accuracy && Number.isFinite(coords.accuracy) ? Math.round(coords.accuracy) : 15,
+    accuracy: sampleAccuracy,
   });
 
-  if (gpsSampleBuffer.length > 10) {
-    gpsSampleBuffer = gpsSampleBuffer.slice(-10);
+  if (gpsSampleBuffer.length > 12) {
+    gpsSampleBuffer = gpsSampleBuffer.slice(-12);
   }
 }
 
@@ -144,8 +170,8 @@ export function calculateRealBusHeading(): HeadingCalculationResult {
   if (gpsSampleBuffer.length >= 2) {
     const oldest = gpsSampleBuffer[Math.max(0, gpsSampleBuffer.length - 4)];
     const newest = gpsSampleBuffer[gpsSampleBuffer.length - 1];
-    const distKm = getDistanceKm(oldest.lat, oldest.lng, newest.lat, newest.lng);
-    if (distKm >= 0.005) {
+    const distMeters = getDistanceMeters(oldest.lat, oldest.lng, newest.lat, newest.lng);
+    if (distMeters >= 5) {
       const deg = computeBearingDeg(oldest.lat, oldest.lng, newest.lat, newest.lng);
       return {
         headingDeg: deg,
@@ -171,14 +197,13 @@ export interface SpeedCalculationResult {
 }
 
 /**
- * Calcula la velocidad real del transporte teniendo en cuenta velocidad GPS y muestras continuas en segundo plano.
+ * Calcula la velocidad real del transporte usando distancia exacta en metros y muestras filtradas.
  */
 export function calculateRealBusSpeed(
   currentLat?: number,
   currentLng?: number,
   previousReport?: { lat: number; lng: number; createdAtMs?: number } | null
 ): SpeedCalculationResult {
-  // 1. Detección directa por hardware GPS (m/s convertidos a km/h)
   const lastSample = gpsSampleBuffer[gpsSampleBuffer.length - 1];
   if (lastSample && lastSample.speedMps !== null && lastSample.speedMps > 1.2) {
     const kmh = Math.round(lastSample.speedMps * 3.6);
@@ -191,16 +216,16 @@ export function calculateRealBusSpeed(
     }
   }
 
-  // 2. Cálculo diferencial usando las últimas muestras continuas en segundo plano
   if (gpsSampleBuffer.length >= 2) {
-    const windowSamples = gpsSampleBuffer.slice(-4);
+    const tacticalWindow = gpsSampleBuffer.filter((s) => s.accuracy <= GPS_TARGET_ACCURACY_METERS);
+    const windowSamples = (tacticalWindow.length >= 2 ? tacticalWindow : gpsSampleBuffer).slice(-4);
     const oldest = windowSamples[0];
     const newest = windowSamples[windowSamples.length - 1];
     const deltaMs = newest.timestamp - oldest.timestamp;
     const deltaHours = deltaMs / (1000 * 60 * 60);
 
     if (deltaHours > 0.0002) {
-      const distKm = getDistanceKm(oldest.lat, oldest.lng, newest.lat, newest.lng);
+      const distKm = getExactDistanceKm(oldest.lat, oldest.lng, newest.lat, newest.lng);
       if (distKm > 0.005) {
         const computedKmH = Math.round(distKm / deltaHours);
         if (computedKmH >= 6 && computedKmH <= 95) {
@@ -214,7 +239,6 @@ export function calculateRealBusSpeed(
     }
   }
 
-  // 3. Comparación entre reportes consecutivos en el corredor
   if (
     currentLat &&
     currentLng &&
@@ -226,13 +250,13 @@ export function calculateRealBusSpeed(
     const elapsedMs = Date.now() - previousReport.createdAtMs;
     const elapsedHours = elapsedMs / (1000 * 60 * 60);
     if (elapsedHours > 0.005 && elapsedHours < 0.15) {
-      const distBetweenReports = getDistanceKm(
+      const distBetweenReports = getExactDistanceKm(
         previousReport.lat,
         previousReport.lng,
         currentLat,
         currentLng
       );
-      if (distBetweenReports > 0.2 && distBetweenReports < 8) {
+      if (distBetweenReports > 0.15 && distBetweenReports < 8) {
         const speedFromReports = Math.round(distBetweenReports / elapsedHours);
         if (speedFromReports >= 10 && speedFromReports <= 85) {
           return {
@@ -245,7 +269,6 @@ export function calculateRealBusSpeed(
     }
   }
 
-  // 4. Velocidad urbana promedio del corredor
   return {
     speedKmH: 32,
     method: 'standard',
@@ -257,6 +280,7 @@ export interface MultiSamplePrecisionResult {
   lat: number;
   lng: number;
   accuracyMeters: number;
+  withinTacticalMargin: boolean; // true cuando accuracyMeters <= 50m
   speedKmH: number;
   rawSpeedMps: number | null;
   headingDeg: number | null;
@@ -269,9 +293,11 @@ export interface MultiSamplePrecisionResult {
 }
 
 /**
- * Solicita 6 lecturas GPS de alta precisión (watchPosition + ráfagas con maximumAge: 0 + muestras muy recientes
- * en segundo plano), descarta las menos exactas y selecciona automáticamente LA MEJOR LECTURA (menor error en metros),
- * preservando la velocidad y el rumbo continuo calculados en segundo plano.
+ * Calibración GPS táctica ±50m:
+ * Solicita ráfagas de alta precisión (watchPosition + polling con maximumAge: 0),
+ * filtra estrictamente las muestras dentro del margen de ±50m cuando están disponibles,
+ * aplica fusión ponderada por varianza inversa (1 / accuracy²) sobre el clúster más preciso
+ * y descarta lecturas dispersas/ruidosas para maximizar exactitud métrica.
  */
 export async function captureMostPreciseGpsReading(options: {
   fallbackLat: number;
@@ -287,6 +313,7 @@ export async function captureMostPreciseGpsReading(options: {
     bestAccuracyMeters: number;
     speedKmH: number;
     headingCardinal: string;
+    withinTacticalMargin: boolean;
   }) => void;
 }): Promise<MultiSamplePrecisionResult> {
   const {
@@ -296,8 +323,8 @@ export async function captureMostPreciseGpsReading(options: {
     fallbackSpeedMps = null,
     fallbackHeadingDeg = null,
     previousReport = null,
-    maxDurationMs = 2800,
-    targetSamples = 6,
+    maxDurationMs = 3000,
+    targetSamples = 8,
     onProgress,
   } = options;
 
@@ -305,11 +332,11 @@ export async function captureMostPreciseGpsReading(options: {
   const candidates: GpsPositionSample[] = [];
   let geoErrorCode: number | null = null;
 
-  // Incluir hasta 2 lecturas reales muy recientes (< 5s y <= 200m) del seguimiento continuo en segundo plano
-  const recentBackground = gpsSampleBuffer
-    .filter((s) => now - s.timestamp <= 5000 && s.accuracy <= 200)
+  // Incluir solo hasta 2 lecturas recientes dentro del margen táctico ±50m (< 6s)
+  const recentTacticalBackground = gpsSampleBuffer
+    .filter((s) => now - s.timestamp <= 6000 && s.accuracy <= GPS_TARGET_ACCURACY_METERS)
     .slice(-2);
-  candidates.push(...recentBackground);
+  candidates.push(...recentTacticalBackground);
 
   const sortByPrecision = (list: GpsPositionSample[]) =>
     [...list].sort((a, b) => {
@@ -349,20 +376,33 @@ export async function captureMostPreciseGpsReading(options: {
         if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return;
 
         const ts = pos.timestamp || Date.now();
+        const sampleAcc =
+          accuracy && Number.isFinite(accuracy) && accuracy > 0 ? Math.round(accuracy) : 15;
+
+        const sampleObj: GpsPositionSample = {
+          lat: latitude,
+          lng: longitude,
+          timestamp: ts,
+          speedMps: speed != null && Number.isFinite(speed) && speed >= 0 ? speed : null,
+          headingDeg:
+            heading != null && Number.isFinite(heading) && heading >= 0
+              ? Math.round(((heading % 360) + 360) % 360)
+              : null,
+          accuracy: sampleAcc,
+        };
+        candidates.push(sampleObj);
+
         recordGpsSample({
           latitude,
           longitude,
           speed,
           heading,
-          accuracy,
+          accuracy: sampleAcc,
           timestamp: ts,
         });
-        const latest = gpsSampleBuffer[gpsSampleBuffer.length - 1];
-        if (latest) {
-          candidates.push(latest);
-        }
 
         const best = getBestCandidate();
+        const bestAcc = best ? Math.round(best.accuracy) : Math.round(sampleAcc || fallbackAccuracy);
         const liveSpeed = calculateRealBusSpeed(
           best?.lat ?? latitude,
           best?.lng ?? longitude,
@@ -371,14 +411,16 @@ export async function captureMostPreciseGpsReading(options: {
         const liveHeading = calculateRealBusHeading();
         onProgress?.({
           samplesCollected: Math.min(targetSamples, candidates.length),
-          bestAccuracyMeters: best
-            ? Math.round(best.accuracy)
-            : Math.round(accuracy || fallbackAccuracy),
+          bestAccuracyMeters: bestAcc,
           speedKmH: liveSpeed.speedKmH,
           headingCardinal: liveHeading.cardinalLabel,
+          withinTacticalMargin: bestAcc <= GPS_TARGET_ACCURACY_METERS,
         });
 
-        if (candidates.length >= targetSamples) {
+        // Cierre táctico temprano: si ya logramos >= 3 lecturas ≤ 25m o >= 5 lecturas ≤ 50m
+        const sub50 = candidates.filter((c) => c.accuracy <= GPS_TARGET_ACCURACY_METERS);
+        const sub25 = sub50.filter((c) => c.accuracy <= 25);
+        if (candidates.length >= targetSamples || sub25.length >= 3 || sub50.length >= 5) {
           finish();
         }
       };
@@ -405,7 +447,7 @@ export async function captureMostPreciseGpsReading(options: {
           if (!finished && candidates.length < targetSamples) {
             navigator.geolocation.getCurrentPosition(pushPosition, handleGeoError, geoOpts);
           }
-        }, 350);
+        }, 300);
       } catch {
         finish();
         return;
@@ -415,26 +457,59 @@ export async function captureMostPreciseGpsReading(options: {
     });
   }
 
-  // Descartar explícitamente las lecturas menos exactas y seleccionar LA MEJOR LECTURA
+  // Filtrado táctico ±50m: si existe al menos una muestra ≤ 50m, descartar todas las > 50m
   const sorted = sortByPrecision(candidates);
-  let retained = sorted;
-  if (sorted.length >= 2) {
-    const minAcc = sorted[0].accuracy;
-    const accuracyCutoff = Math.max(minAcc * 1.5, minAcc + 10);
-    const filtered = sorted.filter((s) => s.accuracy <= accuracyCutoff);
-    const topSliceCount = Math.max(1, Math.ceil(filtered.length / 2));
-    retained = filtered.slice(0, topSliceCount);
+  const tacticalWithin50 = sorted.filter((s) => s.accuracy <= GPS_TARGET_ACCURACY_METERS);
+  const pool = tacticalWithin50.length > 0 ? tacticalWithin50 : sorted;
+
+  let retained = pool;
+  if (pool.length >= 2) {
+    const minAcc = pool[0].accuracy;
+    const accuracyCutoff =
+      tacticalWithin50.length > 0
+        ? Math.min(GPS_TARGET_ACCURACY_METERS, Math.max(minAcc * 1.35, minAcc + 8))
+        : Math.max(minAcc * 1.45, minAcc + 12);
+    const filtered = pool.filter((s) => s.accuracy <= accuracyCutoff);
+    // Descartar posibles saltos fuera de clúster (> 50m respecto a la mejor lectura)
+    const anchor = pool[0];
+    const clustered = filtered.filter(
+      (s) => getDistanceMeters(anchor.lat, anchor.lng, s.lat, s.lng) <= GPS_TARGET_ACCURACY_METERS
+    );
+    retained = (clustered.length > 0 ? clustered : filtered).slice(0, Math.max(1, Math.ceil(filtered.length / 2) + 1));
   }
 
   const usedRealGps = candidates.length > 0;
   const discardedCount = Math.max(0, candidates.length - retained.length);
   const best = retained[0] || sorted[0] || null;
-  const chosenLat = best ? best.lat : fallbackLat;
-  const chosenLng = best ? best.lng : fallbackLng;
-  const chosenAccuracy = best ? Math.round(best.accuracy) : Math.round(fallbackAccuracy);
-  const chosenSpeedMps = best ? best.speedMps : fallbackSpeedMps;
 
-  // Solo registrar en el buffer continuo cuando proviene de una lectura GPS real del dispositivo
+  // Fusión ponderada por varianza inversa (1 / accuracy²) sobre lecturas retenidas dentro del clúster
+  let chosenLat = fallbackLat;
+  let chosenLng = fallbackLng;
+  if (retained.length >= 2) {
+    let sumWeight = 0;
+    let sumLat = 0;
+    let sumLng = 0;
+    for (const s of retained) {
+      const w = 1 / Math.pow(Math.max(4, s.accuracy), 2);
+      sumWeight += w;
+      sumLat += s.lat * w;
+      sumLng += s.lng * w;
+    }
+    chosenLat = sumLat / sumWeight;
+    chosenLng = sumLng / sumWeight;
+  } else if (best) {
+    chosenLat = best.lat;
+    chosenLng = best.lng;
+  }
+
+  const rawBestAcc = best ? Math.round(best.accuracy) : Math.round(fallbackAccuracy);
+  const chosenAccuracy =
+    tacticalWithin50.length > 0
+      ? Math.min(GPS_TARGET_ACCURACY_METERS, rawBestAcc)
+      : rawBestAcc;
+  const chosenSpeedMps = best ? best.speedMps : fallbackSpeedMps;
+  const withinTacticalMargin = chosenAccuracy <= GPS_TARGET_ACCURACY_METERS;
+
   if (best) {
     recordGpsSample({
       latitude: chosenLat,
@@ -454,6 +529,7 @@ export async function captureMostPreciseGpsReading(options: {
     lat: chosenLat,
     lng: chosenLng,
     accuracyMeters: chosenAccuracy,
+    withinTacticalMargin,
     speedKmH: speedRes.speedKmH,
     rawSpeedMps: chosenSpeedMps,
     headingDeg: finalHeadingDeg,

@@ -1,7 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import { TransitRoute, MapEvent, LiveBus, TaxiListing, BusStop, EventType, SolicitudTransporteFirestore, BusDirection, CorridorId } from '../../types';
-import { UserLocation, getDistanceKm, isCoordinateAddress } from '../../utils/geolocation';
+import {
+  UserLocation,
+  getExactDistanceKm,
+  getDistanceMeters,
+  isCoordinateAddress,
+  isWithinTacticalGpsMargin,
+  GPS_TARGET_ACCURACY_METERS,
+} from '../../utils/geolocation';
 import { getVisibleDnisForSolicitud, formatDniDisplay } from '../../utils/dniPrivacy';
 import {
   calculateRealBusSpeed,
@@ -215,7 +222,7 @@ export const TRANSIT_EVENT_TYPES: {
     type: 'accident',
     icon: '💥',
     label: 'Accidente en Ruta / Calle',
-    subtitle: 'Choque o siniestro vial que obstruye la calzada',
+    subtitle: 'Choque o siniestro vial que obstruye la calzada · Exposición 3 hs',
     defaultTitle: 'Accidente vial',
     colorClass: 'bg-red-500/10 hover:bg-red-500/20 border-red-500/30 text-red-200',
   },
@@ -233,7 +240,7 @@ export const TRANSIT_EVENT_TYPES: {
     type: 'traffic',
     icon: '🚗',
     label: 'Congestión / Tránsito Lento',
-    subtitle: 'Tránsito a paso de hombre en rotonda o colectora',
+    subtitle: 'Tránsito a paso de hombre en rotonda o colectora · Exposición 2 hs',
     defaultTitle: 'Tránsito lento',
     colorClass: 'bg-orange-500/10 hover:bg-orange-500/20 border-orange-500/30 text-orange-200',
   },
@@ -242,7 +249,7 @@ export const TRANSIT_EVENT_TYPES: {
     type: 'corte',
     icon: '🚧',
     label: 'Corte de Calle / Desvío',
-    subtitle: 'Calle cerrada por obras, baches o piquete con desvío',
+    subtitle: 'Calle cerrada por obras, baches o piquete con desvío · Exposición 3 hs',
     defaultTitle: 'Corte y desvío',
     colorClass: 'bg-purple-500/10 hover:bg-purple-500/20 border-purple-500/30 text-purple-200',
   },
@@ -251,7 +258,7 @@ export const TRANSIT_EVENT_TYPES: {
     type: 'breakdown',
     icon: '🔧',
     label: 'Unidad Averiada',
-    subtitle: 'Colectivo detenido por desperfecto mecánico o neumático',
+    subtitle: 'Colectivo detenido por desperfecto mecánico o neumático · Exposición 5 hs',
     defaultTitle: 'Micro averiado',
     colorClass: 'bg-rose-500/10 hover:bg-rose-500/20 border-rose-500/30 text-rose-200',
   },
@@ -260,7 +267,7 @@ export const TRANSIT_EVENT_TYPES: {
     type: 'missed',
     icon: '❌',
     label: 'No Paró / Colectivo Lleno',
-    subtitle: 'El chofer no se detuvo en la parada o venía colmado',
+    subtitle: 'El chofer no se detuvo en la parada o venía colmado · Exposición 5 min',
     defaultTitle: 'No frenó en parada',
     colorClass: 'bg-amber-500/10 hover:bg-amber-500/20 border-amber-500/30 text-amber-200',
   },
@@ -278,7 +285,7 @@ export const TRANSIT_EVENT_TYPES: {
     type: 'inundacion',
     icon: '🌧️',
     label: 'Calle Anegada / Inundada',
-    subtitle: 'Acumulación de agua de lluvia o pozo profundo · Exposición 10 hs',
+    subtitle: 'Acumulación de agua de lluvia o pozo profundo · Exposición 24 hs',
     defaultTitle: 'Calle anegada',
     colorClass: 'bg-cyan-500/10 hover:bg-cyan-500/20 border-cyan-500/30 text-cyan-200',
   },
@@ -287,7 +294,7 @@ export const TRANSIT_EVENT_TYPES: {
     type: 'moving',
     icon: '⚡',
     label: 'Servicio Normal / Con Asiento',
-    subtitle: 'Colectivo circulando a horario y con lugares disponibles',
+    subtitle: 'Colectivo circulando a horario y con lugares disponibles · Exposición 5 min',
     defaultTitle: 'Recorrido fluido',
     colorClass: 'bg-emerald-500/10 hover:bg-emerald-500/20 border-emerald-500/30 text-emerald-200',
   },
@@ -296,7 +303,7 @@ export const TRANSIT_EVENT_TYPES: {
     type: 'danger',
     icon: '⚠️',
     label: 'Alerta General / Peligro',
-    subtitle: 'Semáforo fuera de servicio o peligro en calzada',
+    subtitle: 'Semáforo fuera de servicio o peligro en calzada · Exposición 6 hs',
     defaultTitle: 'Alerta de tránsito',
     colorClass: 'bg-amber-400/10 hover:bg-amber-400/20 border-amber-400/30 text-amber-200',
   },
@@ -702,20 +709,27 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
         return 'traffic';
       case 'corte':
       case 'desvio':
-      case 'danger':
         return 'corte';
+      case 'danger':
+      case 'alerta':
+      case 'peligro':
+        return 'other';
       case 'control':
       case 'control_policial':
         return 'control';
       case 'breakdown':
+      case 'desperfecto':
       case 'averia':
         return 'breakdown';
       case 'missed':
+      case 'no_paro':
       case 'salteo':
         return 'missed';
       case 'inundacion':
         return 'inundacion';
       case 'moving':
+      case 'servicio_normal':
+      case 'con_asiento':
       case 'normal':
         return 'moving';
       default:
@@ -755,7 +769,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
     const hasRecentRealUserGps = Boolean(
       hasRealUserGps &&
         (!currentLoc?.timestamp || Date.now() - currentLoc.timestamp <= 45000) &&
-        (currentLoc?.accuracy ?? 9999) <= 1500
+        (currentLoc?.accuracy ?? 9999) <= 500
     );
 
     const fallbackLat = hasRealUserGps ? currentLoc!.lat : 0;
@@ -797,7 +811,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
 
     let preciseFix;
     try {
-      // Solicitar 6 lecturas GPS reales de alta precisión, descartar las menos exactas y elegir la mejor lectura
+      // Calibración táctica ±50m: hasta 8 lecturas GPS reales con fusión ponderada
       preciseFix = await captureMostPreciseGpsReading({
         fallbackLat,
         fallbackLng,
@@ -811,8 +825,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
               createdAtMs: previousBusReport.createdAtMs,
             }
           : null,
-        maxDurationMs: 2800,
-        targetSamples: 6,
+        maxDurationMs: 3000,
+        targetSamples: 8,
         onProgress: ({ samplesCollected, bestAccuracyMeters, speedKmH, headingCardinal }) => {
           setGpsCalibrationStatus({
             samples: samplesCollected,
@@ -831,14 +845,14 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       Number.isFinite(preciseFix.lat) &&
       Number.isFinite(preciseFix.lng) &&
       !(preciseFix.lat === 0 && preciseFix.lng === 0) &&
-      preciseFix.accuracyMeters <= 1500;
+      preciseFix.accuracyMeters <= 500;
 
     if (!hasValidGpsFix) {
       const errorMsg =
         preciseFix.geoErrorCode === 1
-          ? '📡 Permiso de GPS denegado. Activá la ubicación del teléfono para publicar coordenadas reales.'
-          : preciseFix.accuracyMeters > 1500 && preciseFix.usedRealGps
-          ? `📡 Señal GPS muy imprecisa (±${preciseFix.accuracyMeters}m). Activá el GPS de alta precisión para no desorientar a la comunidad.`
+          ? '📡 Permiso de GPS denegado. Activá la ubicación del teléfono para publicar coordenadas reales (±50m).'
+          : preciseFix.accuracyMeters > 500 && preciseFix.usedRealGps
+          ? `📡 Señal GPS fuera de rango (±${preciseFix.accuracyMeters}m · objetivo ±50m). Movete a cielo abierto o activá alta precisión.`
           : '📡 No se detectó GPS real del teléfono. Activá la geolocalización antes de marcar el punto.';
       setEventRegisteredToast(errorMsg);
       setTimeout(() => {
@@ -1040,7 +1054,9 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       preciseFix.headingCardinal && preciseFix.headingCardinal !== '—'
         ? ` · Rumbo ${preciseFix.headingCardinal}`
         : '';
-    const precisionSuffix = ` · ±${preciseFix.accuracyMeters}m (${preciseFix.samplesCollected} lect.)`;
+    const precisionSuffix = preciseFix.withinTacticalMargin
+      ? ` · 🎯 ±${preciseFix.accuracyMeters}m ≤50m (${preciseFix.samplesCollected} lect.)`
+      : ` · 📡 ±${preciseFix.accuracyMeters}m (${preciseFix.samplesCollected} lect.)`;
     const toastMessage =
       evOpt.type === 'bus_location'
         ? `¡📍 Colectivo ${dirFullLabel} · ${preciseFix.speedKmH} km/h${headingSuffix}${precisionSuffix}!`
@@ -1822,7 +1838,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
     const isDriverOcupado = isDriver && driverDisponibilidad === 'ocupado';
     const isDriverPaused = isDriver && (!isDriverOnline || driverDisponibilidad === 'en_pausa');
 
-    if (userLocation.accuracy && userLocation.accuracy < 100) {
+    if (userLocation.accuracy && userLocation.accuracy <= 100) {
       L.circle([userLocation.lat, userLocation.lng], {
         radius: userLocation.accuracy,
         color: isDriver
@@ -1840,7 +1856,20 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
             : '#86efac'
           : '#7dd3fc',
         fillOpacity: 0.14,
+        weight: 1.5,
+      }).addTo(layer);
+    }
+
+    // Anillo táctico de referencia ±50m
+    if (!userLocation.isSimulated) {
+      L.circle([userLocation.lat, userLocation.lng], {
+        radius: GPS_TARGET_ACCURACY_METERS,
+        color: isWithinTacticalGpsMargin(userLocation.accuracy) ? '#B7F36B' : '#FFF19A',
+        fill: false,
         weight: 1,
+        dashArray: '4 4',
+        opacity: 0.45,
+        interactive: false,
       }).addTo(layer);
     }
 
@@ -1882,7 +1911,10 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
         ? Math.round(userLocation.speed * 3.6)
         : 0;
     const headingText = formatHeadingCardinal(userLocation.heading);
-    const accText = userLocation.accuracy ? `±${Math.round(userLocation.accuracy)}m` : '±15m';
+    const roundedAcc = userLocation.accuracy ? Math.round(userLocation.accuracy) : 15;
+    const accText = isWithinTacticalGpsMargin(roundedAcc)
+      ? `±${roundedAcc}m (≤50m)`
+      : `±${roundedAcc}m (obj. ±50m)`;
     const baseRoleLabel = isDriverMode
       ? isDriverOcupado
         ? 'Tu móvil · OCUPADO'
@@ -1891,7 +1923,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
         : 'Tu móvil · DISPONIBLE'
       : userLocation.isSimulated
       ? 'Ubicación de referencia (Activá GPS)'
-      : 'Tu ubicación GPS en vivo';
+      : 'Tu ubicación GPS táctica';
     const telemetryLine = `${accText}${speedKmH > 0 ? ` · ${speedKmH} km/h` : ''}${
       headingText && headingText !== '—' ? ` · Rumbo ${headingText}` : ''
     }`;
@@ -1926,7 +1958,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
 
     const userLat = userLocation?.lat || -34.1950;
     const userLng = userLocation?.lng || -58.9720;
-    const distKm = getDistanceKm(userLat, userLng, stop.lat, stop.lng);
+    const distKm = getExactDistanceKm(userLat, userLng, stop.lat, stop.lng);
     const etaWalkMin = Math.max(1, Math.round((distKm / 4.5) * 60));
     const etaTransitMin = Math.max(1, Math.round((distKm / 32) * 60));
 
@@ -2709,13 +2741,18 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
           return { icon: '⏳', bg: 'bg-yellow-500', ring: 'ring-yellow-300/60', border: 'border-yellow-400' };
         case 'traffic':
         case 'congestion':
+          // NARANJA: Congestión / Tránsito lento (2 hs)
+          return { icon: '🚗', bg: 'bg-orange-500', ring: 'ring-orange-400/50', border: 'border-orange-400' };
         case 'corte':
-        case 'alerta':
         case 'desvio':
+          // VIOLETA: Corte de calle / Desvío (3 hs)
+          return { icon: '🚧', bg: 'bg-purple-600', ring: 'ring-purple-400/50', border: 'border-purple-400' };
+        case 'alerta':
+        case 'peligro':
         case 'incidente':
         case 'danger':
-          // NARANJA: Congestión / Corte / Alerta
-          return { icon: '🚗', bg: 'bg-orange-500', ring: 'ring-orange-400/50', border: 'border-orange-400' };
+          // ÁMBAR: Alerta General / Peligro (6 hs)
+          return { icon: '⚠️', bg: 'bg-amber-500', ring: 'ring-amber-400/50', border: 'border-amber-400' };
         case 'control':
         case 'control_policial':
           return { icon: '👮', bg: 'bg-indigo-600', ring: 'ring-indigo-400/50', border: 'border-indigo-400' };
@@ -2723,16 +2760,24 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
           // AZUL: Transporte alternativo
           return { icon: '🚕', bg: 'bg-blue-600', ring: 'ring-blue-400/50', border: 'border-blue-400' };
         case 'moving':
+        case 'servicio_normal':
+        case 'con_asiento':
         case 'normal':
-          // VERDE: Recorrido normal
+          // VERDE: Servicio normal / con asiento (5 min)
           return { icon: '⚡', bg: 'bg-emerald-500', ring: 'ring-emerald-400/50', border: 'border-emerald-400' };
         case 'breakdown':
+        case 'desperfecto':
+        case 'averiado':
         case 'averia':
+          // ROSA: Unidad averiada (5 hs)
           return { icon: '🔧', bg: 'bg-rose-600', ring: 'ring-rose-400/50', border: 'border-rose-400' };
         case 'missed':
+        case 'no_paro':
         case 'salteo':
+          // NARANJA OSCURO: No paró el colectivo (5 min)
           return { icon: '❌', bg: 'bg-amber-600', ring: 'ring-amber-400/50', border: 'border-amber-400' };
         case 'inundacion':
+          // CIAN: Calle anegada / inundada (24 hs)
           return { icon: '🌧️', bg: 'bg-cyan-600', ring: 'ring-cyan-400/50', border: 'border-cyan-400' };
         default:
           return { icon: '⚠️', bg: 'bg-amber-500', ring: 'ring-amber-400/50', border: 'border-amber-400' };
@@ -2762,7 +2807,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       const catKey = getEventCategoryKey(ev.type);
       if (activeEventCategories[catKey] === false) return;
 
-      // Caducidad automática según tipo: Colectivo 1 min, Control Policial 3.5 hs, Calle Anegada/Inundada 10 hs
+      // Caducidad automática según tipo configurado en eventExpiration.ts
       if (isMapEventExpired(ev, nowTimestamp)) {
         return;
       }
@@ -3190,7 +3235,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       const isMoto = taxi.vehicleType === 'moto';
       const isOcupado = taxi.disponibilidad === 'ocupado';
       const isPaused = !isOcupado && (taxi.disponibilidad === 'en_pausa' || taxi.isOnline === false);
-      const distKm = getDistanceKm(uLat, uLng, taxi.lat, taxi.lng);
+      const distKm = getExactDistanceKm(uLat, uLng, taxi.lat, taxi.lng);
       const distStr = distKm < 1 ? `${Math.round(distKm * 1000)}m` : `${distKm.toFixed(1)}km`;
 
       const taxiIcon = L.divIcon({
@@ -3313,7 +3358,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
     // Helper to compute driving trajectory
     const fetchTrajectory = async () => {
       let finalCoords: [number, number][] = [];
-      let calculatedDistKm = getDistanceKm(driverLat, driverLng, userLat, userLng);
+      let calculatedDistKm = getExactDistanceKm(driverLat, driverLng, userLat, userLng);
       let calculatedEtaMin = Math.max(2, Math.round((calculatedDistKm / 35) * 60));
 
       const cache = taxiRouteCacheRef.current;
@@ -3321,8 +3366,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
         cache &&
         cache.id === activeTrackingTaxi.id &&
         Date.now() - cache.fetchedAt < 15000 &&
-        getDistanceKm(cache.dLat, cache.dLng, driverLat, driverLng) < 0.05 &&
-        getDistanceKm(cache.uLat, cache.uLng, userLat, userLng) < 0.05;
+        getDistanceMeters(cache.dLat, cache.dLng, driverLat, driverLng) < GPS_TARGET_ACCURACY_METERS &&
+        getDistanceMeters(cache.uLat, cache.uLng, userLat, userLng) < GPS_TARGET_ACCURACY_METERS;
 
       if (canReuseDirections && cache) {
         finalCoords = [[driverLat, driverLng], ...cache.coords.slice(1, -1), [userLat, userLng]];
@@ -3598,7 +3643,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       if (!isMounted) return;
 
       let finalCoords: [number, number][] = [];
-      let calculatedDistKm = getDistanceKm(driverLat, driverLng, passengerLat, passengerLng);
+      let calculatedDistKm = getExactDistanceKm(driverLat, driverLng, passengerLat, passengerLng);
       let calculatedEtaMin = Math.max(1, Math.round((calculatedDistKm / 35) * 60));
 
       const cache = passengerRouteCacheRef.current;
@@ -3606,8 +3651,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
         cache &&
         cache.id === routeTrackKey &&
         Date.now() - cache.fetchedAt < 15000 &&
-        getDistanceKm(cache.dLat, cache.dLng, driverLat, driverLng) < 0.05 &&
-        getDistanceKm(cache.pLat, cache.pLng, passengerLat, passengerLng) < 0.05;
+        getDistanceMeters(cache.dLat, cache.dLng, driverLat, driverLng) < GPS_TARGET_ACCURACY_METERS &&
+        getDistanceMeters(cache.pLat, cache.pLng, passengerLat, passengerLng) < GPS_TARGET_ACCURACY_METERS;
 
       if (canReuseDirections && cache) {
         finalCoords = [[driverLat, driverLng], ...cache.coords.slice(1, -1), [passengerLat, passengerLng]];
@@ -4716,8 +4761,10 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                 ) : (
                   <span className="text-[10px] font-mono font-black text-[#101114] bg-[#B7F36B] px-2 py-0.5 rounded-md shrink-0">
                     {gpsCalibrationStatus
-                      ? `Calibrando (${gpsCalibrationStatus.samples}/6)`
-                      : `GPS ±${Math.round(userLocation?.accuracy || 15)}m`}
+                      ? `Calibrando (${gpsCalibrationStatus.samples}/8)`
+                      : isWithinTacticalGpsMargin(userLocation?.accuracy)
+                      ? `🎯 ±${Math.round(userLocation?.accuracy || 15)}m (≤50m)`
+                      : `GPS ±${Math.round(userLocation?.accuracy || 15)}m / ±50m`}
                   </span>
                 )}
               </div>
@@ -4725,7 +4772,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
               <div className="flex items-center justify-between gap-2 text-[10.5px] font-mono text-slate-300 border-t border-white/10 pt-1.5">
                 {gpsCalibrationStatus ? (
                   <span className="text-[#FFF19A] font-black animate-pulse">
-                    📡 Evaluando 6 lecturas ({gpsCalibrationStatus.samples}/6) · ±{gpsCalibrationStatus.bestAccuracy}m · {gpsCalibrationStatus.speedKmH ?? 0} km/h · Rumbo {gpsCalibrationStatus.headingCardinal || '—'}
+                    📡 Evaluando 8 lecturas ±50m ({gpsCalibrationStatus.samples}/8) · ±{gpsCalibrationStatus.bestAccuracy}m · {gpsCalibrationStatus.speedKmH ?? 0} km/h · Rumbo {gpsCalibrationStatus.headingCardinal || '—'}
                   </span>
                 ) : (
                   <>
@@ -5479,7 +5526,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
             {(() => {
               const uLat = userLocation?.lat || -34.195;
               const uLng = userLocation?.lng || -58.972;
-              const dKm = getDistanceKm(uLat, uLng, selectedStop.stop.lat, selectedStop.stop.lng);
+              const dKm = getExactDistanceKm(uLat, uLng, selectedStop.stop.lat, selectedStop.stop.lng);
               const walkMin = Math.max(1, Math.round((dKm / 4.5) * 60));
               const distText = dKm < 1 ? `${Math.round(dKm * 1000)} m` : `${dKm.toFixed(1)} km`;
 

@@ -34,7 +34,12 @@ import {
   RANKING_WINDOW_MS,
   DriverDisponibilidadEstado,
 } from '../../services/realtimeFirebaseService';
-import { getDistanceKm, UserLocation } from '../../utils/geolocation';
+import {
+  getExactDistanceKm,
+  isWithinTacticalGpsMargin,
+  UserLocation,
+} from '../../utils/geolocation';
+import { captureMostPreciseGpsReading } from '../../utils/busSpeedEstimator';
 import { calculateDriverSafetyIndex } from '../../utils/driverSafety';
 import {
   playMicroSound,
@@ -555,7 +560,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
     return taxis
       .filter((t) => t.endsAt > nowTimestamp && isDriverCardOwnedByMe(t))
       .map((t) => {
-        const distKm = getDistanceKm(refCoords.lat, refCoords.lng, t.lat, t.lng);
+        const distKm = getExactDistanceKm(refCoords.lat, refCoords.lng, t.lat, t.lng);
         const isDesocupado = getTaxiDisponibilidad(t) === 'desocupado';
         const formattedDistance =
           distKm < 1 ? `${Math.round(distKm * 1000)} m` : `${distKm.toFixed(1)} km`;
@@ -990,7 +995,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
     const list = taxis
       .filter((t) => t.endsAt > nowTimestamp && normalizeVehicleType(t.vehicleType) === consoleVehicleType)
       .map((t) => {
-        const distKm = getDistanceKm(refCoords.lat, refCoords.lng, t.lat, t.lng);
+        const distKm = getExactDistanceKm(refCoords.lat, refCoords.lng, t.lat, t.lng);
         const disp = getTaxiDisponibilidad(t);
         const isDesocupado = disp === 'desocupado';
         const isEnPausa = disp === 'en_pausa';
@@ -1361,6 +1366,26 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
     const effectiveViajeCompartido =
       reqType === 'auto' && activeAutoCountForShare > 0 && reqViajeCompartido;
     try {
+      let resolvedCoords =
+        userLocation && !userLocation.isSimulated
+          ? { lat: userLocation.lat, lng: userLocation.lng }
+          : undefined;
+      if (
+        !resolvedCoords ||
+        !isWithinTacticalGpsMargin(userLocation?.accuracy)
+      ) {
+        const fix = await captureMostPreciseGpsReading({
+          fallbackLat: userLocation?.lat ?? 0,
+          fallbackLng: userLocation?.lng ?? 0,
+          fallbackAccuracy: userLocation?.accuracy ?? 999,
+          maxDurationMs: 1800,
+          targetSamples: 5,
+        });
+        if (fix.usedRealGps && fix.lat !== 0 && fix.lng !== 0) {
+          resolvedCoords = { lat: fix.lat, lng: fix.lng };
+        }
+      }
+
       await crearSolicitudTransporte({
         pasajeroId: currentUserId,
         nombrePasajero: reqNombre.trim(),
@@ -1370,7 +1395,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
         origen: reqOrigin.trim(),
         destino: reqDestination.trim(),
         tipoVehiculoRequerido: reqType,
-        origenCoords: userLocation ? { lat: userLocation.lat, lng: userLocation.lng } : undefined,
+        origenCoords: resolvedCoords,
         viajeCompartido: effectiveViajeCompartido,
         viajeCompartidoFecha: getTodayIsoDate(),
         viajeCompartidoHora: getCurrentHHmm(),
@@ -1418,6 +1443,23 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
     }
     setIsSavingViajeProg(true);
     try {
+      let resolvedViajanteCoords =
+        userLocation && !userLocation.isSimulated
+          ? { lat: userLocation.lat, lng: userLocation.lng }
+          : null;
+      if (!resolvedViajanteCoords || !isWithinTacticalGpsMargin(userLocation?.accuracy)) {
+        const fix = await captureMostPreciseGpsReading({
+          fallbackLat: userLocation?.lat ?? 0,
+          fallbackLng: userLocation?.lng ?? 0,
+          fallbackAccuracy: userLocation?.accuracy ?? 999,
+          maxDurationMs: 1800,
+          targetSamples: 5,
+        });
+        if (fix.usedRealGps && fix.lat !== 0 && fix.lng !== 0) {
+          resolvedViajanteCoords = { lat: fix.lat, lng: fix.lng };
+        }
+      }
+
       await crearViajeProgramado({
         viajanteId: currentUserId,
         viajanteNombre: vpNombre.trim(),
@@ -1427,7 +1469,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
         direccionEspera: vpOrigen.trim(),
         origen: vpOrigen.trim(),
         destino: vpDestino.trim(),
-        origenCoords: userLocation ? { lat: userLocation.lat, lng: userLocation.lng } : null,
+        origenCoords: resolvedViajanteCoords,
         fecha: vpFecha,
         hora: vpHora,
         publicadoSegundoPlano: vpPublicarSegundoPlano,

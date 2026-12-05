@@ -28,6 +28,7 @@ import {
   CalificacionChoferFirestore,
   CorridorId,
   BusDirection,
+  ReporteFirestore,
 } from './types';
 import { computeLineSentiment } from './utils/sentiment';
 import {
@@ -36,11 +37,18 @@ import {
   getCachedStreetName,
   isCoordinateAddress,
   isFallbackZoneAddress,
-  getDistanceKm,
+  getDistanceMeters,
+  shouldAcceptTacticalGpsUpdate,
+  isWithinTacticalGpsMargin,
   GPS_UPDATE_INTERVAL_MS,
+  GPS_TARGET_ACCURACY_METERS,
 } from './utils/geolocation';
-import { recordGpsSample, calculateRealBusHeading } from './utils/busSpeedEstimator';
-import { computeEventExpiresAtMs, isMapEventExpired } from './utils/eventExpiration';
+import {
+  recordGpsSample,
+  calculateRealBusHeading,
+  captureMostPreciseGpsReading,
+} from './utils/busSpeedEstimator';
+import { computeEventExpiresAtMs, isMapEventExpired, getEventExposureLabel } from './utils/eventExpiration';
 import { TeslaMap } from './components/map/TeslaMap';
 import { EventBottomSheet } from './components/map/EventBottomSheet';
 import { AdBanner } from './components/ads/AdBanner';
@@ -1788,7 +1796,7 @@ export default function App() {
 
   // Subscribe to real-time Firestore reports and push notifications
   useEffect(() => {
-    // Limpieza periódica de eventos vencidos en el mapa (colectivo 1m, control policial 3.5h, calle inundada 10h)
+    // Limpieza periódica de eventos vencidos en el mapa según exposición configurada por tipo
     const expiredEventsCleaner = setInterval(() => {
       const now = Date.now();
       setEvents((prev) => {
@@ -1809,9 +1817,12 @@ export default function App() {
             else if (r.tipo === 'accidente') evType = 'accident';
             else if (r.tipo === 'demora') evType = 'late';
             else if (r.tipo === 'congestion') evType = 'traffic';
-            else if (r.tipo === 'corte') evType = 'corte' as any;
-            else if (r.tipo === 'control') evType = 'control' as any;
-            else if (r.tipo === 'inundacion') evType = 'inundacion' as any;
+            else if (r.tipo === 'corte') evType = 'corte';
+            else if (r.tipo === 'control') evType = 'control';
+            else if (r.tipo === 'inundacion') evType = 'inundacion';
+            else if (r.tipo === 'desperfecto') evType = 'breakdown';
+            else if (r.tipo === 'no_paro') evType = 'missed';
+            else if (r.tipo === 'servicio_normal') evType = 'moving';
             else evType = 'danger';
 
             const createdMs =
@@ -2244,66 +2255,110 @@ export default function App() {
     at: number;
   } | null>(null);
 
-  const applyFreshGpsFix = useCallback(async (pos: GeolocationPosition) => {
-    const { latitude, longitude, accuracy, speed, heading } = pos.coords;
-    const now = Date.now();
-    recordGpsSample({
-      latitude,
-      longitude,
-      speed,
-      heading,
-      accuracy,
-      timestamp: pos.timestamp || now,
-    });
-    const headingCalc = calculateRealBusHeading();
-    const resolvedHeading =
-      heading != null && Number.isFinite(heading) && heading >= 0
-        ? Math.round(((heading % 360) + 360) % 360)
-        : headingCalc.headingDeg;
+  const userLocationLatestRef = useRef<UserLocation | null>(userLocation);
+  userLocationLatestRef.current = userLocation;
 
-    const cachedGeo = lastReverseGeocodeRef.current;
-    const movedKm = cachedGeo
-      ? getDistanceKm(cachedGeo.lat, cachedGeo.lng, latitude, longitude)
-      : Infinity;
-    const needsGeocode =
-      !cachedGeo ||
-      isFallbackZoneAddress(cachedGeo.address) ||
-      movedKm >= 0.05 ||
-      now - cachedGeo.at > 25000;
+  const applyTacticalCoordsFix = useCallback(
+    async (fix: {
+      latitude: number;
+      longitude: number;
+      accuracy?: number | null;
+      speed?: number | null;
+      heading?: number | null;
+      timestamp?: number;
+    }) => {
+      const { latitude, longitude, accuracy, speed, heading } = fix;
+      const now = fix.timestamp || Date.now();
+      const normalizedAccuracy =
+        accuracy && Number.isFinite(accuracy) && accuracy > 0 ? Math.round(accuracy) : 15;
 
-    setUserLocation((prev) => ({
-      lat: latitude,
-      lng: longitude,
-      accuracy: accuracy || 12,
-      speed: speed ?? prev?.speed ?? 0,
-      heading: resolvedHeading ?? prev?.heading ?? 0,
-      address: cachedGeo?.address || prev?.address,
-      timestamp: now,
-      isSimulated: false,
-    }));
-
-    if (needsGeocode) {
-      try {
-        const address = await reverseGeocode(latitude, longitude);
-        lastReverseGeocodeRef.current = {
+      // Compuerta táctica ±50m: no permitir que lecturas imprecisas (> 50m) degraden un bloqueo ≤ 50m activo
+      if (
+        !shouldAcceptTacticalGpsUpdate(userLocationLatestRef.current, {
           lat: latitude,
           lng: longitude,
-          address,
-          at: Date.now(),
-        };
-        setUserLocation((prev) =>
-          prev
-            ? {
-                ...prev,
-                address,
-              }
-            : prev
-        );
-      } catch {}
-    }
-  }, []);
+          accuracy: normalizedAccuracy,
+          timestamp: now,
+        })
+      ) {
+        return;
+      }
 
-  // Auto-activar GPS del dispositivo cada vez que cualquier usuario (pasajero, prestador o admin) inicia sesión
+      recordGpsSample({
+        latitude,
+        longitude,
+        speed,
+        heading,
+        accuracy: normalizedAccuracy,
+        timestamp: now,
+      });
+      const headingCalc = calculateRealBusHeading();
+      const resolvedHeading =
+        heading != null && Number.isFinite(heading) && heading >= 0
+          ? Math.round(((heading % 360) + 360) % 360)
+          : headingCalc.headingDeg;
+
+      const cachedGeo = lastReverseGeocodeRef.current;
+      const movedMeters = cachedGeo
+        ? getDistanceMeters(cachedGeo.lat, cachedGeo.lng, latitude, longitude)
+        : Infinity;
+      const needsGeocode =
+        !cachedGeo ||
+        isFallbackZoneAddress(cachedGeo.address) ||
+        movedMeters >= GPS_TARGET_ACCURACY_METERS ||
+        now - cachedGeo.at > 25000;
+
+      const nextLoc: UserLocation = {
+        lat: latitude,
+        lng: longitude,
+        accuracy: normalizedAccuracy,
+        speed: speed ?? userLocationLatestRef.current?.speed ?? 0,
+        heading: resolvedHeading ?? userLocationLatestRef.current?.heading ?? 0,
+        address: cachedGeo?.address || userLocationLatestRef.current?.address,
+        timestamp: now,
+        isSimulated: false,
+      };
+      userLocationLatestRef.current = nextLoc;
+      setUserLocation(nextLoc);
+
+      if (needsGeocode) {
+        try {
+          const address = await reverseGeocode(latitude, longitude);
+          lastReverseGeocodeRef.current = {
+            lat: latitude,
+            lng: longitude,
+            address,
+            at: Date.now(),
+          };
+          setUserLocation((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  address,
+                }
+              : prev
+          );
+        } catch {}
+      }
+    },
+    []
+  );
+
+  const applyFreshGpsFix = useCallback(
+    async (pos: GeolocationPosition) => {
+      await applyTacticalCoordsFix({
+        latitude: pos.coords.latitude,
+        longitude: pos.coords.longitude,
+        accuracy: pos.coords.accuracy,
+        speed: pos.coords.speed,
+        heading: pos.coords.heading,
+        timestamp: pos.timestamp || Date.now(),
+      });
+    },
+    [applyTacticalCoordsFix]
+  );
+
+  // Auto-activar GPS del dispositivo con calibración táctica ±50m al iniciar sesión
   const prevLoggedInRef = useRef<boolean>(false);
   const lastGpsLoginUserIdRef = useRef<string | null>(null);
 
@@ -2317,10 +2372,42 @@ export default function App() {
       async (pos) => {
         await applyFreshGpsFix(pos);
         setIsLocationModalOpen(false);
-        showToast('📡 GPS del dispositivo activado automáticamente');
+        const acc = Math.round(pos.coords.accuracy || 15);
+        if (isWithinTacticalGpsMargin(acc)) {
+          showToast(`📡 GPS táctico activo (±${acc}m · dentro de margen ±50m)`);
+          return;
+        }
+        // Si la primera lectura supera 50m, ejecutar ráfaga táctica silenciosa para afinar a ≤ 50m
+        try {
+          const refined = await captureMostPreciseGpsReading({
+            fallbackLat: pos.coords.latitude,
+            fallbackLng: pos.coords.longitude,
+            fallbackAccuracy: acc,
+            fallbackSpeedMps: pos.coords.speed ?? null,
+            fallbackHeadingDeg: pos.coords.heading ?? null,
+            maxDurationMs: 2400,
+            targetSamples: 6,
+          });
+          if (refined.usedRealGps) {
+            await applyTacticalCoordsFix({
+              latitude: refined.lat,
+              longitude: refined.lng,
+              accuracy: refined.accuracyMeters,
+              speed: refined.rawSpeedMps,
+              heading: refined.headingDeg,
+              timestamp: Date.now(),
+            });
+          }
+          showToast(
+            refined.withinTacticalMargin
+              ? `📡 GPS táctico fijado (±${refined.accuracyMeters}m · ≤ 50m)`
+              : `📡 GPS activo (±${refined.accuracyMeters}m · afinando a ±50m)`
+          );
+        } catch {
+          showToast('📡 GPS del dispositivo activado automáticamente');
+        }
       },
       () => {
-        // Si el navegador requiere permiso manual o falla el sensor, mostrar asistente de GPS
         setIsLocationModalOpen(true);
       },
       {
@@ -2329,7 +2416,7 @@ export default function App() {
         timeout: 6500,
       }
     );
-  }, [applyFreshGpsFix]);
+  }, [applyFreshGpsFix, applyTacticalCoordsFix]);
 
   useEffect(() => {
     const wasLoggedIn = prevLoggedInRef.current;
@@ -2564,7 +2651,7 @@ export default function App() {
     const isNearUserLoc =
       Boolean(userLocation?.address) &&
       !isFallbackZoneAddress(userLocation?.address) &&
-      getDistanceKm(userLocation!.lat, userLocation!.lng, newEventData.lat, newEventData.lng) < 0.04;
+      getDistanceMeters(userLocation!.lat, userLocation!.lng, newEventData.lat, newEventData.lng) <= GPS_TARGET_ACCURACY_METERS;
     const quickStreetCandidate =
       (newEventData.streetAddress && !isFallbackZoneAddress(newEventData.streetAddress)
         ? newEventData.streetAddress
@@ -2635,15 +2722,16 @@ export default function App() {
         : 'De Zárate hacia Malvinas';
       const speedText = newEventData.velocidadKmH ? ` · ${newEventData.velocidadKmH} km/h` : '';
       showToast(`📍 Ubicación de colectivo ahora (${dirText}${speedText}) registrada`);
-    } else if (newEventData.type === 'control') {
-      showToast(`👮 ${created.title} registrado en el mapa (visible 3.5 hs)`);
-    } else if (newEventData.type === 'inundacion') {
-      showToast(`🌧️ ${created.title} registrado en el mapa (visible 10 hs)`);
     } else {
-      showToast(`✅ ${created.title} registrado en el mapa`);
+      const ttlLabel = getEventExposureLabel(newEventData.type);
+      showToast(
+        ttlLabel
+          ? `✅ ${created.title} registrado en el mapa (visible ${ttlLabel})`
+          : `✅ ${created.title} registrado en el mapa`
+      );
     }
 
-    const firestoreType: any =
+    const firestoreType: ReporteFirestore['tipo'] =
       newEventData.type === 'bus_location'
         ? 'ubicacion_colectivo'
         : newEventData.type === 'accident'
@@ -2656,8 +2744,14 @@ export default function App() {
         ? 'control'
         : newEventData.type === 'inundacion'
         ? 'inundacion'
-        : newEventData.type === 'corte' || newEventData.type === 'danger'
+        : newEventData.type === 'corte'
         ? 'corte'
+        : newEventData.type === 'breakdown'
+        ? 'desperfecto'
+        : newEventData.type === 'missed'
+        ? 'no_paro'
+        : newEventData.type === 'moving'
+        ? 'servicio_normal'
         : 'alerta';
 
     // Guardar en Firebase Firestore inmediatamente para distribuir en vivo al mapa de todos los pasajeros

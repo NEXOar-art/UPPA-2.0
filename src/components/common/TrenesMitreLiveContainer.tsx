@@ -29,7 +29,7 @@ import {
   parseTrainMinutes,
   getServiceStartHourHint,
 } from '../../data/trenMitreData';
-import { getDistanceKm } from '../../utils/geolocation';
+import { getExactDistanceKm } from '../../utils/geolocation';
 import { playMicroSound } from '../../utils/soundEffects';
 
 interface TrenesMitreLiveContainerProps {
@@ -117,7 +117,7 @@ export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> =
     let best = ramalCoords[0];
     let minDistKm = Infinity;
     for (const st of ramalCoords) {
-      const d = getDistanceKm(refLat, refLng, st.lat, st.lng);
+      const d = getExactDistanceKm(refLat, refLng, st.lat, st.lng);
       if (d < minDistKm) {
         minDistKm = d;
         best = st;
@@ -125,7 +125,7 @@ export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> =
     }
     return {
       station: best,
-      distanceKm: Number(minDistKm.toFixed(1)),
+      distanceKm: Number(minDistKm.toFixed(2)),
     };
   }, [userLocation?.lat, userLocation?.lng]);
 
@@ -142,12 +142,12 @@ export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> =
   const activeStationDistanceKm = useMemo(() => {
     if (!userLocation) return null;
     return Number(
-      getDistanceKm(
+      getExactDistanceKm(
         userLocation.lat,
         userLocation.lng,
         activeStation.lat,
         activeStation.lng
-      ).toFixed(1)
+      ).toFixed(2)
     );
   }, [userLocation, activeStation]);
 

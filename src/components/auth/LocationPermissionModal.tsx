@@ -1,6 +1,10 @@
 import React, { useState } from 'react';
-import { UserLocation, reverseGeocode } from '../../utils/geolocation';
-import { recordGpsSample } from '../../utils/busSpeedEstimator';
+import {
+  UserLocation,
+  reverseGeocode,
+  GPS_TARGET_ACCURACY_METERS,
+} from '../../utils/geolocation';
+import { captureMostPreciseGpsReading } from '../../utils/busSpeedEstimator';
 import { Navigation, CheckCircle2, AlertCircle, RefreshCw, Smartphone } from 'lucide-react';
 import { UserRole } from '../../types';
 
@@ -19,66 +23,74 @@ export const LocationPermissionModal: React.FC<LocationPermissionModalProps> = (
   onLocationGranted,
 }) => {
   const [isDetecting, setIsDetecting] = useState(false);
+  const [calibrationStatus, setCalibrationStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
-  const handleRequestGPS = () => {
+  const handleRequestGPS = async () => {
     setIsDetecting(true);
+    setCalibrationStatus('Buscando satélites GPS (±50m)...');
     setError(null);
 
     if (!('geolocation' in navigator)) {
       setIsDetecting(false);
+      setCalibrationStatus(null);
       setError('Tu navegador o dispositivo no soporta geolocalización GPS.');
       return;
     }
 
-    navigator.geolocation.getCurrentPosition(
-      async (position) => {
-        const { latitude, longitude, accuracy, speed, heading } = position.coords;
-        const ts = position.timestamp || Date.now();
-        recordGpsSample({
-          latitude,
-          longitude,
-          speed,
-          heading,
-          accuracy,
-          timestamp: ts,
-        });
-        const address = await reverseGeocode(latitude, longitude);
-
-        const location: UserLocation = {
-          lat: latitude,
-          lng: longitude,
-          accuracy: accuracy || 15,
-          speed: speed ?? 0,
-          heading: heading ?? 0,
-          address,
-          timestamp: ts,
-          isSimulated: false,
-        };
-
-        setIsDetecting(false);
-        onLocationGranted(location);
-      },
-      (geoErr) => {
-        setIsDetecting(false);
-        if (geoErr?.code === 1) {
-          setError(
-            'Permiso de ubicación denegado. Habilitá el GPS en los ajustes del navegador para ubicar tu teléfono con exactitud.'
+    try {
+      const fix = await captureMostPreciseGpsReading({
+        fallbackLat: 0,
+        fallbackLng: 0,
+        fallbackAccuracy: 9999,
+        maxDurationMs: 2800,
+        targetSamples: 8,
+        onProgress: ({ samplesCollected, bestAccuracyMeters, withinTacticalMargin }) => {
+          setCalibrationStatus(
+            withinTacticalMargin
+              ? `🎯 Bloqueo táctico ±${bestAccuracyMeters}m (${samplesCollected}/8)`
+              : `📡 Afinando GPS (${samplesCollected}/8 · ±${bestAccuracyMeters}m → objetivo ±50m)`
           );
-        } else if (geoErr?.code === 2) {
+        },
+      });
+
+      if (!fix.usedRealGps || (fix.lat === 0 && fix.lng === 0)) {
+        setIsDetecting(false);
+        setCalibrationStatus(null);
+        if (fix.geoErrorCode === 1) {
+          setError(
+            'Permiso de ubicación denegado. Habilitá el GPS en los ajustes del navegador para ubicar tu teléfono con exactitud ±50m.'
+          );
+        } else if (fix.geoErrorCode === 2) {
           setError('No se pudo obtener la señal GPS. Verificá que el GPS del teléfono esté encendido.');
         } else {
           setError('Tiempo de espera agotado al buscar satélites GPS. Intentá nuevamente o usá referencia.');
         }
-      },
-      {
-        enableHighAccuracy: true,
-        timeout: 8000,
-        maximumAge: 0,
+        return;
       }
-    );
+
+      const address = await reverseGeocode(fix.lat, fix.lng);
+      const location: UserLocation = {
+        lat: fix.lat,
+        lng: fix.lng,
+        accuracy: fix.accuracyMeters || GPS_TARGET_ACCURACY_METERS,
+        speed: fix.rawSpeedMps ?? 0,
+        heading: fix.headingDeg ?? 0,
+        address,
+        timestamp: Date.now(),
+        isSimulated: false,
+      };
+
+      setIsDetecting(false);
+      setCalibrationStatus(null);
+      onLocationGranted(location);
+    } catch {
+      setIsDetecting(false);
+      setCalibrationStatus(null);
+      setError('No se pudo calibrar el GPS. Verificá los permisos de ubicación.');
+    }
   };
 
   const applyFallbackLocation = async () => {
@@ -99,6 +111,7 @@ export const LocationPermissionModal: React.FC<LocationPermissionModalProps> = (
     };
 
     setIsDetecting(false);
+    setCalibrationStatus(null);
     onLocationGranted(location);
   };
 
@@ -113,10 +126,10 @@ export const LocationPermissionModal: React.FC<LocationPermissionModalProps> = (
 
         <div className="text-center space-y-1">
           <h2 className="text-lg font-black text-white font-display">
-            Ubicación en Tiempo Real Requerida
+            Ubicación Táctica en Tiempo Real (±50m)
           </h2>
           <p className="text-xs text-[#9299A5]">
-            ¡Hola, <strong className="text-[#FFF19A]">{userName}</strong>! Para ver los micros, taxis y reportar alertas cercanas en UPPA, es necesario acceder al GPS de tu móvil.
+            ¡Hola, <strong className="text-[#FFF19A]">{userName}</strong>! Para ubicar micros, taxis y paradas con precisión de hasta ±50 metros en UPPA, es necesario acceder al GPS de tu móvil.
           </p>
         </div>
 
@@ -126,7 +139,7 @@ export const LocationPermissionModal: React.FC<LocationPermissionModalProps> = (
             <div>
               <strong className="block text-white">Modo Conductor Conectado:</strong>
               <span className="text-[#9299A5]">
-                Tu ubicación GPS se transmitirá en vivo al mapa de UPPA para que los pasajeros vean tu proximidad en tiempo real.
+                Tu ubicación GPS calibrada (±50m) se transmitirá en vivo al mapa de UPPA para que los pasajeros vean tu proximidad exacta.
               </span>
             </div>
           </div>
@@ -135,15 +148,15 @@ export const LocationPermissionModal: React.FC<LocationPermissionModalProps> = (
         <div className="space-y-2 text-xs text-[#9299A5] bg-[#101114] p-3.5 rounded-2xl border border-white/10">
           <div className="flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 text-[#B7F36B] shrink-0" />
-            <span>Validación anti-spam de reportes de tránsito y demoras</span>
+            <span>Filtro GPS táctico con margen máximo de ±50 metros</span>
           </div>
           <div className="flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 text-[#B7F36B] shrink-0" />
-            <span>Distancia exacta en km hacia las paradas y coches en ruta</span>
+            <span>Distancia exacta en metros y km hacia paradas y móviles</span>
           </div>
           <div className="flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 text-[#B7F36B] shrink-0" />
-            <span>Cálculo automático del barrio (Malvinas / Zárate / Campana)</span>
+            <span>Cálculo automático del barrio y calle exacta por GPS</span>
           </div>
         </div>
 
@@ -159,18 +172,18 @@ export const LocationPermissionModal: React.FC<LocationPermissionModalProps> = (
             type="button"
             onClick={handleRequestGPS}
             disabled={isDetecting}
-            title="Solicitar permiso GPS del navegador para ubicar tu posición en tiempo real"
+            title="Solicitar permiso GPS de alta precisión (±50m)"
             className="w-full min-h-[48px] uppa-cta-yellow disabled:opacity-50 font-black text-sm rounded-xl flex items-center justify-center gap-2 cursor-pointer"
           >
             {isDetecting ? (
               <>
                 <RefreshCw className="w-4 h-4 animate-spin" />
-                <span>Sincronizando satélites GPS...</span>
+                <span>{calibrationStatus || 'Calibrando GPS ±50m...'}</span>
               </>
             ) : (
               <>
                 <Navigation className="w-4 h-4" />
-                <span>Activar GPS y Continuar</span>
+                <span>Activar GPS Preciso (±50m)</span>
               </>
             )}
           </button>

@@ -1,5 +1,5 @@
 import { SolicitudTransporteFirestore, ViajeProgramadoFirestore } from '../types';
-import { getDistanceKm } from './geolocation';
+import { getExactDistanceKm } from './geolocation';
 
 const SPANISH_DAYS = [
   'Domingo',
@@ -189,7 +189,7 @@ export function computeSharedRideMatch(
   const solDestCoords = solicitud.destinoCoords || inferCoordsFromLocationText(solicitud.destino);
   const vpDestCoords = viajeProgramado.destinoCoords || inferCoordsFromLocationText(viajeProgramado.destino);
   if (solDestCoords && vpDestCoords) {
-    const destDistKm = getDistanceKm(solDestCoords.lat, solDestCoords.lng, vpDestCoords.lat, vpDestCoords.lng);
+    const destDistKm = getExactDistanceKm(solDestCoords.lat, solDestCoords.lng, vpDestCoords.lat, vpDestCoords.lng);
     if (destDistKm <= 2) destPts = Math.max(destPts, 42);
     else if (destDistKm <= 5) destPts = Math.max(destPts, 32);
     else if (destDistKm <= 10) destPts = Math.max(destPts, 20);
@@ -209,7 +209,7 @@ export function computeSharedRideMatch(
 
   if (solOrigCoords && vpOrigCoords) {
     distanciaEntreOrigenesKm = Number(
-      getDistanceKm(solOrigCoords.lat, solOrigCoords.lng, vpOrigCoords.lat, vpOrigCoords.lng).toFixed(2)
+      getExactDistanceKm(solOrigCoords.lat, solOrigCoords.lng, vpOrigCoords.lat, vpOrigCoords.lng).toFixed(2)
     );
     if (distanciaEntreOrigenesKm <= 1.2) {
       origPts = Math.max(origPts, 30);
@@ -328,16 +328,16 @@ export function analyzeOptimalPickupOrder(params: {
 
   const distanciaEntrePuntosKm =
     pCoords && vCoords
-      ? Number(getDistanceKm(pCoords.lat, pCoords.lng, vCoords.lat, vCoords.lng).toFixed(2))
+      ? Number(getExactDistanceKm(pCoords.lat, pCoords.lng, vCoords.lat, vCoords.lng).toFixed(2))
       : null;
 
   // Caso 1: Tenemos coordenadas del chofer + ambos pasajeros (cálculo exacto de ruta total)
   if (choferCoords && pCoords && vCoords) {
-    const legCtoP = getDistanceKm(choferCoords.lat, choferCoords.lng, pCoords.lat, pCoords.lng);
-    const legCtoV = getDistanceKm(choferCoords.lat, choferCoords.lng, vCoords.lat, vCoords.lng);
-    const legPtoV = getDistanceKm(pCoords.lat, pCoords.lng, vCoords.lat, vCoords.lng);
-    const legPtoD = dCoords ? getDistanceKm(pCoords.lat, pCoords.lng, dCoords.lat, dCoords.lng) : 0;
-    const legVtoD = dCoords ? getDistanceKm(vCoords.lat, vCoords.lng, dCoords.lat, dCoords.lng) : 0;
+    const legCtoP = getExactDistanceKm(choferCoords.lat, choferCoords.lng, pCoords.lat, pCoords.lng);
+    const legCtoV = getExactDistanceKm(choferCoords.lat, choferCoords.lng, vCoords.lat, vCoords.lng);
+    const legPtoV = getExactDistanceKm(pCoords.lat, pCoords.lng, vCoords.lat, vCoords.lng);
+    const legPtoD = dCoords ? getExactDistanceKm(pCoords.lat, pCoords.lng, dCoords.lat, dCoords.lng) : 0;
+    const legVtoD = dCoords ? getExactDistanceKm(vCoords.lat, vCoords.lng, dCoords.lat, dCoords.lng) : 0;
 
     // Opción A: Chofer -> Pasajero -> Viajante (-> Destino)
     const totalPasajeroPrimero = legCtoP + legPtoV + legVtoD;
@@ -371,9 +371,9 @@ export function analyzeOptimalPickupOrder(params: {
   // Caso 2: Tenemos coordenadas de ambos y del destino (o inferido de corredor):
   // Quien esté más lejos del destino va primero, recogiendo al segundo de paso hacia el destino.
   if (pCoords && vCoords && dCoords) {
-    const pToDest = getDistanceKm(pCoords.lat, pCoords.lng, dCoords.lat, dCoords.lng);
-    const vToDest = getDistanceKm(vCoords.lat, vCoords.lng, dCoords.lat, dCoords.lng);
-    const pToV = getDistanceKm(pCoords.lat, pCoords.lng, vCoords.lat, vCoords.lng);
+    const pToDest = getExactDistanceKm(pCoords.lat, pCoords.lng, dCoords.lat, dCoords.lng);
+    const vToDest = getExactDistanceKm(vCoords.lat, vCoords.lng, dCoords.lat, dCoords.lng);
+    const pToV = getExactDistanceKm(pCoords.lat, pCoords.lng, vCoords.lat, vCoords.lng);
 
     const routePasajeroPrimero = pToV + vToDest;
     const routeViajantePrimero = pToV + pToDest;

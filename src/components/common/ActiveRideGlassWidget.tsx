@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { SolicitudTransporteFirestore, TaxiListing } from '../../types';
-import { getDistanceKm } from '../../utils/geolocation';
+import { getExactDistanceKm } from '../../utils/geolocation';
 import { getVisibleDnisForSolicitud, formatDniDisplay } from '../../utils/dniPrivacy';
 import { playMicroSound } from '../../utils/soundEffects';
 import { enviarCodigoSeguridadAlChofer } from '../../services/realtimeFirebaseService';
@@ -135,13 +135,13 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
       typeof dLat === 'number' &&
       typeof dLng === 'number'
     ) {
-      const km = getDistanceKm(dLat, dLng, pLat, pLng);
+      const km = getExactDistanceKm(dLat, dLng, pLat, pLng);
       const speedKmh = isMoto ? 34 : 30;
       const mins = Math.max(1, Math.round((km / speedKmh) * 60));
       return {
         distKm: Number(km.toFixed(2)),
         etaMin: mins,
-        isNear: km <= 0.5 || mins <= 2,
+        isNear: km <= 0.05 || mins <= 1,
       };
     }
 

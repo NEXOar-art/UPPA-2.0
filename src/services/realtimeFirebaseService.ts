@@ -898,15 +898,23 @@ export async function crearReporte(data: {
       data.tipo === 'ubicacion_colectivo'
         ? `📍 Ubicación de colectivo ahora (${busDirectionLabel})`
         : data.tipo === 'accidente'
-        ? '🚨 Accidente reportado'
+        ? '🚨 Accidente en ruta/calle (3 hs)'
         : data.tipo === 'corte'
-        ? '⛔ Corte de ruta'
+        ? '🚧 Corte de calle / desvío (3 hs)'
         : data.tipo === 'control'
-        ? '👮 Control policial / tránsito'
+        ? '👮 Control policial (3.5 hs)'
         : data.tipo === 'inundacion'
-        ? '🌧️ Calle anegada / inundada'
+        ? '🌧️ Calle anegada / inundada (24 hs)'
         : data.tipo === 'congestion'
-        ? '🚗 Tráfico denso'
+        ? '🚗 Congestión / tránsito lento (2 hs)'
+        : data.tipo === 'desperfecto'
+        ? '🔧 Unidad averiada por desperfecto (5 hs)'
+        : data.tipo === 'no_paro'
+        ? '❌ No paró el colectivo (5 min)'
+        : data.tipo === 'servicio_normal'
+        ? '⚡ Servicio normal / con asiento (5 min)'
+        : data.tipo === 'alerta'
+        ? '⚠️ Alerta general / peligro (6 hs)'
         : '⏳ Demora en el recorrido';
 
     const streetSuffix = cleanCalle ? ` · 📍 ${cleanCalle}` : '';

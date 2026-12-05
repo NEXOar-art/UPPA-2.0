@@ -31,26 +31,27 @@ export const EventBottomSheet: React.FC<EventBottomSheetProps> = ({
   const getEventMeta = (type: MapEvent['type']) => {
     switch (type) {
       case 'bus_location':
-        return { label: 'Ubicación de colectivo ahora', icon: '📍', color: 'bg-cyan-500/25 text-cyan-200 border-cyan-400/50 shadow-sm' };
+        return { label: 'Ubicación de colectivo ahora (1 min)', icon: '📍', color: 'bg-cyan-500/25 text-cyan-200 border-cyan-400/50 shadow-sm' };
       case 'breakdown':
-        return { label: 'Averiado', icon: '🔧', color: 'bg-rose-400/20 text-rose-300 border-rose-400/30' };
+        return { label: 'Unidad Averiada (5 hs)', icon: '🔧', color: 'bg-rose-400/20 text-rose-300 border-rose-400/30' };
       case 'late':
         return { label: 'Demorado', icon: '🚌', color: 'bg-amber-400/20 text-amber-300 border-amber-400/30' };
       case 'missed':
-        return { label: 'No Paró', icon: '❌', color: 'bg-orange-400/20 text-orange-300 border-orange-400/30' };
+        return { label: 'No Paró (5 min)', icon: '❌', color: 'bg-orange-400/20 text-orange-300 border-orange-400/30' };
       case 'accident':
-        return { label: 'Accidente', icon: '💥', color: 'bg-red-400/20 text-red-300 border-red-400/30' };
+        return { label: 'Accidente (3 hs)', icon: '💥', color: 'bg-red-400/20 text-red-300 border-red-400/30' };
       case 'traffic':
-        return { label: 'Tráfico', icon: '🚗', color: 'bg-yellow-400/20 text-yellow-300 border-yellow-400/30' };
+        return { label: 'Congestión / Tránsito Lento (2 hs)', icon: '🚗', color: 'bg-yellow-400/20 text-yellow-300 border-yellow-400/30' };
       case 'moving':
-        return { label: 'En Ruta', icon: '⚡', color: 'bg-sky-400/20 text-sky-300 border-sky-400/30' };
+        return { label: 'Servicio Normal / Con Asiento (5 min)', icon: '⚡', color: 'bg-emerald-400/20 text-emerald-300 border-emerald-400/30' };
       case 'corte':
+        return { label: 'Corte / Desvío (3 hs)', icon: '🚧', color: 'bg-purple-400/20 text-purple-300 border-purple-400/30' };
       case 'danger':
-        return { label: 'Corte', icon: '🚧', color: 'bg-purple-400/20 text-purple-300 border-purple-400/30' };
+        return { label: 'Alerta General / Peligro (6 hs)', icon: '⚠️', color: 'bg-amber-400/20 text-amber-300 border-amber-400/30' };
       case 'control':
         return { label: 'Control Policial (3.5 hs)', icon: '👮', color: 'bg-indigo-400/20 text-indigo-300 border-indigo-400/30' };
       case 'inundacion':
-        return { label: 'Calle Anegada (10 hs)', icon: '🌧️', color: 'bg-cyan-400/20 text-cyan-300 border-cyan-400/30' };
+        return { label: 'Calle Anegada / Inundada (24 hs)', icon: '🌧️', color: 'bg-cyan-400/20 text-cyan-300 border-cyan-400/30' };
       default:
         return { label: 'Alerta', icon: '⚠️', color: 'bg-slate-400/20 text-slate-300 border-slate-400/30' };
     }

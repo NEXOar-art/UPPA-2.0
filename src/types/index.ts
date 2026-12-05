@@ -66,17 +66,17 @@ export interface UsuarioFirestore {
 }
 
 export type EventType =
-  | 'bus_location' // 📍 Ubicación del Colectivo en tiempo real (El más importante)
-  | 'late'         // 🚌 Micro llega tarde / Demora
-  | 'breakdown'    // 🔧 Micro averiado
-  | 'missed'       // ❌ No pasó
-  | 'accident'     // 💥 Choque / Accidente (Rojo)
-  | 'traffic'      // 🚗 Tráfico denso / Congestión (Naranja)
-  | 'moving'       // ⚡ Unidad en movimiento / Normal (Verde)
-  | 'danger'       // 🚧 Calle cortada / Alerta
-  | 'corte'        // ⛔ Corte de ruta
-  | 'control'      // 👮 Control policial / tránsito (3.5 horas)
-  | 'inundacion';  // 🌧️ Calle anegada / inundada (10 horas)
+  | 'bus_location' // 📍 Ubicación del Colectivo en tiempo real (1 minuto)
+  | 'late'         // ⏳ Micro llega tarde / Demora
+  | 'breakdown'    // 🔧 Unidad averiada por desperfecto mecánico (5 horas)
+  | 'missed'       // ❌ No paró el colectivo (5 minutos)
+  | 'accident'     // 💥 Accidente en ruta/calle (3 horas)
+  | 'traffic'      // 🚗 Congestión / tránsito lento (2 horas)
+  | 'moving'       // ⚡ Servicio normal / con asiento (5 minutos)
+  | 'danger'       // ⚠️ Alerta general / peligro (6 horas)
+  | 'corte'        // 🚧 Corte de calle / desvío (3 horas)
+  | 'control'      // 👮 Control policial (3.5 horas)
+  | 'inundacion';  // 🌧️ Calle anegada / inundada (24 horas)
 
 export type CorridorId = 'zarate-campana' | 'zarate-lujan' | 'zarate-escobar' | 'linea-194' | 'linea-204';
 export type BusDirection =
@@ -119,7 +119,18 @@ export interface ReporteFirestore {
   id: string;
   usuarioId: string;
   nombreUsuario: string;
-  tipo: 'demora' | 'accidente' | 'corte' | 'control' | 'inundacion' | 'congestion' | 'alerta' | 'ubicacion_colectivo';
+  tipo:
+    | 'demora'
+    | 'accidente'
+    | 'corte'
+    | 'control'
+    | 'inundacion'
+    | 'congestion'
+    | 'alerta'
+    | 'desperfecto'
+    | 'no_paro'
+    | 'servicio_normal'
+    | 'ubicacion_colectivo';
   descripcion: string;
   ubicacion: {
     lat: number;

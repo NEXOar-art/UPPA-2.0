@@ -7,7 +7,8 @@ import {
   captureMostPreciseGpsReading,
   formatHeadingCardinal,
 } from '../../utils/busSpeedEstimator';
-import { UserLocation } from '../../utils/geolocation';
+import { UserLocation, isWithinTacticalGpsMargin } from '../../utils/geolocation';
+import { computeEventExpiresAtMs, getEventExposureLabel } from '../../utils/eventExpiration';
 import { ZARATE_LUJAN_ROUTE_ID } from '../../data/zarateLujanRoute';
 import { ZARATE_ESCOBAR_ROUTE_ID } from '../../data/zarateEscobarRoute';
 import { LINEA_194_ROUTE_ID } from '../../data/linea194Route';
@@ -26,15 +27,18 @@ interface ReportEventModalProps {
   activeCorridor?: CorridorId;
 }
 
-const EVENT_OPTIONS: { type: EventType; label: string; icon: string; color: string; defaultTitle: string }[] = [
-  { type: 'bus_location', label: 'Ubicación de colectivo ahora', icon: '📍', color: 'border-cyan-400 text-cyan-200 bg-cyan-500/25 ring-2 ring-cyan-400/50 shadow-md', defaultTitle: 'Ubicación de colectivo ahora' },
-  { type: 'late', label: 'Demorado', icon: '🚌', color: 'border-amber-400/40 text-amber-200 bg-amber-400/10', defaultTitle: 'Micro demorado' },
-  { type: 'breakdown', label: 'Averiado', icon: '🔧', color: 'border-rose-400/40 text-rose-200 bg-rose-400/10', defaultTitle: 'Micro con falla' },
-  { type: 'missed', label: 'No Paró', icon: '❌', color: 'border-orange-400/40 text-orange-200 bg-orange-400/10', defaultTitle: 'Salteó parada' },
-  { type: 'accident', label: 'Accidente', icon: '💥', color: 'border-red-400/40 text-red-200 bg-red-400/10', defaultTitle: 'Siniestro vial' },
-  { type: 'traffic', label: 'Tráfico', icon: '🚗', color: 'border-yellow-400/40 text-yellow-200 bg-yellow-400/10', defaultTitle: 'Tránsito lento' },
-  { type: 'moving', label: 'Con Lugar', icon: '⚡', color: 'border-sky-400/40 text-sky-200 bg-sky-400/10', defaultTitle: 'Coche en viaje' },
-  { type: 'danger', label: 'Corte', icon: '🚧', color: 'border-purple-400/40 text-purple-200 bg-purple-400/10', defaultTitle: 'Calle cortada' },
+const EVENT_OPTIONS: { type: EventType; label: string; icon: string; color: string; defaultTitle: string; durationLabel: string }[] = [
+  { type: 'bus_location', label: 'Ubicación de colectivo ahora', icon: '📍', color: 'border-cyan-400 text-cyan-200 bg-cyan-500/25 ring-2 ring-cyan-400/50 shadow-md', defaultTitle: 'Ubicación de colectivo ahora', durationLabel: '1 min' },
+  { type: 'accident', label: 'Accidente en ruta/calle', icon: '💥', color: 'border-red-400/40 text-red-200 bg-red-400/10', defaultTitle: 'Accidente en ruta/calle', durationLabel: '3 hs' },
+  { type: 'traffic', label: 'Congestión / Tránsito lento', icon: '🚗', color: 'border-yellow-400/40 text-yellow-200 bg-yellow-400/10', defaultTitle: 'Congestión / tránsito lento', durationLabel: '2 hs' },
+  { type: 'corte', label: 'Corte de calle / Desvío', icon: '🚧', color: 'border-purple-400/40 text-purple-200 bg-purple-400/10', defaultTitle: 'Corte de calle / desvío', durationLabel: '3 hs' },
+  { type: 'breakdown', label: 'Unidad averiada (desperfecto)', icon: '🔧', color: 'border-rose-400/40 text-rose-200 bg-rose-400/10', defaultTitle: 'Unidad averiada por desperfecto mecánico', durationLabel: '5 hs' },
+  { type: 'missed', label: 'No paró el colectivo', icon: '❌', color: 'border-orange-400/40 text-orange-200 bg-orange-400/10', defaultTitle: 'No paró el colectivo', durationLabel: '5 min' },
+  { type: 'control', label: 'Control policial', icon: '👮', color: 'border-indigo-400/40 text-indigo-200 bg-indigo-400/10', defaultTitle: 'Control policial', durationLabel: '3.5 hs' },
+  { type: 'inundacion', label: 'Calle anegada / inundada', icon: '🌧️', color: 'border-cyan-400/40 text-cyan-200 bg-cyan-400/10', defaultTitle: 'Calle anegada / inundada', durationLabel: '24 hs' },
+  { type: 'moving', label: 'Servicio normal / con asiento', icon: '⚡', color: 'border-emerald-400/40 text-emerald-200 bg-emerald-400/10', defaultTitle: 'Servicio normal / con asiento', durationLabel: '5 min' },
+  { type: 'danger', label: 'Alerta general / Peligro', icon: '⚠️', color: 'border-amber-400/40 text-amber-200 bg-amber-400/10', defaultTitle: 'Alerta general / peligro', durationLabel: '6 hs' },
+  { type: 'late', label: 'Demora prolongada', icon: '⏳', color: 'border-amber-400/40 text-amber-200 bg-amber-400/10', defaultTitle: 'Micro demorado', durationLabel: 'Activo' },
 ];
 
 export const ReportEventModal: React.FC<ReportEventModalProps> = ({
@@ -146,6 +150,8 @@ export const ReportEventModal: React.FC<ReportEventModalProps> = ({
       ? liveHeadingData.cardinalLabel
       : formatHeadingCardinal(userLocation?.heading);
   const displayAccuracy = Math.round(userLocation?.accuracy || 15);
+  const shownAccuracy = calibrationProgress ? calibrationProgress.bestAccuracy : displayAccuracy;
+  const isTacticalAccuracyOk = isWithinTacticalGpsMargin(shownAccuracy);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -161,8 +167,8 @@ export const ReportEventModal: React.FC<ReportEventModalProps> = ({
         fallbackAccuracy: userLocation?.accuracy || 20,
         fallbackSpeedMps: userLocation?.speed ?? null,
         fallbackHeadingDeg: userLocation?.heading ?? null,
-        maxDurationMs: 2400,
-        targetSamples: 6,
+        maxDurationMs: 2800,
+        targetSamples: 8,
         onProgress: ({ samplesCollected, bestAccuracyMeters }) => {
           setCalibrationProgress({
             samples: samplesCollected,
@@ -265,7 +271,7 @@ export const ReportEventModal: React.FC<ReportEventModalProps> = ({
       precisionMetros: preciseFix.accuracyMeters,
       lecturasGps: preciseFix.samplesCollected,
       createdAtMs: now,
-      expiresAtMs: isBusLocation ? now + 60000 : undefined,
+      expiresAtMs: computeEventExpiresAtMs(selectedType, now),
       isVerified: false,
     });
 
@@ -314,8 +320,15 @@ export const ReportEventModal: React.FC<ReportEventModalProps> = ({
               <Compass className="w-3 h-3 shrink-0" />
               <span>{displayHeading}</span>
             </span>
-            <span className="px-1.5 py-0.5 rounded bg-[#202329] border border-white/15 text-[#FFF19A] font-black">
-              ±{calibrationProgress ? calibrationProgress.bestAccuracy : displayAccuracy}m
+            <span
+              className={`px-1.5 py-0.5 rounded font-black border ${
+                isTacticalAccuracyOk
+                  ? 'bg-[#B7F36B]/20 border-[#B7F36B]/50 text-[#B7F36B]'
+                  : 'bg-[#202329] border-[#FFF19A]/40 text-[#FFF19A]'
+              }`}
+              title="Margen táctico GPS objetivo: ±50m"
+            >
+              {isTacticalAccuracyOk ? `🎯 ±${shownAccuracy}m (≤50m)` : `📡 ±${shownAccuracy}m / ±50m`}
             </span>
           </div>
 
@@ -328,8 +341,8 @@ export const ReportEventModal: React.FC<ReportEventModalProps> = ({
                   key={opt.type}
                   type="button"
                   onClick={() => setSelectedType(opt.type)}
-                  title={`Seleccionar tipo de reporte: ${opt.label}`}
-                  className={`min-h-[60px] p-2.5 rounded-xl border-2 text-center transition-all flex flex-col items-center justify-center gap-1 cursor-pointer ${
+                  title={`Seleccionar tipo de reporte: ${opt.label} (${opt.durationLabel})`}
+                  className={`min-h-[64px] p-2.5 rounded-xl border-2 text-center transition-all flex flex-col items-center justify-center gap-1 cursor-pointer ${
                     isSelected
                       ? 'bg-[#FFF19A] border-[#101114] text-[#101114]'
                       : 'bg-[#101114] border-white/10 text-[#9299A5] hover:text-white hover:border-white/25'
@@ -337,6 +350,13 @@ export const ReportEventModal: React.FC<ReportEventModalProps> = ({
                 >
                   <span className="text-xl">{opt.icon}</span>
                   <span className="text-[11px] font-extrabold leading-tight">{opt.label}</span>
+                  <span
+                    className={`text-[9px] font-mono font-bold px-1.5 py-0.5 rounded ${
+                      isSelected ? 'bg-[#101114]/15 text-[#101114]' : 'bg-white/5 text-[#9299A5]'
+                    }`}
+                  >
+                    {opt.durationLabel}
+                  </span>
                 </button>
               );
             })}
@@ -480,15 +500,18 @@ export const ReportEventModal: React.FC<ReportEventModalProps> = ({
                       key={opt.type}
                       type="button"
                       onClick={() => setSelectedType(opt.type)}
-                      title={`Seleccionar alerta: ${opt.label}`}
-                      className={`min-h-[44px] p-2 rounded-xl border text-center transition-all flex items-center gap-2 cursor-pointer ${
+                      title={`Seleccionar alerta: ${opt.label} (${opt.durationLabel})`}
+                      className={`min-h-[44px] p-2 rounded-xl border text-left transition-all flex items-center justify-between gap-1.5 cursor-pointer ${
                         isSelected
                           ? 'bg-[#FFF19A] border-[#101114] text-[#101114] font-black'
                           : 'bg-[#101114] border-white/10 text-[#9299A5] hover:text-white'
                       }`}
                     >
-                      <span className="text-base">{opt.icon}</span>
-                      <span className="text-[11px] font-bold truncate">{opt.label}</span>
+                      <span className="flex items-center gap-1.5 min-w-0">
+                        <span className="text-base shrink-0">{opt.icon}</span>
+                        <span className="text-[10.5px] font-bold truncate">{opt.label}</span>
+                      </span>
+                      <span className="text-[9px] font-mono opacity-80 shrink-0">{opt.durationLabel}</span>
                     </button>
                   );
                 })}
@@ -526,7 +549,7 @@ export const ReportEventModal: React.FC<ReportEventModalProps> = ({
           <button
             type="submit"
             disabled={Boolean(calibrationProgress)}
-            title={isBusLocation ? 'Calibrar GPS y publicar ubicación del colectivo' : 'Calibrar GPS y publicar reporte'}
+            title={isBusLocation ? 'Calibrar GPS (±50m) y publicar ubicación del colectivo' : 'Calibrar GPS (±50m) y publicar reporte'}
             className={`w-full min-h-[48px] font-black text-xs rounded-xl flex items-center justify-center gap-1.5 border-2 border-[#101114] active:scale-95 transition-all cursor-pointer disabled:opacity-80 ${
               isBusLocation
                 ? 'bg-[#B7F36B] hover:brightness-95 text-[#101114]'
@@ -535,17 +558,20 @@ export const ReportEventModal: React.FC<ReportEventModalProps> = ({
           >
             {calibrationProgress ? (
               <span className="animate-pulse">
-                📡 Calibrando GPS ({calibrationProgress.samples}/6 · ±{calibrationProgress.bestAccuracy}m)...
+                📡 Calibrando GPS ±50m ({calibrationProgress.samples}/8 · ±{calibrationProgress.bestAccuracy}m)...
               </span>
             ) : isBusLocation ? (
               <>
                 <MapPin className="w-4 h-4" />
-                <span>Publicar Ubicación Más Precisa (1 min)</span>
+                <span>Publicar Ubicación Táctica (1 min)</span>
               </>
             ) : (
               <>
                 <Send className="w-4 h-4" />
-                <span>Publicar Reporte Preciso</span>
+                <span>
+                  Publicar Reporte Preciso
+                  {getEventExposureLabel(selectedType) ? ` (${getEventExposureLabel(selectedType)})` : ''}
+                </span>
               </>
             )}
           </button>

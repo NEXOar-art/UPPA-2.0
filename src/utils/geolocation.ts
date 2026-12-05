@@ -1,6 +1,9 @@
 import { MAP_CONFIG } from '../config/api';
 
 export const GPS_UPDATE_INTERVAL_MS = 3000;
+export const GPS_TARGET_ACCURACY_METERS = 50; // Margen táctico objetivo: ±50 metros
+export const GPS_OPTIMAL_ACCURACY_METERS = 20;
+export const GPS_STALE_FIX_MS = 25000;
 
 export interface UserLocation {
   lat: number;
@@ -13,8 +16,8 @@ export interface UserLocation {
   isSimulated?: boolean;
 }
 
-// Haversine formula to compute distance in km
-export function getDistanceKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+// Haversine exact distance in km (unrounded for sub-100m tactical calculations)
+export function getExactDistanceKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const R = 6371; // Earth radius in km
   const dLat = ((lat2 - lat1) * Math.PI) / 180;
   const dLon = ((lon2 - lon1) * Math.PI) / 180;
@@ -25,7 +28,85 @@ export function getDistanceKm(lat1: number, lon1: number, lat2: number, lon2: nu
       Math.sin(dLon / 2) *
       Math.sin(dLon / 2);
   const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  return Math.round(R * c * 10) / 10;
+  return R * c;
+}
+
+// Exact distance in meters (0.1m precision)
+export function getDistanceMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  return Math.round(getExactDistanceKm(lat1, lon1, lat2, lon2) * 1000 * 10) / 10;
+}
+
+// Haversine formula to compute distance in km (rounded to 0.1 km for UI badges)
+export function getDistanceKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  return Math.round(getExactDistanceKm(lat1, lon1, lat2, lon2) * 10) / 10;
+}
+
+export function isWithinTacticalGpsMargin(accuracy?: number | null): boolean {
+  return (
+    typeof accuracy === 'number' &&
+    Number.isFinite(accuracy) &&
+    accuracy > 0 &&
+    accuracy <= GPS_TARGET_ACCURACY_METERS
+  );
+}
+
+/**
+ * Compuerta táctica ±50m: protege un bloqueo GPS preciso (≤ 50m) frente a rebotes ruidosos
+ * de Wi-Fi/antenas (> 50m) y descarta saltos imposibles entre lecturas consecutivas.
+ */
+export function shouldAcceptTacticalGpsUpdate(
+  prev: UserLocation | null | undefined,
+  incoming: { lat: number; lng: number; accuracy?: number; timestamp?: number }
+): boolean {
+  if (
+    !Number.isFinite(incoming.lat) ||
+    !Number.isFinite(incoming.lng) ||
+    (incoming.lat === 0 && incoming.lng === 0)
+  ) {
+    return false;
+  }
+
+  if (!prev || prev.isSimulated) return true;
+
+  const nowTs = incoming.timestamp || Date.now();
+  const prevAgeMs = Math.max(0, nowTs - (prev.timestamp || 0));
+  const incomingAcc =
+    typeof incoming.accuracy === 'number' && Number.isFinite(incoming.accuracy) && incoming.accuracy > 0
+      ? incoming.accuracy
+      : GPS_TARGET_ACCURACY_METERS;
+  const prevAcc =
+    typeof prev.accuracy === 'number' && Number.isFinite(prev.accuracy) && prev.accuracy > 0
+      ? prev.accuracy
+      : 999;
+
+  // Si tenemos una lectura real reciente dentro de ±50m, no permitir que una lectura > 50m la degrade
+  if (
+    prevAcc <= GPS_TARGET_ACCURACY_METERS &&
+    prevAgeMs <= GPS_STALE_FIX_MS &&
+    incomingAcc > GPS_TARGET_ACCURACY_METERS
+  ) {
+    return false;
+  }
+
+  // Si aún estamos refinando señal > 50m, evitar saltos hacia una señal notablemente peor
+  if (
+    prevAcc > GPS_TARGET_ACCURACY_METERS &&
+    incomingAcc > GPS_TARGET_ACCURACY_METERS &&
+    prevAgeMs < 12000 &&
+    incomingAcc > prevAcc * 1.35 + 15
+  ) {
+    return false;
+  }
+
+  // Descartar saltos teleportados improbables (> 280m en < 2.5s) con peor precisión
+  if (prevAgeMs > 0 && prevAgeMs < 2500) {
+    const jumpMeters = getDistanceMeters(prev.lat, prev.lng, incoming.lat, incoming.lng);
+    if (jumpMeters > 280 && incomingAcc > Math.max(prevAcc, 25)) {
+      return false;
+    }
+  }
+
+  return true;
 }
 
 const streetGeocodeCache = new Map<string, string>();

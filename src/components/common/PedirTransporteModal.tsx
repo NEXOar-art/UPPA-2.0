@@ -11,6 +11,8 @@ import {
   getTodayIsoDate,
 } from '../../utils/sharedRideMatcher';
 import { isValidDni, normalizeDni } from '../../utils/dniPrivacy';
+import { isWithinTacticalGpsMargin } from '../../utils/geolocation';
+import { captureMostPreciseGpsReading } from '../../utils/busSpeedEstimator';
 import {
   X,
   Zap,
@@ -37,7 +39,7 @@ interface PedirTransporteModalProps {
   currentUserName?: string;
   currentUserPhone?: string;
   initialOrigin?: string;
-  userLocation?: { lat: number; lng: number; address?: string } | null;
+  userLocation?: { lat: number; lng: number; accuracy?: number; address?: string; isSimulated?: boolean } | null;
   isPasajeroRole?: boolean;
   initialViajeCompartido?: boolean;
   availableTaxis?: TaxiListing[];
@@ -242,6 +244,23 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
     setIsLoading(true);
     const effectiveViajeCompartido = canEnableSharedRide && viajeCompartido;
     try {
+      let resolvedCoords =
+        userLocation && !userLocation.isSimulated
+          ? { lat: userLocation.lat, lng: userLocation.lng }
+          : undefined;
+      if (!resolvedCoords || !isWithinTacticalGpsMargin(userLocation?.accuracy)) {
+        const fix = await captureMostPreciseGpsReading({
+          fallbackLat: userLocation?.lat ?? 0,
+          fallbackLng: userLocation?.lng ?? 0,
+          fallbackAccuracy: userLocation?.accuracy ?? 999,
+          maxDurationMs: 1800,
+          targetSamples: 5,
+        });
+        if (fix.usedRealGps && fix.lat !== 0 && fix.lng !== 0) {
+          resolvedCoords = { lat: fix.lat, lng: fix.lng };
+        }
+      }
+
       const solicitud = await crearSolicitudTransporte({
         pasajeroId: currentUserId || `usr-${Date.now()}`,
         nombrePasajero: nombre.trim(),
@@ -250,7 +269,7 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
         pasajeroSosTelefono: sosTelefono.trim() || undefined,
         origen: origen.trim(),
         destino: destino.trim(),
-        origenCoords: userLocation ? { lat: userLocation.lat, lng: userLocation.lng } : undefined,
+        origenCoords: resolvedCoords,
         tipoVehiculoRequerido: tipoVehiculo,
         precioEstimado: tipoVehiculo === 'moto' ? 2200 : 3800,
         distanciaKm: 4.8,
