@@ -471,31 +471,34 @@ export function analyzeLiveCommunityChat(
   let detectedVehicleDamaged = false;
   let detectedVeryLate = false;
   let detectedCannotCompleteRoute = false;
+  let detectedNotPassing = false;
+  let detectedRouteDisruption = false;
 
   // Patrones lingüísticos en español rioplatense para el corredor Campana - Zárate y líneas asociadas
   const VEHICLE_DAMAGED_PATTERNS = [
     /\b(?:vehiculo|colectivo|micro|bondi|unidad|interno|coche)?\s*(?:esta\s+|muy\s+|re\s+)?(?:danado|dano|averiado|roto|descompuesto|varado|tirado)\b/,
-    /\b(?:se\s+(?:rompio|descompuso|recalento|quedo|pincho)|pincho|falla\s+mecanica|no\s+arranca|quedo\s+(?:tirado|varado|parado)|sin\s+frenos|tuvo\s+una\s+falla|perdida\s+de|humo|fuego)\b/,
+    /\b(?:desperfectos?|fallas?\s+mecanicas?|problemas?\s+mecanicos?|se\s+quedo\s+(?:el\s+)?(?:colectivo|micro|bondi|unidad)|se\s+(?:rompio|descompuso|recalento|quedo|pincho)|pincho|no\s+arranca|quedo\s+(?:tirado|varado|parado)|sin\s+frenos|tuvo\s+una\s+falla|perdida\s+de|humo|fuego)\b/,
   ];
 
   const VERY_LATE_PATTERNS = [
     /\b(?:va\s+a\s+llegar|llega|viene|esta)\s+(?:muy\s+|re\s+)?tarde\b/,
     /\b(?:tarda|tardando|demora|demorando)\s+(?:mucho|muchisimo|un\s+monton|bastante)\b/,
-    /\b(?:atrasadisimo|demoradisimo|no\s+llega\s+mas|demora\s+en\s+la\s+parada|retraso\s+(?:grande|largo|fuerte|importante))\b/,
+    /\b(?:atrasadisimo|demoradisimo|no\s+llega\s+mas|demora\s+en\s+la\s+parada|retrasos?\s+(?:grande|largo|fuerte|importante)|atrasos?\s+(?:grande|largo|fuerte|importante))\b/,
   ];
 
   const CANNOT_COMPLETE_ROUTE_PATTERNS = [
     /\bno\s+(?:puede|va\s+a|hace|termina|completa|sigue|cubre|llega\s+a)\s+(?:hacer|completar|terminar|seguir|cubrir)?\s*(?:el\s+)?recorrido\b/,
     /\b(?:no\s+hace\s+el\s+recorrido|corto\s+(?:el\s+)?(?:servicio|recorrido)|suspendi(?:o|eron)\s+(?:el\s+)?(?:servicio|recorrido)|fuera\s+de\s+servicio|volvio\s+a\s+(?:la\s+)?terminal|dejo\s+de\s+pasar)\b/,
-    /\b(?:inconveniente|imprevisto)\s+(?:en\s+el\s+recorrido|con\s+el\s+(?:colectivo|micro|recorrido)|para\s+(?:hacer|seguir|completar)|y\s+no\s+(?:sale|pasa|llega))\b/,
+    /\b(?:inconvenientes?|imprevistos?)\s+(?:en\s+el\s+recorrido|con\s+el\s+(?:colectivo|micro|recorrido|servicio)|para\s+(?:hacer|seguir|completar)|y\s+no\s+(?:sale|pasa|llega))\b/,
+    /\b(?:tuvo|hay|con)\s+(?:un\s+|varios\s+)?(?:inconvenientes?|problemas?|percances?)\s+(?:en\s+el\s+recorrido|con\s+el\s+(?:colectivo|micro|bondi|servicio))\b/,
     /\btuvo\s+un\s+(?:inconveniente|problema|percance)\b/,
   ];
 
   const NEGATIVE_DELAY_PATTERNS = [
-    /\b(?:demora|demorado|demorando|retraso|retrasado|atraso|atrasado|tarde|tardando)\b/,
-    /\bno\s+(?:paso|pasa|viene|llego|llega|freno|frena|paro|para)\b/,
+    /\b(?:demoras?|demorado|demorando|se\s+demoro|retrasos?|retrasado|retrasando|se\s+retraso|atrasos?|atrasado|atrasando|se\s+atraso|tarde|tardando)\b/,
+    /\b(?:no|nunca|todavia\s+no)\s+(?:paso|pasa|ha\s+pasado|va\s+a\s+pasar|viene|llego|llega|freno|frena|paro|para)\b/,
     /\b(?:hace\s+rato\s+esperando|sigo\s+esperando|estoy\s+esperando|esperando\s+(?:el\s+)?(?:228|194|204|colectivo|micro|bondi))\b/,
-    /\b(?:no\s+hay\s+(?:colectivo|micro|228|194|204)|sin\s+frecuencia|corto\s+servicio|paso\s+de\s+largo)\b/,
+    /\b(?:no\s+hay\s+(?:colectivo|micro|bondi|228|194|204)|sin\s+frecuencia|corto\s+servicio|paso\s+de\s+largo)\b/,
     /\b(?:lento|trancado|embottellamiento|embotellamiento|congestion|muy\s+lento)\b/,
     ...VERY_LATE_PATTERNS,
   ];
@@ -560,18 +563,33 @@ export function analyzeLiveCommunityChat(
       userChatCount++;
     }
 
-    const isNegativeNotPassing = /\bno\s+(?:paso|pasa|viene|llego|llega)\b/.test(norm);
+    const isNegativeNotPassing =
+      /\b(?:no|nunca|todavia\s+no)\s+(?:paso|pasa|ha\s+pasado|va\s+a\s+pasar|viene|llego|llega)\b|\b(?:paso\s+de\s+largo|no\s+hay\s+(?:colectivo|micro|bondi|228|194|204)|sin\s+frecuencia)\b/.test(
+        norm
+      );
     const isVehicleDamaged = VEHICLE_DAMAGED_PATTERNS.some((re) => re.test(norm));
     const isVeryLate = VERY_LATE_PATTERNS.some((re) => re.test(norm));
     const isCannotComplete = CANNOT_COMPLETE_ROUTE_PATTERNS.some((re) => re.test(norm));
     if (isVehicleDamaged) detectedVehicleDamaged = true;
     if (isVeryLate) detectedVeryLate = true;
     if (isCannotComplete) detectedCannotCompleteRoute = true;
+    if (isNegativeNotPassing) detectedNotPassing = true;
 
     const hasDelay = NEGATIVE_DELAY_PATTERNS.some((re) => re.test(norm));
     const hasNews = isAdminAlert || TRANSPORT_NEWS_PATTERNS.some((re) => re.test(norm));
     const hasFare = !isAuto && FARE_PATTERNS.some((re) => re.test(norm));
     const hasProblem = GENERAL_PROBLEM_PATTERNS.some((re) => re.test(norm));
+    if (
+      isVehicleDamaged ||
+      isVeryLate ||
+      isCannotComplete ||
+      isNegativeNotPassing ||
+      hasDelay ||
+      (hasProblem && !/\b(?:caro|carisimo)\b/.test(norm)) ||
+      (hasNews && !/\b(?:normalizado|levantaron\s+el\s+paro|ya\s+circula)\b/.test(norm))
+    ) {
+      detectedRouteDisruption = true;
+    }
     const hasPositive =
       !hasDelay &&
       !isNegativeNotPassing &&
@@ -1018,6 +1036,8 @@ export function analyzeLiveCommunityChat(
     detectedVehicleDamaged ||
     detectedVeryLate ||
     detectedCannotCompleteRoute ||
+    detectedNotPassing ||
+    detectedRouteDisruption ||
     tone === 'critico' ||
     tone === 'alerta';
 
@@ -1033,13 +1053,15 @@ export function analyzeLiveCommunityChat(
 
   const disruptionTitle =
     disruptionType === 'vehicle_damaged'
-      ? 'Vehículo dañado o con falla reportado en el chat'
+      ? 'Desperfecto o falla reportada en la unidad'
       : disruptionType === 'cannot_complete_route'
-      ? 'Colectivo sin poder completar el recorrido'
+      ? 'Inconveniente en el recorrido del colectivo'
+      : detectedNotPassing && !detectedVeryLate
+      ? 'El colectivo no pasó o presenta demoras en la parada'
       : disruptionType === 'very_late'
-      ? 'Colectivo con demora importante hacia la parada'
+      ? 'Atrasos o demoras importantes hacia la parada'
       : disruptionType === 'delay_or_issue'
-      ? 'Demora o inconveniente detectado en el servicio'
+      ? 'Demora o inconveniente detectado en el recorrido'
       : 'Acompañamiento preventivo IA activo';
 
   const providersSummaryText =

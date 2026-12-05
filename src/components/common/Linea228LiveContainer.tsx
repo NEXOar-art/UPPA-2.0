@@ -646,7 +646,7 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
     return corridorAiMetrics.marqueeLine;
   }, [geminiInsight?.bannerSummary, corridorAiMetrics.marqueeLine]);
 
-  const showQuickAlternativeStrip =
+  const hasSentimentDisruption =
     corridorAiMetrics.liveChat.aiMobilityAdvisory.hasDisruption ||
     Boolean(geminiInsight?.suggestAlternativeTransport);
 
@@ -823,42 +823,27 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
                 </span>
               </button>
 
-              {showQuickAlternativeStrip && (onRequestSharedAlternative || onOpenTaxis) && (
-                <div className="px-2 pb-1.5 pt-0.5 flex items-center justify-between gap-1.5 border-t border-white/10 bg-[#101114]/65 flex-wrap">
+              {hasSentimentDisruption && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    playMicroSound('ui_tap');
+                    setIsAiDetailsOpen((prev) => {
+                      const next = !prev;
+                      setContainerHovering(next);
+                      return next;
+                    });
+                  }}
+                  title="Tocá para analizar las recomendaciones de transporte alternativo y viaje compartido"
+                  className="w-full px-2 py-1 flex items-center justify-between gap-2 border-t border-white/10 bg-[#101114]/65 text-left hover:bg-[#101114]/85 transition-colors cursor-pointer"
+                >
                   <span className="text-[9.5px] font-bold text-[#FFF19A] truncate">
-                    🛡️ {corridorAiMetrics.liveChat.aiMobilityAdvisory.availableProvidersCount > 0
-                      ? `${corridorAiMetrics.liveChat.aiMobilityAdvisory.availableProvidersCount} prestador(es) listos · Viaje Compartido (-tarifa)`
-                      : 'Respaldo seguro disponible · Viaje Compartido (-tarifa)'}
+                    ⚠️ {corridorAiMetrics.liveChat.aiMobilityAdvisory.disruptionTitle} · Tocá para analizar
                   </span>
-                  <div className="flex items-center gap-1 shrink-0">
-                    {onRequestSharedAlternative && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          playMicroSound('ui_tap');
-                          onRequestSharedAlternative();
-                        }}
-                        className="px-2 py-0.5 rounded-md bg-gradient-to-r from-[#B7F36B] to-emerald-400 text-[#101114] font-black text-[9.5px] flex items-center gap-1 cursor-pointer hover:brightness-105 active:scale-95 transition-all"
-                      >
-                        <Users className="w-2.5 h-2.5" />
-                        <span>Pedir + Compartido</span>
-                      </button>
-                    )}
-                    {onOpenTaxis && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          playMicroSound('ui_tap');
-                          onOpenTaxis();
-                        }}
-                        className="px-2 py-0.5 rounded-md bg-[#202329] hover:border-[#FFF19A] border border-white/20 text-white font-bold text-[9.5px] flex items-center gap-1 cursor-pointer"
-                      >
-                        <Car className="w-2.5 h-2.5 text-[#FFF19A]" />
-                        <span>Prestadores</span>
-                      </button>
-                    )}
-                  </div>
-                </div>
+                  <span className="text-[9px] font-black text-[#B7F36B] shrink-0">
+                    {isAiDetailsOpen ? 'Ocultar' : 'Analizar'}
+                  </span>
+                </button>
               )}
 
               <AnimatePresence>
@@ -907,65 +892,77 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
               </AnimatePresence>
             </div>
 
-            {/* Botones directos para Viajante y Pasajero: Viaje Compartido + Prestadores (solo iconos y cantidad) */}
-            {showRoleQuickActions && (onOpenSharedRideForm || onRequestSharedAlternative || onOpenTaxis) && (
-              <div className="grid grid-cols-2 gap-1.5">
-                {(onOpenSharedRideForm || onRequestSharedAlternative) && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      playMicroSound('ui_tap');
-                      (onOpenSharedRideForm || onRequestSharedAlternative)?.();
-                    }}
-                    title={
-                      isViajanteProfile
-                        ? 'Ir al formulario de Viaje Compartido'
-                        : activeAutoCount > 0
-                        ? 'Ir al formulario de Auto Taxi con Viaje Compartido'
-                        : 'Viaje Compartido requiere prestadores con Auto Taxi activos'
-                    }
-                    className={`min-h-[36px] px-2.5 py-1.5 rounded-xl border-2 font-black text-[10px] sm:text-[11px] flex items-center justify-between gap-1.5 active:scale-95 transition-all cursor-pointer shadow-sm ${
-                      isViajanteProfile || activeAutoCount > 0
-                        ? 'bg-gradient-to-r from-[#B7F36B] to-emerald-400 hover:brightness-105 text-[#101114] border-white/80'
-                        : 'bg-[#181B20] hover:border-amber-400/70 text-white/85 border-white/20'
-                    }`}
+            {/* Botones Viaje Compartido + Prestadores: visibles cuando el análisis de sentimiento del chat detecta atrasos, demoras, desperfectos o colectivo que no pasó */}
+            <AnimatePresence>
+              {hasSentimentDisruption &&
+                showRoleQuickActions &&
+                (onOpenSharedRideForm || onRequestSharedAlternative || onOpenTaxis) && (
+                  <motion.div
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: 'auto' }}
+                    exit={{ opacity: 0, height: 0 }}
+                    transition={{ duration: 0.18 }}
+                    className="overflow-hidden"
                   >
-                    <span className="flex items-center gap-1.5 min-w-0">
-                      <Users className="w-3.5 h-3.5 shrink-0" />
-                      <span className="truncate">Viaje Compartido</span>
-                    </span>
-                    {isPasajeroProfile && activeAutoCount === 0 && (
-                      <Lock className="w-3 h-3 text-amber-300 shrink-0" />
-                    )}
-                  </button>
-                )}
+                    <div className="grid grid-cols-2 gap-1.5 pt-0.5">
+                      {(onOpenSharedRideForm || onRequestSharedAlternative) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            playMicroSound('ui_tap');
+                            (onOpenSharedRideForm || onRequestSharedAlternative)?.();
+                          }}
+                          title={
+                            isViajanteProfile
+                              ? 'Ir al formulario de Viaje Compartido'
+                              : activeAutoCount > 0
+                              ? 'Ir al formulario de Auto Taxi con Viaje Compartido'
+                              : 'Viaje Compartido requiere prestadores con Auto Taxi activos'
+                          }
+                          className={`min-h-[36px] px-2.5 py-1.5 rounded-xl border-2 font-black text-[10px] sm:text-[11px] flex items-center justify-between gap-1.5 active:scale-95 transition-all cursor-pointer shadow-sm ${
+                            isViajanteProfile || activeAutoCount > 0
+                              ? 'bg-gradient-to-r from-[#B7F36B] to-emerald-400 hover:brightness-105 text-[#101114] border-white/80'
+                              : 'bg-[#181B20] hover:border-amber-400/70 text-white/85 border-white/20'
+                          }`}
+                        >
+                          <span className="flex items-center gap-1.5 min-w-0">
+                            <Users className="w-3.5 h-3.5 shrink-0" />
+                            <span className="truncate">Viaje Compartido</span>
+                          </span>
+                          {isPasajeroProfile && activeAutoCount === 0 && (
+                            <Lock className="w-3 h-3 text-amber-300 shrink-0" />
+                          )}
+                        </button>
+                      )}
 
-                {onOpenTaxis && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      playMicroSound('ui_tap');
-                      onOpenTaxis();
-                    }}
-                    title={`Prestadores activos: ${activeAutoCount} Auto Taxi · ${activeMotoCount} Moto Taxi`}
-                    aria-label={`Prestadores: ${activeAutoCount} Auto Taxi y ${activeMotoCount} Moto Taxi`}
-                    className="min-h-[36px] px-2.5 py-1.5 rounded-xl border border-white/20 bg-[#181B20]/90 hover:border-[#FFF19A] text-white font-black text-[10px] sm:text-[11px] flex items-center justify-between gap-1.5 active:scale-95 transition-all cursor-pointer shadow-sm"
-                  >
-                    <span className="truncate text-[#FFF19A]">Prestadores</span>
-                    <span className="flex items-center gap-2 shrink-0 font-mono tabular-nums text-[10.5px]">
-                      <span className="inline-flex items-center gap-0.5 text-[#B7F36B]">
-                        <Car className="w-3.5 h-3.5 shrink-0" />
-                        <span>{activeAutoCount}</span>
-                      </span>
-                      <span className="inline-flex items-center gap-0.5 text-[#FFF19A]">
-                        <Bike className="w-3.5 h-3.5 shrink-0" />
-                        <span>{activeMotoCount}</span>
-                      </span>
-                    </span>
-                  </button>
+                      {onOpenTaxis && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            playMicroSound('ui_tap');
+                            onOpenTaxis();
+                          }}
+                          title={`Prestadores activos: ${activeAutoCount} Auto Taxi · ${activeMotoCount} Moto Taxi`}
+                          aria-label={`Prestadores: ${activeAutoCount} Auto Taxi y ${activeMotoCount} Moto Taxi`}
+                          className="min-h-[36px] px-2.5 py-1.5 rounded-xl border border-white/20 bg-[#181B20]/90 hover:border-[#FFF19A] text-white font-black text-[10px] sm:text-[11px] flex items-center justify-between gap-1.5 active:scale-95 transition-all cursor-pointer shadow-sm"
+                        >
+                          <span className="truncate text-[#FFF19A]">Prestadores</span>
+                          <span className="flex items-center gap-2 shrink-0 font-mono tabular-nums text-[10.5px]">
+                            <span className="inline-flex items-center gap-0.5 text-[#B7F36B]">
+                              <Car className="w-3.5 h-3.5 shrink-0" />
+                              <span>{activeAutoCount}</span>
+                            </span>
+                            <span className="inline-flex items-center gap-0.5 text-[#FFF19A]">
+                              <Bike className="w-3.5 h-3.5 shrink-0" />
+                              <span>{activeMotoCount}</span>
+                            </span>
+                          </span>
+                        </button>
+                      )}
+                    </div>
+                  </motion.div>
                 )}
-              </div>
-            )}
+            </AnimatePresence>
 
             {/* Botones fijos de eventos de Ubicación de Colectivo según el recorrido activo */}
             <div className="grid grid-cols-2 gap-1.5">
