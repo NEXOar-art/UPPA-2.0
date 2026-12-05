@@ -1323,9 +1323,21 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                           <span className="text-[#9299A5]">Código Asignado:</span>
                           <span className="font-mono font-bold text-[#FFF19A]">{hab.activationCode || 'UPPA-TX-0608'}</span>
                         </div>
+                        <div className="flex justify-between gap-2">
+                          <span className="text-[#9299A5] shrink-0">Habilitado con:</span>
+                          <span className="text-[#B7F36B] font-semibold text-right">{hab.habilitadoPor || 'Clave 0608'}</span>
+                        </div>
+                        {hab.patente && (
+                          <div className="flex justify-between items-center">
+                            <span className="text-[#9299A5]">Patente / Matrícula:</span>
+                            <span className="font-mono font-black text-[#101114] uppercase bg-white px-1.5 py-0.5 rounded text-[10.5px]">
+                              {hab.patente}
+                            </span>
+                          </div>
+                        )}
                         <div className="flex justify-between">
-                          <span className="text-[#9299A5]">Habilitado con:</span>
-                          <span className="text-[#B7F36B] font-semibold">{hab.habilitadoPor || 'Clave 0608'}</span>
+                          <span className="text-[#9299A5]">WhatsApp:</span>
+                          <span className="font-mono text-white">+{hab.whatsapp}</span>
                         </div>
                         <div className="flex justify-between">
                           <span className="text-[#9299A5]">Zona:</span>
@@ -1353,17 +1365,40 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         {hab.comprobanteUrl &&
                           (hab.comprobanteUrl.startsWith('data:image/') ||
                             hab.comprobanteUrl.startsWith('http')) && (
-                            <div className="pt-1.5 mt-1 border-t border-white/10 flex items-center justify-between gap-2">
-                              <span className="text-[#B7F36B] font-bold flex items-center gap-1">
-                                <FileImage className="w-3.5 h-3.5" />
-                                <span>Comprobante guardado en BD</span>
-                              </span>
+                            <div className="pt-2 mt-1.5 border-t border-white/10 flex items-center justify-between gap-2.5">
                               <button
                                 type="button"
                                 onClick={() => setSelectedComprobanteHab(hab)}
-                                className="px-2 py-1 rounded-lg bg-[#202329] hover:bg-white/10 border border-[#B7F36B]/45 text-[#B7F36B] text-[10px] font-black flex items-center gap-1 cursor-pointer"
+                                className="flex items-center gap-2.5 min-w-0 text-left group cursor-pointer"
+                                title="Tocar para ampliar la imagen del comprobante"
                               >
-                                <Eye className="w-3 h-3" />
+                                <img
+                                  src={hab.comprobanteUrl}
+                                  alt={`Comprobante de ${hab.driverName}`}
+                                  className="w-12 h-12 rounded-lg object-cover border-2 border-[#B7F36B] group-hover:scale-105 transition-transform shrink-0"
+                                />
+                                <div className="min-w-0">
+                                  <span className="inline-flex items-center gap-1 text-[10px] font-black text-[#B7F36B]">
+                                    <CheckCircle className="w-3 h-3 shrink-0" />
+                                    <span>Comprobante guardado en BD</span>
+                                  </span>
+                                  <span className="block font-mono text-[10.5px] text-white truncate max-w-[155px]">
+                                    {hab.comprobanteFileName || 'comprobante_transferencia.jpg'}
+                                  </span>
+                                  {typeof hab.comprobanteSizeBytes === 'number' && (
+                                    <span className="block text-[9.5px] font-mono text-[#9299A5]">
+                                      {(hab.comprobanteSizeBytes / 1024).toFixed(1)} KB
+                                    </span>
+                                  )}
+                                </div>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setSelectedComprobanteHab(hab)}
+                                className="px-2.5 py-1.5 rounded-lg bg-[#B7F36B]/15 hover:bg-[#B7F36B]/25 border border-[#B7F36B]/50 text-[#B7F36B] text-[10.5px] font-black flex items-center gap-1 shrink-0 cursor-pointer"
+                                title="Ver imagen completa del comprobante"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
                                 <span>Ver Comprobante</span>
                               </button>
                             </div>

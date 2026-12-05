@@ -3479,29 +3479,48 @@ export default function App() {
     const nextRol: 'chofer_moto' | 'chofer_auto' =
       listingData.vehicleType === 'moto' ? 'chofer_moto' : 'chofer_auto';
     setManualPasajeroOverride(false);
+    setSessionModeOverride(null);
     try {
       localStorage.removeItem('uppa_manual_pasajero_override');
+      localStorage.removeItem('uppa_session_mode_override');
     } catch {}
     setIsPedirTransporteOpen(false);
     switchUserRole(nextRol)
       .then((updated) => {
-        const nextUser: User = updated || {
-          ...currentUser,
-          rol: nextRol,
-          role: 'driver',
-          esChofer: true,
-          tipoVehiculo: listingData.vehicleType,
-        };
-        setCurrentUser(nextUser);
-        try {
-          localStorage.setItem('uppa_session_user', JSON.stringify(nextUser));
-        } catch {}
+        setCurrentUser((prev) => {
+          const hasCustomPrevName =
+            prev.name && prev.name !== 'Comunidad UPPA' && prev.name !== 'Pasajero';
+          const nextUser: User = updated
+            ? {
+                ...updated,
+                name: hasCustomPrevName ? prev.name : listingData.driverName || updated.name,
+                nombre: hasCustomPrevName ? prev.nombre || prev.name : listingData.driverName || updated.nombre,
+                phone: prev.phone || listingData.whatsapp || updated.phone,
+                rol: nextRol,
+                role: 'driver',
+                esChofer: true,
+                tipoVehiculo: listingData.vehicleType,
+              }
+            : {
+                ...prev,
+                rol: nextRol,
+                role: 'driver',
+                esChofer: true,
+                tipoVehiculo: listingData.vehicleType,
+                name: listingData.driverName || prev.name,
+                phone: listingData.whatsapp || prev.phone,
+              };
+          try {
+            localStorage.setItem('uppa_session_user', JSON.stringify(nextUser));
+          } catch {}
+          return nextUser;
+        });
       })
       .catch(() => {});
 
     setPayments((prev) => [newPayment, ...prev]);
     setActiveTab('taxi');
-    showToast(`Solicitud de ${listingData.driverName} enviada a Administración UPPA (Pendiente de Habilitación)`);
+    showToast(`Datos y comprobante de ${listingData.driverName} guardados. Tocá "Entendido / Cerrar" para habilitar tu servicio.`);
   };
 
   const handleSendMessage = (channel: ChatMessage['channel'], text: string) => {
@@ -5878,21 +5897,32 @@ export default function App() {
               }
               playMicroSound('payment_done');
               setManualPasajeroOverride(false);
+              setSessionModeOverride(null);
               try {
                 localStorage.removeItem('uppa_manual_pasajero_override');
+                localStorage.removeItem('uppa_session_mode_override');
               } catch {}
               setDriverSession(session);
-              setCurrentUser((prev) => ({
-                ...prev,
-                role: 'driver',
-                rol: session.vehicleType === 'moto' ? 'chofer_moto' : 'chofer_auto',
-                esChofer: true,
-                tipoVehiculo: session.vehicleType,
-                name: session.driverName,
-                phone: session.whatsapp,
-              }));
+              setDriverDisponibilidadState('desocupado');
+              setCurrentUser((prev) => {
+                const updatedUser: User = {
+                  ...prev,
+                  role: 'driver',
+                  rol: session.vehicleType === 'moto' ? 'chofer_moto' : 'chofer_auto',
+                  esChofer: true,
+                  tipoVehiculo: session.vehicleType,
+                  name: session.driverName,
+                  nombre: session.driverName,
+                  phone: session.whatsapp,
+                };
+                try {
+                  localStorage.setItem('uppa_session_user', JSON.stringify(updatedUser));
+                } catch {}
+                return updatedUser;
+              });
               setIsDriverOnline(true);
-              showToast(`¡Servicio de Chofer Habilitado! Temporizador de ${session.hoursPaid}h activo.`);
+              setActiveTab('taxi');
+              showToast(`¡Servicio de Chofer Habilitado! Temporizador de ${session.hoursPaid}h activo y estado Disponible.`);
             }}
             currentUserId={currentUser.id}
             currentUserName={currentUser.name}

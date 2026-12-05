@@ -3484,6 +3484,240 @@ export async function habilitarChoferConClaveAdmin(
   }
 }
 
+/**
+ * Habilitación Inmediata de Chofer tras enviar datos + comprobante y presionar "Entendido / Cerrar".
+ * Mantiene la ficha y la imagen del comprobante visibles en Administración UPPA dentro de Choferes Habilitados,
+ * inicia el temporizador en vivo y habilita de inmediato la visualización y aceptación de pedidos de pasajeros.
+ */
+export async function activarHabilitacionInmediataChofer(params: {
+  habilitacionId?: string | null;
+  driverId: string;
+  driverName: string;
+  dni?: string;
+  vehicleType: 'moto' | 'auto';
+  vehicleModel: string;
+  patente?: string;
+  empresaAseguradora?: string;
+  numeroPoliza?: string;
+  whatsapp: string;
+  zone: string;
+  horas: number;
+  activationCode?: string;
+  comprobanteUrl?: string;
+  comprobanteFileName?: string;
+  comprobanteSizeBytes?: number;
+  asientos?: number;
+  aireAcondicionado?: boolean;
+  baul?: boolean;
+  aceptaMascotas?: boolean;
+  cascoExtra?: boolean;
+  indiceSeguridad?: number;
+}): Promise<{ success: boolean; session: ActiveDriverSession; habilitacion: HabilitacionChofer; message: string }> {
+  const cachedList = getCached<HabilitacionChofer[]>('habilitaciones', MOCK_INITIAL_HABILITACIONES);
+  const cleanPhone = (params.whatsapp || '').replace(/\D/g, '').slice(-8);
+  const cleanName = (params.driverName || '').trim().toLowerCase();
+
+  let targetHab =
+    (params.habilitacionId
+      ? cachedList.find((h) => h.id === params.habilitacionId)
+      : undefined) ||
+    cachedList.find((h) => {
+      if (h.estado !== 'pendiente') return false;
+      if (params.driverId && h.driverId === params.driverId) return true;
+      const hPhone = (h.whatsapp || '').replace(/\D/g, '').slice(-8);
+      if (cleanPhone.length >= 8 && hPhone === cleanPhone) return true;
+      return Boolean(cleanName && h.driverName?.trim().toLowerCase() === cleanName);
+    });
+
+  const targetId = params.habilitacionId || targetHab?.id || `hab-${Date.now()}`;
+  const path = `${COL_HABILITACIONES}/${targetId}`;
+
+  await ensureFirebaseAuthSession().catch(() => null);
+  const docRef = doc(db, COL_HABILITACIONES, targetId);
+  let snapExists = false;
+  let docData: any = null;
+
+  try {
+    const snap = await getDoc(docRef);
+    if (snap.exists()) {
+      snapExists = true;
+      docData = snap.data();
+    }
+  } catch (readErr) {
+    console.warn('Firestore getDoc activarHabilitacionInmediataChofer notice:', readErr);
+  }
+
+  const baseData = docData || targetHab || {};
+  const hours = params.horas || baseData.horas || 12;
+  const now = Date.now();
+  const endsAt = now + hours * 3600 * 1000;
+  const resolvedVehicleType: 'moto' | 'auto' =
+    (params.vehicleType || baseData.vehicleType) === 'moto' ? 'moto' : 'auto';
+  const prefix = resolvedVehicleType === 'moto' ? 'MOTO' : 'TX';
+  const activationCode =
+    params.activationCode ||
+    baseData.activationCode ||
+    `UPPA-${prefix}-${Math.floor(1000 + Math.random() * 9000)}`;
+  const resolvedDriverName =
+    (baseData.driverName || params.driverName || 'Chofer UPPA').trim().slice(0, 100);
+  const resolvedDriverId = baseData.driverId || params.driverId || `drv-${now}`;
+  const resolvedWhatsapp = String(baseData.whatsapp || params.whatsapp || '54900000000').slice(0, 30);
+  const habilitadoPorLabel = 'Habilitación Rápida (Comprobante en BD)';
+  const adminNotesText =
+    'Habilitado inmediatamente tras enviar comprobante (Entendido / Cerrar). Ficha y comprobante disponibles en Administración UPPA.';
+
+  const updatePayload = {
+    estado: 'activo' as const,
+    horas: hours,
+    activadoConClaveAdmin: false,
+    activationCode,
+    startsAt: now,
+    endsAt,
+    habilitadoPor: habilitadoPorLabel,
+    disponibilidad: 'desocupado' as const,
+    adminNotes: adminNotesText,
+    actualizadoEn: serverTimestamp(),
+  };
+
+  try {
+    if (snapExists) {
+      await updateDoc(docRef, {
+        ...updatePayload,
+        driverName: resolvedDriverName,
+      });
+    } else {
+      const sanitizedFull = Object.fromEntries(
+        Object.entries({
+          ...baseData,
+          id: targetId,
+          driverId: resolvedDriverId,
+          driverName: resolvedDriverName,
+          ...(params.dni || baseData.dni ? { dni: normalizeDni(params.dni || baseData.dni) } : {}),
+          vehicleType: resolvedVehicleType,
+          vehicleModel:
+            baseData.vehicleModel ||
+            params.vehicleModel ||
+            (resolvedVehicleType === 'moto' ? 'Moto Taxi UPPA' : 'Auto Taxi UPPA'),
+          patente: (baseData.patente || params.patente || '').trim().toUpperCase(),
+          ...(baseData.empresaAseguradora || params.empresaAseguradora
+            ? { empresaAseguradora: baseData.empresaAseguradora || params.empresaAseguradora }
+            : {}),
+          ...(baseData.numeroPoliza || params.numeroPoliza
+            ? { numeroPoliza: baseData.numeroPoliza || params.numeroPoliza }
+            : {}),
+          whatsapp: resolvedWhatsapp,
+          zone: baseData.zone || params.zone || 'Zárate ↔ Campana',
+          comprobanteUrl: baseData.comprobanteUrl || params.comprobanteUrl || '',
+          comprobanteFileName:
+            baseData.comprobanteFileName || params.comprobanteFileName || 'comprobante_transferencia.jpg',
+          ...(typeof (baseData.comprobanteSizeBytes ?? params.comprobanteSizeBytes) === 'number'
+            ? { comprobanteSizeBytes: baseData.comprobanteSizeBytes ?? params.comprobanteSizeBytes }
+            : {}),
+          asientos: baseData.asientos ?? params.asientos,
+          aireAcondicionado: baseData.aireAcondicionado ?? params.aireAcondicionado,
+          baul: baseData.baul ?? params.baul,
+          aceptaMascotas: baseData.aceptaMascotas ?? params.aceptaMascotas,
+          cascoExtra: baseData.cascoExtra ?? params.cascoExtra,
+          indiceSeguridad: baseData.indiceSeguridad ?? params.indiceSeguridad,
+          alias: baseData.alias || 'luciaveronicag',
+          cvu: baseData.cvu || '0000003100020253501840',
+          titular: baseData.titular || 'Lucia Veronica Gimenez',
+          createdAt: serverTimestamp(),
+          ...updatePayload,
+        }).filter(([, v]) => v !== undefined)
+      );
+      await setDoc(docRef, sanitizedFull);
+    }
+    notifyFirestoreSyncHealthy(path);
+  } catch (e) {
+    console.warn('Firestore activarHabilitacionInmediataChofer resilient fallback:', e);
+    reportFirestorePermissionIssue(e, OperationType.UPDATE, path);
+  }
+
+  const resolvedHab: HabilitacionChofer = {
+    ...(baseData as HabilitacionChofer),
+    id: targetId,
+    driverId: resolvedDriverId,
+    driverName: resolvedDriverName,
+    vehicleType: resolvedVehicleType,
+    vehicleModel:
+      baseData.vehicleModel ||
+      params.vehicleModel ||
+      (resolvedVehicleType === 'moto' ? 'Moto Taxi UPPA' : 'Auto Taxi UPPA'),
+    patente: (baseData.patente || params.patente || '').trim().toUpperCase(),
+    whatsapp: resolvedWhatsapp,
+    zone: baseData.zone || params.zone || 'Zárate ↔ Campana',
+    horas: hours,
+    estado: 'activo',
+    activadoConClaveAdmin: false,
+    activationCode,
+    startsAt: now,
+    endsAt,
+    habilitadoPor: habilitadoPorLabel,
+    disponibilidad: 'desocupado',
+    adminNotes: adminNotesText,
+    comprobanteUrl: baseData.comprobanteUrl || params.comprobanteUrl || '',
+    comprobanteFileName:
+      baseData.comprobanteFileName || params.comprobanteFileName || 'comprobante_transferencia.jpg',
+    createdAt:
+      typeof baseData.createdAt === 'number' && baseData.createdAt > 0 ? baseData.createdAt : now,
+  };
+
+  const existsInCache = cachedList.some((h) => h.id === targetId);
+  const updatedList = existsInCache
+    ? cachedList.map((h) => (h.id === targetId ? { ...h, ...resolvedHab } : h))
+    : [resolvedHab, ...cachedList];
+
+  setCached('habilitaciones', updatedList);
+  notifyHabilitacionesListeners(updatedList);
+
+  const session: ActiveDriverSession = {
+    driverId: resolvedDriverId,
+    driverName: resolvedDriverName,
+    vehicleType: resolvedVehicleType,
+    vehicleModel: resolvedHab.vehicleModel,
+    patente: resolvedHab.patente || '',
+    whatsapp: resolvedWhatsapp,
+    zone: resolvedHab.zone,
+    activationCode,
+    hoursPaid: hours,
+    startsAt: now,
+    endsAt,
+    isOnline: true,
+    asientos: resolvedHab.asientos,
+    aireAcondicionado: resolvedHab.aireAcondicionado,
+    baul: resolvedHab.baul,
+    aceptaMascotas: resolvedHab.aceptaMascotas,
+    cascoExtra: resolvedHab.cascoExtra,
+  };
+
+  saveActiveDriverSession(session);
+  setDriverDisponibilidad(targetId, 'desocupado');
+  setDriverDisponibilidad(resolvedDriverId, 'desocupado');
+  setDriverDisponibilidad(resolvedDriverName, 'desocupado');
+  setDriverDisponibilidad(resolvedWhatsapp, 'desocupado');
+  syncDriverDisponibilidadToFirestore(
+    [targetId, resolvedDriverId, resolvedDriverName, resolvedWhatsapp],
+    'desocupado'
+  ).catch(() => {});
+
+  try {
+    triggerInAppPushNotification(
+      '🟢 ¡Prestador Habilitado al Instante!',
+      `${resolvedDriverName} envió su comprobante y ya está habilitado por ${hours}h. Su ficha con comprobante está visible en Administración UPPA.`,
+      'admin',
+      { habilitacionId: targetId, session }
+    );
+  } catch {}
+
+  return {
+    success: true,
+    session,
+    habilitacion: resolvedHab,
+    message: `¡Habilitación activa para ${resolvedDriverName}! Temporizador iniciado por ${hours}h.`,
+  };
+}
+
 export async function revocarHabilitacionChofer(habilitacionId: string): Promise<void> {
   const currentList = getCached<HabilitacionChofer[]>('habilitaciones', MOCK_INITIAL_HABILITACIONES);
   const updatedList = currentList.map((h) =>

@@ -4,7 +4,10 @@ import {
   generateActivationCode,
   ActiveDriverSession,
 } from '../../services/driverActivationService';
-import { solicitarHabilitacionChofer } from '../../services/realtimeFirebaseService';
+import {
+  solicitarHabilitacionChofer,
+  activarHabilitacionInmediataChofer,
+} from '../../services/realtimeFirebaseService';
 import { calculateDriverSafetyIndex } from '../../utils/driverSafety';
 import { isValidDni, normalizeDni } from '../../utils/dniPrivacy';
 import { playMicroSound } from '../../utils/soundEffects';
@@ -185,6 +188,7 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
   const [proofStatusNote, setProofStatusNote] = useState<string | null>(null);
   const [isProcessingProof, setIsProcessingProof] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isActivatingOnClose, setIsActivatingOnClose] = useState(false);
   const [generatedCodeResult, setGeneratedCodeResult] = useState<string | null>(null);
   const [createdHabId, setCreatedHabId] = useState<string | null>(null);
   const [codeSuccessMsg, setCodeSuccessMsg] = useState<string | null>(null);
@@ -216,6 +220,7 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
       setProofStatusNote(null);
       setIsProcessingProof(false);
       setIsSubmitting(false);
+      setIsActivatingOnClose(false);
       setGeneratedCodeResult(null);
       setCreatedHabId(null);
       setErrorMsg('');
@@ -491,6 +496,47 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
   };
 
 
+  const handleEntendidoAndEnable = async () => {
+    if (isActivatingOnClose) return;
+    setIsActivatingOnClose(true);
+    setErrorMsg('');
+    const cleanWhatsapp = whatsapp.replace(/\D/g, '');
+    const formattedWhatsapp = cleanWhatsapp.startsWith('54') ? cleanWhatsapp : `549${cleanWhatsapp}`;
+    try {
+      const result = await activarHabilitacionInmediataChofer({
+        habilitacionId: createdHabId,
+        driverId: currentUserId || `usr-driver-${Date.now()}`,
+        driverName: driverName.trim() || 'Chofer UPPA',
+        dni: normalizeDni(driverDni),
+        vehicleType,
+        vehicleModel: vehicleModel.trim(),
+        patente: patente.trim().toUpperCase(),
+        empresaAseguradora: empresaAseguradora.trim(),
+        numeroPoliza: numeroPoliza.trim().toUpperCase(),
+        whatsapp: formattedWhatsapp,
+        zone: zone.trim() || 'Zárate ↔ Campana',
+        horas: selectedHours,
+        activationCode: generatedCodeResult || undefined,
+        comprobanteUrl: proofDataUrl || undefined,
+        comprobanteFileName: proofFileName || 'comprobante_transferencia.jpg',
+        comprobanteSizeBytes: proofSizeBytes || undefined,
+        asientos: vehicleType === 'auto' ? asientos : 1,
+        aireAcondicionado: vehicleType === 'auto' ? aireAcondicionado : false,
+        baul,
+        aceptaMascotas: vehicleType === 'auto' ? aceptaMascotas : false,
+        cascoExtra: vehicleType === 'moto' ? cascoExtra : false,
+        indiceSeguridad: currentSafetyIndex,
+      });
+      onActivateDriverSession?.(result.session);
+      onClose();
+    } catch (err: any) {
+      console.error('Error al habilitar chofer al cerrar:', err);
+      setErrorMsg(err?.message || 'No se pudo completar la habilitación inmediata. Intentá nuevamente.');
+    } finally {
+      setIsActivatingOnClose(false);
+    }
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-[#101114]/90 backdrop-blur-md animate-in fade-in duration-200">
       <div className="w-full max-w-lg bg-[#202329] border-2 border-[#FFF19A]/40 rounded-2xl sm:rounded-3xl p-4 sm:p-5 md:p-6 text-white shadow-[6px_6px_0px_rgba(0,0,0,0.65)] relative overflow-hidden flex flex-col max-h-[95vh] sm:max-h-[90vh]">
@@ -523,10 +569,11 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
 
           <button
             type="button"
-            onClick={onClose}
+            disabled={isActivatingOnClose}
+            onClick={formStep === 'submitted' ? handleEntendidoAndEnable : onClose}
             title="Cerrar ventana de habilitación de chofer"
             aria-label="Cerrar"
-            className="w-11 h-11 rounded-xl bg-[#101114] hover:bg-[#101114]/80 border border-white/15 text-[#9299A5] hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
+            className="w-11 h-11 rounded-xl bg-[#101114] hover:bg-[#101114]/80 border border-white/15 text-[#9299A5] hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0 disabled:opacity-50"
           >
             <X className="w-5 h-5" />
           </button>
@@ -624,7 +671,7 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
                   ¡Datos y Comprobante Guardados en Base de Datos!
                 </h3>
                 <p className="text-xs text-[#9299A5] mt-1 max-w-sm mx-auto leading-relaxed">
-                  Tu solicitud y la imagen del comprobante ya quedaron registrados en la base de datos. No hace falta enviarlo por WhatsApp: el Administrador verá tu comprobante adjunto y te habilitará desde el panel.
+                  Tu ficha y la imagen del comprobante ya quedaron registrados para <strong className="text-white">Administración UPPA</strong>. Presioná <strong className="text-[#B7F36B]">Entendido / Cerrar</strong> para habilitar tu servicio al instante y comenzar a ver solicitudes de pasajeros.
                 </p>
               </div>
 
@@ -676,9 +723,9 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
                   </span>
                 </div>
                 <div className="flex justify-between text-white pt-1.5 border-t border-white/10 gap-2">
-                  <span className="text-[#9299A5] shrink-0">Estado en Admin UPPA:</span>
-                  <span className="text-[#FFF19A] font-black text-right">
-                    Pendiente ({createdHabId || 'Registrada'})
+                  <span className="text-[#9299A5] shrink-0">Estado al cerrar:</span>
+                  <span className="text-[#B7F36B] font-black text-right">
+                    Habilitación Inmediata ({createdHabId || 'Activa'})
                   </span>
                 </div>
               </div>
@@ -706,24 +753,25 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
                 )}
               </div>
 
-              <div className="p-3.5 rounded-2xl bg-[#101114] border border-white/15 text-[11px] text-[#9299A5] max-w-sm mx-auto text-left space-y-1.5">
-                <div className="flex items-center gap-2 font-black text-white">
-                  <KeyRound className="w-4 h-4 text-[#FFF19A] shrink-0" />
-                  <span>Visible en Administración UPPA · Solicitudes Pendientes</span>
+              <div className="p-3.5 rounded-2xl bg-[#101114] border border-[#B7F36B]/35 text-[11px] text-[#9299A5] max-w-sm mx-auto text-left space-y-1.5">
+                <div className="flex items-center gap-2 font-black text-[#B7F36B]">
+                  <ShieldCheck className="w-4 h-4 text-[#B7F36B] shrink-0" />
+                  <span>Activación Rápida + Ficha Visible en Admin UPPA</span>
                 </div>
                 <p className="text-[#9299A5] text-[11px] leading-relaxed">
-                  Tu solicitud y la imagen del comprobante ya aparecen como <strong className="text-[#FFF19A]">Pendiente</strong> en <strong className="text-white">Administración UPPA</strong>. El Administrador verifica el comprobante adjunto de tu transferencia a <strong className="text-white">luciaveronicag</strong> e inicia tu temporizador en vivo.
+                  Al tocar <strong className="text-white">Entendido / Cerrar</strong> quedarás habilitado de inmediato como <strong className="text-[#B7F36B]">Disponible</strong> para aceptar solicitudes de pasajeros, mientras tu ficha y comprobante quedan visibles en <strong className="text-white">Administración UPPA</strong>.
                 </p>
               </div>
 
               <div className="pt-2 max-w-sm mx-auto">
                 <button
                   type="button"
-                  onClick={onClose}
-                  title="Cerrar confirmación y volver a la aplicación"
-                  className="w-full min-h-[44px] py-2.5 px-5 rounded-xl bg-[#101114] hover:bg-white/5 text-white border-2 border-white/20 text-xs font-black transition-all cursor-pointer active:scale-95"
+                  disabled={isActivatingOnClose}
+                  onClick={handleEntendidoAndEnable}
+                  title="Habilitar tu servicio de chofer al instante y volver a la aplicación"
+                  className="w-full min-h-[46px] py-2.5 px-5 rounded-xl uppa-cta-green text-xs font-black uppercase tracking-wider transition-all cursor-pointer active:scale-95 disabled:opacity-60"
                 >
-                  Entendido / Cerrar
+                  {isActivatingOnClose ? 'Habilitando Chofer...' : 'Entendido / Cerrar'}
                 </button>
               </div>
             </div>
