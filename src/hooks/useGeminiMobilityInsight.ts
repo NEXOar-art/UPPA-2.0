@@ -37,7 +37,12 @@ export function useGeminiMobilityInsight({
 
   const nowTs = Date.now();
   const availableProvidersCount = availableTaxis.filter(
-    (t) => t.status === 'active' && (!t.endsAt || t.endsAt > nowTs) && t.disponibilidad !== 'ocupado'
+    (t) =>
+      t.status === 'active' &&
+      (!t.endsAt || t.endsAt > nowTs) &&
+      t.disponibilidad !== 'ocupado' &&
+      t.disponibilidad !== 'en_pausa' &&
+      t.isOnline !== false
   ).length;
   const activeViajantesCount = viajesProgramados.filter((v) => v.estado === 'activo').length;
 

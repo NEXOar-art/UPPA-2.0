@@ -88,6 +88,8 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
       (t) =>
         t.status === 'active' &&
         (!t.endsAt || t.endsAt > nowTs) &&
+        t.disponibilidad !== 'en_pausa' &&
+        t.isOnline !== false &&
         !String(t.vehicleType || '').toLowerCase().includes('moto')
     ).length;
   }, [availableTaxis]);
@@ -95,7 +97,12 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
   const liveAvailableProviders = useMemo(() => {
     const nowTs = Date.now();
     return availableTaxis.filter(
-      (t) => t.status === 'active' && (!t.endsAt || t.endsAt > nowTs) && t.disponibilidad !== 'ocupado'
+      (t) =>
+        t.status === 'active' &&
+        (!t.endsAt || t.endsAt > nowTs) &&
+        t.disponibilidad !== 'ocupado' &&
+        t.disponibilidad !== 'en_pausa' &&
+        t.isOnline !== false
     );
   }, [availableTaxis]);
 

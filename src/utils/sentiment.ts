@@ -1005,7 +1005,11 @@ export function analyzeLiveCommunityChat(
 
   // Evaluar disponibilidad real de prestadores registrados y ecosistema Viaje Compartido
   const activeProviders = (mobilityContext?.availableTaxis || []).filter(
-    (t) => t.status === 'active' && (!t.endsAt || t.endsAt > nowTs)
+    (t) =>
+      t.status === 'active' &&
+      (!t.endsAt || t.endsAt > nowTs) &&
+      t.disponibilidad !== 'en_pausa' &&
+      t.isOnline !== false
   );
   const activeAutos = activeProviders.filter((t) => t.vehicleType === 'auto');
   const availableProviders = activeProviders.filter((t) => t.disponibilidad !== 'ocupado');

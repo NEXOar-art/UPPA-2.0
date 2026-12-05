@@ -147,6 +147,7 @@ import {
   getMessageTimestampMs,
   subscribeToRankingChoferes,
   subscribeToConnectedUsersPresence,
+  DriverDisponibilidadEstado,
 } from './services/realtimeFirebaseService';
 import { ensureFirebaseAuthSession } from './config/firebase';
 
@@ -559,7 +560,6 @@ export default function App() {
   // User & Driver Geolocation state
   const [userLocation, setUserLocation] = useState<UserLocation | null>(null);
   const [isLocationModalOpen, setIsLocationModalOpen] = useState(false);
-  const [isDriverOnline, setIsDriverOnline] = useState(true);
 
   // Habilitaciones de Choferes gestionadas por el Administrador UPPA (en tiempo real)
   const [habilitacionesList, setHabilitacionesList] = useState<HabilitacionChofer[]>(() =>
@@ -1075,13 +1075,18 @@ export default function App() {
     );
   }, [currentUser.role, currentUser.rol, userHabilitacionRecord]);
 
-  // Disponibilidad de prestador (Desocupado / Ocupado) gestionada únicamente por el titular y sincronizada entre Mapa y Taxis & Motos
+  // Disponibilidad de prestador (Desocupado / Ocupado / En Pausa) gestionada únicamente por el titular y sincronizada entre Mapa, Taxis & Motos y toda la app
   const [driversDisponibilidadMap, setDriversDisponibilidadMap] = useState<
-    Record<string, 'desocupado' | 'ocupado'>
+    Record<string, DriverDisponibilidadEstado>
   >(() => getDriversDisponibilidadMap());
-  const [driverDisponibilidad, setDriverDisponibilidadState] = useState<'desocupado' | 'ocupado'>(
-    () => userHabilitacionRecord?.disponibilidad || 'desocupado'
+  const [driverDisponibilidad, setDriverDisponibilidadState] = useState<DriverDisponibilidadEstado>(
+    () =>
+      userHabilitacionRecord?.isOnline === false ||
+      userHabilitacionRecord?.disponibilidad === 'en_pausa'
+        ? 'en_pausa'
+        : userHabilitacionRecord?.disponibilidad || 'desocupado'
   );
+  const isDriverOnline = driverDisponibilidad !== 'en_pausa';
 
   useEffect(() => {
     const unsub = subscribeToDriversDisponibilidad((map) => {
@@ -1091,7 +1096,7 @@ export default function App() {
   }, []);
 
   const handleSetDriverDisponibilidad = async (
-    nextState: 'desocupado' | 'ocupado',
+    nextState: DriverDisponibilidadEstado,
     targetSolicitudId?: string
   ) => {
     const driverId =
@@ -1107,7 +1112,7 @@ export default function App() {
       currentUser?.name ||
       '';
 
-    if (nextState === 'desocupado') {
+    if (nextState === 'desocupado' || nextState === 'en_pausa') {
       const myIds = new Set(
         [currentUser?.id, currentUser?.uid, driverSession?.driverId, userHabilitacionRecord?.driverId].filter(Boolean) as string[]
       );
@@ -1125,8 +1130,12 @@ export default function App() {
         return matchDriver;
       });
       if (blockingRide) {
+        if (nextState === 'en_pausa') {
+          showToast('Tenés un viaje activo en curso. Finalizalo primero para ponerte EN PAUSA.');
+          return;
+        }
         if (!targetSolicitudId) {
-          showToast('Tenés un viaje activo en curso. Usá el botón "FINALIZAR Y PASAR A DISPONIBLE" al concluir el viaje.');
+          showToast('Tenés un viaje activo en curso. Usá el botón "FINALIZAR VIAJE" para concluir y pasar automáticamente a DISPONIBLE.');
           setActiveTab('taxi');
           return;
         }
@@ -1163,27 +1172,44 @@ export default function App() {
       userHabilitacionRecord?.whatsapp,
     ].filter(Boolean) as string[];
 
-    // Si el prestador finaliza el viaje (o pasa a desocupado sin viaje bloqueante), sincroniza y libera en todas las secciones
+    let didFinalizeRide = false;
+
+    // Si el prestador finaliza el viaje (o pasa a desocupado), sincroniza y pasa automáticamente a DISPONIBLE en todas las secciones
     if (nextState === 'desocupado') {
-      setSolicitudesList((prev) =>
-        prev.map((s) => {
-          const matchesDriver =
-            (driverId && s.choferId === driverId) ||
-            (driverName && s.choferNombre?.trim().toLowerCase() === driverName.trim().toLowerCase());
-          if (
-            (s.estado === 'aceptado' || s.estado === 'en_camino') &&
-            ((targetSolicitudId && s.id === targetSolicitudId) || (!targetSolicitudId && matchesDriver))
-          ) {
-            return { ...s, estado: 'completado', fechaCompletado: Date.now() };
-          }
-          return s;
-        })
+      const hasRideToFinalize = Boolean(
+        targetSolicitudId ||
+          solicitudesList.some((s) => {
+            if (s.estado !== 'aceptado' && s.estado !== 'en_camino') return false;
+            return Boolean(
+              (driverId && s.choferId === driverId) ||
+                (driverName && s.choferNombre?.trim().toLowerCase() === driverName.trim().toLowerCase())
+            );
+          })
       );
-      try {
-        await finalizarViajeDeChofer(driverId, driverName, targetSolicitudId, keys);
-      } catch (err) {
-        console.warn('Error al finalizar viaje automático:', err);
+
+      if (hasRideToFinalize) {
+        didFinalizeRide = true;
+        setSolicitudesList((prev) =>
+          prev.map((s) => {
+            const matchesDriver =
+              (driverId && s.choferId === driverId) ||
+              (driverName && s.choferNombre?.trim().toLowerCase() === driverName.trim().toLowerCase());
+            if (
+              (s.estado === 'aceptado' || s.estado === 'en_camino') &&
+              ((targetSolicitudId && s.id === targetSolicitudId) || (!targetSolicitudId && matchesDriver))
+            ) {
+              return { ...s, estado: 'completado', fechaCompletado: Date.now() };
+            }
+            return s;
+          })
+        );
+        try {
+          await finalizarViajeDeChofer(driverId, driverName, targetSolicitudId, keys);
+        } catch (err) {
+          console.warn('Error al finalizar viaje automático:', err);
+        }
       }
+
       const vType =
         (userHabilitacionRecord?.vehicleType ||
           driverSession?.vehicleType ||
@@ -1209,14 +1235,26 @@ export default function App() {
     setDriverDisponibilidadState(nextState);
 
     showToast(
-      nextState === 'ocupado'
+      nextState === 'en_pausa'
+        ? '⏸️ Estado: EN PAUSA (Visible para todos en Mapa y Taxis & Motos)'
+        : nextState === 'ocupado'
         ? '🟡 Estado: OCUPADO (Sincronizado en Mapa y Taxis & Motos)'
-        : '🟢 ¡Estado: DISPONIBLE! Sincronizado en Mapa y Taxis & Motos.'
+        : didFinalizeRide
+        ? '🟢 ¡Viaje finalizado! Pasaste automáticamente a DISPONIBLE.'
+        : '🟢 ¡CONDUCTOR EN LÍNEA! Estado: DISPONIBLE en todas las secciones.'
     );
   };
 
   const handleToggleDriverDisponibilidad = () => {
-    const nextState = driverDisponibilidad === 'ocupado' ? 'desocupado' : 'ocupado';
+    const nextState: DriverDisponibilidadEstado =
+      driverDisponibilidad === 'ocupado' || driverDisponibilidad === 'en_pausa'
+        ? 'desocupado'
+        : 'ocupado';
+    handleSetDriverDisponibilidad(nextState);
+  };
+
+  const handleToggleDriverOnline = () => {
+    const nextState: DriverDisponibilidadEstado = isDriverOnline ? 'en_pausa' : 'desocupado';
     handleSetDriverDisponibilidad(nextState);
   };
 
@@ -1924,8 +1962,11 @@ export default function App() {
           completedRides: (h as any).completedRides || (h as any).viajesRealizados || 0,
           indiceSeguridad: h.indiceSeguridad,
           activationCode: h.activationCode,
-          isOnline: true,
-          disponibilidad: h.disponibilidad || 'desocupado',
+          isOnline: h.isOnline !== false && h.disponibilidad !== 'en_pausa',
+          disponibilidad:
+            h.isOnline === false || h.disponibilidad === 'en_pausa'
+              ? 'en_pausa'
+              : h.disponibilidad || 'desocupado',
           asientos: h.asientos,
           aireAcondicionado: h.aireAcondicionado,
           baul: h.baul,
@@ -2380,6 +2421,8 @@ export default function App() {
             endsAt: activeEndsAt,
             status: 'active',
             activationCode: driverSession?.activationCode,
+            isOnline: isDriverOnline,
+            disponibilidad: driverDisponibilidad,
           };
           return copy;
         } else {
@@ -2400,12 +2443,14 @@ export default function App() {
             rating: typeof userHabilitacionRecord?.rating === 'number' ? userHabilitacionRecord.rating : 0,
             completedRides: (userHabilitacionRecord as any)?.completedRides || 0,
             activationCode: driverSession?.activationCode,
+            isOnline: isDriverOnline,
+            disponibilidad: driverDisponibilidad,
           };
           return [newListing, ...prev];
         }
       });
     }
-  }, [userLocation, currentUser, driverSession, isDriverOnline, userHabilitacionRecord, isPrestandoServicioTaxi]);
+  }, [userLocation, currentUser, driverSession, isDriverOnline, driverDisponibilidad, userHabilitacionRecord, isPrestandoServicioTaxi]);
 
   const handleLocationGranted = (loc: UserLocation) => {
     setUserLocation(loc);
@@ -2753,11 +2798,12 @@ export default function App() {
 
     const resolveTaxiDisponibilidad = (
       keys: (string | undefined)[],
-      fallback?: 'desocupado' | 'ocupado',
+      fallback?: DriverDisponibilidadEstado,
       driverName?: string,
       driverId?: string,
-      habId?: string
-    ): 'desocupado' | 'ocupado' => {
+      habId?: string,
+      habIsOnline?: boolean
+    ): DriverDisponibilidadEstado => {
       const cleanName = (driverName || '').trim().toLowerCase();
       const hasActiveRide = solicitudesList.some((s) => {
         if (s.estado !== 'aceptado' && s.estado !== 'en_camino') return false;
@@ -2776,6 +2822,7 @@ export default function App() {
           driversDisponibilidadMap[rawKey.trim().toLowerCase()];
         if (val) return val;
       }
+      if (habIsOnline === false || fallback === 'en_pausa') return 'en_pausa';
       return fallback || 'desocupado';
     };
 
@@ -2818,7 +2865,8 @@ export default function App() {
           hab.disponibilidad,
           hab.driverName,
           hab.driverId,
-          hab.id
+          hab.id,
+          hab.isOnline
         );
 
         result.push({
@@ -2842,6 +2890,7 @@ export default function App() {
           completedRides: (hab as any).completedRides || (hab as any).viajesRealizados || 0,
           indiceSeguridad: hab.indiceSeguridad,
           activationCode: hab.activationCode,
+          isOnline: effectiveDisp !== 'en_pausa',
           disponibilidad: effectiveDisp,
           asientos: hab.asientos,
           aireAcondicionado: hab.aireAcondicionado,
@@ -2892,6 +2941,7 @@ export default function App() {
           completedRides: (driverSession as any).completedRides || 0,
           indiceSeguridad: (driverSession as any).indiceSeguridad,
           activationCode: driverSession.activationCode,
+          isOnline: sessionDisp !== 'en_pausa',
           disponibilidad: sessionDisp,
           asientos: (driverSession as any).asientos,
           aireAcondicionado: (driverSession as any).aireAcondicionado,
@@ -2906,7 +2956,7 @@ export default function App() {
     return result;
   }, [habilitacionesList, driverSession, currentUser, userLocation, driversDisponibilidadMap, solicitudesList]);
 
-  // Viaje activo asignado al prestador logueado y sincronización total de su estado OCUPADO / DISPONIBLE
+  // Viaje activo asignado al prestador logueado y sincronización total de su estado OCUPADO / DISPONIBLE / EN PAUSA
   const myDriverActiveRide = useMemo(() => {
     if (!isDriverUser) return null;
     const myIds = new Set(
@@ -2972,6 +3022,11 @@ export default function App() {
         setDriverDisponibilidadState(val);
         return;
       }
+    }
+
+    if (userHabilitacionRecord?.isOnline === false || userHabilitacionRecord?.disponibilidad === 'en_pausa') {
+      setDriverDisponibilidadState('en_pausa');
+      return;
     }
 
     if (userHabilitacionRecord?.disponibilidad) {
@@ -4278,6 +4333,8 @@ export default function App() {
                   isDriverUser && isDriverHabilitado
                     ? driverDisponibilidad === 'ocupado'
                       ? 'bg-[#FFF19A]/15 border-[#FFF19A] text-[#FFF19A]'
+                      : driverDisponibilidad === 'en_pausa'
+                      ? 'bg-white/[0.08] border-[#9299A5]/60 text-[#D0D5DD]'
                       : 'bg-[#B7F36B]/15 border-[#B7F36B] text-[#B7F36B]'
                     : 'bg-white/[0.06] border-white/20 hover:border-white/40 hover:bg-white/12 text-white'
                 }`}
@@ -4286,6 +4343,8 @@ export default function App() {
                     ? isDriverHabilitado
                       ? driverDisponibilidad === 'ocupado'
                         ? 'Mi Perfil (Ocupado)'
+                        : driverDisponibilidad === 'en_pausa'
+                        ? 'Mi Perfil (En Pausa)'
                         : 'Mi Perfil (Disponible)'
                       : 'Mi Perfil (Pendiente)'
                     : 'Mi Perfil'
@@ -4298,6 +4357,8 @@ export default function App() {
                       <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#FFF19A] opacity-80" />
                       <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-[#FFF19A]" />
                     </span>
+                  ) : driverDisponibilidad === 'en_pausa' ? (
+                    <span className="w-2.5 h-2.5 rounded-full bg-[#9299A5]" />
                   ) : (
                     <span className="w-2.5 h-2.5 rounded-full bg-[#B7F36B]" />
                   )
@@ -4328,6 +4389,10 @@ export default function App() {
                   driverDisponibilidad === 'ocupado' ? (
                     <span className="text-[10px] font-black uppercase tracking-wider text-[#101114] hidden sm:inline px-2 py-0.5 rounded-md bg-[#FFF19A]">
                       OCUPADO
+                    </span>
+                  ) : driverDisponibilidad === 'en_pausa' ? (
+                    <span className="text-[10px] font-black uppercase tracking-wider text-white hidden sm:inline px-2 py-0.5 rounded-md bg-[#2A2E37] border border-white/25">
+                      EN PAUSA
                     </span>
                   ) : (
                     <span className="text-[10px] font-black uppercase tracking-wider text-[#101114] hidden sm:inline px-2 py-0.5 rounded-md bg-[#B7F36B]">
@@ -4375,6 +4440,8 @@ export default function App() {
                               ? isDriverHabilitado
                                 ? driverDisponibilidad === 'ocupado'
                                   ? 'bg-[#FFF19A] text-[#101114] border-[#101114]'
+                                  : driverDisponibilidad === 'en_pausa'
+                                  ? 'bg-[#2A2E37] text-white border-white/25'
                                   : 'bg-[#B7F36B] text-[#101114] border-[#101114]'
                                 : 'bg-[#101114] text-[#FFF19A] border-[#FFF19A]/40'
                               : isViajanteProfile
@@ -4386,6 +4453,8 @@ export default function App() {
                             ? isDriverHabilitado
                               ? driverDisponibilidad === 'ocupado'
                                 ? 'OCUPADO (En Viaje)'
+                                : driverDisponibilidad === 'en_pausa'
+                                ? 'Habilitado (En Pausa)'
                                 : 'Habilitado (Disponible)'
                               : 'Chofer Pendiente'
                             : isViajanteProfile
@@ -4600,6 +4669,10 @@ export default function App() {
                           <span className="text-[10px] font-black text-[#101114] bg-[#FFF19A] px-2 py-0.5 rounded flex items-center gap-1">
                             OCUPADO
                           </span>
+                        ) : driverDisponibilidad === 'en_pausa' ? (
+                          <span className="text-[10px] font-black text-white bg-[#2A2E37] border border-white/25 px-2 py-0.5 rounded flex items-center gap-1">
+                            EN PAUSA
+                          </span>
                         ) : (
                           <span className="text-[10px] font-black text-[#101114] bg-[#B7F36B] px-2 py-0.5 rounded flex items-center gap-1">
                             DISPONIBLE
@@ -4615,16 +4688,17 @@ export default function App() {
                           value={driverDisponibilidad}
                           disabled={Boolean(myDriverActiveRide)}
                           onChange={(e) => {
-                            handleSetDriverDisponibilidad(e.target.value as 'desocupado' | 'ocupado');
+                            handleSetDriverDisponibilidad(e.target.value as DriverDisponibilidadEstado);
                           }}
                           className="w-full min-h-[44px] bg-[#202329] border border-white/15 hover:border-[#FFF19A] disabled:opacity-60 disabled:cursor-not-allowed rounded-xl px-3 py-2 text-xs text-white font-bold focus:outline-none focus:border-[#FFF19A] transition-colors cursor-pointer"
                         >
-                          <option value="desocupado">DISPONIBLE (Listo para recibir viajes)</option>
+                          <option value="desocupado">DISPONIBLE (Conductor en línea)</option>
+                          <option value="en_pausa">EN PAUSA (Pausar servicio temporalmente)</option>
                           <option value="ocupado">OCUPADO (En viaje activo con pasajero)</option>
                         </select>
                       </div>
 
-                      {driverDisponibilidad === 'ocupado' ? (
+                      {driverDisponibilidad === 'ocupado' || driverDisponibilidad === 'en_pausa' ? (
                         <button
                           type="button"
                           disabled={Boolean(myDriverActiveRide)}
@@ -4639,8 +4713,8 @@ export default function App() {
                           }}
                           title={
                             myDriverActiveRide
-                              ? 'Tenés un viaje activo: usá FINALIZAR Y PASAR A DISPONIBLE desde Taxis & Motos'
-                              : 'Pasar a Disponible'
+                              ? 'Tenés un viaje activo: al finalizar pasás automáticamente a DISPONIBLE'
+                              : 'Activar Conductor en Línea (Pasar a Disponible)'
                           }
                           className="w-full min-h-[44px] py-2.5 px-3 rounded-xl bg-[#B7F36B] hover:brightness-95 disabled:opacity-55 disabled:cursor-not-allowed text-[#101114] border-2 border-[#101114] font-black text-xs flex items-center justify-center gap-2 active:scale-95 transition-all cursor-pointer"
                         >
@@ -4648,6 +4722,8 @@ export default function App() {
                           <span>
                             {myDriverActiveRide
                               ? 'OCUPADO · Finalizá desde Taxis & Motos'
+                              : driverDisponibilidad === 'en_pausa'
+                              ? 'Reanudar · Pasar a DISPONIBLE'
                               : 'Colocar DISPONIBLE'}
                           </span>
                         </button>
@@ -4655,14 +4731,14 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => {
-                            handleSetDriverDisponibilidad('ocupado');
+                            handleSetDriverDisponibilidad('en_pausa');
                             setIsProfileDropdownOpen(false);
                           }}
-                          title="Pasar a Ocupado"
-                          className="w-full min-h-[44px] py-2 px-3 rounded-xl bg-[#FFF19A] hover:brightness-95 text-[#101114] border-2 border-[#101114] font-black text-xs flex items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer"
+                          title="Pausar conductor temporalmente (EN PAUSA)"
+                          className="w-full min-h-[44px] py-2 px-3 rounded-xl bg-[#202329] hover:bg-white/10 text-white border-2 border-white/25 font-black text-xs flex items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer"
                         >
-                          <Zap className="w-4 h-4 text-[#101114]" />
-                          <span>Colocar OCUPADO (En viaje)</span>
+                          <Zap className="w-4 h-4 text-[#FFF19A]" />
+                          <span>Pausar servicio (EN PAUSA)</span>
                         </button>
                       )}
 
@@ -4670,12 +4746,13 @@ export default function App() {
                         {myDriverActiveRide ? (
                           <>
                             Mientras tenés un viaje activo permanecés en{' '}
-                            <strong className="text-[#FFF19A]">OCUPADO</strong> de forma exclusiva hasta presionar{' '}
-                            <strong className="text-[#B7F36B]">FINALIZAR Y PASAR A DISPONIBLE</strong>.
+                            <strong className="text-[#FFF19A]">OCUPADO</strong> y al finalizar pasás automáticamente a{' '}
+                            <strong className="text-[#B7F36B]">DISPONIBLE</strong>.
                           </>
                         ) : (
                           <>
-                            Al colocar <strong className="text-white">Disponible</strong>, toda la comunidad en <em>Taxis &amp; Motos</em> sabrá de inmediato que estás listo para viajar.
+                            Los cambios entre <strong className="text-[#B7F36B]">Disponible</strong> y{' '}
+                            <strong className="text-white">En Pausa</strong> se ven al instante para todos los usuarios en Mapa y Taxis &amp; Motos.
                           </>
                         )}
                       </p>
@@ -4990,11 +5067,7 @@ export default function App() {
       {activeTab === 'map' && isPrestandoServicioTaxi && isDriverHabilitado && driverPaidEndsAt > Date.now() && (
         <DriverConnectionBar
           isOnline={isDriverOnline}
-          onToggleOnline={() => {
-            const next = !isDriverOnline;
-            setIsDriverOnline(next);
-            showToast(next ? 'Conductor en línea transmitiendo GPS' : 'Modo conductor pausado');
-          }}
+          onToggleOnline={handleToggleDriverOnline}
           location={userLocation}
           driverName={userHabilitacionRecord?.driverName || driverSession?.driverName || currentUser.nombre || currentUser.name}
           vehicleType={((userHabilitacionRecord?.vehicleType || driverSession?.vehicleType || currentUser.tipoVehiculo || (currentUser.rol === 'chofer_moto' ? 'moto' : 'auto')) === 'moto' ? 'moto' : 'auto')}
@@ -5462,6 +5535,8 @@ export default function App() {
                 viajanteCompatAlarmRinging={isViajanteMatchAlarmRinging}
                 viajanteCompatAlarmMuted={isViajanteMatchAlarmMuted}
                 onToggleViajanteCompatAlarm={handleToggleViajanteMatchAlarm}
+                isDriverOnline={isDriverOnline}
+                onToggleDriverOnline={handleToggleDriverOnline}
               />
             </Suspense>
           </motion.div>
@@ -6109,7 +6184,17 @@ export default function App() {
                 } catch {}
                 return updatedUser;
               });
-              setIsDriverOnline(true);
+              const activateKeys = [
+                session.driverId,
+                session.driverName,
+                session.whatsapp,
+                currentUser.id,
+                currentUser.uid,
+                currentUser.name,
+                currentUser.phone,
+              ].filter(Boolean) as string[];
+              activateKeys.forEach((k) => setDriverDisponibilidad(k, 'desocupado'));
+              syncDriverDisponibilidadToFirestore(activateKeys, 'desocupado').catch(() => {});
               setActiveTab('taxi');
               showToast(`¡Servicio de Chofer Habilitado! Temporizador de ${session.hoursPaid}h activo y estado Disponible.`);
             }}

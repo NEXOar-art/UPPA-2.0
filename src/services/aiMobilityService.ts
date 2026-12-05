@@ -56,7 +56,12 @@ export async function fetchGeminiMobilityInsight(params: {
 }): Promise<GeminiMobilityInsightResult> {
   const nowTs = params.nowTs || Date.now();
   const availableNow = params.availableTaxis.filter(
-    (t) => t.status === 'active' && (!t.endsAt || t.endsAt > nowTs) && t.disponibilidad !== 'ocupado'
+    (t) =>
+      t.status === 'active' &&
+      (!t.endsAt || t.endsAt > nowTs) &&
+      t.disponibilidad !== 'ocupado' &&
+      t.disponibilidad !== 'en_pausa' &&
+      t.isOnline !== false
   );
   const autoCount = availableNow.filter((t) => t.vehicleType === 'auto').length;
   const motoCount = availableNow.filter((t) => t.vehicleType === 'moto').length;

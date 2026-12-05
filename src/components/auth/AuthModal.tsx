@@ -121,7 +121,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [isSwitchingRole, setIsSwitchingRole] = useState(false);
   const emailVerificationCardRef = useRef<HTMLDivElement | null>(null);
 
-  const [driverDisponibilidad, setDriverDisponibilidadState] = useState<'desocupado' | 'ocupado'>('desocupado');
+  const [driverDisponibilidad, setDriverDisponibilidadState] = useState<'desocupado' | 'ocupado' | 'en_pausa'>('desocupado');
 
   useEffect(() => {
     if (!isOpen) return;
@@ -348,10 +348,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
   };
 
-  const applyDriverDisponibilidad = async (nextState: 'desocupado' | 'ocupado') => {
-    if (nextState === 'desocupado' && hasActiveDriverRide) {
+  const applyDriverDisponibilidad = async (nextState: 'desocupado' | 'ocupado' | 'en_pausa') => {
+    if ((nextState === 'desocupado' || nextState === 'en_pausa') && hasActiveDriverRide) {
       setAuthError(
-        'Tenés un viaje activo en curso. Para volver a DISPONIBLE debés usar el botón "FINALIZAR Y PASAR A DISPONIBLE" en Taxis & Motos al concluir el viaje.'
+        nextState === 'en_pausa'
+          ? 'Tenés un viaje activo en curso. Finalizalo primero para ponerte EN PAUSA.'
+          : 'Tenés un viaje activo en curso. Para finalizar usá el botón "FINALIZAR VIAJE" en Taxis & Motos y pasarás automáticamente a DISPONIBLE.'
       );
       return;
     }
@@ -375,7 +377,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   };
 
   const handleToggleDriverDisponibilidad = async () => {
-    const nextState = driverDisponibilidad === 'ocupado' ? 'desocupado' : 'ocupado';
+    const nextState: 'desocupado' | 'en_pausa' =
+      driverDisponibilidad === 'ocupado' || driverDisponibilidad === 'en_pausa'
+        ? 'desocupado'
+        : 'en_pausa';
     await applyDriverDisponibilidad(nextState);
   };
 
@@ -1441,10 +1446,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                         </div>
 
                         <div className="flex items-center gap-2 pt-0.5">
-                          {driverDisponibilidad === 'ocupado' ? (
+                          {driverDisponibilidad === 'ocupado' || hasActiveDriverRide ? (
                             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-black tracking-wider uppercase bg-[#FFF19A]/15 text-[#FFF19A] border border-[#FFF19A]/50">
                               <span className="w-2 h-2 rounded-full bg-[#FFF19A]" />
                               <span>OCUPADO (EN VIAJE)</span>
+                            </span>
+                          ) : driverDisponibilidad === 'en_pausa' ? (
+                            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-black tracking-wider uppercase bg-[#2A2E37] text-white border border-white/25">
+                              <span className="w-2 h-2 rounded-full bg-[#9299A5]" />
+                              <span>EN PAUSA</span>
                             </span>
                           ) : (
                             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-black tracking-wider uppercase bg-[#B7F36B]/15 text-[#B7F36B] border border-[#B7F36B]/50">
@@ -1455,7 +1465,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                         </div>
 
                         <p className="text-[11px] text-[#9299A5] leading-snug">
-                          Al aceptar un viaje pasás automáticamente a <em className="text-white">Ocupado</em>. Cuando finalices tu viaje, usá este botón para volver a <em className="text-white">Disponible</em>.
+                          Al finalizar un viaje pasás automáticamente a <em className="text-[#B7F36B]">Disponible</em>. Si no querés recibir viajes, podés pasar a <em className="text-white">En Pausa</em> en cualquier momento.
                         </p>
 
                         <div className="pt-1">
@@ -1466,12 +1476,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                             value={hasActiveDriverRide ? 'ocupado' : driverDisponibilidad}
                             disabled={hasActiveDriverRide}
                             onChange={(e) => {
-                              applyDriverDisponibilidad(e.target.value as 'desocupado' | 'ocupado');
+                              applyDriverDisponibilidad(
+                                e.target.value as 'desocupado' | 'ocupado' | 'en_pausa'
+                              );
                             }}
                             aria-label="Cambiar disponibilidad de conductor"
                             className="bg-[#202329] border border-white/20 rounded-xl px-2.5 min-h-[38px] text-xs text-white font-bold cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed"
                           >
-                            <option value="desocupado">🟢 DISPONIBLE</option>
+                            <option value="desocupado">🟢 DISPONIBLE (Conductor en línea)</option>
+                            <option value="en_pausa">⏸️ EN PAUSA (Sin recibir viajes)</option>
                             <option value="ocupado">🟡 OCUPADO (En viaje activo)</option>
                           </select>
                         </div>
@@ -1483,22 +1496,31 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                           disabled={hasActiveDriverRide}
                           onClick={handleToggleDriverDisponibilidad}
                           className={`w-full sm:w-auto px-4 min-h-[44px] rounded-xl text-xs font-black flex items-center justify-center gap-2 transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer ${
-                            driverDisponibilidad === 'ocupado' || hasActiveDriverRide
+                            driverDisponibilidad === 'ocupado' ||
+                            driverDisponibilidad === 'en_pausa' ||
+                            hasActiveDriverRide
                               ? 'uppa-cta-green'
-                              : 'uppa-cta-yellow'
+                              : 'bg-[#202329] hover:bg-white/10 text-white border-2 border-white/25'
                           }`}
                           title={
                             hasActiveDriverRide
-                              ? 'Tenés un viaje activo. Finalizalo desde Taxis & Motos con "FINALIZAR Y PASAR A DISPONIBLE"'
+                              ? 'Tenés un viaje activo. Al finalizar pasás automáticamente a DISPONIBLE'
+                              : driverDisponibilidad === 'en_pausa'
+                              ? 'Activar Conductor en Línea (Pasar a DISPONIBLE)'
                               : driverDisponibilidad === 'ocupado'
                               ? 'Pasar a estado Disponible'
-                              : 'Marcar estado como Ocupado'
+                              : 'Pausar servicio temporalmente (EN PAUSA)'
                           }
                         >
                           {hasActiveDriverRide ? (
                             <>
                               <Zap className="w-4 h-4" />
                               <span>OCUPADO (En viaje)</span>
+                            </>
+                          ) : driverDisponibilidad === 'en_pausa' ? (
+                            <>
+                              <CheckCircle2 className="w-4 h-4 stroke-[3]" />
+                              <span>Activar DISPONIBLE</span>
                             </>
                           ) : driverDisponibilidad === 'ocupado' ? (
                             <>
@@ -1507,8 +1529,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                             </>
                           ) : (
                             <>
-                              <Zap className="w-4 h-4" />
-                              <span>Colocar OCUPADO</span>
+                              <Zap className="w-4 h-4 text-[#FFF19A]" />
+                              <span>Pausar (EN PAUSA)</span>
                             </>
                           )}
                         </button>

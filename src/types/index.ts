@@ -221,7 +221,9 @@ export interface HabilitacionChofer {
   completedRides?: number;
   whatsappEnviadoEn?: number;
   ultimoDesocupadoAt?: number;
-  disponibilidad?: 'desocupado' | 'ocupado';
+  disponibilidad?: 'desocupado' | 'ocupado' | 'en_pausa';
+  disponibilidadUpdatedAt?: number;
+  isOnline?: boolean;
   lat?: number;
   lng?: number;
   speed?: number | null;
@@ -251,7 +253,7 @@ export interface TaxiListing {
   avatarUrl?: string;
   activationCode?: string;
   isOnline?: boolean;
-  disponibilidad?: 'desocupado' | 'ocupado';
+  disponibilidad?: 'desocupado' | 'ocupado' | 'en_pausa';
   // Confort, Seguro y Capacidad del Servicio
   empresaAseguradora?: string;
   numeroPoliza?: string;

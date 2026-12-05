@@ -163,7 +163,7 @@ interface TeslaMapProps {
   userLocation?: UserLocation | null;
   isDriverMode?: boolean;
   isDriverOnline?: boolean;
-  driverDisponibilidad?: 'desocupado' | 'ocupado';
+  driverDisponibilidad?: 'desocupado' | 'ocupado' | 'en_pausa';
   onToggleDriverDisponibilidad?: () => void;
   hasUnvalidatedRide?: boolean;
   hasActiveRide?: boolean;
@@ -1818,14 +1818,27 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
 
     if (!userLocation) return;
 
-    const isDriver = isDriverMode && isDriverOnline;
+    const isDriver = isDriverMode;
     const isDriverOcupado = isDriver && driverDisponibilidad === 'ocupado';
+    const isDriverPaused = isDriver && (!isDriverOnline || driverDisponibilidad === 'en_pausa');
 
     if (userLocation.accuracy && userLocation.accuracy < 100) {
       L.circle([userLocation.lat, userLocation.lng], {
         radius: userLocation.accuracy,
-        color: isDriver ? (isDriverOcupado ? '#f59e0b' : '#22c55e') : '#38bdf8',
-        fillColor: isDriver ? (isDriverOcupado ? '#FFF19A' : '#86efac') : '#7dd3fc',
+        color: isDriver
+          ? isDriverOcupado
+            ? '#f59e0b'
+            : isDriverPaused
+            ? '#94a3b8'
+            : '#22c55e'
+          : '#38bdf8',
+        fillColor: isDriver
+          ? isDriverOcupado
+            ? '#FFF19A'
+            : isDriverPaused
+            ? '#cbd5e1'
+            : '#86efac'
+          : '#7dd3fc',
         fillOpacity: 0.14,
         weight: 1,
       }).addTo(layer);
@@ -1838,19 +1851,23 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
           <div class="absolute -inset-2.5 rounded-full ${
             isDriver
               ? isDriverOcupado
-                ? 'bg-amber-400/35'
-                : 'bg-emerald-400/30'
-              : 'bg-sky-400/30'
-          } animate-pulse-ring"></div>
+                ? 'bg-amber-400/35 animate-pulse-ring'
+                : isDriverPaused
+                ? 'bg-slate-400/25'
+                : 'bg-emerald-400/30 animate-pulse-ring'
+              : 'bg-sky-400/30 animate-pulse-ring'
+          }"></div>
           <div class="w-5 h-5 rounded-full ${
             isDriver
               ? isDriverOcupado
                 ? 'bg-[#FFF19A] border-2 border-[#101114]'
+                : isDriverPaused
+                ? 'bg-[#2A2E37] border-2 border-white/75 text-white'
                 : 'bg-emerald-400 border-2 border-white'
               : 'bg-sky-400 border-2 border-white'
           } shadow-[0_0_15px_${
-            isDriver ? (isDriverOcupado ? '#FFF19A' : '#86efac') : '#7dd3fc'
-          }] flex items-center justify-center text-[10px] text-slate-950 font-bold">
+            isDriver ? (isDriverOcupado ? '#FFF19A' : isDriverPaused ? '#94a3b8' : '#86efac') : '#7dd3fc'
+          }] flex items-center justify-center text-[10px] ${isDriverPaused ? 'text-white' : 'text-slate-950'} font-bold">
             ${isDriver ? '🚕' : '●'}
           </div>
         </div>
@@ -1869,6 +1886,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
     const baseRoleLabel = isDriverMode
       ? isDriverOcupado
         ? 'Tu móvil · OCUPADO'
+        : isDriverPaused
+        ? 'Tu móvil · EN PAUSA'
         : 'Tu móvil · DISPONIBLE'
       : userLocation.isSimulated
       ? 'Ubicación de referencia (Activá GPS)'
@@ -1880,7 +1899,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       `<div style="font-size:11px;line-height:1.3;">
         <div style="font-weight:900;color:#FFFFFF;">${baseRoleLabel}</div>
         <div style="font-size:9.5px;font-family:monospace;color:${
-          userLocation.isSimulated ? '#FFF19A' : '#B7F36B'
+          userLocation.isSimulated ? '#FFF19A' : isDriverPaused ? '#CBD5E1' : '#B7F36B'
         };margin-top:2px;">📡 ${telemetryLine}</div>
       </div>`,
       { direction: 'top', offset: [0, -10], className: 'uppa-map-tooltip' }
@@ -3170,6 +3189,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
 
       const isMoto = taxi.vehicleType === 'moto';
       const isOcupado = taxi.disponibilidad === 'ocupado';
+      const isPaused = !isOcupado && (taxi.disponibilidad === 'en_pausa' || taxi.isOnline === false);
       const distKm = getDistanceKm(uLat, uLng, taxi.lat, taxi.lng);
       const distStr = distKm < 1 ? `${Math.round(distKm * 1000)}m` : `${distKm.toFixed(1)}km`;
 
@@ -3180,11 +3200,17 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
             <div class="relative w-8 h-8 rounded-full ${
               isOcupado
                 ? 'bg-amber-600/30 border-2 border-amber-400 shadow-[0_0_12px_rgba(245,158,11,0.6)]'
+                : isPaused
+                ? 'bg-slate-700/50 border-2 border-slate-400 opacity-85'
                 : 'bg-emerald-600/30 border-2 border-emerald-400 shadow-[0_0_12px_rgba(16,185,129,0.6)]'
             } flex items-center justify-center text-xs hover:scale-115 transition-transform">
               ${isMoto ? '🏍️' : '🚕'}
               <span class="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full ${
-                isOcupado ? 'bg-amber-400 animate-ping' : 'bg-emerald-400 animate-pulse'
+                isOcupado
+                  ? 'bg-amber-400 animate-ping'
+                  : isPaused
+                  ? 'bg-slate-400'
+                  : 'bg-emerald-400 animate-pulse'
               } ring-1 ring-black"></span>
             </div>
             <div class="mt-0.5 px-1 py-0.2 rounded-md bg-black/85 border border-white/20 text-[9px] font-mono font-black text-white whitespace-nowrap shadow-md pointer-events-none">
@@ -3203,13 +3229,19 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       const safePatente = escapeHtml(taxi.patente || taxi.plate || '');
       const safeZone = escapeHtml(taxi.zone || 'Zárate ↔ Campana');
       const ratingLabel = taxi.rating > 0 ? `⭐ ${taxi.rating.toFixed(1)}` : '⭐ Nuevo';
+      const badgeStyle = isOcupado
+        ? 'background:#FFF19A;color:#101114;'
+        : isPaused
+        ? 'background:#2A2E37;color:#FFFFFF;border:1px solid rgba(255,255,255,0.28);'
+        : 'background:#B7F36B;color:#101114;';
+      const badgeLabel = isOcupado ? 'OCUPADO' : isPaused ? 'EN PAUSA' : 'DISPONIBLE';
 
       marker.bindTooltip(
         `<div style="min-width:175px;max-width:240px;line-height:1.3;">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:4px;">
             <span style="font-size:12px;font-weight:900;color:#FFFFFF;">${isMoto ? '🏍️' : '🚕'} ${safeDriver}</span>
-            <span style="background:${isOcupado ? '#FFF19A' : '#B7F36B'};color:#101114;font-size:9px;font-weight:900;padding:1px 6px;border-radius:6px;flex-shrink:0;">
-              ${isOcupado ? 'OCUPADO' : 'DISPONIBLE'}
+            <span style="${badgeStyle}font-size:9px;font-weight:900;padding:1px 6px;border-radius:6px;flex-shrink:0;">
+              ${badgeLabel}
             </span>
           </div>
           <div style="font-size:10.5px;color:#E2E8F0;font-weight:700;margin-bottom:4px;">
@@ -5383,7 +5415,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                           title={
                             awaitingViajante
                               ? 'Programado: esperando que el Viajante presione SUBIR AL VEHICULO'
-                              : 'Finalizar viaje y pasar a disponible'
+                              : 'Finalizar viaje y pasar automáticamente a DISPONIBLE'
                           }
                         >
                           <CheckCircle className="w-3.5 h-3.5 shrink-0" />

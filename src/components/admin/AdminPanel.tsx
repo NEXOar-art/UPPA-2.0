@@ -32,6 +32,9 @@ import {
   obtenerMetricasEnTiempoReal,
   crearCodigoHabilitacion,
   suscribirCodigosHabilitacion,
+  getDriversDisponibilidadMap,
+  subscribeToDriversDisponibilidad,
+  DriverDisponibilidadEstado,
 } from '../../services/realtimeFirebaseService';
 import { getTimerState } from '../../services/driverActivationService';
 import { UppaDatabaseViewer } from './UppaDatabaseViewer';
@@ -113,6 +116,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [chatMessages, setChatMessages] = useState<MensajeChatFirestore[]>([]);
   const [solicitudes, setSolicitudes] = useState<SolicitudTransporteFirestore[]>([]);
   const [habilitaciones, setHabilitaciones] = useState<HabilitacionChofer[]>([]);
+  const [driversDispMap, setDriversDispMap] = useState<Record<string, DriverDisponibilidadEstado>>(() =>
+    getDriversDisponibilidadMap()
+  );
   const [metricas, setMetricas] = useState<AnalyticsSummary | null>(null);
 
   const [activeChatChannel, setActiveChatChannel] = useState<
@@ -196,6 +202,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     const unsubSolicitudes = subscribeToSolicitudesTransporte((list) => setSolicitudes(list));
     const unsubHabilitaciones = subscribeToHabilitacionesChofer((list) => setHabilitaciones(list));
     const unsubCodigos = suscribirCodigosHabilitacion((list) => setFirestoreCodigos(list));
+    const unsubDisp = subscribeToDriversDisponibilidad((map) => setDriversDispMap(map));
 
     obtenerMetricasEnTiempoReal().then((m) => setMetricas(m));
 
@@ -205,6 +212,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       unsubSolicitudes();
       unsubHabilitaciones();
       unsubCodigos();
+      unsubDisp();
     };
   }, [isAdminUnlocked]);
 
@@ -1285,6 +1293,17 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 {activeHabilitaciones.map((hab) => {
                   const timer = hab.endsAt ? getTimerState(hab.endsAt) : { formatted: '00:00:00', isExpired: false };
                   const isConfirmingRevoke = confirmRevokeHabId === hab.id;
+                  const habKeys = [hab.id, hab.driverId, hab.driverName, hab.driverName?.toLowerCase()?.trim(), hab.whatsapp].filter(Boolean) as string[];
+                  let liveDisp: DriverDisponibilidadEstado =
+                    hab.isOnline === false || hab.disponibilidad === 'en_pausa'
+                      ? 'en_pausa'
+                      : hab.disponibilidad || 'desocupado';
+                  for (const k of habKeys) {
+                    if (driversDispMap[k]) {
+                      liveDisp = driversDispMap[k];
+                      break;
+                    }
+                  }
 
                   return (
                     <div
@@ -1305,9 +1324,26 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         </div>
 
                         <div className="text-right flex flex-col items-end gap-1">
-                          <span className="px-2 py-0.5 rounded-md bg-[#B7F36B]/15 border border-[#B7F36B]/45 text-[10px] font-black text-[#B7F36B]">
-                            Estado: Habilitado
-                          </span>
+                          <div className="flex items-center gap-1 flex-wrap justify-end">
+                            <span className="px-2 py-0.5 rounded-md bg-[#B7F36B]/15 border border-[#B7F36B]/45 text-[10px] font-black text-[#B7F36B]">
+                              Habilitado
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase ${
+                                liveDisp === 'ocupado'
+                                  ? 'bg-[#FFF19A] text-[#101114]'
+                                  : liveDisp === 'en_pausa'
+                                  ? 'bg-[#2A2E37] text-white border border-white/25'
+                                  : 'bg-[#B7F36B] text-[#101114]'
+                              }`}
+                            >
+                              {liveDisp === 'ocupado'
+                                ? 'OCUPADO'
+                                : liveDisp === 'en_pausa'
+                                ? 'EN PAUSA'
+                                : 'DISPONIBLE'}
+                            </span>
+                          </div>
                           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#101114] border border-[#B7F36B]/45 text-[#B7F36B] font-mono text-xs font-black">
                             <Clock className="w-3.5 h-3.5 text-[#B7F36B] animate-spin" style={{ animationDuration: '6s' }} />
                             <span>{timer.formatted}</span>

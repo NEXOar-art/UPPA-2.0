@@ -334,7 +334,7 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
       tone: 'green' as const,
       title: `Todos a bordo · Rumbo a ${solicitud.destino}`,
       detail: isDriverViewer
-        ? 'Al llegar a destino tocá FINALIZAR Y PASAR A DISPONIBLE.'
+        ? 'Al llegar a destino tocá FINALIZAR VIAJE (pasás automáticamente a DISPONIBLE).'
         : 'El chofer finalizará el viaje al llegar.',
     };
   }, [

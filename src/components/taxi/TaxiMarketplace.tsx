@@ -32,6 +32,7 @@ import {
   isViajeProgramadoExpired,
   getViajeProgramadoRemainingSeconds,
   RANKING_WINDOW_MS,
+  DriverDisponibilidadEstado,
 } from '../../services/realtimeFirebaseService';
 import { getDistanceKm, UserLocation } from '../../utils/geolocation';
 import { calculateDriverSafetyIndex } from '../../utils/driverSafety';
@@ -91,6 +92,7 @@ import {
   BellRing,
   Volume2,
   VolumeX,
+  Power,
 } from 'lucide-react';
 import { PoliticasTransporteModal } from './PoliticasTransporteModal';
 import { CalificarChoferModal } from './CalificarChoferModal';
@@ -113,6 +115,8 @@ interface TaxiMarketplaceProps {
   viajanteCompatAlarmRinging?: boolean;
   viajanteCompatAlarmMuted?: boolean;
   onToggleViajanteCompatAlarm?: () => void;
+  isDriverOnline?: boolean;
+  onToggleDriverOnline?: () => void;
 }
 
 export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
@@ -133,6 +137,8 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
   viajanteCompatAlarmRinging = false,
   viajanteCompatAlarmMuted = false,
   onToggleViajanteCompatAlarm,
+  isDriverOnline = true,
+  onToggleDriverOnline,
 }) => {
   const [featuredIndex, setFeaturedIndex] = useState<number>(0);
   const [solicitudes, setSolicitudes] = useState<SolicitudTransporteFirestore[]>([]);
@@ -451,8 +457,8 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
     return () => unsub();
   }, []);
 
-  // Estado de ocupado / desocupado en tiempo real
-  const [disponibilidadMap, setDisponibilidadMap] = useState<Record<string, 'desocupado' | 'ocupado'>>(() =>
+  // Estado de ocupado / desocupado / en_pausa en tiempo real
+  const [disponibilidadMap, setDisponibilidadMap] = useState<Record<string, DriverDisponibilidadEstado>>(() =>
     getDriversDisponibilidadMap()
   );
 
@@ -463,7 +469,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
     return () => unsub();
   }, []);
 
-  const getTaxiDisponibilidad = (taxi: TaxiListing): 'desocupado' | 'ocupado' => {
+  const getTaxiDisponibilidad = (taxi: TaxiListing): DriverDisponibilidadEstado => {
     const cleanDriverName = (taxi.driverName || '').trim().toLowerCase();
     const hasActiveRide = solicitudes.some((s) => {
       if (s.estado !== 'aceptado' && s.estado !== 'en_camino') return false;
@@ -488,6 +494,9 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
         return disponibilidadMap[key];
       }
     }
+    if (taxi.isOnline === false || taxi.disponibilidad === 'en_pausa') {
+      return 'en_pausa';
+    }
     return taxi.disponibilidad || 'desocupado';
   };
 
@@ -498,9 +507,12 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
 
   const activeAutoCountForShare = useMemo(() => {
     return taxis.filter(
-      (t) => t.endsAt > nowTimestamp && normalizeVehicleType(t.vehicleType) === 'auto'
+      (t) =>
+        t.endsAt > nowTimestamp &&
+        normalizeVehicleType(t.vehicleType) === 'auto' &&
+        getTaxiDisponibilidad(t) !== 'en_pausa'
     ).length;
-  }, [taxis, nowTimestamp]);
+  }, [taxis, nowTimestamp, disponibilidadMap, solicitudes]);
 
   useEffect(() => {
     if (reqType !== 'auto' || activeAutoCountForShare === 0) {
@@ -651,10 +663,10 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
     );
   }, [isPrestadorLogueado, visibleSolicitudes, currentUserId, currentUserName]);
 
-  // Disponibilidad real del chofer logueado (DESOCUPADO vs OCUPADO)
-  const isLoggedDriverOcupado = useMemo(() => {
-    if (!isPrestadorLogueado) return false;
-    if (myAcceptedSolicitud) return true;
+  // Disponibilidad real del chofer logueado (DESOCUPADO / OCUPADO / EN PAUSA)
+  const loggedDriverDisponibilidad = useMemo<DriverDisponibilidadEstado>(() => {
+    if (!isPrestadorLogueado) return 'desocupado';
+    if (myAcceptedSolicitud) return 'ocupado';
 
     const keys = [
       currentUserId,
@@ -665,9 +677,12 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
     ].filter(Boolean) as string[];
 
     for (const k of keys) {
-      if (disponibilidadMap[k] === 'ocupado') return true;
+      if (disponibilidadMap[k]) return disponibilidadMap[k];
     }
-    return myActiveDriverCards.some((t) => !t.isDesocupado);
+    if (!isDriverOnline) return 'en_pausa';
+    if (myActiveDriverCards.some((t) => getTaxiDisponibilidad(t) === 'en_pausa')) return 'en_pausa';
+    if (myActiveDriverCards.some((t) => getTaxiDisponibilidad(t) === 'ocupado')) return 'ocupado';
+    return 'desocupado';
   }, [
     isPrestadorLogueado,
     myAcceptedSolicitud,
@@ -676,13 +691,18 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
     currentUserPhone,
     myActiveDriverCards,
     disponibilidadMap,
+    isDriverOnline,
+    solicitudes,
   ]);
 
-  // Solicitudes pendientes: SOLO visibles para choferes habilitados disponibles (DESOCUPADO)
+  const isLoggedDriverOcupado = loggedDriverDisponibilidad === 'ocupado';
+  const isLoggedDriverEnPausa = loggedDriverDisponibilidad === 'en_pausa';
+
+  // Solicitudes pendientes: SOLO visibles para choferes habilitados disponibles (DESOCUPADO y EN LÍNEA)
   const driverPendingSolicitudes = useMemo(() => {
-    if (!isPrestadorLogueado || isLoggedDriverOcupado) return [];
+    if (!isPrestadorLogueado || isLoggedDriverOcupado || isLoggedDriverEnPausa) return [];
     return visibleSolicitudes.filter((sol) => sol.estado === 'pendiente');
-  }, [isPrestadorLogueado, isLoggedDriverOcupado, visibleSolicitudes]);
+  }, [isPrestadorLogueado, isLoggedDriverOcupado, isLoggedDriverEnPausa, visibleSolicitudes]);
 
   // Solicitudes propias del pasajero
   const myPassengerSolicitudes = useMemo(() => {
@@ -971,20 +991,26 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
       .filter((t) => t.endsAt > nowTimestamp && normalizeVehicleType(t.vehicleType) === consoleVehicleType)
       .map((t) => {
         const distKm = getDistanceKm(refCoords.lat, refCoords.lng, t.lat, t.lng);
-        const isDesocupado = getTaxiDisponibilidad(t) === 'desocupado';
+        const disp = getTaxiDisponibilidad(t);
+        const isDesocupado = disp === 'desocupado';
+        const isEnPausa = disp === 'en_pausa';
         const formattedDistance =
           distKm < 1 ? `${Math.round(distKm * 1000)} m` : `${distKm.toFixed(1)} km`;
         return {
           ...t,
+          disponibilidad: disp,
           distanceKm: distKm,
           formattedDistance,
           isDesocupado,
+          isEnPausa,
           isClosest: false,
         };
       })
       .sort((a, b) => {
-        if (a.isDesocupado && !b.isDesocupado) return -1;
-        if (!a.isDesocupado && b.isDesocupado) return 1;
+        const rank = (item: { isDesocupado: boolean; isEnPausa: boolean }) =>
+          item.isDesocupado ? 0 : item.isEnPausa ? 2 : 1;
+        const diff = rank(a) - rank(b);
+        if (diff !== 0) return diff;
         return a.distanceKm - b.distanceKm;
       });
 
@@ -1041,13 +1067,14 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
         formattedDistance: match.formattedDistance,
         isClosest: match.isClosest,
         isDesocupado: match.isDesocupado,
+        isEnPausa: match.isEnPausa,
         asientos: match.asientos || (normalizedType === 'auto' ? 4 : 1),
         aireAcondicionado: match.aireAcondicionado !== false,
         baul: match.baul !== false,
         aceptaMascotas: Boolean(match.aceptaMascotas),
         cascoExtra: match.cascoExtra !== false,
         safetyIndex,
-        disponibilidad: match.isDesocupado ? ('desocupado' as const) : ('ocupado' as const),
+        disponibilidad: match.disponibilidad,
       };
     }
     return null;
@@ -1069,7 +1096,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
   const getDriverTripAccess = (
     driverId: string | undefined,
     driverName: string | undefined,
-    dispState: 'desocupado' | 'ocupado'
+    dispState: DriverDisponibilidadEstado
   ) => {
     const activeRide = solicitudes.find(
       (s) =>
@@ -1077,6 +1104,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
         doesSolicitudMatchDriver(s, driverId, driverName)
     );
     const isBusy = dispState === 'ocupado' || Boolean(activeRide);
+    const isPaused = !isBusy && dispState === 'en_pausa';
     const isViewerActivePassenger = Boolean(activeRide && doesSolicitudBelongToMeAsPassenger(activeRide));
     const isViewerOwnCard = Boolean(
       (driverId && currentUserId && driverId === currentUserId) ||
@@ -1103,10 +1131,14 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
         )[0] || null;
 
     const canRate = Boolean(eligibleCompletedRide && !isBusy && !isViewerOwnCard);
-    const isWhatsAppLocked = Boolean(isBusy && !isViewerActivePassenger && !isViewerOwnCard);
+    const isWhatsAppLocked = Boolean(
+      (isBusy && !isViewerActivePassenger && !isViewerOwnCard) ||
+        (isPaused && !isViewerOwnCard)
+    );
 
     return {
       isBusy,
+      isPaused,
       activeRide,
       isViewerActivePassenger,
       isViewerOwnCard,
@@ -1141,36 +1173,49 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
     const active = taxis.filter(
       (t) => t.endsAt > nowTimestamp && normalizeVehicleType(t.vehicleType) === 'auto'
     );
-    const available = active.filter((t) => getTaxiDisponibilidad(t) === 'desocupado').length;
-    return { total: active.length, available, busy: active.length - available };
+    const dispList = active.map((t) => getTaxiDisponibilidad(t));
+    const available = dispList.filter((d) => d === 'desocupado').length;
+    const paused = dispList.filter((d) => d === 'en_pausa').length;
+    const busy = dispList.filter((d) => d === 'ocupado').length;
+    return { total: active.length, available, busy, paused };
   }, [taxis, nowTimestamp, disponibilidadMap, solicitudes]);
 
   const motoTaxisStats = useMemo(() => {
     const active = taxis.filter(
       (t) => t.endsAt > nowTimestamp && normalizeVehicleType(t.vehicleType) === 'moto'
     );
-    const available = active.filter((t) => getTaxiDisponibilidad(t) === 'desocupado').length;
-    return { total: active.length, available, busy: active.length - available };
+    const dispList = active.map((t) => getTaxiDisponibilidad(t));
+    const available = dispList.filter((d) => d === 'desocupado').length;
+    const paused = dispList.filter((d) => d === 'en_pausa').length;
+    const busy = dispList.filter((d) => d === 'ocupado').length;
+    return { total: active.length, available, busy, paused };
   }, [taxis, nowTimestamp, disponibilidadMap, solicitudes]);
 
   const autoCount = autoTaxisStats.total;
   const motoCount = motoTaxisStats.total;
 
   const handleToggleMyDisponibilidad = async (
-    forceNext?: 'desocupado' | 'ocupado',
+    forceNext?: DriverDisponibilidadEstado,
     targetSolicitudId?: string,
     isAnnulment: boolean = false
   ) => {
-    const nextDisp: 'desocupado' | 'ocupado' =
-      forceNext || (isLoggedDriverOcupado ? 'desocupado' : 'ocupado');
+    const nextDisp: DriverDisponibilidadEstado =
+      forceNext || (isLoggedDriverOcupado || isLoggedDriverEnPausa ? 'desocupado' : 'ocupado');
 
     const targetSol =
       (targetSolicitudId ? solicitudes.find((s) => s.id === targetSolicitudId) : null) ||
       myAcceptedSolicitud;
 
+    if (nextDisp === 'en_pausa' && myAcceptedSolicitud) {
+      showActionError(
+        'Tenés un viaje activo en curso. Finalizalo primero para poder ponerte EN PAUSA.'
+      );
+      return;
+    }
+
     if (nextDisp === 'desocupado' && !targetSolicitudId && myAcceptedSolicitud) {
       showActionError(
-        'Estás OCUPADO con un viaje activo. Usá el botón "FINALIZAR Y PASAR A DISPONIBLE" al concluir este traslado.'
+        'Estás OCUPADO con un viaje activo. Usá el botón "FINALIZAR VIAJE" al concluir y pasarás automáticamente a DISPONIBLE.'
       );
       return;
     }
@@ -1221,27 +1266,32 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
         ? 'moto'
         : 'auto';
 
+    let didFinalizeActiveRide = false;
+
     if (nextDisp === 'desocupado') {
       const finishedSolId = targetSolicitudId || myAcceptedSolicitud?.id;
-      setSolicitudes((prev) =>
-        prev.map((s) => {
-          if (
-            (s.estado === 'aceptado' || s.estado === 'en_camino') &&
-            ((finishedSolId && s.id === finishedSolId) || (!finishedSolId && doesSolicitudMatchMeAsDriver(s)))
-          ) {
-            return { ...s, estado: 'completado', fechaCompletado: Date.now() };
-          }
-          return s;
-        })
-      );
-      try {
-        await finalizarViajeDeChofer(
-          currentUserId,
-          currentUserName,
-          finishedSolId,
-          keys
+      if (finishedSolId) {
+        didFinalizeActiveRide = true;
+        setSolicitudes((prev) =>
+          prev.map((s) => {
+            if (
+              (s.estado === 'aceptado' || s.estado === 'en_camino') &&
+              ((finishedSolId && s.id === finishedSolId) || (!finishedSolId && doesSolicitudMatchMeAsDriver(s)))
+            ) {
+              return { ...s, estado: 'completado', fechaCompletado: Date.now() };
+            }
+            return s;
+          })
         );
-      } catch {}
+        try {
+          await finalizarViajeDeChofer(
+            currentUserId,
+            currentUserName,
+            finishedSolId,
+            keys
+          );
+        } catch {}
+      }
       await anunciarVehiculoDesocupado(currentUserId, currentUserName, driverVehicleType);
       if (targetSol?.id) {
         setCodeInputs((prev) => {
@@ -1273,9 +1323,13 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
     });
 
     setRideSuccessNotice(
-      nextDisp === 'desocupado'
-        ? 'Estado cambiado a DISPONIBLE en todas las secciones. Ya podés recibir nuevos pedidos y el pasajero puede volver a pedir.'
-        : 'Estado cambiado a OCUPADO (sincronizado en todas las secciones). No recibirás nuevas solicitudes hasta pasar a DISPONIBLE.'
+      nextDisp === 'en_pausa'
+        ? 'Estado: EN PAUSA (visible en Mapa y Taxis & Motos para toda la comunidad). Tocá CONDUCTOR EN LÍNEA cuando quieras volver a DISPONIBLE.'
+        : nextDisp === 'desocupado'
+        ? didFinalizeActiveRide
+          ? '¡Viaje finalizado! Pasaste automáticamente a DISPONIBLE en todas las secciones.'
+          : 'CONDUCTOR EN LÍNEA activado: Estado DISPONIBLE en todas las secciones.'
+        : 'Estado cambiado a OCUPADO (sincronizado en todas las secciones).'
     );
     setTimeout(() => setRideSuccessNotice(null), 5000);
   };
@@ -1696,6 +1750,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
     const rawDisp = getTaxiDisponibilidad(taxi);
     const tripAccess = getDriverTripAccess(taxi.userId || taxi.id, taxi.driverName, rawDisp);
     const isOcupado = tripAccess.isBusy;
+    const isPaused = tripAccess.isPaused;
     const safetyIndex =
       typeof taxi.indiceSeguridad === 'number'
         ? taxi.indiceSeguridad
@@ -1716,7 +1771,11 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
       <div
         key={taxi.id}
         className={`rounded-2xl p-4 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 border-2 bg-[#202329] shadow-[4px_4px_0px_rgba(0,0,0,0.5)] ${
-          isOcupado ? 'border-[#FFF19A]/70' : 'border-white/15 hover:border-[#B7F36B]/70'
+          isOcupado
+            ? 'border-[#FFF19A]/70'
+            : isPaused
+            ? 'border-white/20 opacity-85'
+            : 'border-white/15 hover:border-[#B7F36B]/70'
         }`}
       >
         <div className="flex items-start gap-3">
@@ -1738,9 +1797,9 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
             )}
             <span
               className={`absolute -bottom-1 -right-1 w-4 h-4 rounded-full ring-2 ring-[#202329] ${
-                isOcupado ? 'bg-[#FFF19A]' : 'bg-[#B7F36B]'
+                isOcupado ? 'bg-[#FFF19A]' : isPaused ? 'bg-[#9299A5]' : 'bg-[#B7F36B]'
               }`}
-              title={isOcupado ? 'En viaje (Ocupado)' : 'Disponible'}
+              title={isOcupado ? 'En viaje (Ocupado)' : isPaused ? 'En pausa' : 'Disponible'}
             />
           </div>
 
@@ -1775,6 +1834,10 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
               {isOcupado ? (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-black uppercase bg-[#FFF19A] text-[#101114]">
                   OCUPADO
+                </span>
+              ) : isPaused ? (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-black uppercase bg-[#2A2E37] text-white border border-white/25">
+                  EN PAUSA
                 </span>
               ) : (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-black uppercase bg-[#B7F36B] text-[#101114]">
@@ -1887,11 +1950,15 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
               <button
                 type="button"
                 disabled
-                title="Bloqueado mientras el prestador lleva un pasajero. Se habilita al pasar a DISPONIBLE."
-                className="flex-1 sm:flex-none min-h-[42px] px-3.5 py-2 rounded-xl bg-[#101114]/70 border-2 border-white/10 text-[#9299A5] font-black text-xs flex items-center justify-center gap-1.5 opacity-55 cursor-not-allowed"
+                title={
+                  isPaused
+                    ? 'El prestador se puso EN PAUSA temporalmente. Se habilita al volver a DISPONIBLE.'
+                    : 'Bloqueado mientras el prestador lleva un pasajero. Se habilita al pasar a DISPONIBLE.'
+                }
+                className="flex-1 sm:flex-none min-h-[42px] px-3.5 py-2 rounded-xl bg-[#101114]/70 border-2 border-white/10 text-[#9299A5] font-black text-xs flex items-center justify-center gap-1.5 opacity-65 cursor-not-allowed"
               >
                 <Lock className="w-3.5 h-3.5 text-[#FFF19A]" />
-                <span>En viaje</span>
+                <span>{isPaused ? 'En pausa' : 'En viaje'}</span>
               </button>
             ) : (
               <a
@@ -2001,36 +2068,87 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
 
           <div className="w-full sm:w-auto sm:ml-auto flex items-center justify-center sm:justify-end gap-2 flex-wrap">
             {isPrestadorLogueado && (
-              <button
-                type="button"
-                disabled={Boolean(myAcceptedSolicitud)}
-                onClick={() => handleToggleMyDisponibilidad()}
-                className={`min-h-[42px] px-4 py-2 rounded-xl font-black text-xs flex items-center gap-2 transition-all border-2 ${
-                  myAcceptedSolicitud
-                    ? 'bg-[#FFF19A]/85 text-[#101114] border-[#FFF19A]/85 cursor-not-allowed opacity-90'
-                    : isLoggedDriverOcupado
-                    ? 'bg-[#FFF19A] text-[#101114] border-[#FFF19A] cursor-pointer'
-                    : 'bg-[#B7F36B] text-[#101114] border-[#B7F36B] cursor-pointer'
-                }`}
-                title={
-                  myAcceptedSolicitud && !myAcceptedSolicitud.codigoValidado
-                    ? 'Estás OCUPADO con un viaje asignado. Validá el código del pasajero y finalizá desde la tarjeta de viaje'
-                    : myAcceptedSolicitud
-                    ? 'Estás OCUPADO realizando este viaje. Solo podés liberarte presionando FINALIZAR Y PASAR A DISPONIBLE'
-                    : 'Alternar tu disponibilidad como chofer (Ocupado / Disponible)'
-                }
-              >
-                <span className="w-2.5 h-2.5 rounded-full bg-[#101114]" />
-                <span>
-                  {myAcceptedSolicitud && !myAcceptedSolicitud.codigoValidado
-                    ? 'Estado: OCUPADO (Validar código)'
-                    : myAcceptedSolicitud
-                    ? 'Estado: OCUPADO (En viaje activo)'
-                    : isLoggedDriverOcupado
-                    ? 'Estado: OCUPADO'
-                    : 'Estado: DISPONIBLE'}
-                </span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  disabled={Boolean(myAcceptedSolicitud)}
+                  onClick={() => {
+                    if (onToggleDriverOnline) {
+                      onToggleDriverOnline();
+                    } else {
+                      handleToggleMyDisponibilidad(isLoggedDriverEnPausa ? 'desocupado' : 'en_pausa');
+                    }
+                  }}
+                  title={
+                    myAcceptedSolicitud
+                      ? 'Tenés un viaje activo en curso. Finalizalo primero (pasás automáticamente a DISPONIBLE) para poder pausar.'
+                      : isLoggedDriverEnPausa
+                      ? 'Estás EN PAUSA · Tocá para activar CONDUCTOR EN LÍNEA (DISPONIBLE)'
+                      : 'Conductor en línea · Tocá para pasar a EN PAUSA si no querés estar disponible'
+                  }
+                  className={`relative min-h-[42px] px-3.5 py-2 rounded-xl font-black text-xs flex items-center gap-2 transition-all border-2 ${
+                    myAcceptedSolicitud
+                      ? 'bg-[#202329] border-[#FFF19A]/45 text-[#FFF19A] opacity-75 cursor-not-allowed'
+                      : !isLoggedDriverEnPausa
+                      ? 'bg-[#B7F36B] border-[#B7F36B] text-[#101114] uppa-driver-online-titilando active:scale-95 cursor-pointer'
+                      : 'bg-[#2A2E37] hover:bg-white/10 text-white border-white/30 active:scale-95 cursor-pointer'
+                  }`}
+                >
+                  {!isLoggedDriverEnPausa && !myAcceptedSolicitud && (
+                    <span className="relative flex h-2 w-2 shrink-0">
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#101114] opacity-75" />
+                      <span className="relative inline-flex rounded-full h-2 w-2 bg-[#101114]" />
+                    </span>
+                  )}
+                  <Power className="w-3.5 h-3.5 shrink-0" />
+                  <span>{!isLoggedDriverEnPausa ? 'CONDUCTOR EN LÍNEA' : 'EN PAUSA · ACTIVAR'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={Boolean(myAcceptedSolicitud)}
+                  onClick={() => handleToggleMyDisponibilidad()}
+                  className={`min-h-[42px] px-3.5 py-2 rounded-xl font-black text-xs flex items-center gap-2 transition-all border-2 ${
+                    myAcceptedSolicitud
+                      ? 'bg-[#FFF19A]/85 text-[#101114] border-[#FFF19A]/85 cursor-not-allowed opacity-90'
+                      : isLoggedDriverOcupado
+                      ? 'bg-[#FFF19A] text-[#101114] border-[#FFF19A] cursor-pointer'
+                      : isLoggedDriverEnPausa
+                      ? 'bg-[#2A2E37] text-white border-white/30 hover:border-[#B7F36B] cursor-pointer'
+                      : 'bg-[#101114] hover:bg-white/5 text-[#B7F36B] border-[#B7F36B] cursor-pointer'
+                  }`}
+                  title={
+                    myAcceptedSolicitud && !myAcceptedSolicitud.codigoValidado
+                      ? 'Estás OCUPADO con un viaje asignado. Validá el código del pasajero y finalizá desde la tarjeta de viaje'
+                      : myAcceptedSolicitud
+                      ? 'Estás OCUPADO realizando este viaje. Al finalizarlo pasás automáticamente a DISPONIBLE'
+                      : isLoggedDriverEnPausa
+                      ? 'Estado EN PAUSA · Tocá para pasar a DISPONIBLE'
+                      : 'Alternar estado (Disponible / Ocupado)'
+                  }
+                >
+                  <span
+                    className={`w-2.5 h-2.5 rounded-full ${
+                      myAcceptedSolicitud || isLoggedDriverOcupado
+                        ? 'bg-[#101114]'
+                        : isLoggedDriverEnPausa
+                        ? 'bg-[#9299A5]'
+                        : 'bg-[#B7F36B]'
+                    }`}
+                  />
+                  <span>
+                    {myAcceptedSolicitud && !myAcceptedSolicitud.codigoValidado
+                      ? 'Estado: OCUPADO (Validar código)'
+                      : myAcceptedSolicitud
+                      ? 'Estado: OCUPADO (En viaje activo)'
+                      : isLoggedDriverOcupado
+                      ? 'Estado: OCUPADO'
+                      : isLoggedDriverEnPausa
+                      ? 'Estado: EN PAUSA'
+                      : 'Estado: DISPONIBLE'}
+                  </span>
+                </button>
+              </>
             )}
 
             {!isPrestadorLogueado && !isViajanteLogueado && (
@@ -2567,14 +2685,14 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                                 title={
                                   isBlockedBySharedBoarding
                                     ? 'Esperando que el Viajante presione SUBIR AL VEHICULO para avanzar y finalizar'
-                                    : 'Finalizar este viaje y volver a estar disponible para recibir nuevas solicitudes'
+                                    : 'Finalizar este viaje: pasás automáticamente a estado DISPONIBLE en toda la app'
                                 }
                               >
                                 <Flag className="w-4 h-4 shrink-0" />
                                 <span>
                                   {isBlockedBySharedBoarding
                                     ? 'PROGRAMADO · ESPERANDO SUBIDA DEL VIAJANTE'
-                                    : 'FINALIZAR Y PASAR A DISPONIBLE'}
+                                    : 'FINALIZAR VIAJE (Auto DISPONIBLE)'}
                                 </span>
                               </button>
                             </div>
@@ -2586,8 +2704,8 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                 );
               })()}
 
-            {/* Solicitudes pendientes de pasajeros (SOLO visibles si el chofer está DESOCUPADO) */}
-            {!isLoggedDriverOcupado ? (
+            {/* Solicitudes pendientes de pasajeros (SOLO visibles si el chofer está DISPONIBLE y EN LÍNEA) */}
+            {!isLoggedDriverOcupado && !isLoggedDriverEnPausa ? (
               <div className="p-3.5 sm:p-4 rounded-2xl uppa-frosted-card border border-[#FFF19A]/40 space-y-3 uppa-blur-motion">
                 <div className="flex items-center justify-between text-xs gap-2 flex-wrap">
                   <span className="font-black text-white flex items-center gap-2">
@@ -2676,6 +2794,30 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                     No hay solicitudes de pasajeros pendientes en este momento.
                   </div>
                 )}
+              </div>
+            ) : !myAcceptedSolicitud && isLoggedDriverEnPausa ? (
+              <div className="p-3.5 rounded-2xl bg-[#202329] border-2 border-white/25 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+                <div className="space-y-0.5">
+                  <div className="font-black text-white flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-full bg-[#9299A5]" />
+                    <span>Estás EN PAUSA</span>
+                  </div>
+                  <p className="text-[11px] text-[#9299A5]">
+                    Tu estado actual es <strong className="text-white">EN PAUSA</strong> en todas las secciones. Tocá <strong className="text-[#B7F36B]">CONDUCTOR EN LÍNEA</strong> cuando quieras volver a <strong className="text-[#B7F36B]">DISPONIBLE</strong> y recibir pedidos.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onToggleDriverOnline
+                      ? onToggleDriverOnline()
+                      : handleToggleMyDisponibilidad('desocupado')
+                  }
+                  className="min-h-[40px] px-3.5 py-2 rounded-xl uppa-cta-green font-black text-xs shrink-0 cursor-pointer flex items-center gap-1.5"
+                >
+                  <Power className="w-3.5 h-3.5" />
+                  <span>Pasar a DISPONIBLE</span>
+                </button>
               </div>
             ) : !myAcceptedSolicitud ? (
               <div className="p-3.5 rounded-2xl bg-[#202329] border-2 border-[#FFF19A]/45 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
@@ -4113,6 +4255,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
               )
             : null;
           const isFeaturedOcupado = Boolean(featuredAccess?.isBusy);
+          const isFeaturedPaused = Boolean(featuredAccess?.isPaused);
 
           const consoleStats = consoleVehicleType === 'auto' ? autoTaxisStats : motoTaxisStats;
           const hasPassengerActiveRide =
@@ -4169,6 +4312,8 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                     activeDriverFeatured
                       ? isFeaturedOcupado
                         ? 'text-[#FFF19A]'
+                        : isFeaturedPaused
+                        ? 'text-[#D0D5DD]'
                         : 'text-[#B7F36B]'
                       : 'text-[#9299A5]'
                   }`}
@@ -4178,6 +4323,8 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                       activeDriverFeatured
                         ? isFeaturedOcupado
                           ? 'bg-[#FFF19A] animate-pulse'
+                          : isFeaturedPaused
+                          ? 'bg-[#9299A5]'
                           : 'bg-[#B7F36B]'
                         : 'bg-[#9299A5]'
                     }`}
@@ -4188,6 +4335,10 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                         ? `OCUPADO (En viaje) · ${
                             consoleVehicleType === 'moto' ? 'Moto Taxi' : 'Auto Taxi'
                           }`
+                        : isFeaturedPaused
+                        ? `EN PAUSA · ${
+                            consoleVehicleType === 'moto' ? 'Moto Taxi' : 'Auto Taxi'
+                          }`
                         : `DISPONIBLE · Llegada ~${dynamicEtaMin} min`
                       : `Disponibilidad de ${consoleVehicleType === 'moto' ? 'Moto Taxi' : 'Auto Taxi'}`}
                   </span>
@@ -4196,6 +4347,12 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                   <span className="text-[#B7F36B]">{consoleStats.available} disp.</span>
                   <span className="text-[#9299A5]">·</span>
                   <span className="text-[#FFF19A]">{consoleStats.busy} ocup.</span>
+                  {consoleStats.paused > 0 && (
+                    <>
+                      <span className="text-[#9299A5]">·</span>
+                      <span className="text-[#D0D5DD]">{consoleStats.paused} pausa</span>
+                    </>
+                  )}
                 </span>
               </div>
 
@@ -4251,7 +4408,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                       >
                         {autoTaxisStats.total === 0
                           ? '0 activos'
-                          : `${autoTaxisStats.available} disp. · ${autoTaxisStats.busy} ocup.`}
+                          : `${autoTaxisStats.available} disp. · ${autoTaxisStats.busy} ocup.${autoTaxisStats.paused > 0 ? ` · ${autoTaxisStats.paused} pausa` : ''}`}
                       </span>
                     </div>
                   </div>
@@ -4307,7 +4464,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                       >
                         {motoTaxisStats.total === 0
                           ? '0 activos'
-                          : `${motoTaxisStats.available} disp. · ${motoTaxisStats.busy} ocup.`}
+                          : `${motoTaxisStats.available} disp. · ${motoTaxisStats.busy} ocup.${motoTaxisStats.paused > 0 ? ` · ${motoTaxisStats.paused} pausa` : ''}`}
                       </span>
                     </div>
                   </div>
@@ -4318,34 +4475,37 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
               {consoleMatchingTaxis.length > 0 && (
                 <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
                   {consoleMatchingTaxis.map((item, idx) => {
-                    const itemBusy = !item.isDesocupado;
+                    const itemPaused = item.isEnPausa;
+                    const itemBusy = !item.isDesocupado && !itemPaused;
                     const isSelected = idx === safeFeaturedIndex;
                     return (
                       <button
                         key={item.id}
                         type="button"
                         onClick={() => setFeaturedIndex(idx)}
-                        title={`${item.driverName} · ${itemBusy ? 'OCUPADO (En viaje)' : 'DISPONIBLE'}`}
+                        title={`${item.driverName} · ${itemPaused ? 'EN PAUSA' : itemBusy ? 'OCUPADO (En viaje)' : 'DISPONIBLE'}`}
                         className={`px-2.5 py-1.5 rounded-xl border text-[10.5px] font-bold flex items-center gap-1.5 shrink-0 cursor-pointer transition-all ${
                           isSelected
                             ? itemBusy
                               ? 'bg-[#FFF19A]/20 border-[#FFF19A] text-white'
+                              : itemPaused
+                              ? 'bg-white/10 border-white/40 text-white'
                               : 'bg-[#B7F36B]/20 border-[#B7F36B] text-white'
                             : 'bg-[#101114] border-white/15 text-[#9299A5] hover:border-white/35 hover:text-white'
                         }`}
                       >
                         <span
                           className={`w-2 h-2 rounded-full shrink-0 ${
-                            itemBusy ? 'bg-[#FFF19A]' : 'bg-[#B7F36B]'
+                            itemBusy ? 'bg-[#FFF19A]' : itemPaused ? 'bg-[#9299A5]' : 'bg-[#B7F36B]'
                           }`}
                         />
                         <span className="truncate max-w-[92px] text-white">{item.driverName}</span>
                         <span
                           className={`text-[9px] font-black uppercase ${
-                            itemBusy ? 'text-[#FFF19A]' : 'text-[#B7F36B]'
+                            itemBusy ? 'text-[#FFF19A]' : itemPaused ? 'text-[#D0D5DD]' : 'text-[#B7F36B]'
                           }`}
                         >
-                          {itemBusy ? 'Ocup.' : 'Disp.'}
+                          {itemBusy ? 'Ocup.' : itemPaused ? 'Pausa' : 'Disp.'}
                         </span>
                       </button>
                     );
@@ -4407,10 +4567,16 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                       className={`w-full py-1 px-2 rounded-lg text-[9.5px] font-black uppercase text-center mb-1 ${
                         isFeaturedOcupado
                           ? 'bg-[#FFF19A] text-[#101114]'
+                          : isFeaturedPaused
+                          ? 'bg-[#2A2E37] text-white border border-white/25'
                           : 'bg-[#B7F36B] text-[#101114]'
                       }`}
                     >
-                      {isFeaturedOcupado ? '● Ocupado' : '● Disponible'}
+                      {isFeaturedOcupado
+                        ? '● Ocupado'
+                        : isFeaturedPaused
+                        ? '● En Pausa'
+                        : '● Disponible'}
                     </div>
                   )}
 
@@ -4431,7 +4597,11 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                 {activeDriverFeatured ? (
                   <div
                     className={`col-span-7 rounded-2xl bg-[#101114] border-2 p-3 flex flex-col justify-between space-y-2 ${
-                      isFeaturedOcupado ? 'border-[#FFF19A]/70' : 'border-[#B7F36B]/55'
+                      isFeaturedOcupado
+                        ? 'border-[#FFF19A]/70'
+                        : isFeaturedPaused
+                        ? 'border-white/25 opacity-90'
+                        : 'border-[#B7F36B]/55'
                     }`}
                   >
                     <div className="space-y-1.5">
@@ -4439,15 +4609,25 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                         className={`px-2 py-1 rounded-lg text-[9.5px] font-black uppercase tracking-wide flex items-center justify-between gap-1 ${
                           isFeaturedOcupado
                             ? 'bg-[#FFF19A]/15 border border-[#FFF19A]/60 text-[#FFF19A]'
+                            : isFeaturedPaused
+                            ? 'bg-[#2A2E37] border border-white/25 text-[#D0D5DD]'
                             : 'bg-[#B7F36B]/15 border border-[#B7F36B]/60 text-[#B7F36B]'
                         }`}
                       >
                         <span>
-                          {isFeaturedOcupado ? 'Ocupado · En viaje' : 'Disponible ahora'}
+                          {isFeaturedOcupado
+                            ? 'Ocupado · En viaje'
+                            : isFeaturedPaused
+                            ? 'En pausa'
+                            : 'Disponible ahora'}
                         </span>
                         <span
                           className={`w-2 h-2 rounded-full ${
-                            isFeaturedOcupado ? 'bg-[#FFF19A] animate-pulse' : 'bg-[#B7F36B]'
+                            isFeaturedOcupado
+                              ? 'bg-[#FFF19A] animate-pulse'
+                              : isFeaturedPaused
+                              ? 'bg-[#9299A5]'
+                              : 'bg-[#B7F36B]'
                           }`}
                         />
                       </div>
@@ -4470,9 +4650,19 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                           </div>
                           <span
                             className={`absolute -bottom-1 -right-1 w-3.5 h-3.5 rounded-full ring-2 ring-[#101114] ${
-                              isFeaturedOcupado ? 'bg-[#FFF19A]' : 'bg-[#B7F36B]'
+                              isFeaturedOcupado
+                                ? 'bg-[#FFF19A]'
+                                : isFeaturedPaused
+                                ? 'bg-[#9299A5]'
+                                : 'bg-[#B7F36B]'
                             }`}
-                            title={isFeaturedOcupado ? 'En viaje (Ocupado)' : 'Disponible'}
+                            title={
+                              isFeaturedOcupado
+                                ? 'En viaje (Ocupado)'
+                                : isFeaturedPaused
+                                ? 'En pausa'
+                                : 'Disponible'
+                            }
                           />
                         </div>
 
@@ -4485,10 +4675,16 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                               className={`inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-black uppercase shrink-0 ${
                                 isFeaturedOcupado
                                   ? 'bg-[#FFF19A] text-[#101114]'
+                                  : isFeaturedPaused
+                                  ? 'bg-[#2A2E37] text-white border border-white/25'
                                   : 'bg-[#B7F36B] text-[#101114]'
                               }`}
                             >
-                              {isFeaturedOcupado ? 'OCUPADO' : 'DISPONIBLE'}
+                              {isFeaturedOcupado
+                                ? 'OCUPADO'
+                                : isFeaturedPaused
+                                ? 'EN PAUSA'
+                                : 'DISPONIBLE'}
                             </span>
                           </div>
                           <p className="text-[11px] text-[#9299A5] truncate mt-0.5">
@@ -4699,14 +4895,20 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                       <button
                         type="button"
                         disabled
-                        title="WhatsApp bloqueado mientras el prestador lleva un pasajero. Se habilita al pasar a DISPONIBLE."
-                        className="w-full min-h-[46px] p-1.5 rounded-xl bg-[#101114]/70 border-2 border-white/10 flex items-center justify-between opacity-60 cursor-not-allowed"
+                        title={
+                          isFeaturedPaused
+                            ? 'El prestador se puso EN PAUSA temporalmente. Se habilita al volver a DISPONIBLE.'
+                            : 'WhatsApp bloqueado mientras el prestador lleva un pasajero. Se habilita al pasar a DISPONIBLE.'
+                        }
+                        className="w-full min-h-[46px] p-1.5 rounded-xl bg-[#101114]/70 border-2 border-white/10 flex items-center justify-between opacity-65 cursor-not-allowed"
                       >
                         <div className="w-9 h-9 rounded-lg bg-[#202329] border border-white/15 flex items-center justify-center text-[#FFF19A] shrink-0">
                           <Lock className="w-4 h-4" />
                         </div>
                         <div className="text-[11px] font-black text-[#9299A5] px-2 text-center truncate">
-                          {activeDriverFeatured.driverName} en viaje · WhatsApp bloqueado hasta DISPONIBLE
+                          {isFeaturedPaused
+                            ? `${activeDriverFeatured.driverName} EN PAUSA · Disponible al reanudar`
+                            : `${activeDriverFeatured.driverName} en viaje · WhatsApp bloqueado hasta DISPONIBLE`}
                         </div>
                         <span className="w-4 mr-2 shrink-0" />
                       </button>

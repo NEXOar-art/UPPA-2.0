@@ -2530,34 +2530,60 @@ export async function anularViajePorCodigo(
 }
 
 // ---------------------------------------------------------------------------
-// GESTIÓN DE DISPONIBILIDAD DE PRESTADORES (DESOCUPADO / OCUPADO CON TITILADO)
+// GESTIÓN DE DISPONIBILIDAD DE PRESTADORES (DISPONIBLE / OCUPADO / EN PAUSA)
 // ---------------------------------------------------------------------------
+export type DriverDisponibilidadEstado = 'desocupado' | 'ocupado' | 'en_pausa';
+
 const disponibilidadBroadcastChannel = typeof window !== 'undefined' && 'BroadcastChannel' in window
   ? new BroadcastChannel('uppa_driver_disponibilidad')
   : null;
 
-const disponibilidadListeners = new Set<(map: Record<string, 'desocupado' | 'ocupado'>) => void>();
+const disponibilidadListeners = new Set<(map: Record<string, DriverDisponibilidadEstado>) => void>();
+const localDisponibilidadLockUntil = new Map<string, number>();
 
-export function getDriversDisponibilidadMap(): Record<string, 'desocupado' | 'ocupado'> {
-  return getCached<Record<string, 'desocupado' | 'ocupado'>>('driver_disponibilidad', {});
+function markLocalDisponibilidadLock(keys: string[], durationMs = 4500) {
+  const until = Date.now() + durationMs;
+  keys.forEach((k) => {
+    if (!k) return;
+    localDisponibilidadLockUntil.set(k, until);
+    localDisponibilidadLockUntil.set(k.trim().toLowerCase(), until);
+  });
 }
 
-export function getDriverDisponibilidad(key: string): 'desocupado' | 'ocupado' {
+function isLocalDisponibilidadLocked(keys: (string | undefined)[]): boolean {
+  const now = Date.now();
+  for (const k of keys) {
+    if (!k) continue;
+    const until =
+      localDisponibilidadLockUntil.get(k) ||
+      localDisponibilidadLockUntil.get(k.trim().toLowerCase()) ||
+      0;
+    if (until > now) return true;
+  }
+  return false;
+}
+
+export function getDriversDisponibilidadMap(): Record<string, DriverDisponibilidadEstado> {
+  return getCached<Record<string, DriverDisponibilidadEstado>>('driver_disponibilidad', {});
+}
+
+export function getDriverDisponibilidad(key: string): DriverDisponibilidadEstado {
   if (!key) return 'desocupado';
   const map = getDriversDisponibilidadMap();
   const normalizedKey = key.trim().toLowerCase();
   return map[normalizedKey] || map[key] || 'desocupado';
 }
 
-export function setDriverDisponibilidad(key: string, estado: 'desocupado' | 'ocupado'): void {
+export function setDriverDisponibilidad(key: string, estado: DriverDisponibilidadEstado): void {
   if (!key) return;
   const current = getDriversDisponibilidadMap();
   const normalizedKey = key.trim().toLowerCase();
-  const updated: Record<string, 'desocupado' | 'ocupado'> = {
+  const updated: Record<string, DriverDisponibilidadEstado> = {
     ...current,
     [key]: estado,
     [normalizedKey]: estado,
   };
+  markLocalDisponibilidadLock([key]);
   setCached('driver_disponibilidad', updated);
 
   disponibilidadListeners.forEach((cb) => {
@@ -2580,14 +2606,56 @@ export function setDriverDisponibilidad(key: string, estado: 'desocupado' | 'ocu
   }
 }
 
+function syncDisponibilidadMapFromHabilitaciones(list: HabilitacionChofer[]): void {
+  const current = getDriversDisponibilidadMap();
+  const next: Record<string, DriverDisponibilidadEstado> = { ...current };
+  let changed = false;
+
+  list.forEach((h) => {
+    if (h.estado !== 'activo') return;
+    const remoteState: DriverDisponibilidadEstado =
+      h.isOnline === false || h.disponibilidad === 'en_pausa'
+        ? 'en_pausa'
+        : h.disponibilidad === 'ocupado'
+        ? 'ocupado'
+        : 'desocupado';
+
+    const keys = [h.id, h.driverId, h.driverName, h.whatsapp].filter(Boolean) as string[];
+    if (isLocalDisponibilidadLocked(keys)) return;
+
+    keys.forEach((k) => {
+      const norm = k.trim().toLowerCase();
+      if (next[k] !== remoteState || next[norm] !== remoteState) {
+        next[k] = remoteState;
+        next[norm] = remoteState;
+        changed = true;
+      }
+    });
+  });
+
+  if (changed) {
+    setCached('driver_disponibilidad', next);
+    disponibilidadListeners.forEach((cb) => {
+      try {
+        cb(next);
+      } catch {}
+    });
+    if (typeof window !== 'undefined') {
+      try {
+        window.dispatchEvent(new CustomEvent('uppa_disponibilidad_change', { detail: next }));
+      } catch {}
+    }
+  }
+}
+
 /**
- * Sincroniza la disponibilidad (desocupado / ocupado) tanto en caché/BroadcastChannel
+ * Sincroniza la disponibilidad (desocupado / ocupado / en_pausa) tanto en caché/BroadcastChannel
  * como en las fichas activas de Firestore (habilitaciones) para que Mapa, Taxis & Motos
- * y todos los pasajeros vean el mismo estado en tiempo real.
+ * y todos los usuarios vean el mismo estado en tiempo real.
  */
 export async function syncDriverDisponibilidadToFirestore(
   identifiers: (string | undefined | null)[],
-  estado: 'desocupado' | 'ocupado'
+  estado: DriverDisponibilidadEstado
 ): Promise<void> {
   const cleanIds = Array.from(
     new Set(
@@ -2628,11 +2696,17 @@ export async function syncDriverDisponibilidadToFirestore(
     ])
   ) as string[];
 
+  markLocalDisponibilidadLock(allKeys);
   allKeys.forEach((k) => setDriverDisponibilidad(k, estado));
+
+  const now = Date.now();
+  const isOnline = estado !== 'en_pausa';
 
   if (matchingHabs.length > 0) {
     const updatedHabs = currentHabs.map((h) =>
-      matchingHabs.some((m) => m.id === h.id) ? { ...h, disponibilidad: estado } : h
+      matchingHabs.some((m) => m.id === h.id)
+        ? { ...h, disponibilidad: estado, isOnline, disponibilidadUpdatedAt: now }
+        : h
     );
     setCached('habilitaciones', updatedHabs);
     notifyHabilitacionesListeners(updatedHabs);
@@ -2644,6 +2718,8 @@ export async function syncDriverDisponibilidadToFirestore(
           const docRef = doc(db, COL_HABILITACIONES, m.id);
           await updateDoc(docRef, {
             disponibilidad: estado,
+            isOnline,
+            disponibilidadUpdatedAt: now,
           });
           notifyFirestoreSyncHealthy(`${COL_HABILITACIONES}/${m.id}`);
         } catch (err) {
@@ -2725,7 +2801,13 @@ export async function anunciarVehiculoDesocupado(
     if (matchingHabs.length > 0) {
       const updatedHabs = currentHabs.map((h) =>
         matchingHabs.some((m) => m.id === h.id)
-          ? { ...h, disponibilidad: 'desocupado' as const, ultimoDesocupadoAt: now }
+          ? {
+              ...h,
+              disponibilidad: 'desocupado' as const,
+              isOnline: true,
+              disponibilidadUpdatedAt: now,
+              ultimoDesocupadoAt: now,
+            }
           : h
       );
       setCached('habilitaciones', updatedHabs);
@@ -2737,6 +2819,8 @@ export async function anunciarVehiculoDesocupado(
           const docRef = doc(db, COL_HABILITACIONES, m.id);
           await updateDoc(docRef, {
             disponibilidad: 'desocupado',
+            isOnline: true,
+            disponibilidadUpdatedAt: now,
             ultimoDesocupadoAt: now,
           });
           notifyFirestoreSyncHealthy(`${COL_HABILITACIONES}/${m.id}`);
@@ -2752,13 +2836,13 @@ export async function anunciarVehiculoDesocupado(
 }
 
 export function subscribeToDriversDisponibilidad(
-  callback: (map: Record<string, 'desocupado' | 'ocupado'>) => void
+  callback: (map: Record<string, DriverDisponibilidadEstado>) => void
 ): () => void {
   callback(getDriversDisponibilidadMap());
   disponibilidadListeners.add(callback);
 
   const windowHandler = (ev: Event) => {
-    const custom = ev as CustomEvent<Record<string, 'desocupado' | 'ocupado'>>;
+    const custom = ev as CustomEvent<Record<string, DriverDisponibilidadEstado>>;
     if (custom.detail) {
       callback(custom.detail);
     }
@@ -3120,6 +3204,7 @@ export async function sincronizarHabilitacionesDesdeFirestore(): Promise<Habilit
     );
 
     setCached('habilitaciones', merged);
+    syncDisponibilidadMapFromHabilitaciones(firestoreList);
     notifyHabilitacionesListeners(merged);
     return merged;
   } catch (err) {
@@ -3177,6 +3262,7 @@ export function subscribeToHabilitacionesChofer(
           );
 
           setCached('habilitaciones', merged);
+          syncDisponibilidadMapFromHabilitaciones(firestoreList);
           notifyHabilitacionesListeners(merged);
         },
         (err) => {
