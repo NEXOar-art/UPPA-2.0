@@ -1,4 +1,12 @@
-import { ChatMessage, CorridorId, MapEvent, MensajeChatFirestore } from '../types';
+import {
+  ChatMessage,
+  CorridorId,
+  MapEvent,
+  MensajeChatFirestore,
+  SolicitudTransporteFirestore,
+  TaxiListing,
+  ViajeProgramadoFirestore,
+} from '../types';
 import { LINEA_228_STOPS } from '../data/linea228Stops';
 import { getMessageTimestampMs, isRealChatMessage } from '../services/realtimeFirebaseService';
 
@@ -15,6 +23,46 @@ export interface SentimentAnalysis {
 }
 
 export type LiveSentimentTone = 'sin_datos' | 'positivo' | 'neutro' | 'alerta' | 'critico';
+
+export type DisruptionCategory =
+  | 'vehicle_damaged'
+  | 'very_late'
+  | 'cannot_complete_route'
+  | 'delay_or_issue'
+  | 'normal';
+
+export interface MobilityContextInput {
+  availableTaxis?: TaxiListing[];
+  viajesProgramados?: ViajeProgramadoFirestore[];
+  activeRequests?: SolicitudTransporteFirestore[];
+  corridorTitle?: string;
+}
+
+export interface AiMobilityAdvisory {
+  hasDisruption: boolean;
+  disruptionType: DisruptionCategory;
+  disruptionTitle: string;
+  safetyMessage: string;
+  alternativeSuggestion: string;
+  sharedRideSuggestion: string;
+  combinedRidePlanText: string;
+  totalRegisteredProviders: number;
+  availableProvidersCount: number;
+  availableAutoCount: number;
+  availableMotoCount: number;
+  featuredProvider: {
+    id: string;
+    name: string;
+    vehicleType: 'auto' | 'moto';
+    vehicleModel: string;
+    seats: number;
+    safetyIndex: number;
+    zone: string;
+  } | null;
+  activeViajantesCount: number;
+  openSharedRequestsCount: number;
+  canCreateCombinedSharedRide: boolean;
+}
 
 export type ChatInsightCategory =
   | 'delay_direction'
@@ -76,6 +124,7 @@ export interface LiveCommunitySentimentReport {
   };
   latestTransportNews: ExtractedChatInsight | null;
   latestTransportIssue: ExtractedChatInsight | null;
+  aiMobilityAdvisory: AiMobilityAdvisory;
   bannerHeadline: string;
   detailedInsights: ExtractedChatInsight[];
 }
@@ -369,7 +418,8 @@ export function analyzeLiveCommunityChat(
   chatMessages: MensajeChatFirestore[] = [],
   events: MapEvent[] = [],
   nowTs: number = Date.now(),
-  corridor?: CorridorId
+  corridor?: CorridorId,
+  mobilityContext?: MobilityContextInput
 ): LiveCommunitySentimentReport {
   const CHAT_WINDOW_MS = 45 * 60 * 1000; // Últimos 45 minutos (Firestore TTL activo = 20m)
   const EVENT_WINDOW_MS = 45 * 60 * 1000;
@@ -418,13 +468,36 @@ export function analyzeLiveCommunityChat(
     detailedInsights.push(insight);
   };
 
-  // Patrones lingüísticos en español rioplatense para el corredor Campana - Zárate
+  let detectedVehicleDamaged = false;
+  let detectedVeryLate = false;
+  let detectedCannotCompleteRoute = false;
+
+  // Patrones lingüísticos en español rioplatense para el corredor Campana - Zárate y líneas asociadas
+  const VEHICLE_DAMAGED_PATTERNS = [
+    /\b(?:vehiculo|colectivo|micro|bondi|unidad|interno|coche)?\s*(?:esta\s+|muy\s+|re\s+)?(?:danado|dano|averiado|roto|descompuesto|varado|tirado)\b/,
+    /\b(?:se\s+(?:rompio|descompuso|recalento|quedo|pincho)|pincho|falla\s+mecanica|no\s+arranca|quedo\s+(?:tirado|varado|parado)|sin\s+frenos|tuvo\s+una\s+falla|perdida\s+de|humo|fuego)\b/,
+  ];
+
+  const VERY_LATE_PATTERNS = [
+    /\b(?:va\s+a\s+llegar|llega|viene|esta)\s+(?:muy\s+|re\s+)?tarde\b/,
+    /\b(?:tarda|tardando|demora|demorando)\s+(?:mucho|muchisimo|un\s+monton|bastante)\b/,
+    /\b(?:atrasadisimo|demoradisimo|no\s+llega\s+mas|demora\s+en\s+la\s+parada|retraso\s+(?:grande|largo|fuerte|importante))\b/,
+  ];
+
+  const CANNOT_COMPLETE_ROUTE_PATTERNS = [
+    /\bno\s+(?:puede|va\s+a|hace|termina|completa|sigue|cubre|llega\s+a)\s+(?:hacer|completar|terminar|seguir|cubrir)?\s*(?:el\s+)?recorrido\b/,
+    /\b(?:no\s+hace\s+el\s+recorrido|corto\s+(?:el\s+)?(?:servicio|recorrido)|suspendi(?:o|eron)\s+(?:el\s+)?(?:servicio|recorrido)|fuera\s+de\s+servicio|volvio\s+a\s+(?:la\s+)?terminal|dejo\s+de\s+pasar)\b/,
+    /\b(?:inconveniente|imprevisto)\s+(?:en\s+el\s+recorrido|con\s+el\s+(?:colectivo|micro|recorrido)|para\s+(?:hacer|seguir|completar)|y\s+no\s+(?:sale|pasa|llega))\b/,
+    /\btuvo\s+un\s+(?:inconveniente|problema|percance)\b/,
+  ];
+
   const NEGATIVE_DELAY_PATTERNS = [
     /\b(?:demora|demorado|demorando|retraso|retrasado|atraso|atrasado|tarde|tardando)\b/,
     /\bno\s+(?:paso|pasa|viene|llego|llega|freno|frena|paro|para)\b/,
-    /\b(?:hace\s+rato\s+esperando|sigo\s+esperando|estoy\s+esperando|esperando\s+(?:el\s+)?(?:228|colectivo|micro|bondi))\b/,
-    /\b(?:no\s+hay\s+(?:colectivo|micro|228)|sin\s+frecuencia|corto\s+servicio|paso\s+de\s+largo)\b/,
+    /\b(?:hace\s+rato\s+esperando|sigo\s+esperando|estoy\s+esperando|esperando\s+(?:el\s+)?(?:228|194|204|colectivo|micro|bondi))\b/,
+    /\b(?:no\s+hay\s+(?:colectivo|micro|228|194|204)|sin\s+frecuencia|corto\s+servicio|paso\s+de\s+largo)\b/,
     /\b(?:lento|trancado|embottellamiento|embotellamiento|congestion|muy\s+lento)\b/,
+    ...VERY_LATE_PATTERNS,
   ];
 
   const POSITIVE_SERVICE_PATTERNS = [
@@ -465,10 +538,12 @@ export function analyzeLiveCommunityChat(
     /\b(?:sin\s+servicio|servicio\s+suspendido|suspendieron\s+el\s+servicio|servicio\s+reducido|no\s+circulan|no\s+salen\s+los\s+colectivos)\b/,
     /\b(?:corte\s+de\s+(?:ruta|calle|transito|colectora|puente)|ruta\s+cortada|calle\s+cortada|piquete|manifestacion|protesta|desvio|desvian|desviando|inundado|inundacion|accidente|choque)\b/,
     /\b(?:noticia|comunicado|alerta\s+oficial|atencion\s+usuarios|aviso\s+importante)\b/,
+    ...CANNOT_COMPLETE_ROUTE_PATTERNS,
   ];
 
   const GENERAL_PROBLEM_PATTERNS = [
-    /\b(?:lleno|hasta\s+las\s+manos|repleto|no\s+para|averiado|tirado|se\s+rompio|rompio|pincho|humo|fuego|inseguridad|robo|bronca|desastre|malisimo|pesimo|mugre|sin\s+aire|sin\s+calefaccion|caro|carisimo)\b/,
+    /\b(?:lleno|hasta\s+las\s+manos|repleto|no\s+para|averiado|tirado|se\s+rompio|rompio|pincho|humo|fuego|inseguridad|robo|bronca|desastre|malisimo|pesimo|mugre|sin\s+aire|sin\s+calefaccion|caro|carisimo|danado|descompuesto|inconveniente)\b/,
+    ...VEHICLE_DAMAGED_PATTERNS,
   ];
 
   for (const { msg, ts } of realChatMessages) {
@@ -486,11 +561,23 @@ export function analyzeLiveCommunityChat(
     }
 
     const isNegativeNotPassing = /\bno\s+(?:paso|pasa|viene|llego|llega)\b/.test(norm);
+    const isVehicleDamaged = VEHICLE_DAMAGED_PATTERNS.some((re) => re.test(norm));
+    const isVeryLate = VERY_LATE_PATTERNS.some((re) => re.test(norm));
+    const isCannotComplete = CANNOT_COMPLETE_ROUTE_PATTERNS.some((re) => re.test(norm));
+    if (isVehicleDamaged) detectedVehicleDamaged = true;
+    if (isVeryLate) detectedVeryLate = true;
+    if (isCannotComplete) detectedCannotCompleteRoute = true;
+
     const hasDelay = NEGATIVE_DELAY_PATTERNS.some((re) => re.test(norm));
     const hasNews = isAdminAlert || TRANSPORT_NEWS_PATTERNS.some((re) => re.test(norm));
     const hasFare = !isAuto && FARE_PATTERNS.some((re) => re.test(norm));
     const hasProblem = GENERAL_PROBLEM_PATTERNS.some((re) => re.test(norm));
-    const hasPositive = !hasDelay && !isNegativeNotPassing && POSITIVE_SERVICE_PATTERNS.some((re) => re.test(norm));
+    const hasPositive =
+      !hasDelay &&
+      !isNegativeNotPassing &&
+      !isVehicleDamaged &&
+      !isCannotComplete &&
+      POSITIVE_SERVICE_PATTERNS.some((re) => re.test(norm));
 
     // Evaluar SUBE (evitando confundir "sube el pasaje/boleto" con tarjeta SUBE si no habla de pago/sistema)
     const mentionsSubeWord = SUBE_TRIGGER_PATTERNS.some((re) => re.test(norm));
@@ -667,17 +754,25 @@ export function analyzeLiveCommunityChat(
       pushDetailed(insight);
     }
 
-    // 5) Noticias / Paros / Cortes / Alertas de transporte
+    // 5) Noticias / Paros / Cortes / Alertas de transporte / No puede completar recorrido
     if (hasNews) {
-      const isStrikeOrNoService = /\b(?:paro|huelga|medida\s+de\s+fuerza|sin\s+servicio|suspendid|no\s+circulan|corte|ruta\s+cortada|accidente|choque)\b/.test(
-        norm
-      );
+      const isStrikeOrNoService =
+        isCannotComplete ||
+        /\b(?:paro|huelga|medida\s+de\s+fuerza|sin\s+servicio|suspendid|no\s+circulan|corte|ruta\s+cortada|accidente|choque)\b/.test(
+          norm
+        );
       const insight: ExtractedChatInsight = {
         id: msg.id,
         category: 'transport_news',
-        badge: isStrikeOrNoService ? '🚨 Paro / Corte / Alerta' : '📰 Noticia Transporte',
+        badge: isCannotComplete
+          ? '🛑 Recorrido interrumpido'
+          : isStrikeOrNoService
+          ? '🚨 Paro / Corte / Alerta'
+          : '📰 Noticia Transporte',
         title: isAdminAlert
           ? 'Comunicado oficial publicado en chat'
+          : isCannotComplete
+          ? 'Colectivo con inconveniente para completar recorrido'
           : isStrikeOrNoService
           ? 'Alerta de paro, corte o interrupción'
           : 'Novedad sobre el servicio',
@@ -695,22 +790,22 @@ export function analyzeLiveCommunityChat(
       pushDetailed(insight);
     }
 
-    // 6) Otros comentarios de problemas en el transporte
+    // 6) Otros comentarios de problemas en el transporte (incluyendo unidad dañada/averiada)
     if (!hasDelay && !hasNews && subeMessageState !== 'failing' && hasProblem) {
       const insight: ExtractedChatInsight = {
         id: msg.id,
         category: 'transport_issue',
-        badge: '⚠️ Reporte servicio',
-        title: 'Comentario sobre el estado del viaje',
+        badge: isVehicleDamaged ? '🔧 Vehículo dañado / averiado' : '⚠️ Reporte servicio',
+        title: isVehicleDamaged ? 'Unidad dañada o con falla mecánica' : 'Comentario sobre el estado del viaje',
         excerpt,
         author,
         timestampMs: ts,
         ageLabel,
         direction: direction || 'general',
-        severity: 'warning',
+        severity: isVehicleDamaged ? 'critical' : 'warning',
         source: 'chat',
       };
-      if (!latestTransportIssue) {
+      if (!latestTransportIssue || isVehicleDamaged) {
         latestTransportIssue = insight;
       }
       pushDetailed(insight);
@@ -879,10 +974,145 @@ export function analyzeLiveCommunityChat(
     }
   }
 
+  // Enriquecer detección con eventos activos de mapa
+  if (activeEvents.some((ev) => ev.type === 'breakdown' || ev.type === 'accident')) {
+    detectedVehicleDamaged = true;
+  }
+  if (activeEvents.some((ev) => ev.type === 'missed' || ev.type === 'danger' || ev.type === 'corte' || ev.type === 'inundacion')) {
+    detectedCannotCompleteRoute = true;
+  }
+  if ((estimatedDelayMinutes ?? 0) >= 15 || activeEvents.some((ev) => ev.type === 'late')) {
+    detectedVeryLate = true;
+  }
+
+  // Evaluar disponibilidad real de prestadores registrados y ecosistema Viaje Compartido
+  const activeProviders = (mobilityContext?.availableTaxis || []).filter(
+    (t) => t.status === 'active' && (!t.endsAt || t.endsAt > nowTs)
+  );
+  const activeAutos = activeProviders.filter((t) => t.vehicleType === 'auto');
+  const availableProviders = activeProviders.filter((t) => t.disponibilidad !== 'ocupado');
+  const availableAutos = availableProviders.filter((t) => t.vehicleType === 'auto');
+  const availableMotos = availableProviders.filter((t) => t.vehicleType === 'moto');
+
+  const sortedProviders = [...availableProviders].sort((a, b) => {
+    if (a.vehicleType === 'auto' && b.vehicleType !== 'auto') return -1;
+    if (a.vehicleType !== 'auto' && b.vehicleType === 'auto') return 1;
+    return (b.indiceSeguridad ?? 90) - (a.indiceSeguridad ?? 90);
+  });
+  const topProvider = sortedProviders[0] || null;
+
+  const activeViajantesCount = (mobilityContext?.viajesProgramados || []).filter(
+    (v) => v.estado === 'activo'
+  ).length;
+  const openSharedRequestsCount = (mobilityContext?.activeRequests || []).filter(
+    (s) =>
+      s.estado === 'pendiente' &&
+      s.tipoVehiculoRequerido === 'auto' &&
+      Boolean(s.viajeCompartido) &&
+      !s.viajanteId
+  ).length;
+
+  const hasAutoTaxiForSharing = activeAutos.length > 0;
+
+  const hasDisruption =
+    detectedVehicleDamaged ||
+    detectedVeryLate ||
+    detectedCannotCompleteRoute ||
+    tone === 'critico' ||
+    tone === 'alerta';
+
+  const disruptionType: DisruptionCategory = detectedVehicleDamaged
+    ? 'vehicle_damaged'
+    : detectedCannotCompleteRoute
+    ? 'cannot_complete_route'
+    : detectedVeryLate
+    ? 'very_late'
+    : hasDisruption
+    ? 'delay_or_issue'
+    : 'normal';
+
+  const disruptionTitle =
+    disruptionType === 'vehicle_damaged'
+      ? 'Vehículo dañado o con falla reportado en el chat'
+      : disruptionType === 'cannot_complete_route'
+      ? 'Colectivo sin poder completar el recorrido'
+      : disruptionType === 'very_late'
+      ? 'Colectivo con demora importante hacia la parada'
+      : disruptionType === 'delay_or_issue'
+      ? 'Demora o inconveniente detectado en el servicio'
+      : 'Acompañamiento preventivo IA activo';
+
+  const providersSummaryText =
+    availableProviders.length > 0
+      ? `Hay ${availableProviders.length} prestador${availableProviders.length === 1 ? '' : 'es'} habilitado${availableProviders.length === 1 ? '' : 's'} disponible${availableProviders.length === 1 ? '' : 's'} ahora (${availableAutos.length} Auto${availableAutos.length === 1 ? '' : 's'} · ${availableMotos.length} Moto${availableMotos.length === 1 ? '' : 's'}).`
+      : activeProviders.length > 0
+      ? `Hay ${activeProviders.length} prestador(es) en servicio activo en la zona; podés emitir tu solicitud prioritaria en Taxis & Motos.`
+      : 'Podés emitir tu solicitud de Transporte Alternativo para alertar al instante a los prestadores habilitados.';
+
+  const safetyMessage = hasDisruption
+    ? 'No estás solo en la parada: UPPA IA monitorea tu recorrido y te ofrece traslado verificado para que viajes seguro en todo momento.'
+    : 'UPPA IA analiza el chat en tiempo real y mantiene lista tu red de respaldo verificada para que viajes con total tranquilidad.';
+
+  const sharedRideSuggestion = hasAutoTaxiForSharing
+    ? `Pedí un Auto Taxi y activá "Viaje Compartido" como Pasajero para sumar a un Viajante${
+        activeViajantesCount > 0 ? ` (${activeViajantesCount} viaje(s) programado(s) en la red)` : ''
+      } y reducir la tarifa.`
+    : 'El Viaje Compartido se habilita cuando hay al menos un prestador de Auto Taxi activo; mientras tanto podés pedir transporte individual o viajar en Moto Taxi.';
+
+  const combinedRidePlanText =
+    hasAutoTaxiForSharing && availableAutos.length > 0
+      ? `Con ${activeAutos.length} Auto Taxi habilitado(s) (${
+          topProvider && topProvider.vehicleType === 'auto'
+            ? `${topProvider.driverName} · ${topProvider.vehicleModel}`
+            : 'unidades verificadas'
+        }), generás el pedido de Auto Taxi como Pasajero con Viaje Compartido para sumar a un Viajante y reducir la tarifa.`
+      : hasAutoTaxiForSharing
+      ? `Hay ${activeAutos.length} Auto Taxi activo(s): al pedir Auto Taxi con Viaje Compartido habilitás el emparejamiento con Viajantes.`
+      : 'Cuando haya prestadores con Auto Taxi activos, podrás pedir Auto Taxi y sumar un Viaje Compartido con Viajante para dividir gastos.';
+
+  const aiMobilityAdvisory: AiMobilityAdvisory = {
+    hasDisruption,
+    disruptionType,
+    disruptionTitle,
+    safetyMessage,
+    alternativeSuggestion: providersSummaryText,
+    sharedRideSuggestion,
+    combinedRidePlanText,
+    totalRegisteredProviders: activeProviders.length,
+    availableProvidersCount: availableProviders.length,
+    availableAutoCount: availableAutos.length,
+    availableMotoCount: availableMotos.length,
+    featuredProvider: topProvider
+      ? {
+          id: topProvider.id,
+          name: topProvider.driverName,
+          vehicleType: topProvider.vehicleType,
+          vehicleModel: topProvider.vehicleModel,
+          seats: topProvider.asientos || (topProvider.vehicleType === 'moto' ? 1 : 4),
+          safetyIndex: typeof topProvider.indiceSeguridad === 'number' ? topProvider.indiceSeguridad : 94,
+          zone: topProvider.zone,
+        }
+      : null,
+    activeViajantesCount,
+    openSharedRequestsCount,
+    canCreateCombinedSharedRide: hasAutoTaxiForSharing,
+  };
+
   // Titular 100% real para Lectura IA (sin inventar datos)
-  let bannerHeadline = 'Sin reportes recientes en el chat comunitario ni alertas activas.';
+  let bannerHeadline =
+    availableProviders.length > 0
+      ? `Monitoreo IA activo · ${availableProviders.length} prestador(es) habilitado(s) disponibles y Viaje Compartido listo para reducir tarifas.`
+      : 'Sin reportes recientes en el chat comunitario ni alertas activas.';
   if (hasRealData) {
     const parts: string[] = [];
+    if (detectedVehicleDamaged) {
+      parts.push('🔧 IA detecta unidad dañada/averiada en el chat');
+    } else if (detectedCannotCompleteRoute) {
+      parts.push('🛑 IA detecta inconveniente para completar el recorrido');
+    } else if (detectedVeryLate) {
+      parts.push('⏱️ IA detecta demora importante hacia la parada');
+    }
+
     if (latestTransportNews) {
       parts.push(`${latestTransportNews.badge}: "${latestTransportNews.excerpt}" (${latestTransportNews.ageLabel})`);
     }
@@ -929,6 +1159,17 @@ export function analyzeLiveCommunityChat(
       parts.push(`${activeEvents.length} reporte(s) real(es) activo(s) en el mapa`);
     }
 
+    if (hasDisruption) {
+      if (availableProviders.length > 0) {
+        parts.push(
+          `🚕 Sugerencia IA: ${availableProviders.length} prestador(es) disponible(s) (${availableAutos.length} Auto · ${availableMotos.length} Moto)`
+        );
+      } else {
+        parts.push('🚕 Sugerencia IA: Pedí Transporte Alternativo seguro');
+      }
+      parts.push('🤝 Usá Viaje Compartido (Pasajero + Viajante) para reducir la tarifa');
+    }
+
     bannerHeadline = parts.join(' · ');
   }
 
@@ -955,6 +1196,7 @@ export function analyzeLiveCommunityChat(
     subeStatus,
     latestTransportNews,
     latestTransportIssue,
+    aiMobilityAdvisory,
     bannerHeadline,
     detailedInsights: detailedInsights.slice(0, 8),
   };

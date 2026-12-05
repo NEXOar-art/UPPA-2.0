@@ -464,12 +464,14 @@ export function evaluateViajanteScheduledCompatibility(params: {
   myViajesProgramados: ViajeProgramadoFirestore[];
   solicitudes: SolicitudTransporteFirestore[];
   myLinkedSharedRides?: SolicitudTransporteFirestore[];
+  hasActiveAutoProviders?: boolean;
   minScore?: number;
 }): ViajanteCompatibilityEvaluation {
   const {
     myViajesProgramados,
     solicitudes,
     myLinkedSharedRides = [],
+    hasActiveAutoProviders = true,
     minScore = 30,
   } = params;
 
@@ -488,15 +490,18 @@ export function evaluateViajanteScheduledCompatibility(params: {
     };
   }
 
-  const openSharedRequests = solicitudes.filter(
-    (sol) =>
-      Boolean(sol.viajeCompartido) &&
-      !sol.viajanteId &&
-      sol.estado !== 'completado' &&
-      sol.estado !== 'cancelado' &&
-      sol.estado !== 'anulado' &&
-      sol.estado !== 'expirada'
-  );
+  const openSharedRequests = hasActiveAutoProviders
+    ? solicitudes.filter(
+        (sol) =>
+          Boolean(sol.viajeCompartido) &&
+          sol.tipoVehiculoRequerido === 'auto' &&
+          !sol.viajanteId &&
+          sol.estado !== 'completado' &&
+          sol.estado !== 'cancelado' &&
+          sol.estado !== 'anulado' &&
+          sol.estado !== 'expirada'
+      )
+    : [];
 
   for (const vp of myViajesProgramados) {
     const linkedSol =

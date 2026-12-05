@@ -1848,6 +1848,9 @@ export async function crearSolicitudTransporte(data: {
   const cleanPasajeroDni = normalizeDni(data.pasajeroDni);
   const cleanPasajeroSos = normalizeSosPhone(data.pasajeroSosTelefono);
 
+  const allowViajeCompartido =
+    data.tipoVehiculoRequerido === 'auto' && Boolean(data.viajeCompartido);
+
   const nuevaSolicitud: SolicitudTransporteFirestore = {
     id: localId,
     pasajeroId: data.pasajeroId,
@@ -1869,7 +1872,7 @@ export async function crearSolicitudTransporte(data: {
     expiresAt,
     precioEstimado: data.precioEstimado || (data.tipoVehiculoRequerido === 'moto' ? 2200 : 3800),
     distanciaKm: data.distanciaKm || 4.5,
-    viajeCompartido: Boolean(data.viajeCompartido),
+    viajeCompartido: allowViajeCompartido,
     viajeCompartidoFecha: data.viajeCompartidoFecha || '',
     viajeCompartidoHora: data.viajeCompartidoHora || '',
     viajanteId: null,
@@ -1887,9 +1890,9 @@ export async function crearSolicitudTransporte(data: {
     ahorroEstimadoKm: null,
     viajanteSubioVehiculo: false,
     viajanteSubioVehiculoEn: null,
-    matchedViajeProgramadoId: data.matchedViajeProgramadoId || null,
+    matchedViajeProgramadoId: allowViajeCompartido ? data.matchedViajeProgramadoId || null : null,
     matchedViajeProgramadoScore:
-      typeof data.matchedViajeProgramadoScore === 'number'
+      allowViajeCompartido && typeof data.matchedViajeProgramadoScore === 'number'
         ? data.matchedViajeProgramadoScore
         : null,
   };
@@ -4861,6 +4864,9 @@ export async function vincularViajeCompartido(params: {
   }
   if (!targetSol.viajeCompartido) {
     throw new Error('Esta solicitud es privada y no fue publicada como Viaje Compartido.');
+  }
+  if (targetSol.tipoVehiculoRequerido !== 'auto') {
+    throw new Error('El Viaje Compartido solo se puede vincular en pedidos de Auto Taxi.');
   }
   if (isSolicitudExpired(targetSol)) {
     throw new Error('Esta publicación de viaje compartido ya expiró.');

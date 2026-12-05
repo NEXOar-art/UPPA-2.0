@@ -216,6 +216,30 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
   const prevViajesProgCountRef = useRef<number>(0);
   const prevHasPassengerRideRef = useRef<boolean>(false);
   const compatFeedRef = useRef<HTMLDivElement | null>(null);
+  const viajanteScheduleFormRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const openViajanteForm = () => {
+      try {
+        (window as any).__uppaOpenViajanteForm = false;
+      } catch {}
+      if (!isViajanteLogueado) return;
+      setIsScheduleFormOpen(true);
+      setTimeout(() => {
+        viajanteScheduleFormRef.current?.scrollIntoView({
+          behavior: 'smooth',
+          block: 'start',
+        });
+      }, 120);
+    };
+
+    if ((window as any).__uppaOpenViajanteForm && isViajanteLogueado) {
+      openViajanteForm();
+    }
+
+    window.addEventListener('uppa-open-viajante-form', openViajanteForm);
+    return () => window.removeEventListener('uppa-open-viajante-form', openViajanteForm);
+  }, [isViajanteLogueado]);
 
   useEffect(() => {
     const handleTripFinishedReset = (ev: Event) => {
@@ -471,6 +495,18 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
     return v.includes('moto') ? 'moto' : 'auto';
   };
 
+  const activeAutoCountForShare = useMemo(() => {
+    return taxis.filter(
+      (t) => t.endsAt > nowTimestamp && normalizeVehicleType(t.vehicleType) === 'auto'
+    ).length;
+  }, [taxis, nowTimestamp]);
+
+  useEffect(() => {
+    if (reqType !== 'auto' || activeAutoCountForShare === 0) {
+      setReqViajeCompartido(false);
+    }
+  }, [reqType, activeAutoCountForShare]);
+
   const refCoords = useMemo(() => {
     return {
       lat: userLocation?.lat ?? -34.1683,
@@ -568,9 +604,13 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
       }
       if (sol.estado === 'pendiente') {
         if (isSolicitudExpired(sol, nowTimestamp)) return false;
-        // El Viajante SOLO puede ver pedidos donde el pasajero optó por Viaje Compartido
+        // El Viajante SOLO puede ver pedidos de Auto Taxi donde el pasajero optó por Viaje Compartido y hay Auto Taxi activo
         if (isViajanteLogueado) {
-          return Boolean(sol.viajeCompartido);
+          return (
+            Boolean(sol.viajeCompartido) &&
+            sol.tipoVehiculoRequerido === 'auto' &&
+            activeAutoCountForShare > 0
+          );
         }
         return true;
       }
@@ -578,14 +618,25 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
         if (isViajanteLogueado) {
           return Boolean(
             sol.viajeCompartido &&
-              (!sol.viajanteId || doesSolicitudBelongToMeAsViajante(sol))
+              (doesSolicitudBelongToMeAsViajante(sol) ||
+                (!sol.viajanteId &&
+                  sol.tipoVehiculoRequerido === 'auto' &&
+                  activeAutoCountForShare > 0))
           );
         }
         return doesSolicitudBelongToMeAsPassenger(sol) || doesSolicitudMatchMeAsDriver(sol);
       }
       return false;
     });
-  }, [solicitudes, nowTimestamp, currentUserId, currentUserName, isPrestadorLogueado, isViajanteLogueado]);
+  }, [
+    solicitudes,
+    nowTimestamp,
+    currentUserId,
+    currentUserName,
+    isPrestadorLogueado,
+    isViajanteLogueado,
+    activeAutoCountForShare,
+  ]);
 
   // Solicitud aceptada activa del prestador logueado
   const myAcceptedSolicitud = useMemo(() => {
@@ -665,7 +716,14 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
 
   // Coincidencia previa para el pasajero dentro del modal "Pedir Transporte"
   const reqBackgroundMatch = useMemo(() => {
-    if (!reqViajeCompartido || !reqDestination.trim()) return null;
+    if (
+      reqType !== 'auto' ||
+      activeAutoCountForShare === 0 ||
+      !reqViajeCompartido ||
+      !reqDestination.trim()
+    ) {
+      return null;
+    }
     const activeBg = viajesProgramados.filter(
       (v) =>
         v.estado === 'activo' &&
@@ -681,7 +739,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
       destino: reqDestination.trim(),
       origenCoords: userLocation ? { lat: userLocation.lat, lng: userLocation.lng } : undefined,
       estado: 'pendiente',
-      tipoVehiculoRequerido: reqType,
+      tipoVehiculoRequerido: 'auto',
       choferId: null,
       fechaSolicitud: Date.now(),
       viajeCompartido: true,
@@ -698,6 +756,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
     reqDestination,
     reqOrigin,
     reqType,
+    activeAutoCountForShare,
     viajesProgramados,
     nowTimestamp,
     currentUserId,
@@ -705,12 +764,17 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
     userLocation,
   ]);
 
-  // Publicaciones de Viaje Compartido disponibles para Viajantes (evaluadas contra sus viajes programados)
+  // Publicaciones de Viaje Compartido disponibles para Viajantes (solo Auto Taxi y con Auto Taxi activos)
   const viajeCompartidoDisponibles = useMemo(() => {
-    if (!isViajanteLogueado) return [];
+    if (!isViajanteLogueado || activeAutoCountForShare === 0) return [];
     const activeBg = myViajesProgramados.filter((v) => v.estado === 'activo');
     return visibleSolicitudes
-      .filter((sol) => Boolean(sol.viajeCompartido) && !sol.viajanteId)
+      .filter(
+        (sol) =>
+          Boolean(sol.viajeCompartido) &&
+          sol.tipoVehiculoRequerido === 'auto' &&
+          !sol.viajanteId
+      )
       .map((sol) => {
         let bestMatch: { vp: ViajeProgramadoFirestore; match: ReturnType<typeof computeSharedRideMatch> } | null = null;
         for (const vp of activeBg) {
@@ -768,6 +832,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
       .sort((a, b) => (b.bestMatch?.match.score || 0) - (a.bestMatch?.match.score || 0));
   }, [
     isViajanteLogueado,
+    activeAutoCountForShare,
     visibleSolicitudes,
     myViajesProgramados,
     taxis,
@@ -792,15 +857,23 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
         myViajesProgramados: [],
         solicitudes: [],
         myLinkedSharedRides: [],
+        hasActiveAutoProviders: false,
       });
     }
     return evaluateViajanteScheduledCompatibility({
       myViajesProgramados,
       solicitudes: visibleSolicitudes,
       myLinkedSharedRides,
+      hasActiveAutoProviders: activeAutoCountForShare > 0,
       minScore: 30,
     });
-  }, [isViajanteLogueado, myViajesProgramados, visibleSolicitudes, myLinkedSharedRides]);
+  }, [
+    isViajanteLogueado,
+    myViajesProgramados,
+    visibleSolicitudes,
+    myLinkedSharedRides,
+    activeAutoCountForShare,
+  ]);
 
   // Ocultar agenda automáticamente al haber viaje programado para destacar "Tus Viajes Programados"
   useEffect(() => {
@@ -1230,6 +1303,8 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
     }
 
     setIsSubmittingRide(true);
+    const effectiveViajeCompartido =
+      reqType === 'auto' && activeAutoCountForShare > 0 && reqViajeCompartido;
     try {
       await crearSolicitudTransporte({
         pasajeroId: currentUserId,
@@ -1241,22 +1316,22 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
         destino: reqDestination.trim(),
         tipoVehiculoRequerido: reqType,
         origenCoords: userLocation ? { lat: userLocation.lat, lng: userLocation.lng } : undefined,
-        viajeCompartido: reqViajeCompartido,
+        viajeCompartido: effectiveViajeCompartido,
         viajeCompartidoFecha: getTodayIsoDate(),
         viajeCompartidoHora: getCurrentHHmm(),
-        matchedViajeProgramadoId: reqViajeCompartido && reqBackgroundMatch ? reqBackgroundMatch.vp.id : null,
+        matchedViajeProgramadoId:
+          effectiveViajeCompartido && reqBackgroundMatch ? reqBackgroundMatch.vp.id : null,
         matchedViajeProgramadoScore:
-          reqViajeCompartido && reqBackgroundMatch ? reqBackgroundMatch.match.score : null,
+          effectiveViajeCompartido && reqBackgroundMatch ? reqBackgroundMatch.match.score : null,
       });
       setIsRequestRideOpen(false);
       setAceptaPoliticasRide(false);
       setReqDni('');
       setReqSosPhone('');
-      const wasShared = reqViajeCompartido;
       setReqViajeCompartido(false);
       setRideSuccessNotice(
-        wasShared
-          ? '¡Pedido emitido! Choferes habilitados y usuarios Viajante ya pueden ver tu Viaje Compartido.'
+        effectiveViajeCompartido
+          ? '¡Pedido de Auto Taxi emitido! Choferes habilitados y usuarios Viajante ya pueden ver tu Viaje Compartido.'
           : '¡Pedido de transporte emitido! Solo los choferes disponibles reciben tu solicitud.'
       );
       setTimeout(() => setRideSuccessNotice(null), 5000);
@@ -1332,6 +1407,16 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
     overrideSosPhone?: string
   ) => {
     if (!isViajanteLogueado || linkingSolicitudId) return;
+    if (sol.tipoVehiculoRequerido !== 'auto') {
+      showActionError('El Viaje Compartido solo está disponible para pedidos de Auto Taxi.');
+      return;
+    }
+    if (activeAutoCountForShare === 0) {
+      showActionError(
+        'Para vincular un Viaje Compartido se requiere al menos 1 prestador de Auto Taxi activo.'
+      );
+      return;
+    }
     const resolvedNombre = (overrideNombre || vpNombre || currentUserName || '').trim();
     const resolvedDni = normalizeDni(
       overrideDni ||
@@ -1948,6 +2033,8 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                       return;
                     }
                     setAceptaPoliticasRide(false);
+                    setReqType(activeAutoCountForShare > 0 ? 'auto' : 'moto');
+                    setReqViajeCompartido(false);
                     setIsRequestRideOpen(true);
                   }}
                   className="min-h-[42px] px-3.5 py-2 rounded-xl uppa-cta-yellow uppa-micro-lift font-black text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer"
@@ -2963,8 +3050,9 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                 )}
 
                 {/* 2. Formulario: Agendar Viaje Programado (se oculta automáticamente al agendar) */}
-                {isScheduleFormOpen && (
-                  <div className="p-4 rounded-3xl uppa-frosted-card border border-white/20 space-y-3.5 uppa-blur-pop">
+                <div ref={viajanteScheduleFormRef}>
+                  {isScheduleFormOpen && (
+                    <div className="p-4 rounded-3xl uppa-frosted-card border border-white/20 space-y-3.5 uppa-blur-pop">
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <span className="text-xs sm:text-sm font-black text-white flex items-center gap-2">
                         <Calendar className="w-4 h-4 text-[#FFF19A]" />
@@ -3210,7 +3298,8 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                       </button>
                     </form>
                   </div>
-                )}
+                  )}
+                </div>
 
                 {/* 2B. Tus Viajes Programados (permanece visible en primer plano al ocultarse la agenda) */}
                 {myViajesProgramados.length > 0 && (
@@ -3338,7 +3427,17 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
 
                   {viajeCompartidoDisponibles.length === 0 ? (
                     <div className="p-4 rounded-2xl bg-[#101114] border border-white/10 text-center text-xs text-[#9299A5]">
-                      No hay pedidos publicados como <strong className="text-white">Viaje Compartido</strong> en este momento. Cuando un pasajero active &quot;Viaje Compartido&quot;, aparecerá aquí automáticamente.
+                      {activeAutoCountForShare === 0 ? (
+                        <>
+                          No hay prestadores con <strong className="text-white">Auto Taxi</strong> activos en este momento. Podés publicar y agendar tu viaje arriba; el{' '}
+                          <strong className="text-[#B7F36B]">Viaje Compartido</strong> se habilitará cuando exista al menos 1 Auto Taxi activo y un Pasajero pida Auto Taxi compartido.
+                        </>
+                      ) : (
+                        <>
+                          No hay pedidos de <strong className="text-white">Auto Taxi</strong> publicados como{' '}
+                          <strong className="text-white">Viaje Compartido</strong> en este momento. Cuando un pasajero pida Auto Taxi y active &quot;Viaje Compartido&quot;, aparecerá aquí automáticamente.
+                        </>
+                      )}
                     </div>
                   ) : (
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -4764,8 +4863,11 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
-                    onClick={() => setReqType('moto')}
-                    title="Solicitar Moto Taxi"
+                    onClick={() => {
+                      setReqType('moto');
+                      setReqViajeCompartido(false);
+                    }}
+                    title="Solicitar Moto Taxi (sin Viaje Compartido)"
                     className={`min-h-[44px] rounded-xl font-black text-xs flex items-center justify-center gap-1.5 border-2 transition-all cursor-pointer ${
                       reqType === 'moto'
                         ? 'bg-[#FFF19A] border-[#FFF19A] text-[#101114]'
@@ -4791,92 +4893,122 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                 </div>
               </div>
 
-              {/* Opción: Publicar en Viaje Compartido (Borde naranja titilante -> verde al habilitar, exclusivo rol Pasajero) */}
-              <div
-                className={`p-3 rounded-xl border-2 transition-all space-y-2 ${
-                  reqViajeCompartido
-                    ? isPasajeroProfile
-                      ? 'bg-green-500/10 border-green-400 shadow-[0_0_20px_rgba(74,222,128,0.32)]'
-                      : 'bg-[#101114] border-[#B7F36B] shadow-[0_0_16px_rgba(183,243,107,0.16)]'
-                    : isPasajeroProfile
-                    ? 'bg-[#101114] border-orange-500 uppa-viaje-compartido-naranja-titilando hover:border-orange-400'
-                    : 'bg-[#101114] border-white/10 hover:border-[#B7F36B]/40'
-                }`}
-              >
-                <button
-                  type="button"
-                  onClick={() => setReqViajeCompartido((prev) => !prev)}
-                  title="Publicar o no en Viaje Compartido para dividir gastos con usuarios Viajante"
-                  className="w-full flex items-center justify-between gap-3 text-left cursor-pointer"
+              {/* Opción: Publicar en Viaje Compartido (Solo disponible al elegir Auto Taxi y existir prestadores Auto Taxi activos) */}
+              {reqType === 'auto' && (
+                <div
+                  className={`p-3 rounded-xl border-2 transition-all space-y-2 ${
+                    activeAutoCountForShare === 0
+                      ? 'bg-[#101114]/80 border-white/15 opacity-80'
+                      : reqViajeCompartido
+                      ? isPasajeroProfile
+                        ? 'bg-green-500/10 border-green-400 shadow-[0_0_20px_rgba(74,222,128,0.32)]'
+                        : 'bg-[#101114] border-[#B7F36B] shadow-[0_0_16px_rgba(183,243,107,0.16)]'
+                      : isPasajeroProfile
+                      ? 'bg-[#101114] border-orange-500 uppa-viaje-compartido-naranja-titilando hover:border-orange-400'
+                      : 'bg-[#101114] border-white/10 hover:border-[#B7F36B]/40'
+                  }`}
                 >
-                  <div className="flex items-start gap-2.5 min-w-0">
-                    <div
-                      className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
-                        reqViajeCompartido
-                          ? isPasajeroProfile
-                            ? 'bg-green-400 text-[#101114]'
-                            : 'bg-[#B7F36B] text-[#101114]'
-                          : isPasajeroProfile
-                          ? 'bg-orange-500/20 text-orange-400 border border-orange-400/50'
-                          : 'bg-[#202329] text-[#B7F36B]'
-                      }`}
-                    >
-                      <Users className="w-4 h-4" />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="text-xs font-black text-white">Viaje Compartido</span>
-                        <span
-                          className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase ${
-                            reqViajeCompartido
-                              ? isPasajeroProfile
-                                ? 'bg-green-400 text-[#101114]'
-                                : 'bg-[#B7F36B] text-[#101114]'
-                              : isPasajeroProfile
-                              ? 'bg-orange-500/20 text-orange-300 border border-orange-400/40'
-                              : 'bg-[#202329] text-[#9299A5]'
-                          }`}
-                        >
-                          {reqViajeCompartido ? 'Publicado para Viajantes' : 'No publicado'}
-                        </span>
-                      </div>
-                      <p className="text-[10.5px] text-[#9299A5] leading-snug mt-0.5">
-                        {reqViajeCompartido
-                          ? 'Visible solo para usuarios Viajante para repartir gastos. Tu código de seguridad sigue siendo privado para el chofer.'
-                          : 'Activá si querés compartir el viaje con un Viajante para dividir gastos.'}
-                      </p>
-                    </div>
-                  </div>
-                  <div
-                    className={`w-10 h-5 rounded-full p-0.5 transition-colors shrink-0 flex items-center ${
-                      reqViajeCompartido
-                        ? isPasajeroProfile
-                          ? 'bg-green-400 justify-end'
-                          : 'bg-[#B7F36B] justify-end'
-                        : isPasajeroProfile
-                        ? 'bg-[#202329] border border-orange-400/60 justify-start'
-                        : 'bg-[#202329] border border-white/15 justify-start'
+                  <button
+                    type="button"
+                    disabled={activeAutoCountForShare === 0}
+                    onClick={() => {
+                      if (activeAutoCountForShare === 0) return;
+                      setReqViajeCompartido((prev) => !prev);
+                    }}
+                    title={
+                      activeAutoCountForShare === 0
+                        ? 'Se requiere al menos 1 prestador con Auto Taxi activo para habilitar Viaje Compartido'
+                        : 'Publicar o no en Viaje Compartido para dividir gastos con usuarios Viajante'
+                    }
+                    className={`w-full flex items-center justify-between gap-3 text-left ${
+                      activeAutoCountForShare === 0 ? 'cursor-not-allowed' : 'cursor-pointer'
                     }`}
                   >
-                    <span className="w-4 h-4 rounded-full bg-[#101114]" />
-                  </div>
-                </button>
-
-                {reqViajeCompartido && reqBackgroundMatch && (
-                  <div className="p-2 rounded-lg bg-[#B7F36B]/15 border border-[#B7F36B]/60 flex items-start gap-2 text-[10.5px]">
-                    <Sparkles className="w-3.5 h-3.5 text-[#B7F36B] shrink-0 mt-0.5 animate-pulse" />
-                    <div>
-                      <span className="font-black text-[#B7F36B]">
-                        ¡Compatibilidad {reqBackgroundMatch.match.score}% con Viaje Programado de{' '}
-                        {reqBackgroundMatch.vp.viajanteNombre}!
-                      </span>
-                      <p className="text-white/80">
-                        {reqBackgroundMatch.vp.diaSemana} {reqBackgroundMatch.vp.fecha} ({reqBackgroundMatch.vp.hora} hs) · Al emitir, se activará el testigo con alarma al Viajante.
-                      </p>
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <div
+                        className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+                          activeAutoCountForShare === 0
+                            ? 'bg-[#202329] text-amber-300 border border-amber-400/40'
+                            : reqViajeCompartido
+                            ? isPasajeroProfile
+                              ? 'bg-green-400 text-[#101114]'
+                              : 'bg-[#B7F36B] text-[#101114]'
+                            : isPasajeroProfile
+                            ? 'bg-orange-500/20 text-orange-400 border border-orange-400/50'
+                            : 'bg-[#202329] text-[#B7F36B]'
+                        }`}
+                      >
+                        {activeAutoCountForShare === 0 ? (
+                          <Lock className="w-4 h-4" />
+                        ) : (
+                          <Users className="w-4 h-4" />
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-xs font-black text-white">Viaje Compartido</span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase ${
+                              activeAutoCountForShare === 0
+                                ? 'bg-amber-500/15 text-amber-300 border border-amber-400/40'
+                                : reqViajeCompartido
+                                ? isPasajeroProfile
+                                  ? 'bg-green-400 text-[#101114]'
+                                  : 'bg-[#B7F36B] text-[#101114]'
+                                : isPasajeroProfile
+                                ? 'bg-orange-500/20 text-orange-300 border border-orange-400/40'
+                                : 'bg-[#202329] text-[#9299A5]'
+                            }`}
+                          >
+                            {activeAutoCountForShare === 0
+                              ? 'Requiere Auto Taxi activo'
+                              : reqViajeCompartido
+                              ? 'Publicado para Viajantes'
+                              : 'No publicado'}
+                          </span>
+                        </div>
+                        <p className="text-[10.5px] text-[#9299A5] leading-snug mt-0.5">
+                          {activeAutoCountForShare === 0
+                            ? 'No hay prestadores con Auto Taxi activos ahora. Cuando exista al menos un Auto Taxi activo podrás compartir el viaje con un Viajante.'
+                            : reqViajeCompartido
+                            ? 'Visible solo para usuarios Viajante para repartir gastos. Tu código de seguridad sigue siendo privado para el chofer.'
+                            : 'Activá si querés compartir el Auto Taxi con un Viajante para dividir gastos.'}
+                        </p>
+                      </div>
                     </div>
-                  </div>
-                )}
-              </div>
+                    <div
+                      className={`w-10 h-5 rounded-full p-0.5 transition-colors shrink-0 flex items-center ${
+                        activeAutoCountForShare === 0
+                          ? 'bg-[#202329] border border-white/10 justify-start opacity-50'
+                          : reqViajeCompartido
+                          ? isPasajeroProfile
+                            ? 'bg-green-400 justify-end'
+                            : 'bg-[#B7F36B] justify-end'
+                          : isPasajeroProfile
+                          ? 'bg-[#202329] border border-orange-400/60 justify-start'
+                          : 'bg-[#202329] border border-white/15 justify-start'
+                      }`}
+                    >
+                      <span className="w-4 h-4 rounded-full bg-[#101114]" />
+                    </div>
+                  </button>
+
+                  {reqViajeCompartido && activeAutoCountForShare > 0 && reqBackgroundMatch && (
+                    <div className="p-2 rounded-lg bg-[#B7F36B]/15 border border-[#B7F36B]/60 flex items-start gap-2 text-[10.5px]">
+                      <Sparkles className="w-3.5 h-3.5 text-[#B7F36B] shrink-0 mt-0.5 animate-pulse" />
+                      <div>
+                        <span className="font-black text-[#B7F36B]">
+                          ¡Compatibilidad {reqBackgroundMatch.match.score}% con Viaje Programado de{' '}
+                          {reqBackgroundMatch.vp.viajanteNombre}!
+                        </span>
+                        <p className="text-white/80">
+                          {reqBackgroundMatch.vp.diaSemana} {reqBackgroundMatch.vp.fecha} ({reqBackgroundMatch.vp.hora} hs) · Al emitir, se activará el testigo con alarma al Viajante.
+                        </p>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
 
               <div className="p-3 rounded-xl bg-[#101114] border border-white/15 text-[11px] text-[#9299A5] flex items-start gap-2.5">
                 <Clock className="w-4 h-4 text-[#FFF19A] shrink-0 mt-0.5" />

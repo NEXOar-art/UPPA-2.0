@@ -1,13 +1,16 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Bus,
-  MessageSquare,
   ChevronDown,
   ChevronUp,
   Sparkles,
   ArrowRight,
   ArrowLeft,
   X,
+  Users,
+  Car,
+  Bike,
+  Lock,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { LINEA_228_STOPS } from '../../data/linea228Stops';
@@ -16,10 +19,20 @@ import { ZARATE_ESCOBAR_STOPS, isZarateEscobarEvent } from '../../data/zarateEsc
 import { LINEA_194_STOPS, isLinea194Event } from '../../data/linea194Route';
 import { LINEA_204_STOPS, isLinea204Event } from '../../data/linea204Route';
 import { playMicroSound } from '../../utils/soundEffects';
-import { BusDirection, CorridorId, MapEvent, MensajeChatFirestore } from '../../types';
+import {
+  BusDirection,
+  CorridorId,
+  MapEvent,
+  MensajeChatFirestore,
+  SolicitudTransporteFirestore,
+  TaxiListing,
+  ViajeProgramadoFirestore,
+} from '../../types';
 import { calculateRealBusSpeed } from '../../utils/busSpeedEstimator';
 import { getDistanceKm } from '../../utils/geolocation';
 import { analyzeLiveCommunityChat } from '../../utils/sentiment';
+import { useGeminiMobilityInsight } from '../../hooks/useGeminiMobilityInsight';
+import { AiMobilitySafetyDetails } from './AiMobilitySafetyDetails';
 
 interface BusReportEventSummary {
   direction?: string;
@@ -38,11 +51,19 @@ interface Linea228LiveContainerProps {
   busEvents?: BusReportEventSummary[];
   allEvents?: MapEvent[];
   recentChatMessages?: MensajeChatFirestore[];
+  availableTaxis?: TaxiListing[];
+  viajesProgramados?: ViajeProgramadoFirestore[];
+  activeRequests?: SolicitudTransporteFirestore[];
+  onRequestSharedAlternative?: () => void;
+  onOpenSharedRideForm?: () => void;
+  onOpenTaxis?: () => void;
   pendingRequestsCount?: number;
   userLocation?: { lat: number; lng: number } | null;
   hasActivePassengerTracking?: boolean;
   isExternalMenuOpen?: boolean;
   activeCorridor?: CorridorId;
+  isViajanteProfile?: boolean;
+  isPasajeroProfile?: boolean;
 }
 
 export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
@@ -50,11 +71,19 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
   busEvents = [],
   allEvents = [],
   recentChatMessages = [],
+  availableTaxis = [],
+  viajesProgramados = [],
+  activeRequests = [],
+  onRequestSharedAlternative,
+  onOpenSharedRideForm,
+  onOpenTaxis,
   pendingRequestsCount = 0,
   userLocation = null,
   hasActivePassengerTracking = false,
   isExternalMenuOpen = false,
   activeCorridor = 'zarate-campana',
+  isViajanteProfile = false,
+  isPasajeroProfile = false,
 }) => {
   const isZarateLujan = activeCorridor === 'zarate-lujan';
   const isZarateEscobar = activeCorridor === 'zarate-escobar';
@@ -187,8 +216,8 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
         lineTitle: 'Línea 228',
         corridorTitle: 'Zárate ↔ Luján',
         stopsCount: ZARATE_LUJAN_STOPS.length,
-        toZarateShort: 'Luján → Zárate',
-        toReturnShort: 'Zárate → Luján',
+        toZarateShort: 'Luján-Zárate 📍',
+        toReturnShort: 'Zárate-Luján 📍',
         toZarateFull: 'Colectivo de Luján hacia Zárate',
         toReturnFull: 'Colectivo de Zárate hacia Luján',
         returnDirection: 'hacia_lujan' as BusDirection,
@@ -206,8 +235,8 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
         lineTitle: 'Línea 228',
         corridorTitle: 'Zárate ↔ Escobar',
         stopsCount: ZARATE_ESCOBAR_STOPS.length,
-        toZarateShort: 'Escobar → Zárate',
-        toReturnShort: 'Zárate → Escobar',
+        toZarateShort: 'Escobar-Zárate 📍',
+        toReturnShort: 'Zárate-Escobar 📍',
         toZarateFull: 'Colectivo de Escobar hacia Zárate',
         toReturnFull: 'Colectivo de Zárate hacia Escobar',
         returnDirection: 'hacia_escobar' as BusDirection,
@@ -225,8 +254,8 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
         lineTitle: 'Línea 194',
         corridorTitle: 'Zárate ↔ Once',
         stopsCount: LINEA_194_STOPS.length,
-        toZarateShort: 'Once → Zárate',
-        toReturnShort: 'Zárate → Once',
+        toZarateShort: 'Once-Zárate 📍',
+        toReturnShort: 'Zárate-Once 📍',
         toZarateFull: 'Colectivo Línea 194 de Once hacia Zárate',
         toReturnFull: 'Colectivo Línea 194 de Zárate hacia Once',
         returnDirection: 'hacia_once' as BusDirection,
@@ -244,8 +273,8 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
         lineTitle: 'Línea 204',
         corridorTitle: 'Zárate ↔ Escobar',
         stopsCount: LINEA_204_STOPS.length,
-        toZarateShort: 'Escobar → Zárate',
-        toReturnShort: 'Zárate → Escobar',
+        toZarateShort: 'Escobar-Zárate 📍',
+        toReturnShort: 'Zárate-Escobar 📍',
         toZarateFull: 'Colectivo Línea 204 de Escobar hacia Zárate',
         toReturnFull: 'Colectivo Línea 204 de Zárate hacia Escobar',
         returnDirection: 'hacia_escobar_204' as BusDirection,
@@ -262,10 +291,10 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
       lineTitle: 'Línea 228',
       corridorTitle: 'Zárate ↔ Campana',
       stopsCount: LINEA_228_STOPS.length,
-      toZarateShort: 'Campana → Zárate',
-      toReturnShort: 'Zárate → Malvinas',
+      toZarateShort: 'Campana-Zárate 📍',
+      toReturnShort: 'Zárate-Campana 📍',
       toZarateFull: 'Colectivo de Campana hacia Zárate',
-      toReturnFull: 'Colectivo de Zárate hacia Malvinas',
+      toReturnFull: 'Colectivo de Zárate hacia Campana (B° Malvinas)',
       returnDirection: 'hacia_malvinas' as BusDirection,
       returnDestLabel: 'Malvinas',
       accentBorder: 'border-[#FFF19A]/45',
@@ -394,7 +423,13 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
       corridorChatMessages,
       corridorAllEvents,
       nowTs,
-      activeCorridor
+      activeCorridor,
+      {
+        availableTaxis,
+        viajesProgramados,
+        activeRequests,
+        corridorTitle: corridorMeta.corridorTitle,
+      }
     );
 
     let delayMinutes = 0;
@@ -570,6 +605,7 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
 
     return {
       liveChat,
+      corridorChatMessages,
       recentEventsCount: recentEvents.length,
       delayMinutes,
       avgSpeedKmH,
@@ -585,10 +621,52 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
     corridorMeta.corridorTitle,
     corridorMeta.returnDestLabel,
     recentChatMessages,
+    availableTaxis,
+    viajesProgramados,
+    activeRequests,
     pendingRequestsCount,
     userLocation,
     nowTs,
   ]);
+
+  const { geminiInsight, geminiLoading, geminiError } = useGeminiMobilityInsight({
+    corridorTitle: corridorMeta.corridorTitle,
+    recentMessages: corridorAiMetrics.corridorChatMessages,
+    activeEvents: corridorAllEvents,
+    availableTaxis,
+    viajesProgramados,
+    activeRequests,
+    enabled: isVisible,
+  });
+
+  const displayMarqueeLine = useMemo(() => {
+    if (geminiInsight?.bannerSummary) {
+      return `${geminiInsight.bannerSummary} · ${corridorAiMetrics.marqueeLine}`;
+    }
+    return corridorAiMetrics.marqueeLine;
+  }, [geminiInsight?.bannerSummary, corridorAiMetrics.marqueeLine]);
+
+  const showQuickAlternativeStrip =
+    corridorAiMetrics.liveChat.aiMobilityAdvisory.hasDisruption ||
+    Boolean(geminiInsight?.suggestAlternativeTransport);
+
+  const { activeAutoCount, activeMotoCount } = useMemo(() => {
+    const active = availableTaxis.filter(
+      (t) => t.status === 'active' && (!t.endsAt || t.endsAt > nowTs)
+    );
+    let autos = 0;
+    let motos = 0;
+    for (const t of active) {
+      if (String(t.vehicleType || '').toLowerCase().includes('moto')) {
+        motos += 1;
+      } else {
+        autos += 1;
+      }
+    }
+    return { activeAutoCount: autos, activeMotoCount: motos };
+  }, [availableTaxis, nowTs]);
+
+  const showRoleQuickActions = isViajanteProfile || isPasajeroProfile;
 
   const setContainerHovering = (hovering: boolean) => {
     window.dispatchEvent(
@@ -700,28 +778,20 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
               </button>
             </div>
 
-            {/* Bloque IA compacto: Análisis de sentimiento del chat filtrado por recorrido */}
+            {/* Bloque IA compacto: Análisis de sentimiento del chat + Transporte Alternativo + Viaje Compartido */}
             <div className={`rounded-xl border transition-colors ${corridorAiMetrics.borderToneClass}`}>
               <button
                 type="button"
                 onClick={() => {
                   playMicroSound('ui_tap');
-                  if (corridorAiMetrics.liveChat.hasRealData) {
-                    setIsAiDetailsOpen((prev) => {
-                      const next = !prev;
-                      setContainerHovering(next);
-                      return next;
-                    });
-                  } else {
-                    onOpenChat();
-                  }
+                  setIsAiDetailsOpen((prev) => {
+                    const next = !prev;
+                    setContainerHovering(next);
+                    return next;
+                  });
                 }}
                 className="w-full px-2 py-1.5 flex items-center gap-1.5 overflow-hidden cursor-pointer group text-left"
-                title={
-                  corridorAiMetrics.liveChat.hasRealData
-                    ? `IA ${corridorMeta.corridorTitle}: ${corridorAiMetrics.marqueeLine}`
-                    : `Sin reportes en ${corridorMeta.corridorTitle} · Ir al Chat`
-                }
+                title={`IA ${corridorMeta.corridorTitle}: ${displayMarqueeLine}`}
               >
                 <span
                   className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[9px] font-black shrink-0 ${corridorAiMetrics.badgeToneClass}`}
@@ -734,29 +804,65 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
                 <div className="flex-1 min-w-0 overflow-hidden [mask-image:linear-gradient(to_right,transparent,black_4%,black_96%,transparent)]">
                   <div className="animate-ai-micro-banner text-[10px] font-semibold text-white/95 whitespace-nowrap">
                     <span className="inline-flex items-center shrink-0 pr-10">
-                      <span>{corridorAiMetrics.marqueeLine}</span>
+                      <span>{displayMarqueeLine}</span>
                       <span className="mx-2 text-[#FFF19A]/60">•</span>
                     </span>
                     <span className="inline-flex items-center shrink-0 pr-10" aria-hidden="true">
-                      <span>{corridorAiMetrics.marqueeLine}</span>
+                      <span>{displayMarqueeLine}</span>
                       <span className="mx-2 text-[#FFF19A]/60">•</span>
                     </span>
                   </div>
                 </div>
 
-                {corridorAiMetrics.liveChat.hasRealData && (
-                  <span className="shrink-0 text-[#9299A5] group-hover:text-white transition-colors">
-                    {isAiDetailsOpen ? (
-                      <ChevronUp className="w-3.5 h-3.5" />
-                    ) : (
-                      <ChevronDown className="w-3.5 h-3.5" />
-                    )}
-                  </span>
-                )}
+                <span className="shrink-0 text-[#9299A5] group-hover:text-white transition-colors">
+                  {isAiDetailsOpen ? (
+                    <ChevronUp className="w-3.5 h-3.5" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  )}
+                </span>
               </button>
 
+              {showQuickAlternativeStrip && (onRequestSharedAlternative || onOpenTaxis) && (
+                <div className="px-2 pb-1.5 pt-0.5 flex items-center justify-between gap-1.5 border-t border-white/10 bg-[#101114]/65 flex-wrap">
+                  <span className="text-[9.5px] font-bold text-[#FFF19A] truncate">
+                    🛡️ {corridorAiMetrics.liveChat.aiMobilityAdvisory.availableProvidersCount > 0
+                      ? `${corridorAiMetrics.liveChat.aiMobilityAdvisory.availableProvidersCount} prestador(es) listos · Viaje Compartido (-tarifa)`
+                      : 'Respaldo seguro disponible · Viaje Compartido (-tarifa)'}
+                  </span>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {onRequestSharedAlternative && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playMicroSound('ui_tap');
+                          onRequestSharedAlternative();
+                        }}
+                        className="px-2 py-0.5 rounded-md bg-gradient-to-r from-[#B7F36B] to-emerald-400 text-[#101114] font-black text-[9.5px] flex items-center gap-1 cursor-pointer hover:brightness-105 active:scale-95 transition-all"
+                      >
+                        <Users className="w-2.5 h-2.5" />
+                        <span>Pedir + Compartido</span>
+                      </button>
+                    )}
+                    {onOpenTaxis && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playMicroSound('ui_tap');
+                          onOpenTaxis();
+                        }}
+                        className="px-2 py-0.5 rounded-md bg-[#202329] hover:border-[#FFF19A] border border-white/20 text-white font-bold text-[9.5px] flex items-center gap-1 cursor-pointer"
+                      >
+                        <Car className="w-2.5 h-2.5 text-[#FFF19A]" />
+                        <span>Prestadores</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
               <AnimatePresence>
-                {isAiDetailsOpen && corridorAiMetrics.liveChat.hasRealData && (
+                {isAiDetailsOpen && (
                   <motion.div
                     initial={{ opacity: 0, height: 0 }}
                     animate={{ opacity: 1, height: 'auto' }}
@@ -764,82 +870,102 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
                     transition={{ duration: 0.16 }}
                     className="overflow-hidden border-t border-white/10"
                   >
-                    <div className="px-2 py-1.5 space-y-1.5 bg-[#101114]/85 rounded-b-xl">
-                      <div className="flex items-center justify-between gap-2 text-[9.5px] tabular-nums">
-                        <span className="font-bold text-[#9299A5]">
-                          {corridorMeta.corridorTitle} · {corridorAiMetrics.liveChat.evaluatedChatCount}{' '}
-                          msg(s)
-                          {corridorAiMetrics.liveChat.activeEventsCount > 0
-                            ? ` + ${corridorAiMetrics.liveChat.activeEventsCount} rep.`
-                            : ''}
-                        </span>
-                        {corridorAiMetrics.liveChat.score !== null && (
-                          <span className="font-mono font-bold text-white/90">
-                            Índice {corridorAiMetrics.liveChat.score}/100
-                          </span>
-                        )}
-                      </div>
-
-                      {corridorAiMetrics.liveChat.detailedInsights.length > 0 ? (
-                        <div className="space-y-1 max-h-28 overflow-y-auto pr-0.5">
-                          {corridorAiMetrics.liveChat.detailedInsights.map((item) => (
-                            <div
-                              key={`${item.category}_${item.id}`}
-                              className="p-1.5 rounded-lg bg-[#181B20] border border-white/10 text-[10px] leading-snug"
-                            >
-                              <div className="flex items-center justify-between gap-1.5 mb-0.5">
-                                <span
-                                  className={`font-black ${
-                                    item.severity === 'critical'
-                                      ? 'text-rose-300'
-                                      : item.severity === 'warning'
-                                      ? 'text-amber-300'
-                                      : item.severity === 'positive'
-                                      ? 'text-[#B7F36B]'
-                                      : 'text-[#FFF19A]'
-                                  }`}
-                                >
-                                  {item.badge}
-                                </span>
-                                <span className="text-[9px] text-[#9299A5] font-mono shrink-0">
-                                  {item.author} · {item.ageLabel}
-                                </span>
-                              </div>
-                              <p className="text-white/90 break-words">"{item.excerpt}"</p>
-                            </div>
-                          ))}
-                        </div>
-                      ) : (
-                        <p className="text-[10px] text-white/80">
-                          {corridorAiMetrics.liveChat.bannerHeadline}
-                        </p>
-                      )}
-
-                      <div className="pt-0.5 flex items-center justify-between gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setIsAiDetailsOpen(false)}
-                          className="text-[9.5px] font-bold text-[#9299A5] hover:text-white cursor-pointer"
-                        >
-                          Ocultar
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            playMicroSound('ui_tap');
-                            onOpenChat();
-                          }}
-                          className="px-2 py-1 rounded-lg bg-[#FFF19A] text-[#101114] font-black text-[10px] flex items-center gap-1 cursor-pointer hover:brightness-95"
-                        >
-                          <MessageSquare className="w-3 h-3" />
-                          <span>Ir al Chat</span>
-                        </button>
-                      </div>
-                    </div>
+                    <AiMobilitySafetyDetails
+                      corridorTitle={corridorMeta.corridorTitle}
+                      report={corridorAiMetrics.liveChat}
+                      geminiInsight={geminiInsight}
+                      geminiLoading={geminiLoading}
+                      geminiError={geminiError}
+                      onRequestSharedAlternative={
+                        onRequestSharedAlternative
+                          ? () => {
+                              playMicroSound('ui_tap');
+                              onRequestSharedAlternative();
+                            }
+                          : undefined
+                      }
+                      onOpenTaxis={
+                        onOpenTaxis
+                          ? () => {
+                              playMicroSound('ui_tap');
+                              onOpenTaxis();
+                            }
+                          : undefined
+                      }
+                      onOpenChat={() => {
+                        playMicroSound('ui_tap');
+                        onOpenChat();
+                      }}
+                      onClose={() => {
+                        setIsAiDetailsOpen(false);
+                        setContainerHovering(false);
+                      }}
+                      showChatButton
+                    />
                   </motion.div>
                 )}
               </AnimatePresence>
             </div>
+
+            {/* Botones directos para Viajante y Pasajero: Viaje Compartido + Prestadores (solo iconos y cantidad) */}
+            {showRoleQuickActions && (onOpenSharedRideForm || onRequestSharedAlternative || onOpenTaxis) && (
+              <div className="grid grid-cols-2 gap-1.5">
+                {(onOpenSharedRideForm || onRequestSharedAlternative) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playMicroSound('ui_tap');
+                      (onOpenSharedRideForm || onRequestSharedAlternative)?.();
+                    }}
+                    title={
+                      isViajanteProfile
+                        ? 'Ir al formulario de Viaje Compartido'
+                        : activeAutoCount > 0
+                        ? 'Ir al formulario de Auto Taxi con Viaje Compartido'
+                        : 'Viaje Compartido requiere prestadores con Auto Taxi activos'
+                    }
+                    className={`min-h-[36px] px-2.5 py-1.5 rounded-xl border-2 font-black text-[10px] sm:text-[11px] flex items-center justify-between gap-1.5 active:scale-95 transition-all cursor-pointer shadow-sm ${
+                      isViajanteProfile || activeAutoCount > 0
+                        ? 'bg-gradient-to-r from-[#B7F36B] to-emerald-400 hover:brightness-105 text-[#101114] border-white/80'
+                        : 'bg-[#181B20] hover:border-amber-400/70 text-white/85 border-white/20'
+                    }`}
+                  >
+                    <span className="flex items-center gap-1.5 min-w-0">
+                      <Users className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">Viaje Compartido</span>
+                    </span>
+                    {isPasajeroProfile && activeAutoCount === 0 && (
+                      <Lock className="w-3 h-3 text-amber-300 shrink-0" />
+                    )}
+                  </button>
+                )}
+
+                {onOpenTaxis && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playMicroSound('ui_tap');
+                      onOpenTaxis();
+                    }}
+                    title={`Prestadores activos: ${activeAutoCount} Auto Taxi · ${activeMotoCount} Moto Taxi`}
+                    aria-label={`Prestadores: ${activeAutoCount} Auto Taxi y ${activeMotoCount} Moto Taxi`}
+                    className="min-h-[36px] px-2.5 py-1.5 rounded-xl border border-white/20 bg-[#181B20]/90 hover:border-[#FFF19A] text-white font-black text-[10px] sm:text-[11px] flex items-center justify-between gap-1.5 active:scale-95 transition-all cursor-pointer shadow-sm"
+                  >
+                    <span className="truncate text-[#FFF19A]">Prestadores</span>
+                    <span className="flex items-center gap-2 shrink-0 font-mono tabular-nums text-[10.5px]">
+                      <span className="inline-flex items-center gap-0.5 text-[#B7F36B]">
+                        <Car className="w-3.5 h-3.5 shrink-0" />
+                        <span>{activeAutoCount}</span>
+                      </span>
+                      <span className="inline-flex items-center gap-0.5 text-[#FFF19A]">
+                        <Bike className="w-3.5 h-3.5 shrink-0" />
+                        <span>{activeMotoCount}</span>
+                      </span>
+                    </span>
+                  </button>
+                )}
+              </div>
+            )}
 
             {/* Botones fijos de eventos de Ubicación de Colectivo según el recorrido activo */}
             <div className="grid grid-cols-2 gap-1.5">
@@ -848,11 +974,11 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
                 onClick={() => triggerBusLocationEvent('hacia_zarate')}
                 title={corridorMeta.toZarateFull}
                 aria-label={corridorMeta.toZarateFull}
-                className={`min-h-[38px] px-2.5 py-1.5 rounded-xl border-2 font-black text-[11px] flex items-center justify-between gap-1 active:scale-95 transition-all cursor-pointer shadow-sm ${corridorMeta.zarateBtnClass}`}
+                className={`min-h-[38px] px-2 sm:px-2.5 py-1.5 rounded-xl border-2 font-black text-[10px] sm:text-[11px] flex items-center justify-between gap-1 active:scale-95 transition-all cursor-pointer shadow-sm ${corridorMeta.zarateBtnClass}`}
               >
-                <span className="flex items-center gap-1.5 min-w-0">
+                <span className="flex items-center gap-1 min-w-0">
                   <Bus className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">{corridorMeta.toZarateShort}</span>
+                  <span className="whitespace-nowrap">{corridorMeta.toZarateShort}</span>
                 </span>
                 <span className="flex items-center gap-1 shrink-0">
                   {activeZarateCount > 0 && (
@@ -869,11 +995,11 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
                 onClick={() => triggerBusLocationEvent(corridorMeta.returnDirection)}
                 title={corridorMeta.toReturnFull}
                 aria-label={corridorMeta.toReturnFull}
-                className={`min-h-[38px] px-2.5 py-1.5 rounded-xl border-2 font-black text-[11px] flex items-center justify-between gap-1 active:scale-95 transition-all cursor-pointer shadow-sm ${corridorMeta.returnBtnClass}`}
+                className={`min-h-[38px] px-2 sm:px-2.5 py-1.5 rounded-xl border-2 font-black text-[10px] sm:text-[11px] flex items-center justify-between gap-1 active:scale-95 transition-all cursor-pointer shadow-sm ${corridorMeta.returnBtnClass}`}
               >
-                <span className="flex items-center gap-1.5 min-w-0">
+                <span className="flex items-center gap-1 min-w-0">
                   <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">{corridorMeta.toReturnShort}</span>
+                  <span className="whitespace-nowrap">{corridorMeta.toReturnShort}</span>
                 </span>
                 <span className="flex items-center gap-1 shrink-0">
                   {activeReturnCount > 0 && (

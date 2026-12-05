@@ -4785,14 +4785,14 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                             <span className="text-sm">➡️</span>
                             <span>
                               {currentCorridor === 'zarate-lujan'
-                                ? 'Luján → Zárate'
+                                ? 'Luján-Zárate 📍'
                                 : currentCorridor === 'zarate-escobar'
-                                ? 'Escobar → Zárate'
+                                ? 'Escobar-Zárate 📍'
                                 : currentCorridor === 'linea-194'
-                                ? 'Once → Zárate'
+                                ? 'Once-Zárate 📍'
                                 : currentCorridor === 'linea-204'
-                                ? 'Escobar → Zárate (204)'
-                                : 'Hacia Zárate'}
+                                ? 'Escobar-Zárate 📍'
+                                : 'Campana-Zárate 📍'}
                             </span>
                           </button>
 
@@ -4839,14 +4839,14 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                             <span className="text-sm">⬅️</span>
                             <span>
                               {currentCorridor === 'zarate-lujan'
-                                ? 'Zárate → Luján'
+                                ? 'Zárate-Luján 📍'
                                 : currentCorridor === 'zarate-escobar'
-                                ? 'Zárate → Escobar'
+                                ? 'Zárate-Escobar 📍'
                                 : currentCorridor === 'linea-194'
-                                ? 'Zárate → Once'
+                                ? 'Zárate-Once 📍'
                                 : currentCorridor === 'linea-204'
-                                ? 'Zárate → Escobar (204)'
-                                : 'Hacia Malvinas'}
+                                ? 'Zárate-Escobar 📍'
+                                : 'Zárate-Campana 📍'}
                             </span>
                           </button>
                         </div>

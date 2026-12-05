@@ -201,54 +201,148 @@ function GlobalHoverTooltip() {
     const canHover = window.matchMedia('(hover: hover)').matches;
 
     let currentEl: HTMLElement | null = null;
+    let dismissedEl: HTMLElement | null = null;
+    let hideTimer: number | null = null;
+    let lastPointerDownAt = 0;
 
-    const showForElement = (target: EventTarget | null) => {
+    const clearHideTimer = () => {
+      if (hideTimer !== null) {
+        window.clearTimeout(hideTimer);
+        hideTimer = null;
+      }
+    };
+
+    const restoreNativeTitle = (el: HTMLElement | null) => {
+      if (el && el.dataset.uppaNativeTitle !== undefined) {
+        el.setAttribute('title', el.dataset.uppaNativeTitle);
+        delete el.dataset.uppaNativeTitle;
+      }
+    };
+
+    const hide = (keepDismissed = false) => {
+      clearHideTimer();
+      restoreNativeTitle(currentEl);
+      if (!keepDismissed) {
+        dismissedEl = null;
+        currentEl = null;
+      }
+      setTooltip(null);
+    };
+
+    const showForElement = (target: EventTarget | null, force = false) => {
       if (!(target instanceof Element)) return;
-      const el = target.closest('[title]') as HTMLElement | null;
+      const el = target.closest('[data-tooltip], [title]') as HTMLElement | null;
       if (!el) {
-        if (currentEl) {
-          currentEl = null;
-          setTooltip(null);
-        }
+        hide(false);
         return;
       }
-      const text = el.getAttribute('title');
-      if (!text || !text.trim()) return;
+      if (!force && el === dismissedEl) {
+        return;
+      }
+      if (!force && el === currentEl) {
+        return;
+      }
+
+      const rawTitle = el.getAttribute('title');
+      const text = (
+        el.getAttribute('data-tooltip') ||
+        el.dataset.uppaNativeTitle ||
+        rawTitle ||
+        ''
+      ).trim();
+      if (!text) return;
+
+      // Suprimir el atributo title nativo mientras el tooltip personalizado está activo para evitar duplicados
+      if (rawTitle !== null) {
+        el.dataset.uppaNativeTitle = rawTitle;
+        el.removeAttribute('title');
+      }
+
+      if (currentEl && currentEl !== el) {
+        restoreNativeTitle(currentEl);
+      }
+
+      dismissedEl = null;
       currentEl = el;
+
       const rect = el.getBoundingClientRect();
       const placeBelow = rect.top < 56;
       const clampedX = Math.max(110, Math.min(window.innerWidth - 110, rect.left + rect.width / 2));
       const y = placeBelow ? rect.bottom + 8 : rect.top - 8;
-      setTooltip({ text: text.trim(), x: clampedX, y, placeBelow });
-    };
+      setTooltip({ text, x: clampedX, y, placeBelow });
 
-    const hide = () => {
-      currentEl = null;
-      setTooltip(null);
+      clearHideTimer();
+      hideTimer = window.setTimeout(() => {
+        hideTimer = null;
+        restoreNativeTitle(currentEl);
+        dismissedEl = currentEl;
+        setTooltip(null);
+      }, 3000);
     };
 
     const handleMouseOver = (e: MouseEvent) => {
       if (canHover) showForElement(e.target);
     };
-    const handleFocusIn = (e: FocusEvent) => showForElement(e.target);
-    const handleMouseOut = (e: MouseEvent) => {
-      if (!currentEl) return;
-      const related = e.relatedTarget as Element | null;
-      if (!related || !currentEl.contains(related)) hide();
+
+    const handleFocusIn = (e: FocusEvent) => {
+      if (Date.now() - lastPointerDownAt < 350) return;
+      showForElement(e.target, true);
     };
+
+    const handleFocusOut = (e: FocusEvent) => {
+      const activeTarget = currentEl || dismissedEl;
+      if (!activeTarget) return;
+      const related = e.relatedTarget as Node | null;
+      if (!related || !activeTarget.contains(related)) {
+        hide(false);
+      }
+    };
+
+    const handleMouseOut = (e: MouseEvent) => {
+      const activeTarget = currentEl || dismissedEl;
+      if (!activeTarget) return;
+      const related = e.relatedTarget as Element | null;
+      if (!related || !activeTarget.contains(related)) {
+        hide(false);
+      }
+    };
+
+    const handlePointerDown = (e: PointerEvent) => {
+      lastPointerDownAt = Date.now();
+      const target = e.target;
+      const el =
+        target instanceof Element
+          ? (target.closest('[data-tooltip], [title]') as HTMLElement | null)
+          : null;
+      if (!el) {
+        hide(false);
+        return;
+      }
+      if (e.pointerType !== 'mouse') {
+        showForElement(el, true);
+      } else if (el !== dismissedEl) {
+        showForElement(el, true);
+      }
+    };
+
+    const handleScroll = () => hide(false);
 
     document.addEventListener('mouseover', handleMouseOver, { passive: true });
     document.addEventListener('focusin', handleFocusIn, { passive: true });
+    document.addEventListener('focusout', handleFocusOut, { passive: true });
     document.addEventListener('mouseout', handleMouseOut, { passive: true });
-    document.addEventListener('pointerdown', hide, { passive: true });
-    window.addEventListener('scroll', hide, { passive: true, capture: true });
+    document.addEventListener('pointerdown', handlePointerDown, { passive: true });
+    window.addEventListener('scroll', handleScroll, { passive: true, capture: true });
 
     return () => {
+      clearHideTimer();
+      restoreNativeTitle(currentEl);
       document.removeEventListener('mouseover', handleMouseOver);
       document.removeEventListener('focusin', handleFocusIn);
+      document.removeEventListener('focusout', handleFocusOut);
       document.removeEventListener('mouseout', handleMouseOut);
-      document.removeEventListener('pointerdown', hide);
-      window.removeEventListener('scroll', hide, true);
+      document.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('scroll', handleScroll, true);
     };
   }, []);
 
@@ -675,6 +769,56 @@ export default function App() {
       }
       return;
     }
+    setPedirTransportePreselectShared(false);
+    setIsPedirTransporteOpen(true);
+  };
+
+  const handleRequestSharedAlternativeFromAi = () => {
+    if (isViajanteProfile) {
+      try {
+        (window as any).__uppaOpenViajanteForm = true;
+      } catch {}
+      setActiveTab('taxi');
+      window.dispatchEvent(new CustomEvent('uppa-open-viajante-form'));
+      showToast(
+        'Completá el formulario de Viaje Programado / Viaje Compartido o vinculate con un pedido de Auto Taxi.'
+      );
+      return;
+    }
+    if (isDriverRoleProfile) {
+      setActiveTab('taxi');
+      showToast('Revisá los pedidos de transporte alternativo pendientes en Taxis & Motos.');
+      return;
+    }
+    if (!isPasajeroProfile) {
+      if (activeRideRoleLock.isLocked) {
+        showToast(activeRideRoleLock.message);
+        return;
+      }
+      showToast('Para generar un viaje con Viaje Compartido cambiá tu perfil a "Pasajero".');
+      if (isLoggedIn) {
+        setIsProfileDropdownOpen(true);
+      } else {
+        setIsAuthModalOpen(true);
+      }
+      return;
+    }
+    const nowCheck = Date.now();
+    const hasActiveAuto = marketplaceTaxis.some(
+      (t) =>
+        t.status === 'active' &&
+        (!t.endsAt || t.endsAt > nowCheck) &&
+        !String(t.vehicleType || '').toLowerCase().includes('moto')
+    );
+    if (!hasActiveAuto) {
+      setPedirTransportePreselectShared(false);
+      setIsPedirTransporteOpen(true);
+      showToast(
+        'Viaje Compartido se habilita solo cuando hay prestadores con Auto Taxi activos. Podés pedir tu traslado individual igualmente.'
+      );
+      return;
+    }
+    setPedirTransportePreselectShared(true);
     setIsPedirTransporteOpen(true);
   };
 
@@ -1168,6 +1312,7 @@ export default function App() {
   // Modals
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
   const [isPedirTransporteOpen, setIsPedirTransporteOpen] = useState(false);
+  const [pedirTransportePreselectShared, setPedirTransportePreselectShared] = useState(false);
   const [isPublishTaxiOpen, setIsPublishTaxiOpen] = useState(false);
   const [publishTaxiInitialTab, setPublishTaxiInitialTab] = useState<'transfer' | 'enter-code'>('transfer');
   const [publishTaxiInitialVehicle, setPublishTaxiInitialVehicle] = useState<'auto' | 'moto'>('auto');
@@ -3142,14 +3287,29 @@ export default function App() {
     );
   }, [myViajanteSharedRidesForAlert]);
 
+  const activeAutoProvidersCount = useMemo(() => {
+    return marketplaceTaxis.filter(
+      (t) =>
+        t.status === 'active' &&
+        (!t.endsAt || t.endsAt > requestNowTick) &&
+        !String(t.vehicleType || '').toLowerCase().includes('moto')
+    ).length;
+  }, [marketplaceTaxis, requestNowTick]);
+
   const viajanteCompatInfo = useMemo(() => {
     return evaluateViajanteScheduledCompatibility({
       myViajesProgramados: myViajesProgramadosForAlert,
       solicitudes: activeSolicitudesForViajanteAlert,
       myLinkedSharedRides: myViajanteSharedRidesForAlert,
+      hasActiveAutoProviders: activeAutoProvidersCount > 0,
       minScore: 30,
     });
-  }, [myViajesProgramadosForAlert, activeSolicitudesForViajanteAlert, myViajanteSharedRidesForAlert]);
+  }, [
+    myViajesProgramadosForAlert,
+    activeSolicitudesForViajanteAlert,
+    myViajanteSharedRidesForAlert,
+    activeAutoProvidersCount,
+  ]);
 
   const [isViajanteMatchAlarmMuted, setIsViajanteMatchAlarmMuted] = useState(false);
   const [isViajanteMatchAlarmRinging, setIsViajanteMatchAlarmRinging] = useState(false);
@@ -5190,11 +5350,19 @@ export default function App() {
                   busEvents={busLocationEvents}
                   allEvents={eventsWithStreet}
                   recentChatMessages={communityChatList}
+                  availableTaxis={marketplaceTaxis}
+                  viajesProgramados={viajesProgramadosList}
+                  activeRequests={solicitudesList}
+                  onRequestSharedAlternative={handleRequestSharedAlternativeFromAi}
+                  onOpenSharedRideForm={handleRequestSharedAlternativeFromAi}
+                  onOpenTaxis={() => setActiveTab('taxi')}
                   pendingRequestsCount={isDriverBlockedForNewRequests ? 0 : activePendingTransportRequests.length}
                   userLocation={userLocation}
                   hasActivePassengerTracking={Boolean(liveActiveTrackingPassenger)}
                   isExternalMenuOpen={isHeaderMenuOpen || isProfileDropdownOpen}
                   activeCorridor={activeCorridor}
+                  isViajanteProfile={isViajanteProfile}
+                  isPasajeroProfile={isPasajeroProfile}
                 />
               )}
             </div>
@@ -5310,6 +5478,12 @@ export default function App() {
                 activeContextEvent={contextEventForChat}
                 onClearContextEvent={() => setContextEventForChat(null)}
                 onOpenInfo={() => setSectionInfoModal('chat')}
+                availableTaxis={marketplaceTaxis}
+                viajesProgramados={viajesProgramadosList}
+                activeRequests={solicitudesList}
+                mapEvents={eventsWithStreet}
+                onRequestSharedAlternative={handleRequestSharedAlternativeFromAi}
+                onOpenTaxis={() => setActiveTab('taxi')}
               />
             </Suspense>
           </motion.div>
@@ -5493,7 +5667,7 @@ export default function App() {
                     : 'Recorrido cambiado a: 🟣 Línea 204 (Zárate ↔ Escobar)'
                 );
               }}
-              title="Ir al mapa o tocar nuevamente para cambiar de recorrido (incluye Estaciones de Trenes)"
+              data-tooltip="Ir al mapa o tocar nuevamente para cambiar de recorrido (incluye Estaciones de Trenes)"
               aria-label="Mapa"
               className={`min-w-0 min-h-[52px] sm:min-h-[56px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 uppa-micro-lift ${
                 activeTab === 'map'
@@ -5522,7 +5696,7 @@ export default function App() {
                 setIsStopsPanelOpen(false);
                 setActiveTab('taxi');
               }}
-              title="Pedir Auto/Moto o ver vehículos disponibles"
+              data-tooltip="Pedir Auto/Moto o ver vehículos disponibles"
               aria-label="Taxis & Motos"
               className={`relative min-w-0 min-h-[52px] sm:min-h-[56px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 uppa-micro-lift ${
                 activeTab === 'taxi' && !isViajanteProfile
@@ -5552,7 +5726,7 @@ export default function App() {
               href={activeSosWhatsAppUrl}
               target="_blank"
               rel="noopener noreferrer"
-              title="SOS: Abrir WhatsApp directo con tu contacto de emergencia asignado"
+              data-tooltip="SOS: Abrir WhatsApp directo con tu contacto de emergencia asignado"
               aria-label="SOS: Enviar alerta por WhatsApp"
               className="relative w-[48px] h-[48px] sm:w-[54px] sm:h-[54px] rounded-full bg-gradient-to-b from-red-500 via-red-600 to-rose-700 border-2 border-red-200 text-white shadow-[0_0_16px_rgba(239,68,68,0.7),inset_0_1px_1px_rgba(255,255,255,0.4)] hover:brightness-110 active:scale-95 flex flex-col items-center justify-center gap-0.5 shrink-0 transition-all cursor-pointer mx-auto"
             >
@@ -5567,7 +5741,7 @@ export default function App() {
               type="button"
               disabled
               aria-disabled="true"
-              title="SOS sin número asignado: cargá un contacto SOS opcional en tu ficha de Pasajero o Viajante"
+              data-tooltip="SOS sin número asignado: cargá un contacto SOS opcional en tu ficha de Pasajero o Viajante"
               aria-label="SOS desactivado"
               className="w-[48px] h-[48px] sm:w-[54px] sm:h-[54px] rounded-full bg-gradient-to-b from-[#4a141c] to-[#26090e] border-2 border-red-500/45 text-red-200/70 shadow-[inset_0_1px_1px_rgba(255,255,255,0.12)] flex flex-col items-center justify-center gap-0.5 shrink-0 cursor-default select-none mx-auto"
             >
@@ -5598,7 +5772,7 @@ export default function App() {
                 }
                 setActiveTab('taxi');
               }}
-              title={
+              data-tooltip={
                 isViajanteLockedOut
                   ? activeRideRoleLock.message
                   : viajanteLedMode === 'compatible'
@@ -5658,7 +5832,7 @@ export default function App() {
                 setIsStopsPanelOpen(false);
                 setActiveTab('chat');
               }}
-              title="Abrir chat comunitario por recorrido"
+              data-tooltip="Abrir chat comunitario por recorrido"
               aria-label="Chat"
               className={`relative min-w-0 min-h-[52px] sm:min-h-[56px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 uppa-micro-lift ${
                 activeTab === 'chat'
@@ -5686,7 +5860,7 @@ export default function App() {
                 setIsStopsPanelOpen(false);
                 setIsTicketModalOpen(true);
               }}
-              title="Enviar ticket de consulta o soporte"
+              data-tooltip="Enviar ticket de consulta o soporte"
               aria-label="Ticket"
               className={`min-w-0 min-h-[52px] sm:min-h-[56px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 uppa-micro-lift ${
                 isTicketModalOpen
@@ -5709,7 +5883,7 @@ export default function App() {
                 setActiveTab('map');
                 setIsStopsPanelOpen((prev) => !prev);
               }}
-              title="Ver paradas y guía GPS del recorrido actual"
+              data-tooltip="Ver paradas y guía GPS del recorrido actual"
               aria-label="Paradas"
               className={`min-w-0 min-h-[52px] sm:min-h-[56px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 uppa-micro-lift ${
                 isStopsPanelOpen && activeTab === 'map'
@@ -5732,7 +5906,7 @@ export default function App() {
                 setIsStopsPanelOpen(false);
                 setIsShareQrModalOpen(true);
               }}
-              title="Compartir enlace y código QR de UPPA"
+              data-tooltip="Compartir enlace y código QR de UPPA"
               aria-label="Compartir QR"
               className={`min-w-0 min-h-[52px] sm:min-h-[56px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 uppa-micro-lift ${
                 isShareQrModalOpen
@@ -5764,7 +5938,7 @@ export default function App() {
                 );
               }}
               aria-pressed={isAdBannerEnabled}
-              title={
+              data-tooltip={
                 isAdBannerEnabled
                   ? 'Deshabilitar banner publicitario para ver mejor el mapa'
                   : 'Habilitar banner publicitario'
@@ -5866,13 +6040,18 @@ export default function App() {
         <Suspense fallback={null}>
           <PedirTransporteModal
             isOpen={isPedirTransporteOpen}
-            onClose={() => setIsPedirTransporteOpen(false)}
+            onClose={() => {
+              setIsPedirTransporteOpen(false);
+              setPedirTransportePreselectShared(false);
+            }}
             currentUserId={currentUser.id}
             currentUserName={currentUser.name}
             currentUserPhone={currentUser.phone}
             initialOrigin={userLocation?.address || 'Campana Centro (Plaza Eduardo Costa)'}
             userLocation={userLocation}
             isPasajeroRole={isPasajeroProfile}
+            initialViajeCompartido={pedirTransportePreselectShared}
+            availableTaxis={marketplaceTaxis}
             onOpenTaxiTab={() => setActiveTab('taxi')}
             onSuccess={() => {
               showToast('¡Aviso emitido! Solo los choferes disponibles recibirán tu solicitud.');

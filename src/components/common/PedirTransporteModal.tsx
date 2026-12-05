@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { SolicitudTransporteFirestore, ViajeProgramadoFirestore } from '../../types';
+import { SolicitudTransporteFirestore, TaxiListing, ViajeProgramadoFirestore } from '../../types';
 import {
   crearSolicitudTransporte,
   subscribeToViajesProgramados,
@@ -25,6 +25,7 @@ import {
   ShieldCheck,
   Users,
   Sparkles,
+  Lock,
 } from 'lucide-react';
 import { PoliticasTransporteModal } from '../taxi/PoliticasTransporteModal';
 import { RankingPrestadoresDropdown } from '../taxi/RankingPrestadoresDropdown';
@@ -38,6 +39,8 @@ interface PedirTransporteModalProps {
   initialOrigin?: string;
   userLocation?: { lat: number; lng: number; address?: string } | null;
   isPasajeroRole?: boolean;
+  initialViajeCompartido?: boolean;
+  availableTaxis?: TaxiListing[];
   onSuccess?: (solicitud: SolicitudTransporteFirestore) => void;
   onOpenTaxiTab?: () => void;
 }
@@ -51,12 +54,16 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
   initialOrigin = 'Campana Centro (Plaza Eduardo Costa)',
   userLocation,
   isPasajeroRole = true,
+  initialViajeCompartido = false,
+  availableTaxis = [],
   onSuccess,
   onOpenTaxiTab,
 }) => {
   const [origen, setOrigen] = useState(initialOrigin);
   const [destino, setDestino] = useState('');
-  const [tipoVehiculo, setTipoVehiculo] = useState<'moto' | 'auto'>('moto');
+  const [tipoVehiculo, setTipoVehiculo] = useState<'moto' | 'auto'>(
+    initialViajeCompartido ? 'auto' : 'moto'
+  );
   const [telefono, setTelefono] = useState(currentUserPhone || '');
   const [sosTelefono, setSosTelefono] = useState('');
   const [nombre, setNombre] = useState(
@@ -66,7 +73,7 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
   );
   const [dni, setDni] = useState('');
   const [aceptaPoliticas, setAceptaPoliticas] = useState(false);
-  const [viajeCompartido, setViajeCompartido] = useState(false);
+  const [viajeCompartido, setViajeCompartido] = useState(initialViajeCompartido);
   const [viajesProgramados, setViajesProgramados] = useState<ViajeProgramadoFirestore[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -74,6 +81,34 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
   const [isPoliticasOpen, setIsPoliticasOpen] = useState(false);
 
   const prevIsOpenRef = useRef(false);
+
+  const liveAllActiveAutoCount = useMemo(() => {
+    const nowTs = Date.now();
+    return availableTaxis.filter(
+      (t) =>
+        t.status === 'active' &&
+        (!t.endsAt || t.endsAt > nowTs) &&
+        !String(t.vehicleType || '').toLowerCase().includes('moto')
+    ).length;
+  }, [availableTaxis]);
+
+  const liveAvailableProviders = useMemo(() => {
+    const nowTs = Date.now();
+    return availableTaxis.filter(
+      (t) => t.status === 'active' && (!t.endsAt || t.endsAt > nowTs) && t.disponibilidad !== 'ocupado'
+    );
+  }, [availableTaxis]);
+
+  const liveAutoProvidersCount = useMemo(
+    () => liveAvailableProviders.filter((t) => t.vehicleType === 'auto').length,
+    [liveAvailableProviders]
+  );
+  const liveMotoProvidersCount = useMemo(
+    () => liveAvailableProviders.filter((t) => t.vehicleType === 'moto').length,
+    [liveAvailableProviders]
+  );
+
+  const canEnableSharedRide = tipoVehiculo === 'auto' && liveAllActiveAutoCount > 0;
 
   useEffect(() => {
     if (!isOpen) return;
@@ -98,13 +133,34 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
       setErrorMsg('');
       setSuccessMsg(null);
       setAceptaPoliticas(false);
-      setViajeCompartido(false);
+      const hasAutoProviders = liveAllActiveAutoCount > 0;
+      const nextVehicle: 'moto' | 'auto' =
+        initialViajeCompartido || hasAutoProviders ? 'auto' : 'moto';
+      setTipoVehiculo(nextVehicle);
+      setViajeCompartido(
+        nextVehicle === 'auto' && hasAutoProviders && Boolean(initialViajeCompartido)
+      );
     }
     prevIsOpenRef.current = isOpen;
-  }, [isOpen, initialOrigin, currentUserName, currentUserPhone]);
+  }, [
+    isOpen,
+    initialOrigin,
+    currentUserName,
+    currentUserPhone,
+    initialViajeCompartido,
+    liveAllActiveAutoCount,
+  ]);
+
+  useEffect(() => {
+    if (tipoVehiculo !== 'auto' || liveAllActiveAutoCount === 0) {
+      setViajeCompartido(false);
+    }
+  }, [tipoVehiculo, liveAllActiveAutoCount]);
 
   const backgroundMatchInfo = useMemo(() => {
-    if (!viajeCompartido || !destino.trim()) return null;
+    if (tipoVehiculo !== 'auto' || liveAllActiveAutoCount === 0 || !viajeCompartido || !destino.trim()) {
+      return null;
+    }
     const nowMs = Date.now();
     const activeBg = viajesProgramados.filter(
       (v) =>
@@ -122,7 +178,7 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
       destino: destino.trim(),
       origenCoords: userLocation ? { lat: userLocation.lat, lng: userLocation.lng } : undefined,
       estado: 'pendiente',
-      tipoVehiculoRequerido: tipoVehiculo,
+      tipoVehiculoRequerido: 'auto',
       choferId: null,
       fechaSolicitud: Date.now(),
       viajeCompartido: true,
@@ -142,6 +198,7 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
     origen,
     destino,
     tipoVehiculo,
+    liveAllActiveAutoCount,
     userLocation,
     currentUserId,
     nombre,
@@ -176,6 +233,7 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
     }
 
     setIsLoading(true);
+    const effectiveViajeCompartido = canEnableSharedRide && viajeCompartido;
     try {
       const solicitud = await crearSolicitudTransporte({
         pasajeroId: currentUserId || `usr-${Date.now()}`,
@@ -189,19 +247,22 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
         tipoVehiculoRequerido: tipoVehiculo,
         precioEstimado: tipoVehiculo === 'moto' ? 2200 : 3800,
         distanciaKm: 4.8,
-        viajeCompartido,
+        viajeCompartido: effectiveViajeCompartido,
         viajeCompartidoFecha: getTodayIsoDate(),
         viajeCompartidoHora: getCurrentHHmm(),
-        matchedViajeProgramadoId: viajeCompartido && backgroundMatchInfo ? backgroundMatchInfo.vp.id : null,
+        matchedViajeProgramadoId:
+          effectiveViajeCompartido && backgroundMatchInfo ? backgroundMatchInfo.vp.id : null,
         matchedViajeProgramadoScore:
-          viajeCompartido && backgroundMatchInfo ? backgroundMatchInfo.match.score : null,
+          effectiveViajeCompartido && backgroundMatchInfo ? backgroundMatchInfo.match.score : null,
       });
 
       setSuccessMsg(
         `¡Alerta de transporte enviada! Todos los choferes habilitados de ${
           tipoVehiculo === 'moto' ? 'Moto Taxi' : 'Auto Taxi'
         } han recibido tu mensaje en tiempo real${
-          viajeCompartido ? ' y fue publicado para usuarios Viajante para compartir gastos' : ''
+          effectiveViajeCompartido
+            ? ' y fue publicado para usuarios Viajante para compartir gastos'
+            : ''
         }.`
       );
 
@@ -294,6 +355,20 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
         )}
 
         <form onSubmit={handleSubmit} className="space-y-3.5 flex-1 overflow-y-auto pr-1">
+          {liveAvailableProviders.length > 0 && (
+            <div className="p-2.5 rounded-2xl bg-[#B7F36B]/10 border border-[#B7F36B]/45 flex items-center justify-between gap-2 text-[11px]">
+              <span className="font-bold text-[#B7F36B] flex items-center gap-1.5">
+                <ShieldCheck className="w-4 h-4 shrink-0" />
+                <span>
+                  {liveAvailableProviders.length} prestador(es) registrado(s) disponibles ahora ({liveAutoProvidersCount} Auto · {liveMotoProvidersCount} Moto)
+                </span>
+              </span>
+              <span className="px-2 py-0.5 rounded-md bg-[#101114] text-[#FFF19A] font-black text-[9.5px] shrink-0">
+                Listos
+              </span>
+            </div>
+          )}
+
           <div>
             <label className="block text-[11px] font-bold text-white mb-1.5 uppercase tracking-wider">
               ¿Qué transporte necesitás?
@@ -301,8 +376,11 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
-                onClick={() => setTipoVehiculo('moto')}
-                title="Elegir Moto Taxi"
+                onClick={() => {
+                  setTipoVehiculo('moto');
+                  setViajeCompartido(false);
+                }}
+                title="Elegir Moto Taxi (sin Viaje Compartido)"
                 className={`min-h-[48px] p-3 rounded-2xl border-2 text-center transition-all flex items-center justify-center gap-2 font-extrabold text-xs cursor-pointer ${
                   tipoVehiculo === 'moto'
                     ? 'bg-[#FFF19A] border-white text-[#101114] shadow-[0_3px_0_#0A0B0D]'
@@ -463,94 +541,124 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
             </div>
           </div>
 
-          {/* Opción: Publicar en Viaje Compartido (Borde naranja titilante -> verde al habilitar, exclusivo rol Pasajero) */}
-          <div
-            className={`p-3 rounded-2xl border-2 transition-all space-y-2 ${
-              viajeCompartido
-                ? isPasajeroRole
-                  ? 'bg-green-500/10 border-green-400 shadow-[0_0_20px_rgba(74,222,128,0.32)]'
-                  : 'bg-[#101114] border-[#B7F36B] shadow-[0_0_18px_rgba(183,243,107,0.18)]'
-                : isPasajeroRole
-                ? 'bg-[#101114] border-orange-500 uppa-viaje-compartido-naranja-titilando hover:border-orange-400'
-                : 'bg-[#101114] border-white/15 hover:border-[#B7F36B]/40'
-            }`}
-          >
-            <button
-              type="button"
-              onClick={() => setViajeCompartido((prev) => !prev)}
-              title="Publicar o no este pedido como Viaje Compartido para repartir gastos con un Viajante"
-              className="w-full flex items-center justify-between gap-3 text-left cursor-pointer"
+          {/* Opción: Publicar en Viaje Compartido (Solo disponible al elegir Auto Taxi y existir prestadores Auto Taxi activos) */}
+          {tipoVehiculo === 'auto' && (
+            <div
+              className={`p-3 rounded-2xl border-2 transition-all space-y-2 ${
+                liveAllActiveAutoCount === 0
+                  ? 'bg-[#101114]/80 border-white/15 opacity-80'
+                  : viajeCompartido
+                  ? isPasajeroRole
+                    ? 'bg-green-500/10 border-green-400 shadow-[0_0_20px_rgba(74,222,128,0.32)]'
+                    : 'bg-[#101114] border-[#B7F36B] shadow-[0_0_18px_rgba(183,243,107,0.18)]'
+                  : isPasajeroRole
+                  ? 'bg-[#101114] border-orange-500 uppa-viaje-compartido-naranja-titilando hover:border-orange-400'
+                  : 'bg-[#101114] border-white/15 hover:border-[#B7F36B]/40'
+              }`}
             >
-              <div className="flex items-start gap-2.5 min-w-0">
-                <div
-                  className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
-                    viajeCompartido
-                      ? isPasajeroRole
-                        ? 'bg-green-400 text-[#101114]'
-                        : 'bg-[#B7F36B] text-[#101114]'
-                      : isPasajeroRole
-                      ? 'bg-orange-500/20 text-orange-400 border border-orange-400/50'
-                      : 'bg-[#202329] text-[#B7F36B] border border-white/10'
-                  }`}
-                >
-                  <Users className="w-4 h-4" />
-                </div>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="text-xs font-black text-white">Viaje Compartido</span>
-                    <span
-                      className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase ${
-                        viajeCompartido
-                          ? isPasajeroRole
-                            ? 'bg-green-400 text-[#101114]'
-                            : 'bg-[#B7F36B] text-[#101114]'
-                          : isPasajeroRole
-                          ? 'bg-orange-500/20 text-orange-300 border border-orange-400/40'
-                          : 'bg-[#202329] text-[#9299A5] border border-white/10'
-                      }`}
-                    >
-                      {viajeCompartido ? 'Publicado para Viajantes' : 'Privado (Opcional)'}
-                    </span>
-                  </div>
-                  <p className="text-[10.5px] text-[#9299A5] leading-snug mt-0.5">
-                    {viajeCompartido
-                      ? 'Visible solo para usuarios con rol Viajante para repartir gastos. Tu código de seguridad sigue siendo privado para el chofer.'
-                      : 'Activá si querés compartir el viaje con un Viajante para dividir gastos del vehículo.'}
-                  </p>
-                </div>
-              </div>
-              <div
-                className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 flex items-center ${
-                  viajeCompartido
-                    ? isPasajeroRole
-                      ? 'bg-green-400 justify-end'
-                      : 'bg-[#B7F36B] justify-end'
-                    : isPasajeroRole
-                    ? 'bg-[#202329] border border-orange-400/60 justify-start'
-                    : 'bg-[#202329] border border-white/15 justify-start'
+              <button
+                type="button"
+                disabled={liveAllActiveAutoCount === 0}
+                onClick={() => {
+                  if (liveAllActiveAutoCount === 0) return;
+                  setViajeCompartido((prev) => !prev);
+                }}
+                title={
+                  liveAllActiveAutoCount === 0
+                    ? 'Se requiere al menos 1 prestador de Auto Taxi activo para habilitar Viaje Compartido'
+                    : 'Publicar o no este pedido como Viaje Compartido para repartir gastos con un Viajante'
+                }
+                className={`w-full flex items-center justify-between gap-3 text-left ${
+                  liveAllActiveAutoCount === 0 ? 'cursor-not-allowed' : 'cursor-pointer'
                 }`}
               >
-                <span className="w-5 h-5 rounded-full bg-[#101114] shadow" />
-              </div>
-            </button>
-
-            {viajeCompartido && backgroundMatchInfo && (
-              <div className="p-2.5 rounded-xl bg-[#B7F36B]/15 border border-[#B7F36B]/60 flex items-start gap-2 text-[11px] animate-in fade-in">
-                <Sparkles className="w-4 h-4 text-[#B7F36B] shrink-0 mt-0.5 animate-pulse" />
-                <div className="min-w-0">
-                  <div className="font-black text-[#B7F36B] flex items-center gap-1.5 flex-wrap">
-                    <span>¡Compatibilidad {backgroundMatchInfo.match.score}% con Viajante!</span>
-                    <span className="text-white font-semibold">
-                      {backgroundMatchInfo.vp.viajanteNombre}
-                    </span>
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <div
+                    className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
+                      liveAllActiveAutoCount === 0
+                        ? 'bg-[#202329] text-amber-300 border border-amber-400/40'
+                        : viajeCompartido
+                        ? isPasajeroRole
+                          ? 'bg-green-400 text-[#101114]'
+                          : 'bg-[#B7F36B] text-[#101114]'
+                        : isPasajeroRole
+                        ? 'bg-orange-500/20 text-orange-400 border border-orange-400/50'
+                        : 'bg-[#202329] text-[#B7F36B] border border-white/10'
+                    }`}
+                  >
+                    {liveAllActiveAutoCount === 0 ? (
+                      <Lock className="w-4 h-4" />
+                    ) : (
+                      <Users className="w-4 h-4" />
+                    )}
                   </div>
-                  <p className="text-[10px] text-white/85 mt-0.5">
-                    Viaje programado {backgroundMatchInfo.vp.diaSemana} {backgroundMatchInfo.vp.fecha} ({backgroundMatchInfo.vp.hora} hs) · Al emitir, se activará el testigo con alarma en el panel del Viajante.
-                  </p>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-xs font-black text-white">Viaje Compartido</span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase ${
+                          liveAllActiveAutoCount === 0
+                            ? 'bg-amber-500/15 text-amber-300 border border-amber-400/40'
+                            : viajeCompartido
+                            ? isPasajeroRole
+                              ? 'bg-green-400 text-[#101114]'
+                              : 'bg-[#B7F36B] text-[#101114]'
+                            : isPasajeroRole
+                            ? 'bg-orange-500/20 text-orange-300 border border-orange-400/40'
+                            : 'bg-[#202329] text-[#9299A5] border border-white/10'
+                        }`}
+                      >
+                        {liveAllActiveAutoCount === 0
+                          ? 'Requiere Auto Taxi activo'
+                          : viajeCompartido
+                          ? 'Publicado para Viajantes'
+                          : 'Privado (Opcional)'}
+                      </span>
+                    </div>
+                    <p className="text-[10.5px] text-[#9299A5] leading-snug mt-0.5">
+                      {liveAllActiveAutoCount === 0
+                        ? 'No hay prestadores con Auto Taxi activos en este momento. Cuando exista al menos un Auto Taxi activo podrás compartir el viaje con un Viajante.'
+                        : viajeCompartido
+                        ? 'Visible solo para usuarios con rol Viajante para repartir gastos. Tu código de seguridad sigue siendo privado para el chofer.'
+                        : 'Activá si querés compartir el Auto Taxi con un Viajante para dividir gastos del vehículo.'}
+                    </p>
+                  </div>
                 </div>
-              </div>
-            )}
-          </div>
+                <div
+                  className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 flex items-center ${
+                    liveAllActiveAutoCount === 0
+                      ? 'bg-[#202329] border border-white/10 justify-start opacity-50'
+                      : viajeCompartido
+                      ? isPasajeroRole
+                        ? 'bg-green-400 justify-end'
+                        : 'bg-[#B7F36B] justify-end'
+                      : isPasajeroRole
+                      ? 'bg-[#202329] border border-orange-400/60 justify-start'
+                      : 'bg-[#202329] border border-white/15 justify-start'
+                  }`}
+                >
+                  <span className="w-5 h-5 rounded-full bg-[#101114] shadow" />
+                </div>
+              </button>
+
+              {viajeCompartido && liveAllActiveAutoCount > 0 && backgroundMatchInfo && (
+                <div className="p-2.5 rounded-xl bg-[#B7F36B]/15 border border-[#B7F36B]/60 flex items-start gap-2 text-[11px] animate-in fade-in">
+                  <Sparkles className="w-4 h-4 text-[#B7F36B] shrink-0 mt-0.5 animate-pulse" />
+                  <div className="min-w-0">
+                    <div className="font-black text-[#B7F36B] flex items-center gap-1.5 flex-wrap">
+                      <span>¡Compatibilidad {backgroundMatchInfo.match.score}% con Viajante!</span>
+                      <span className="text-white font-semibold">
+                        {backgroundMatchInfo.vp.viajanteNombre}
+                      </span>
+                    </div>
+                    <p className="text-[10px] text-white/85 mt-0.5">
+                      Viaje programado {backgroundMatchInfo.vp.diaSemana} {backgroundMatchInfo.vp.fecha} ({backgroundMatchInfo.vp.hora} hs) · Al emitir, se activará el testigo con alarma en el panel del Viajante.
+                    </p>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           <div
             className={`p-3 rounded-2xl border transition-all ${
