@@ -1,4 +1,5 @@
 import { ApiResponse } from '../types/api';
+import { computeEventExpiresAtMs } from '../utils/eventExpiration';
 
 /**
  * Cliente centralizado para comunicación HTTP con el backend de Google Apps Script.
@@ -122,9 +123,18 @@ const DEFAULT_CONFIG = {
   VERIFICATION_WHATSAPP: '5493489690058',
   PRICE_2H: 6000,
   PRICE_6H: 16000,
-  PRICE_12H: 30000,
-  PRICE_24H: 50000,
+  PRICE_12H: 25000,
+  PRICE_24H: 45000,
 };
+
+let sharedSyncChannel: BroadcastChannel | null = null;
+function getSyncChannel(): BroadcastChannel | null {
+  if (typeof window === 'undefined' || !('BroadcastChannel' in window)) return null;
+  if (!sharedSyncChannel) {
+    sharedSyncChannel = new BroadcastChannel('uppa_sheets_sync');
+  }
+  return sharedSyncChannel;
+}
 
 async function executeLocalSimulator<T>(
   action: string,
@@ -140,10 +150,8 @@ async function executeLocalSimulator<T>(
   const body = options?.body || {};
   const params = options?.params || {};
 
-  // BroadcastChannel para sincronización inmediata entre pestañas
-  const bc = typeof window !== 'undefined' && 'BroadcastChannel' in window
-    ? new BroadcastChannel('uppa_sheets_sync')
-    : null;
+  // BroadcastChannel compartido para sincronización inmediata entre pestañas sin fuga de recursos
+  const bc = getSyncChannel();
 
   switch (action) {
     case 'getConfig': {
@@ -596,8 +604,9 @@ async function executeLocalSimulator<T>(
     // REPORTES CIUDADANOS (Hoja REPORTES)
     case 'getActiveReports': {
       const reports = getSheetData<any>('REPORTES', []);
-      const validTtl = now - 15 * 60 * 1000;
-      const active = reports.filter((r) => r.estado === 'activo' && r.creadoEn > validTtl);
+      const active = reports.filter(
+        (r) => r.estado === 'activo' && (r.expiraEn ? now <= r.expiraEn : now - r.creadoEn <= 15 * 60 * 1000)
+      );
       return { ok: true, data: active as any, error: null, timestamp: now };
     }
 
@@ -608,7 +617,7 @@ async function executeLocalSimulator<T>(
         id: `rep_${now}_${Math.random().toString(36).substring(2, 5)}`,
         usuarioId: usuarioId || 'usr',
         nombreUsuario: nombreUsuario || 'Vecino UPPA',
-        tipo: tipo || 'demora',
+        tipo: tipo || 'late',
         descripcion: descripcion || '',
         lat: Number(lat || -34.1683),
         lng: Number(lng || -58.9592),
@@ -616,7 +625,7 @@ async function executeLocalSimulator<T>(
         confirmaciones: 1,
         estado: 'activo',
         creadoEn: now,
-        expiraEn: now + 20 * 1000,
+        expiraEn: computeEventExpiresAtMs(tipo || 'late', now),
       };
       reports.unshift(newReport);
       saveSheetData('REPORTES', reports);
@@ -655,16 +664,16 @@ async function executeLocalSimulator<T>(
       const list = getSheetData<any>('SOLICITUDES_TRANSPORTE', []);
       const newReq = {
         id: `sol_${now}`,
-        usuarioId: pasajeroId || `usr_${now}`,
-        nombreUsuario: nombrePasajero || 'Pasajero UPPA',
-        tipoVehiculo: tipoVehiculoRequerido || 'moto',
+        pasajeroId: pasajeroId || `usr_${now}`,
+        nombrePasajero: nombrePasajero || 'Pasajero UPPA',
+        telefonoPasajero: telefonoPasajero || '',
+        tipoVehiculoRequerido: tipoVehiculoRequerido || 'moto',
+        origen: origen || 'Campana',
+        destino: destino || 'Zárate',
         latOrigen: -34.1683,
         lngOrigen: -58.9592,
-        direccionOrigen: origen || 'Campana',
-        direccionDestino: destino || 'Zárate',
         estado: 'pendiente',
-        telefonoUsuario: telefonoPasajero || '',
-        precioEstimado: tipoVehiculoRequerido === 'moto' ? 2500 : 4200,
+        precioEstimado: tipoVehiculoRequerido === 'moto' ? 2200 : 3800,
         creadoEn: now,
       };
       list.unshift(newReq);
@@ -680,7 +689,7 @@ async function executeLocalSimulator<T>(
         s.id === solicitudId
           ? {
               ...s,
-              estado: 'aceptada',
+              estado: 'aceptado',
               choferId,
               nombreChofer,
               telefonoChofer,
@@ -729,6 +738,27 @@ async function executeLocalSimulator<T>(
       saveSheetData('ALERTAS_ADMIN', alerts);
       bc?.postMessage({ type: 'ADMIN_ALERT', alert: newAlert });
       return { ok: true, data: newAlert as any, error: null, timestamp: now };
+    }
+
+    case 'resetPassword': {
+      const { email, newPassword } = body;
+      const cleanEmail = String(email || '').trim().toLowerCase();
+      if (!cleanEmail) {
+        return {
+          ok: false,
+          data: null,
+          error: { code: 'EMAIL_REQUIRED', message: 'Email requerido para restablecer contraseña.' },
+          timestamp: now,
+        };
+      }
+      const users = getSheetData<any>('USUARIOS', []);
+      const updated = users.map((u) =>
+        String(u.email || '').trim().toLowerCase() === cleanEmail
+          ? { ...u, password: newPassword || u.password }
+          : u
+      );
+      saveSheetData('USUARIOS', updated);
+      return { ok: true, data: { reset: true } as any, error: null, timestamp: now };
     }
 
     default:

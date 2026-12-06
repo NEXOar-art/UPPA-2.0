@@ -736,10 +736,13 @@ export function subscribeToReportes(
                 realReports.push(data);
               }
             } else {
-              // Si existe un documento simulado en Firestore, eliminarlo definitivamente
-              try {
-                deleteDoc(doc(db, COL_REPORTES, d.id)).catch(() => {});
-              } catch {}
+              // Solo intentar limpiar documentos simulados si pertenecen al usuario actual autenticado
+              const currentAuthUid = auth.currentUser?.uid;
+              if (currentAuthUid && (data.usuarioId === currentAuthUid || (d.data() as any)?.authUid === currentAuthUid)) {
+                try {
+                  deleteDoc(doc(db, COL_REPORTES, d.id)).catch(() => {});
+                } catch {}
+              }
             }
           });
 
@@ -3201,13 +3204,17 @@ export async function sincronizarHabilitacionesDesdeFirestore(): Promise<Habilit
       .map((d) => normalizeHabilitacionDoc(d.id, d.data()))
       .filter((h) => h.id !== 'hab-2' && h.driverId !== 'drv-carlos');
 
-    const currentCache = getCached<HabilitacionChofer[]>('habilitaciones', MOCK_INITIAL_HABILITACIONES).filter(
+    const currentCache = getCached<HabilitacionChofer[]>('habilitaciones', []).filter(
       (h) => h.id !== 'hab-2' && h.driverId !== 'drv-carlos'
     );
-    const mergedMap = new Map<string, HabilitacionChofer>();
-    currentCache.forEach((h) => mergedMap.set(h.id, h));
-    firestoreList.forEach((h) => mergedMap.set(h.id, h));
-    const merged = Array.from(mergedMap.values()).sort(
+    const firestoreIds = new Set(firestoreList.map((h) => h.id));
+    const nowMs = Date.now();
+    const recentUnsynced = currentCache.filter((h) => {
+      if (firestoreIds.has(h.id)) return false;
+      const age = nowMs - Number(h.createdAt || h.startsAt || 0);
+      return age >= 0 && age < 25_000;
+    });
+    const merged = [...firestoreList, ...recentUnsynced].sort(
       (a, b) => (Number(b.createdAt || b.startsAt || 0)) - (Number(a.createdAt || a.startsAt || 0))
     );
 
@@ -3258,14 +3265,18 @@ export function subscribeToHabilitacionesChofer(
             .map((d) => normalizeHabilitacionDoc(d.id, d.data()))
             .filter((h) => h.id !== 'hab-2' && h.driverId !== 'drv-carlos');
 
-          // Fusionar inteligentemente con solicitudes pendientes locales
-          const currentCache = getCached<HabilitacionChofer[]>('habilitaciones', MOCK_INITIAL_HABILITACIONES).filter(
+          // Fusionar únicamente altas locales recientes (< 25s) para no resucitar fichas eliminadas en Firestore
+          const currentCache = getCached<HabilitacionChofer[]>('habilitaciones', []).filter(
             (h) => h.id !== 'hab-2' && h.driverId !== 'drv-carlos'
           );
-          const mergedMap = new Map<string, HabilitacionChofer>();
-          currentCache.forEach((h) => mergedMap.set(h.id, h));
-          firestoreList.forEach((h) => mergedMap.set(h.id, h));
-          const merged = Array.from(mergedMap.values()).sort(
+          const firestoreIds = new Set(firestoreList.map((h) => h.id));
+          const nowMs = Date.now();
+          const recentUnsynced = currentCache.filter((h) => {
+            if (firestoreIds.has(h.id)) return false;
+            const age = nowMs - Number(h.createdAt || h.startsAt || 0);
+            return age >= 0 && age < 25_000;
+          });
+          const merged = [...firestoreList, ...recentUnsynced].sort(
             (a, b) => (Number(b.createdAt || b.startsAt || 0)) - (Number(a.createdAt || a.startsAt || 0))
           );
 
@@ -3766,7 +3777,7 @@ export async function activarHabilitacionInmediataChofer(params: {
     if (snapExists) {
       await updateDoc(docRef, {
         ...updatePayload,
-        driverName: resolvedDriverName,
+        driverName: baseData.driverName || resolvedDriverName,
       });
     } else {
       const sanitizedFull = Object.fromEntries(

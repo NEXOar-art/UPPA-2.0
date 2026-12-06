@@ -118,7 +118,7 @@ import {
 } from '../../data/linea204Route';
 import { computeEventExpiresAtMs, isMapEventExpired } from '../../utils/eventExpiration';
 
-export const CARTOGRAPHY_API_KEY = '0a49b2d34b5b7e8b65a6bd7da25e4bd8';
+export const CARTOGRAPHY_API_KEY = MAP_CONFIG.API_KEY;
 
 const TILE_PROVIDERS = {
   'tesla-dark': {
@@ -1316,6 +1316,12 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
     if (!showGasStations) return;
 
     GAS_STATIONS_DATA.forEach((station) => {
+      const safeStationShort = escapeHtml(station.name.split('(')[0].trim());
+      const safeStationName = escapeHtml(station.name);
+      const safeStationCategory = escapeHtml(station.categoryName);
+      const safeStationAddress = escapeHtml(station.address);
+      const safeStationZone = escapeHtml(station.zone);
+      const safeStationDetails = escapeHtml(station.details);
       const icon = L.divIcon({
         className: 'custom-gas-marker',
         html: `
@@ -1324,7 +1330,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
               ⛽
             </div>
             <div class="absolute -bottom-5 bg-black/90 text-amber-300 text-[9px] font-bold px-1.5 py-0.2 rounded-md border border-amber-400/40 whitespace-nowrap shadow-md pointer-events-none">
-              ${station.name.split('(')[0].trim()}
+              ${safeStationShort}
             </div>
           </div>
         `,
@@ -1336,16 +1342,16 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       marker.bindPopup(`
         <div style="font-family: inherit; padding: 4px; color: #0f172a; max-width: 240px;">
           <div style="font-size: 13px; font-weight: 800; display: flex; align-items: center; gap: 4px; color: #0f172a;">
-            <span>⛽</span> <span>${station.name}</span>
+            <span>⛽</span> <span>${safeStationName}</span>
           </div>
           <div style="font-size: 10px; color: #d97706; font-weight: 800; text-transform: uppercase; margin-top: 2px;">
-            ${station.categoryName}
+            ${safeStationCategory}
           </div>
           <div style="font-size: 11px; color: #334155; margin-top: 4px; line-height: 1.3;">
-            ${station.address} <span style="color: #64748b;">(${station.zone})</span>
+            ${safeStationAddress} <span style="color: #64748b;">(${safeStationZone})</span>
           </div>
           <div style="font-size: 10.5px; color: #475569; margin-top: 4px; background: #f8fafc; padding: 4px 6px; border-radius: 6px; border: 1px solid #e2e8f0;">
-            ${station.details}
+            ${safeStationDetails}
           </div>
           <div style="margin-top: 8px;">
             <a href="https://www.google.com/maps/dir/?api=1&destination=${station.lat},${station.lng}" target="_blank" rel="noopener noreferrer" title="Abrir Google Maps" style="display: block; text-align: center; background: #FFF19A; color: #101114; font-size: 11px; font-weight: 800; padding: 6px 10px; border-radius: 8px; text-decoration: none;">
@@ -1367,6 +1373,12 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
     if (!showSchools) return;
 
     SCHOOLS_DATA.forEach((school) => {
+      const safeSchoolShort = escapeHtml(school.name.split('(')[0].trim());
+      const safeSchoolName = escapeHtml(school.name);
+      const safeSchoolCategory = escapeHtml(school.categoryName);
+      const safeSchoolAddress = escapeHtml(school.address);
+      const safeSchoolZone = escapeHtml(school.zone);
+      const safeSchoolDetails = escapeHtml(school.details);
       const icon = L.divIcon({
         className: 'custom-school-marker',
         html: `
@@ -1375,7 +1387,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
               🏫
             </div>
             <div class="absolute -bottom-5 bg-black/90 text-indigo-200 text-[9px] font-bold px-1.5 py-0.2 rounded-md border border-indigo-400/40 whitespace-nowrap shadow-md pointer-events-none">
-              ${school.name.split('(')[0].trim()}
+              ${safeSchoolShort}
             </div>
           </div>
         `,
@@ -1387,16 +1399,16 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       marker.bindPopup(`
         <div style="font-family: inherit; padding: 4px; color: #0f172a; max-width: 240px;">
           <div style="font-size: 13px; font-weight: 800; display: flex; align-items: center; gap: 4px; color: #0f172a;">
-            <span>🏫</span> <span>${school.name}</span>
+            <span>🏫</span> <span>${safeSchoolName}</span>
           </div>
           <div style="font-size: 10px; color: #4f46e5; font-weight: 800; text-transform: uppercase; margin-top: 2px;">
-            ${school.categoryName}
+            ${safeSchoolCategory}
           </div>
           <div style="font-size: 11px; color: #334155; margin-top: 4px; line-height: 1.3;">
-            ${school.address} <span style="color: #64748b;">(${school.zone})</span>
+            ${safeSchoolAddress} <span style="color: #64748b;">(${safeSchoolZone})</span>
           </div>
           <div style="font-size: 10.5px; color: #475569; margin-top: 4px; background: #f8fafc; padding: 4px 6px; border-radius: 6px; border: 1px solid #e2e8f0;">
-            ${school.details}
+            ${safeSchoolDetails}
           </div>
           <div style="margin-top: 8px;">
             <a href="https://www.google.com/maps/dir/?api=1&destination=${school.lat},${school.lng}" target="_blank" rel="noopener noreferrer" title="Abrir Google Maps" style="display: block; text-align: center; background: #FFF19A; color: #101114; font-size: 11px; font-weight: 800; padding: 6px 10px; border-radius: 8px; text-decoration: none;">
@@ -2147,10 +2159,13 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
             isVigalondo ? 'w-3 h-3 bg-cyan-200 ring-2 ring-cyan-400/50' : 'w-2.5 h-2.5 bg-cyan-300'
           } rounded-full border border-white/90 shadow-[0_0_6px_rgba(6,182,212,0.5)] z-10 transition-transform group-hover:scale-130"></div>`;
 
+      const safeStopName = escapeHtml(stop.name);
+      const safeStopZone = escapeHtml(stop.zone);
+
       const stopTitilandoIcon = L.divIcon({
         className: 'custom-stop-titilando-marker',
         html: `
-          <div class="relative w-full h-full flex items-center justify-center cursor-pointer group" style="width: ${size}px; height: ${size}px;" title="Parada #${stop.sequence}: ${stop.name} (${stop.zone})">
+          <div class="relative w-full h-full flex items-center justify-center cursor-pointer group" style="width: ${size}px; height: ${size}px;" title="Parada #${stop.sequence}: ${safeStopName} (${safeStopZone})">
             <!-- Halo titilando centrado -->
             <div class="absolute -inset-1 rounded-full ${haloClass} pointer-events-none"></div>
             <!-- Punto central exacto -->
@@ -2167,7 +2182,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       stopMarker.bindTooltip(
         `<div style="display:flex;align-items:center;gap:5px;">
           <span style="background:rgba(6,182,212,0.25);color:#22d3ee;font-weight:900;padding:1px 5px;border-radius:4px;font-family:monospace;font-size:10px;">#${stop.sequence}</span>
-          <span style="font-weight:700;color:#f8fafc;font-size:11px;">${stop.name}</span>
+          <span style="font-weight:700;color:#f8fafc;font-size:11px;">${safeStopName}</span>
         </div>`,
         {
           direction: 'top',
@@ -3053,6 +3068,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
           ? 'ring-emerald-400/80'
           : evIs194
           ? 'ring-orange-400/80'
+          : evIs204
+          ? 'ring-indigo-400/80'
           : badge.ring;
         eventIcon = L.divIcon({
           className: 'custom-event-marker',
@@ -3105,6 +3122,10 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
         ? isZarateDirMeta
           ? '🟠 ➡️ De Once hacia Zárate'
           : '🟠 ⬅️ De Zárate hacia Once'
+        : evIs204
+        ? isZarateDirMeta
+          ? '🟣 ➡️ De Escobar hacia Zárate (L204)'
+          : '🟣 ⬅️ De Zárate hacia Escobar (L204)'
         : isZarateDirMeta
         ? '🔴 ➡️ De Campana hacia Zárate'
         : '🔵 ⬅️ De Zárate hacia Malvinas';
@@ -3118,6 +3139,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                 ? '#6ee7b7'
                 : evIs194
                 ? '#fdba74'
+                : evIs204
+                ? '#a5b4fc'
                 : isZarateDirMeta
                 ? '#fca5a5'
                 : '#93c5fd'
@@ -3136,14 +3159,18 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
           ? 'rgba(16,185,129,0.22)'
           : evIs194
           ? 'rgba(249,115,22,0.22)'
+          : evIs204
+          ? 'rgba(99,102,241,0.22)'
           : 'rgba(56,189,248,0.16)'
-      };color:${evIsZl ? '#f0abfc' : evIsZe ? '#6ee7b7' : evIs194 ? '#fdba74' : '#7dd3fc'};border:1px solid ${
+      };color:${evIsZl ? '#f0abfc' : evIsZe ? '#6ee7b7' : evIs194 ? '#fdba74' : evIs204 ? '#a5b4fc' : '#7dd3fc'};border:1px solid ${
         evIsZl
           ? 'rgba(232,121,249,0.45)'
           : evIsZe
           ? 'rgba(16,185,129,0.45)'
           : evIs194
           ? 'rgba(249,115,22,0.45)'
+          : evIs204
+          ? 'rgba(99,102,241,0.45)'
           : 'rgba(56,189,248,0.35)'
       };">${
         evIsZl
@@ -3152,6 +3179,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
           ? '🟢 Corredor Zárate–Escobar'
           : evIs194
           ? '🟠 Línea 194 · Zárate–Once'
+          : evIs204
+          ? '🟣 Línea 204 · Zárate–Escobar'
           : '🔵 Corredor Zárate–Campana'
       }</div>`;
 
@@ -3466,7 +3495,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
             <!-- Punto A Tag -->
             <div class="absolute -bottom-6 bg-[#07090e]/95 text-emerald-300 font-mono text-[10px] font-bold px-2 py-0.5 rounded-full border border-emerald-400/80 shadow-2xl whitespace-nowrap z-20 flex items-center gap-1">
               <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-              <span>PUNTO A · ${activeTrackingTaxi.driverName}</span>
+              <span>PUNTO A · ${escapeHtml(activeTrackingTaxi.driverName)}</span>
             </div>
           </div>
         `,

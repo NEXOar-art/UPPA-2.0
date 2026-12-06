@@ -9,6 +9,7 @@ import {
 } from '../types';
 import { LINEA_228_STOPS } from '../data/linea228Stops';
 import { getMessageTimestampMs, isRealChatMessage } from '../services/realtimeFirebaseService';
+import { isMapEventExpired } from './eventExpiration';
 
 export interface SentimentAnalysis {
   status: 'normal' | 'delayed' | 'critical';
@@ -422,7 +423,6 @@ export function analyzeLiveCommunityChat(
   mobilityContext?: MobilityContextInput
 ): LiveCommunitySentimentReport {
   const CHAT_WINDOW_MS = 45 * 60 * 1000; // Últimos 45 minutos (Firestore TTL activo = 20m)
-  const EVENT_WINDOW_MS = 45 * 60 * 1000;
 
   // 1. Filtrar exclusivamente mensajes 100% reales dentro de ventana activa y ordenarlos del más reciente al más antiguo
   const realChatMessages = (chatMessages || [])
@@ -434,9 +434,9 @@ export function analyzeLiveCommunityChat(
     .filter(({ ts, msg }) => Boolean((msg.texto || '').trim()) && nowTs - ts <= CHAT_WINDOW_MS)
     .sort((a, b) => b.ts - a.ts);
 
-  // Eventos activos reales recientes en el mapa
+  // Eventos activos reales dentro de su TTL vigente según tipo (5 min a 24 hs)
   const activeEvents = (events || [])
-    .filter((ev) => !ev.createdAtMs || nowTs - ev.createdAtMs <= EVENT_WINDOW_MS)
+    .filter((ev) => !isMapEventExpired(ev, nowTs))
     .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
 
   let positiveCount = 0;
@@ -901,7 +901,11 @@ export function analyzeLiveCommunityChat(
       latestPassingLocation = insight;
       pushDetailed(insight);
     } else if (
-      (ev.type === 'breakdown' || ev.type === 'accident' || ev.type === 'danger' || ev.type === 'inundacion') &&
+      (ev.type === 'breakdown' ||
+        ev.type === 'accident' ||
+        ev.type === 'danger' ||
+        ev.type === 'inundacion' ||
+        ev.type === 'corte') &&
       !latestTransportNews
     ) {
       const place = ev.streetAddress ? ` (${ev.streetAddress})` : '';
@@ -944,9 +948,15 @@ export function analyzeLiveCommunityChat(
     if (delayZarate || delayMalvinas || delayGeneral) rawScore -= 10;
 
     for (const ev of activeEvents.slice(0, 8)) {
-      if (ev.type === 'breakdown' || ev.type === 'accident' || ev.type === 'danger' || ev.type === 'inundacion') {
+      if (
+        ev.type === 'breakdown' ||
+        ev.type === 'accident' ||
+        ev.type === 'danger' ||
+        ev.type === 'inundacion' ||
+        ev.type === 'corte'
+      ) {
         rawScore -= 20;
-      } else if (ev.type === 'late' || ev.type === 'missed') {
+      } else if (ev.type === 'late' || ev.type === 'missed' || ev.type === 'traffic' || ev.type === 'control') {
         rawScore -= 12;
       } else if (ev.type === 'moving' || ev.type === 'bus_location') {
         rawScore += 6;
@@ -958,9 +968,19 @@ export function analyzeLiveCommunityChat(
     if (maxDelayMinFromChat > 0) {
       estimatedDelayMinutes = maxDelayMinFromChat;
     } else if (
-      activeEvents.some((e) => e.type === 'late' || e.type === 'missed' || e.type === 'breakdown' || e.type === 'accident')
+      activeEvents.some(
+        (e) =>
+          e.type === 'late' ||
+          e.type === 'missed' ||
+          e.type === 'breakdown' ||
+          e.type === 'accident' ||
+          e.type === 'corte' ||
+          e.type === 'inundacion'
+      )
     ) {
       estimatedDelayMinutes = 15;
+    } else if (activeEvents.some((e) => e.type === 'traffic' || e.type === 'control')) {
+      estimatedDelayMinutes = 8;
     } else if (negativeCount > 0 || positiveCount > 0) {
       estimatedDelayMinutes = 0;
     }

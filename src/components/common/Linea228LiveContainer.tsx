@@ -19,6 +19,7 @@ import { ZARATE_ESCOBAR_STOPS, isZarateEscobarEvent } from '../../data/zarateEsc
 import { LINEA_194_STOPS, isLinea194Event } from '../../data/linea194Route';
 import { LINEA_204_STOPS, isLinea204Event } from '../../data/linea204Route';
 import { playMicroSound } from '../../utils/soundEffects';
+import { isMapEventExpired } from '../../utils/eventExpiration';
 import {
   BusDirection,
   CorridorId,
@@ -308,10 +309,7 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
 
   // Análisis de Sentimiento IA EN VIVO estrictamente filtrado al recorrido activo
   const corridorAiMetrics = useMemo(() => {
-    const recentWindowMs = 35 * 60 * 1000;
-    const recentEvents = corridorAllEvents.filter(
-      (ev) => !ev.createdAtMs || nowTs - ev.createdAtMs <= recentWindowMs
-    );
+    const recentEvents = corridorAllEvents.filter((ev) => !isMapEventExpired(ev, nowTs));
 
     const corridorChatMessages = recentChatMessages.filter((m) => {
       const sala = m.salaId || 'todos';
@@ -439,7 +437,8 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
         ev.type === 'breakdown' ||
         ev.type === 'accident' ||
         ev.type === 'danger' ||
-        ev.type === 'inundacion'
+        ev.type === 'inundacion' ||
+        ev.type === 'corte'
       ) {
         delayMinutes += Math.round(14 * weight);
       } else if (ev.type === 'late' || ev.type === 'missed') {
@@ -629,10 +628,15 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
     nowTs,
   ]);
 
+  const activeUnexpiredCorridorEvents = useMemo(
+    () => corridorAllEvents.filter((ev) => !isMapEventExpired(ev, nowTs)),
+    [corridorAllEvents, nowTs]
+  );
+
   const { geminiInsight, geminiLoading, geminiError } = useGeminiMobilityInsight({
     corridorTitle: corridorMeta.corridorTitle,
     recentMessages: corridorAiMetrics.corridorChatMessages,
-    activeEvents: corridorAllEvents,
+    activeEvents: activeUnexpiredCorridorEvents,
     availableTaxis,
     viajesProgramados,
     activeRequests,

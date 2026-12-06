@@ -2194,39 +2194,9 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
             )}
 
             {!isPrestadorLogueado && !isViajanteLogueado && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!isPasajeroProfile) {
-                      showActionError(
-                        'Para pedir transporte alternativo tu perfil debe estar en "Pasajero". Cambiá tu rol en tu perfil.'
-                      );
-                      onRequirePasajeroRole?.();
-                      return;
-                    }
-                    setAceptaPoliticasRide(false);
-                    setReqType(activeAutoCountForShare > 0 ? 'auto' : 'moto');
-                    setReqViajeCompartido(false);
-                    setIsRequestRideOpen(true);
-                  }}
-                  className="min-h-[42px] px-3.5 py-2 rounded-xl uppa-cta-yellow uppa-micro-lift font-black text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer"
-                  title="Solicitar transporte alternativo (Auto Taxi o Moto Taxi)"
-                >
-                  <Zap className="w-4 h-4" />
-                  <span>Pedir Transporte</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => onOpenPublishModal('transfer')}
-                  className="min-h-[42px] px-3.5 py-2 rounded-xl uppa-cta-green uppa-micro-lift font-black text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer"
-                  title="Enviar solicitud para prestar servicio como Auto Taxi o Moto Taxi"
-                >
-                  <KeyRound className="w-4 h-4" />
-                  <span>Prestar Servicio</span>
-                </button>
-              </>
+              <span className="text-[11px] font-semibold text-[#9299A5] hidden sm:inline">
+                Elegí prestador abajo · Cambiá de rol en Más opciones o Perfil
+              </span>
             )}
 
             {isViajanteLogueado && (
@@ -4346,46 +4316,43 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
               )}
 
               {isConsoleOpen && (
-                <div className="w-full max-w-[460px] mx-auto rounded-3xl uppa-frosted-card border border-white/20 p-3.5 sm:p-4 space-y-3 uppa-blur-pop">
+                <div className="w-full max-w-[540px] mx-auto rounded-3xl uppa-frosted-card border border-white/20 p-3.5 sm:p-4 space-y-3 uppa-blur-pop">
               {/* Fila de Estado Superior */}
               <div className="flex items-center justify-between gap-2 flex-wrap">
-                <div
-                  className={`font-black text-xs sm:text-sm flex items-center gap-2 ${
-                    activeDriverFeatured
-                      ? isFeaturedOcupado
-                        ? 'text-[#FFF19A]'
-                        : isFeaturedPaused
-                        ? 'text-[#D0D5DD]'
-                        : 'text-[#B7F36B]'
-                      : 'text-[#9299A5]'
-                  }`}
-                >
-                  <span
-                    className={`w-2.5 h-2.5 rounded-full ${
+                <div className="min-w-0">
+                  <div
+                    className={`font-black text-xs sm:text-sm flex items-center gap-2 ${
                       activeDriverFeatured
                         ? isFeaturedOcupado
-                          ? 'bg-[#FFF19A] animate-pulse'
+                          ? 'text-[#FFF19A]'
                           : isFeaturedPaused
-                          ? 'bg-[#9299A5]'
-                          : 'bg-[#B7F36B]'
-                        : 'bg-[#9299A5]'
+                          ? 'text-[#D0D5DD]'
+                          : 'text-[#B7F36B]'
+                        : 'text-white'
                     }`}
-                  />
-                  <span>
-                    {activeDriverFeatured
-                      ? isFeaturedOcupado
-                        ? `OCUPADO (En viaje) · ${
-                            consoleVehicleType === 'moto' ? 'Moto Taxi' : 'Auto Taxi'
-                          }`
-                        : isFeaturedPaused
-                        ? `EN PAUSA · ${
-                            consoleVehicleType === 'moto' ? 'Moto Taxi' : 'Auto Taxi'
-                          }`
-                        : `DISPONIBLE · Llegada ~${dynamicEtaMin} min`
-                      : `Disponibilidad de ${consoleVehicleType === 'moto' ? 'Moto Taxi' : 'Auto Taxi'}`}
-                  </span>
+                  >
+                    <span
+                      className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                        activeDriverFeatured
+                          ? isFeaturedOcupado
+                            ? 'bg-[#FFF19A] animate-pulse'
+                            : isFeaturedPaused
+                            ? 'bg-[#9299A5]'
+                            : 'bg-[#B7F36B]'
+                          : 'bg-[#9299A5]'
+                      }`}
+                    />
+                    <span>
+                      {`Disponibilidad de ${consoleVehicleType === 'moto' ? 'Moto Taxi' : 'Auto Taxi'}`}
+                    </span>
+                  </div>
+                  {!isViajanteLogueado && (
+                    <p className="text-[11px] text-[#9299A5] mt-0.5 leading-snug">
+                      Tocá la imagen de Auto Taxi o Moto Taxi para ver prestadores, elegí según datos y confort, y presioná Pedir Transporte.
+                    </p>
+                  )}
                 </div>
-                <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md bg-[#101114] border border-white/15 text-white flex items-center gap-1.5">
+                <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md bg-[#101114] border border-white/15 text-white flex items-center gap-1.5 tabular-nums">
                   <span className="text-[#B7F36B]">{consoleStats.available} disp.</span>
                   <span className="text-[#9299A5]">·</span>
                   <span className="text-[#FFF19A]">{consoleStats.busy} ocup.</span>
@@ -4398,7 +4365,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                 </span>
               </div>
 
-              {/* Botones Superiores para cambiar tipo de vehículo: Auto Taxi vs Moto Taxi */}
+              {/* Selector interactivo por imagen: Auto Taxi vs Moto Taxi */}
               <div className="grid grid-cols-2 gap-2.5">
                 <button
                   type="button"
@@ -4407,17 +4374,18 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                     setReqType('auto');
                     setFeaturedIndex(0);
                   }}
-                  title="Ver fichas y disponibilidad de Auto Taxi"
-                  className={`min-h-[58px] px-3 py-2 rounded-2xl border-2 flex items-center gap-2.5 transition-all cursor-pointer active:scale-[0.98] ${
+                  title="Tocar imagen para ver todos los prestadores de Auto Taxi"
+                  className={`min-h-[64px] px-3 py-2 rounded-2xl border-2 flex items-center gap-2.5 transition-all cursor-pointer active:scale-[0.98] ${
                     consoleVehicleType === 'auto'
                       ? 'bg-[#101114] border-[#FFF19A] text-white shadow-[0_0_0_1px_#FFF19A]'
                       : 'bg-[#101114]/65 border-white/15 text-[#9299A5] hover:border-white/40 hover:text-white'
                   }`}
                 >
-                  <div className="w-11 h-11 rounded-xl bg-[#202329] border border-white/15 flex items-center justify-center p-1 shrink-0 overflow-hidden">
+                  <div className="w-12 h-12 rounded-xl bg-[#202329] border border-white/15 flex items-center justify-center p-1 shrink-0 overflow-hidden">
                     <img
                       src="/assets/aistudio/auto_vehicle.png"
                       alt="Auto Taxi"
+                      referrerPolicy="no-referrer"
                       className="w-full h-full object-contain"
                     />
                   </div>
@@ -4429,7 +4397,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                     >
                       Auto Taxi
                     </div>
-                    <div className="text-[10px] font-bold flex items-center gap-1 truncate mt-0.5">
+                    <div className="text-[10px] font-bold flex items-center gap-1 truncate mt-0.5 tabular-nums">
                       <span
                         className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                           autoTaxisStats.total === 0
@@ -4463,17 +4431,18 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                     setReqType('moto');
                     setFeaturedIndex(0);
                   }}
-                  title="Ver fichas y disponibilidad de Moto Taxi"
-                  className={`min-h-[58px] px-3 py-2 rounded-2xl border-2 flex items-center gap-2.5 transition-all cursor-pointer active:scale-[0.98] ${
+                  title="Tocar imagen para ver todos los prestadores de Moto Taxi"
+                  className={`min-h-[64px] px-3 py-2 rounded-2xl border-2 flex items-center gap-2.5 transition-all cursor-pointer active:scale-[0.98] ${
                     consoleVehicleType === 'moto'
                       ? 'bg-[#101114] border-[#FFF19A] text-white shadow-[0_0_0_1px_#FFF19A]'
                       : 'bg-[#101114]/65 border-white/15 text-[#9299A5] hover:border-white/40 hover:text-white'
                   }`}
                 >
-                  <div className="w-11 h-11 rounded-xl bg-[#202329] border border-white/15 flex items-center justify-center p-1 shrink-0 overflow-hidden">
+                  <div className="w-12 h-12 rounded-xl bg-[#202329] border border-white/15 flex items-center justify-center p-1 shrink-0 overflow-hidden">
                     <img
                       src="/assets/aistudio/moto_vehicle.png"
                       alt="Moto Taxi"
+                      referrerPolicy="no-referrer"
                       className="w-full h-full object-contain"
                     />
                   </div>
@@ -4485,7 +4454,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                     >
                       Moto Taxi
                     </div>
-                    <div className="text-[10px] font-bold flex items-center gap-1 truncate mt-0.5">
+                    <div className="text-[10px] font-bold flex items-center gap-1 truncate mt-0.5 tabular-nums">
                       <span
                         className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                           motoTaxisStats.total === 0
@@ -4513,47 +4482,171 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                 </button>
               </div>
 
-              {/* Barra rápida de disponibilidad de todos los móviles del tipo seleccionado */}
-              {consoleMatchingTaxis.length > 0 && (
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
-                  {consoleMatchingTaxis.map((item, idx) => {
-                    const itemPaused = item.isEnPausa;
-                    const itemBusy = !item.isDesocupado && !itemPaused;
-                    const isSelected = idx === safeFeaturedIndex;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => setFeaturedIndex(idx)}
-                        title={`${item.driverName} · ${itemPaused ? 'EN PAUSA' : itemBusy ? 'OCUPADO (En viaje)' : 'DISPONIBLE'}`}
-                        className={`px-2.5 py-1.5 rounded-xl border text-[10.5px] font-bold flex items-center gap-1.5 shrink-0 cursor-pointer transition-all ${
-                          isSelected
-                            ? itemBusy
-                              ? 'bg-[#FFF19A]/20 border-[#FFF19A] text-white'
-                              : itemPaused
-                              ? 'bg-white/10 border-white/40 text-white'
-                              : 'bg-[#B7F36B]/20 border-[#B7F36B] text-white'
-                            : 'bg-[#101114] border-white/15 text-[#9299A5] hover:border-white/35 hover:text-white'
-                        }`}
-                      >
-                        <span
-                          className={`w-2 h-2 rounded-full shrink-0 ${
-                            itemBusy ? 'bg-[#FFF19A]' : itemPaused ? 'bg-[#9299A5]' : 'bg-[#B7F36B]'
-                          }`}
-                        />
-                        <span className="truncate max-w-[92px] text-white">{item.driverName}</span>
-                        <span
-                          className={`text-[9px] font-black uppercase ${
-                            itemBusy ? 'text-[#FFF19A]' : itemPaused ? 'text-[#D0D5DD]' : 'text-[#B7F36B]'
+              {/* Listado completo de prestadores del vehículo seleccionado con Datos y Confort (Rol Pasajero) / Barra rápida (Viajante) */}
+              {consoleMatchingTaxis.length > 0 &&
+                (!isViajanteLogueado ? (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px] px-0.5">
+                      <span className="font-black text-white">
+                        Prestadores de {consoleVehicleType === 'moto' ? 'Moto Taxi' : 'Auto Taxi'} ({consoleMatchingTaxis.length})
+                      </span>
+                      <span className="text-[#9299A5] font-semibold">
+                        Tocá uno para elegirlo
+                      </span>
+                    </div>
+                    <div className="max-h-56 overflow-y-auto space-y-1.5 pr-0.5">
+                      {consoleMatchingTaxis.map((item, idx) => {
+                        const itemPaused = item.isEnPausa;
+                        const itemBusy = !item.isDesocupado && !itemPaused;
+                        const isSelected = idx === safeFeaturedIndex;
+                        const normType = normalizeVehicleType(item.vehicleType);
+                        const itemSafety =
+                          typeof item.indiceSeguridad === 'number'
+                            ? item.indiceSeguridad
+                            : calculateDriverSafetyIndex({
+                                vehicleType: normType,
+                                patente: item.patente || item.plate,
+                                empresaAseguradora: item.empresaAseguradora,
+                                numeroPoliza: item.numeroPoliza,
+                                asientos: item.asientos,
+                                aireAcondicionado: item.aireAcondicionado,
+                                baul: item.baul,
+                                aceptaMascotas: item.aceptaMascotas,
+                                cascoExtra: item.cascoExtra,
+                                whatsapp: item.whatsapp,
+                              }).percentage;
+                        const comfortSummary: string[] = [];
+                        if (normType === 'moto') {
+                          comfortSummary.push(item.cascoExtra !== false ? 'Casco extra' : 'Sin casco extra');
+                          if (item.baul !== false) comfortSummary.push('Baúl');
+                        } else {
+                          comfortSummary.push(`${item.asientos || 4} plazas`);
+                          if (item.aireAcondicionado !== false) comfortSummary.push('Aire');
+                          if (item.baul !== false) comfortSummary.push('Baúl');
+                          if (item.aceptaMascotas) comfortSummary.push('Mascotas');
+                        }
+                        if (item.empresaAseguradora || item.numeroPoliza) {
+                          comfortSummary.push(item.empresaAseguradora ? `Seguro ${item.empresaAseguradora}` : 'Con seguro');
+                        }
+
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => {
+                              playMicroSound('ui_tap');
+                              setFeaturedIndex(idx);
+                            }}
+                            className={`w-full min-h-[56px] p-2.5 rounded-2xl border-2 text-left transition-all cursor-pointer active:scale-[0.99] ${
+                              isSelected
+                                ? itemBusy
+                                  ? 'bg-[#FFF19A]/12 border-[#FFF19A] shadow-[0_0_0_1px_rgba(255,241,154,0.35)]'
+                                  : itemPaused
+                                  ? 'bg-white/[0.08] border-white/60'
+                                  : 'bg-[#B7F36B]/12 border-[#B7F36B] shadow-[0_0_0_1px_rgba(183,243,107,0.35)]'
+                                : 'bg-[#101114]/90 border-white/15 hover:border-white/40'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span
+                                  className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                                    itemBusy ? 'bg-[#FFF19A]' : itemPaused ? 'bg-[#9299A5]' : 'bg-[#B7F36B]'
+                                  }`}
+                                />
+                                <span className="font-black text-xs text-white truncate">
+                                  {item.driverName}
+                                </span>
+                                {isSelected && (
+                                  <span className="text-[10px] font-black text-[#B7F36B] shrink-0">
+                                    · Elegido
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-2 text-[10px] font-black uppercase shrink-0 tabular-nums">
+                                <span className="text-[#FFF19A] flex items-center gap-0.5 font-mono">
+                                  <Star className="w-3 h-3 fill-[#FFF19A] text-[#FFF19A]" />
+                                  <span>{item.rating > 0 ? item.rating.toFixed(1) : '0'}</span>
+                                </span>
+                                <span
+                                  className={
+                                    itemBusy
+                                      ? 'text-[#FFF19A]'
+                                      : itemPaused
+                                      ? 'text-[#D0D5DD]'
+                                      : 'text-[#B7F36B]'
+                                  }
+                                >
+                                  {itemBusy ? 'Ocupado' : itemPaused ? 'En pausa' : 'Disponible'}
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="mt-1 flex items-center justify-between gap-2 text-[10.5px] text-[#9299A5] tabular-nums">
+                              <span className="truncate text-white/85 font-semibold">
+                                {item.vehicleModel || (normType === 'moto' ? 'Moto Taxi' : 'Auto Taxi')}
+                                {(item.patente || item.plate)
+                                  ? ` · ${(item.patente || item.plate)?.toUpperCase()}`
+                                  : ''}
+                              </span>
+                              <span className="shrink-0 font-mono text-[#B7F36B] font-bold">
+                                a {item.formattedDistance}
+                              </span>
+                            </div>
+
+                            <div className="mt-1 flex items-center justify-between gap-2 text-[10px] text-[#9299A5]">
+                              <span className="truncate">
+                                {comfortSummary.join(' · ')}
+                              </span>
+                              <span className="shrink-0 font-mono font-bold text-white/80 tabular-nums">
+                                {itemSafety}% seg.
+                              </span>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
+                    {consoleMatchingTaxis.map((item, idx) => {
+                      const itemPaused = item.isEnPausa;
+                      const itemBusy = !item.isDesocupado && !itemPaused;
+                      const isSelected = idx === safeFeaturedIndex;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => setFeaturedIndex(idx)}
+                          title={`${item.driverName} · ${itemPaused ? 'EN PAUSA' : itemBusy ? 'OCUPADO (En viaje)' : 'DISPONIBLE'}`}
+                          className={`px-2.5 py-1.5 rounded-xl border text-[10.5px] font-bold flex items-center gap-1.5 shrink-0 cursor-pointer transition-all ${
+                            isSelected
+                              ? itemBusy
+                                ? 'bg-[#FFF19A]/20 border-[#FFF19A] text-white'
+                                : itemPaused
+                                ? 'bg-white/10 border-white/40 text-white'
+                                : 'bg-[#B7F36B]/20 border-[#B7F36B] text-white'
+                              : 'bg-[#101114] border-white/15 text-[#9299A5] hover:border-white/35 hover:text-white'
                           }`}
                         >
-                          {itemBusy ? 'Ocup.' : itemPaused ? 'Pausa' : 'Disp.'}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
+                          <span
+                            className={`w-2 h-2 rounded-full shrink-0 ${
+                              itemBusy ? 'bg-[#FFF19A]' : itemPaused ? 'bg-[#9299A5]' : 'bg-[#B7F36B]'
+                            }`}
+                          />
+                          <span className="truncate max-w-[92px] text-white">{item.driverName}</span>
+                          <span
+                            className={`text-[9px] font-black uppercase ${
+                              itemBusy ? 'text-[#FFF19A]' : itemPaused ? 'text-[#D0D5DD]' : 'text-[#B7F36B]'
+                            }`}
+                          >
+                            {itemBusy ? 'Ocup.' : itemPaused ? 'Pausa' : 'Disp.'}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ))}
 
               {/* Contenedor Único: Logo Botón (siguiente ficha del mismo vehículo) + Ficha Completa */}
               <div className="grid grid-cols-12 gap-2.5 items-stretch">
@@ -4872,14 +4965,11 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                       </p>
                     </div>
                     {!isPrestadorLogueado && !isViajanteLogueado && (
-                      <button
-                        type="button"
-                        onClick={() => onOpenPublishModal('transfer')}
-                        className="min-h-[38px] px-3 py-1.5 rounded-xl uppa-cta-green font-black text-[11px] inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        <KeyRound className="w-3.5 h-3.5" />
-                        <span>Prestar Servicio</span>
-                      </button>
+                      <p className="text-[10.5px] text-[#9299A5] leading-snug pt-1 border-t border-white/10">
+                        Si querés postularte como chofer, ingresá en{' '}
+                        <strong className="text-white">Más opciones</strong> arriba o desde tu{' '}
+                        <strong className="text-white">Perfil</strong>.
+                      </p>
                     )}
                   </div>
                 )}
@@ -4973,6 +5063,49 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                     ))}
                 </div>
               )}
+
+              {/* CTA Principal dentro del contenedor para el Rol Pasajero: Pedir Transporte */}
+              {!isPrestadorLogueado && !isViajanteLogueado && (
+                <div className="pt-2 border-t border-white/10 space-y-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!isPasajeroProfile) {
+                        showActionError(
+                          'Para pedir transporte alternativo tu perfil debe estar en "Pasajero". Cambiá tu rol en tu perfil.'
+                        );
+                        onRequirePasajeroRole?.();
+                        return;
+                      }
+                      playMicroSound('ui_tap');
+                      setAceptaPoliticasRide(false);
+                      setReqType(consoleVehicleType);
+                      setReqViajeCompartido(false);
+                      setIsRequestRideOpen(true);
+                    }}
+                    title={
+                      activeDriverFeatured
+                        ? `Abrir formulario de ${consoleVehicleType === 'moto' ? 'Moto Taxi' : 'Auto Taxi'} con ${activeDriverFeatured.driverName}`
+                        : `Abrir formulario para pedir ${consoleVehicleType === 'moto' ? 'Moto Taxi' : 'Auto Taxi'}`
+                    }
+                    className="w-full min-h-[48px] px-4 py-2.5 rounded-2xl uppa-cta-yellow uppa-micro-lift font-black text-xs sm:text-sm flex items-center justify-center gap-2 transition-all cursor-pointer"
+                  >
+                    <Zap className="w-4 h-4 shrink-0" />
+                    <span>Pedir Transporte</span>
+                  </button>
+                  <p className="text-[10.5px] text-center text-[#9299A5] leading-snug">
+                    {activeDriverFeatured ? (
+                      <>
+                        Prestador elegido:{' '}
+                        <strong className="text-white">{activeDriverFeatured.driverName}</strong> (
+                        {consoleVehicleType === 'moto' ? 'Moto Taxi' : 'Auto Taxi'})
+                      </>
+                    ) : (
+                      `Emitir solicitud de ${consoleVehicleType === 'moto' ? 'Moto Taxi' : 'Auto Taxi'} desde el formulario`
+                    )}
+                  </p>
+                </div>
+              )}
                 </div>
               )}
             </div>
@@ -5019,6 +5152,31 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
             </div>
 
             <form onSubmit={handleCreateRideRequest} className="space-y-3.5">
+              {activeDriverFeatured && activeDriverFeatured.vehicleType === reqType && (
+                <div className="p-3 rounded-2xl bg-[#101114] border border-[#B7F36B]/55 text-xs space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10.5px] font-black uppercase tracking-wider text-[#B7F36B]">
+                      Prestador elegido ({reqType === 'moto' ? 'Moto Taxi' : 'Auto Taxi'})
+                    </span>
+                    <span className="text-[10px] font-bold text-[#9299A5] tabular-nums">
+                      a {activeDriverFeatured.formattedDistance}
+                    </span>
+                  </div>
+                  <div className="font-black text-white flex items-center justify-between gap-2">
+                    <span className="truncate">{activeDriverFeatured.driverName}</span>
+                    <span className="font-mono text-[10.5px] text-[#FFF19A] shrink-0">
+                      {activeDriverFeatured.plateNumber}
+                    </span>
+                  </div>
+                  <div className="text-[10.5px] text-[#9299A5] truncate">
+                    {activeDriverFeatured.vehicleModel}
+                    {reqType === 'moto'
+                      ? ` · ${activeDriverFeatured.cascoExtra ? 'Casco extra' : 'Sin casco extra'}${activeDriverFeatured.baul ? ' · Baúl' : ''}`
+                      : ` · ${activeDriverFeatured.asientos} plazas${activeDriverFeatured.aireAcondicionado ? ' · Aire' : ''}${activeDriverFeatured.baul ? ' · Baúl' : ''}${activeDriverFeatured.aceptaMascotas ? ' · Mascotas' : ''}`}
+                  </div>
+                </div>
+              )}
+
               <div className="text-[10.5px] font-black text-[#FFF19A] uppercase tracking-wider flex items-center gap-1.5">
                 <span className="w-4 h-4 rounded-full bg-[#FFF19A] text-[#101114] text-[9px] font-black flex items-center justify-center shrink-0">
                   1

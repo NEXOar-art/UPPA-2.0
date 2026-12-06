@@ -177,14 +177,12 @@ export const authenticateWithUppaDatabase = (
     };
   }
 
-  // Si existe pero no coincide la contraseña provista y se especificó una clave distinta
+  // Si existe pero no coincide la contraseña provista, rechazar el inicio de sesión
   if (password && existing.password !== password) {
-    // Si la contraseña no coincide pero el usuario quiere entrar o actualizarla
-    // Actualizamos la sesión o informamos
     return {
-      success: true,
+      success: false,
       user: existing,
-      message: 'Bienvenido de nuevo a UPPA.',
+      message: 'Contraseña incorrecta. Verificá tu clave o solicitá una nueva contraseña.',
       isNewAccount: false,
     };
   }
