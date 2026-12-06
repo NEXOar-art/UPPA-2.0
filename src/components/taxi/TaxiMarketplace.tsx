@@ -752,6 +752,9 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
     return visibleSolicitudes.filter((sol) => doesSolicitudBelongToMeAsPassenger(sol));
   }, [visibleSolicitudes, currentUserId, currentUserName, isViajanteLogueado, isPrestadorRole]);
 
+  const hasPassengerActiveRide = isPasajeroViewer && myPassengerSolicitudes.length > 0;
+  const hasDriverActiveRide = isPrestadorLogueado && Boolean(myAcceptedSolicitud);
+
   // Viajes programados propios del Viajante (desaparecen al completarse, cancelarse o tras 20 min desde que los guardó)
   const myViajesProgramados = useMemo(() => {
     if (!isViajanteLogueado) return [];
@@ -954,6 +957,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
     const hasRide = !isPrestadorRole && !isViajanteLogueado && myPassengerSolicitudes.length > 0;
     if (hasRide && !prevHasPassengerRideRef.current) {
       setIsPassengerConsoleOpen(false);
+      setIsRequestRideOpen(false);
     } else if (!hasRide && prevHasPassengerRideRef.current) {
       setIsPassengerConsoleOpen(true);
     }
@@ -4312,8 +4316,6 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
           const isFeaturedPaused = Boolean(featuredAccess?.isPaused);
 
           const consoleStats = consoleVehicleType === 'auto' ? autoTaxisStats : motoTaxisStats;
-          const hasPassengerActiveRide = isPasajeroViewer && myPassengerSolicitudes.length > 0;
-          const hasDriverActiveRide = isPrestadorLogueado && Boolean(myAcceptedSolicitud);
           const showConsoleToggle =
             isViajanteLogueado || hasPassengerActiveRide || hasDriverActiveRide;
           const isConsoleOpen = isViajanteLogueado
@@ -5134,12 +5136,19 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                 </div>
               )}
 
-              {/* CTA Principal dentro del contenedor para el Rol Pasajero: Pedir Transporte */}
+              {/* CTA Principal dentro del contenedor para el Rol Pasajero: Pedir Transporte (bloqueado durante viaje en curso) */}
               {isPasajeroViewer && (
                 <div className="pt-2 border-t border-white/10 space-y-1.5">
                   <button
                     type="button"
+                    disabled={hasPassengerActiveRide}
                     onClick={() => {
+                      if (hasPassengerActiveRide) {
+                        showActionError(
+                          'Tenés un viaje en curso. Esperá a que finalice el proceso del viaje antes de pedir otro transporte.'
+                        );
+                        return;
+                      }
                       if (!isPasajeroProfile) {
                         showActionError(
                           'Para pedir transporte alternativo tu perfil debe estar en "Pasajero". Cambiá tu rol en tu perfil.'
@@ -5154,17 +5163,36 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                       setIsRequestRideOpen(true);
                     }}
                     title={
-                      activeDriverFeatured
+                      hasPassengerActiveRide
+                        ? 'Bloqueado hasta que finalice el proceso de tu viaje actual'
+                        : activeDriverFeatured
                         ? `Abrir formulario de ${consoleVehicleType === 'moto' ? 'Moto Taxi' : 'Auto Taxi'} con ${activeDriverFeatured.driverName}`
                         : `Abrir formulario para pedir ${consoleVehicleType === 'moto' ? 'Moto Taxi' : 'Auto Taxi'}`
                     }
-                    className="w-full min-h-[48px] px-4 py-2.5 rounded-2xl uppa-cta-yellow uppa-micro-lift font-black text-xs sm:text-sm flex items-center justify-center gap-2 transition-all cursor-pointer"
+                    className={`w-full min-h-[48px] px-4 py-2.5 rounded-2xl font-black text-xs sm:text-sm flex items-center justify-center gap-2 transition-all ${
+                      hasPassengerActiveRide
+                        ? 'bg-[#101114]/75 border-2 border-white/15 text-[#9299A5] opacity-60 cursor-not-allowed'
+                        : 'uppa-cta-yellow uppa-micro-lift cursor-pointer'
+                    }`}
                   >
-                    <Zap className="w-4 h-4 shrink-0" />
+                    {hasPassengerActiveRide ? (
+                      <Lock className="w-4 h-4 text-[#FFF19A] shrink-0" />
+                    ) : (
+                      <Zap className="w-4 h-4 shrink-0" />
+                    )}
                     <span>Pedir Transporte</span>
+                    {hasPassengerActiveRide && (
+                      <span className="text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-white/10 text-[#FFF19A]">
+                        En viaje
+                      </span>
+                    )}
                   </button>
                   <p className="text-[10.5px] text-center text-[#9299A5] leading-snug">
-                    {activeDriverFeatured ? (
+                    {hasPassengerActiveRide ? (
+                      <span className="text-[#FFF19A] font-semibold">
+                        Viaje en curso · Bloqueado hasta finalizar el proceso del viaje
+                      </span>
+                    ) : activeDriverFeatured ? (
                       <>
                         Prestador elegido:{' '}
                         <strong className="text-white">{activeDriverFeatured.driverName}</strong> (
@@ -5177,36 +5205,66 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                 </div>
               )}
 
-              {/* CTA Principal dentro del contenedor para el Rol Prestador de Servicio: Prestar Servicio */}
+              {/* CTA Principal dentro del contenedor para el Rol Prestador de Servicio: Prestar Servicio (bloqueado durante viaje en curso) */}
               {isPrestadorRole && (
                 <div className="pt-2 border-t border-white/10 space-y-1.5">
                   <button
                     type="button"
+                    disabled={hasDriverActiveRide}
                     onClick={() => {
+                      if (hasDriverActiveRide) {
+                        showActionError(
+                          'Tenés un viaje en curso. Finalizá el viaje actual para volver a habilitar Prestar Servicio.'
+                        );
+                        return;
+                      }
                       playMicroSound('ui_tap');
                       onOpenPublishModal('transfer', consoleVehicleType);
                     }}
-                    title={`Abrir formulario para prestar servicio con ${
-                      consoleVehicleType === 'moto' ? 'Moto Taxi' : 'Auto Taxi'
+                    title={
+                      hasDriverActiveRide
+                        ? 'Bloqueado hasta que finalice el proceso del viaje actual'
+                        : `Abrir formulario para prestar servicio con ${
+                            consoleVehicleType === 'moto' ? 'Moto Taxi' : 'Auto Taxi'
+                          }`
+                    }
+                    className={`w-full min-h-[48px] px-4 py-2.5 rounded-2xl font-black text-xs sm:text-sm flex items-center justify-center gap-2 transition-all ${
+                      hasDriverActiveRide
+                        ? 'bg-[#101114]/75 border-2 border-white/15 text-[#9299A5] opacity-60 cursor-not-allowed'
+                        : 'uppa-cta-green uppa-micro-lift cursor-pointer'
                     }`}
-                    className="w-full min-h-[48px] px-4 py-2.5 rounded-2xl uppa-cta-green uppa-micro-lift font-black text-xs sm:text-sm flex items-center justify-center gap-2 transition-all cursor-pointer"
                   >
-                    {consoleVehicleType === 'moto' ? (
+                    {hasDriverActiveRide ? (
+                      <Lock className="w-4 h-4 text-[#FFF19A] shrink-0" />
+                    ) : consoleVehicleType === 'moto' ? (
                       <Bike className="w-4 h-4 shrink-0" />
                     ) : (
                       <Car className="w-4 h-4 shrink-0" />
                     )}
                     <span>Prestar Servicio</span>
+                    {hasDriverActiveRide && (
+                      <span className="text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-white/10 text-[#FFF19A]">
+                        En viaje
+                      </span>
+                    )}
                   </button>
                   <p className="text-[10.5px] text-center text-[#9299A5] leading-snug">
-                    Vehículo elegido:{' '}
-                    <strong className="text-white">
-                      {consoleVehicleType === 'moto' ? 'Moto Taxi' : 'Auto Taxi'}
-                    </strong>{' '}
-                    ·{' '}
-                    {isPrestadorLogueado
-                      ? 'Turno vigente activo o renovación al finalizar el temporizador'
-                      : 'Ir al formulario de Habilitación de Chofer'}
+                    {hasDriverActiveRide ? (
+                      <span className="text-[#FFF19A] font-semibold">
+                        Viaje en curso · Bloqueado hasta finalizar el proceso del viaje
+                      </span>
+                    ) : (
+                      <>
+                        Vehículo elegido:{' '}
+                        <strong className="text-white">
+                          {consoleVehicleType === 'moto' ? 'Moto Taxi' : 'Auto Taxi'}
+                        </strong>{' '}
+                        ·{' '}
+                        {isPrestadorLogueado
+                          ? 'Turno vigente activo o renovación al finalizar el temporizador'
+                          : 'Ir al formulario de Habilitación de Chofer'}
+                      </>
+                    )}
                   </p>
                 </div>
               )}
@@ -5218,8 +5276,8 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
         })()}
       </div>
 
-      {/* Request Ride Modal Dialog (solo para pasajeros) */}
-      {isRequestRideOpen && !isPrestadorRole && (
+      {/* Request Ride Modal Dialog (solo para pasajeros sin viaje activo) */}
+      {isRequestRideOpen && !isPrestadorRole && !hasPassengerActiveRide && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[#090B0E]/80 backdrop-blur-xl">
           <div className="w-full max-w-md uppa-glass-ios border-2 border-[#FFF19A]/50 rounded-3xl p-5 shadow-[0_24px_60px_rgba(0,0,0,0.8)] relative text-white space-y-4 max-h-[92vh] overflow-y-auto uppa-blur-pop">
             <div className="flex items-center justify-between pb-3 border-b border-white/10 gap-2">

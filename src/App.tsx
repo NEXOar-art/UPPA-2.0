@@ -762,11 +762,14 @@ export default function App() {
         currentUser.role === 'driver'));
 
   const handleRequestPedirTransporte = () => {
+    if (activeRideRoleLock.isLocked || Boolean(myLiveActiveSolicitud)) {
+      showToast(
+        'Tenés un viaje en curso. Esperá a que finalice el proceso del viaje antes de pedir otro transporte.'
+      );
+      setActiveTab('taxi');
+      return;
+    }
     if (!isPasajeroProfile) {
-      if (activeRideRoleLock.isLocked) {
-        showToast(activeRideRoleLock.message);
-        return;
-      }
       showToast(
         'Para pedir transporte alternativo tu perfil debe estar en "Pasajero". Cambiá tu rol a Pasajero en tu perfil.'
       );
@@ -811,6 +814,13 @@ export default function App() {
       }
       return;
     }
+    if (activeRideRoleLock.isLocked || Boolean(myLiveActiveSolicitud)) {
+      showToast(
+        'Tenés un viaje en curso. Esperá a que finalice el proceso del viaje antes de pedir otro transporte.'
+      );
+      setActiveTab('taxi');
+      return;
+    }
     const nowCheck = Date.now();
     const hasActiveAuto = marketplaceTaxis.some(
       (t) =>
@@ -834,8 +844,12 @@ export default function App() {
     tab: 'transfer' | 'enter-code' = 'transfer',
     preferredVehicle?: 'auto' | 'moto'
   ) => {
-    if (activeRideRoleLock.isLocked && activeRideRoleLock.roleInRide !== 'chofer') {
-      showToast(activeRideRoleLock.message);
+    if (activeRideRoleLock.isLocked || Boolean(myDriverActiveRide)) {
+      showToast(
+        activeRideRoleLock.roleInRide === 'chofer' || myDriverActiveRide
+          ? 'Tenés un viaje en curso. Finalizá el proceso del viaje actual para volver a habilitar Prestar Servicio.'
+          : activeRideRoleLock.message
+      );
       return;
     }
 
@@ -4260,32 +4274,72 @@ export default function App() {
             {isHeaderMenuOpen && (
               <div className="absolute right-0 top-full mt-2 w-68 rounded-2xl uppa-glass-ios p-2 z-50 uppa-blur-pop space-y-1">
                 <button
+                  disabled={activeRideRoleLock.isLocked || Boolean(myDriverActiveRide)}
                   onClick={() => {
                     setIsHeaderMenuOpen(false);
                     setIsHeaderMenuHovered(false);
                     handleRequestPrestarServicio('transfer');
                   }}
-                  title="Prestar Servicio (Auto Taxi o Moto Taxi)"
-                  className="w-full min-h-[44px] text-left px-3 py-2.5 rounded-xl text-xs font-black text-[#101114] bg-[#B7F36B] hover:brightness-95 border border-[#101114] flex items-center gap-2.5 transition-all cursor-pointer"
+                  title={
+                    activeRideRoleLock.isLocked || Boolean(myDriverActiveRide)
+                      ? 'Bloqueado hasta que finalice el proceso del viaje actual'
+                      : 'Prestar Servicio (Auto Taxi o Moto Taxi)'
+                  }
+                  className={`w-full min-h-[44px] text-left px-3 py-2.5 rounded-xl text-xs font-black flex items-center justify-between gap-2.5 transition-all border ${
+                    activeRideRoleLock.isLocked || Boolean(myDriverActiveRide)
+                      ? 'text-[#9299A5] bg-[#101114]/70 border-amber-400/35 opacity-60 cursor-not-allowed'
+                      : 'text-[#101114] bg-[#B7F36B] hover:brightness-95 border-[#101114] cursor-pointer'
+                  }`}
                 >
-                  <div className="flex items-center gap-0.5">
-                    <Bike className="w-4 h-4 text-[#101114]" />
-                    <Car className="w-4 h-4 text-[#101114]" />
-                  </div>
-                  <span>Prestar Servicio</span>
+                  <span className="flex items-center gap-2.5">
+                    {activeRideRoleLock.isLocked || Boolean(myDriverActiveRide) ? (
+                      <Lock className="w-4 h-4 text-amber-300 shrink-0" />
+                    ) : (
+                      <div className="flex items-center gap-0.5">
+                        <Bike className="w-4 h-4 text-[#101114]" />
+                        <Car className="w-4 h-4 text-[#101114]" />
+                      </div>
+                    )}
+                    <span>Prestar Servicio</span>
+                  </span>
+                  {(activeRideRoleLock.isLocked || Boolean(myDriverActiveRide)) && (
+                    <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-200 border border-amber-400/40 text-[9px] font-black uppercase">
+                      En viaje
+                    </span>
+                  )}
                 </button>
 
                 <button
+                  disabled={activeRideRoleLock.isLocked || Boolean(myLiveActiveSolicitud)}
                   onClick={() => {
                     setIsHeaderMenuOpen(false);
                     setIsHeaderMenuHovered(false);
                     handleRequestPedirTransporte();
                   }}
-                  title="Pedir Auto o Moto (Modo Pasajero)"
-                  className="w-full min-h-[44px] text-left px-3 py-2.5 rounded-xl text-xs font-black text-[#101114] bg-[#FFF19A] hover:brightness-95 border border-[#101114] flex items-center gap-2.5 transition-all cursor-pointer"
+                  title={
+                    activeRideRoleLock.isLocked || Boolean(myLiveActiveSolicitud)
+                      ? 'Bloqueado hasta que finalice el proceso del viaje actual'
+                      : 'Pedir Auto o Moto (Modo Pasajero)'
+                  }
+                  className={`w-full min-h-[44px] text-left px-3 py-2.5 rounded-xl text-xs font-black flex items-center justify-between gap-2.5 transition-all border ${
+                    activeRideRoleLock.isLocked || Boolean(myLiveActiveSolicitud)
+                      ? 'text-[#9299A5] bg-[#101114]/70 border-amber-400/35 opacity-60 cursor-not-allowed'
+                      : 'text-[#101114] bg-[#FFF19A] hover:brightness-95 border-[#101114] cursor-pointer'
+                  }`}
                 >
-                  <Zap className="w-4 h-4 fill-[#101114] text-[#101114]" />
-                  <span>Pedir Transporte Alternativo</span>
+                  <span className="flex items-center gap-2.5">
+                    {activeRideRoleLock.isLocked || Boolean(myLiveActiveSolicitud) ? (
+                      <Lock className="w-4 h-4 text-amber-300 shrink-0" />
+                    ) : (
+                      <Zap className="w-4 h-4 fill-[#101114] text-[#101114]" />
+                    )}
+                    <span>Pedir Transporte Alternativo</span>
+                  </span>
+                  {(activeRideRoleLock.isLocked || Boolean(myLiveActiveSolicitud)) && (
+                    <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-200 border border-amber-400/40 text-[9px] font-black uppercase">
+                      En viaje
+                    </span>
+                  )}
                 </button>
 
                 <button
