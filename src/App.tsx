@@ -1830,8 +1830,12 @@ export default function App() {
                 ? r.creadoEnMs
                 : typeof r.creadoEn === 'number'
                 ? r.creadoEn
+                : typeof r.creadoEn?.toMillis === 'function'
+                ? r.creadoEn.toMillis()
                 : typeof r.creadoEn?.seconds === 'number'
                 ? r.creadoEn.seconds * 1000
+                : typeof (r.creadoEn as any)?._seconds === 'number'
+                ? (r.creadoEn as any)._seconds * 1000
                 : Date.now();
 
             const isZl = r.ruta === 'zarate-lujan' || r.sentido === 'hacia_lujan';

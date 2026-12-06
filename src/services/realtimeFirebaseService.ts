@@ -658,7 +658,12 @@ export function subscribeToBusActivity24h(
 function resolveReporteCreatedMs(rep: Partial<ReporteFirestore>): number {
   if (typeof rep.creadoEnMs === 'number' && Number.isFinite(rep.creadoEnMs)) return rep.creadoEnMs;
   if (typeof rep.creadoEn === 'number' && Number.isFinite(rep.creadoEn)) return rep.creadoEn;
+  if (typeof rep.creadoEn?.toMillis === 'function') {
+    const ms = rep.creadoEn.toMillis();
+    if (typeof ms === 'number' && Number.isFinite(ms)) return ms;
+  }
   if (typeof rep.creadoEn?.seconds === 'number') return rep.creadoEn.seconds * 1000;
+  if (typeof (rep.creadoEn as any)?._seconds === 'number') return (rep.creadoEn as any)._seconds * 1000;
   return 0;
 }
 

@@ -1,5 +1,5 @@
 import { ApiResponse } from '../types/api';
-import { computeEventExpiresAtMs } from '../utils/eventExpiration';
+import { computeEventExpiresAtMs, isReporteExpired } from '../utils/eventExpiration';
 
 /**
  * Cliente centralizado para comunicación HTTP con el backend de Google Apps Script.
@@ -605,7 +605,9 @@ async function executeLocalSimulator<T>(
     case 'getActiveReports': {
       const reports = getSheetData<any>('REPORTES', []);
       const active = reports.filter(
-        (r) => r.estado === 'activo' && (r.expiraEn ? now <= r.expiraEn : now - r.creadoEn <= 15 * 60 * 1000)
+        (r) =>
+          r.estado === 'activo' &&
+          !isReporteExpired({ tipo: r.tipo, creadoEnMs: r.creadoEn, expiresAtMs: r.expiraEn, estado: r.estado }, now)
       );
       return { ok: true, data: active as any, error: null, timestamp: now };
     }

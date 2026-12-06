@@ -38,7 +38,7 @@ const EVENT_OPTIONS: { type: EventType; label: string; icon: string; color: stri
   { type: 'inundacion', label: 'Calle anegada / inundada', icon: '🌧️', color: 'border-cyan-400/40 text-cyan-200 bg-cyan-400/10', defaultTitle: 'Calle anegada / inundada', durationLabel: '24 hs' },
   { type: 'moving', label: 'Servicio normal / con asiento', icon: '⚡', color: 'border-emerald-400/40 text-emerald-200 bg-emerald-400/10', defaultTitle: 'Servicio normal / con asiento', durationLabel: '5 min' },
   { type: 'danger', label: 'Alerta general / Peligro', icon: '⚠️', color: 'border-amber-400/40 text-amber-200 bg-amber-400/10', defaultTitle: 'Alerta general / peligro', durationLabel: '6 hs' },
-  { type: 'late', label: 'Demora prolongada', icon: '⏳', color: 'border-amber-400/40 text-amber-200 bg-amber-400/10', defaultTitle: 'Micro demorado', durationLabel: 'Activo' },
+  { type: 'late', label: 'Demora prolongada', icon: '⏳', color: 'border-amber-400/40 text-amber-200 bg-amber-400/10', defaultTitle: 'Micro demorado', durationLabel: '2 hs' },
 ];
 
 export const ReportEventModal: React.FC<ReportEventModalProps> = ({

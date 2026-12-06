@@ -35,7 +35,7 @@ export const EventBottomSheet: React.FC<EventBottomSheetProps> = ({
       case 'breakdown':
         return { label: 'Unidad Averiada (5 hs)', icon: '🔧', color: 'bg-rose-400/20 text-rose-300 border-rose-400/30' };
       case 'late':
-        return { label: 'Demorado', icon: '🚌', color: 'bg-amber-400/20 text-amber-300 border-amber-400/30' };
+        return { label: 'Demora Prolongada (2 hs)', icon: '⏳', color: 'bg-amber-400/20 text-amber-300 border-amber-400/30' };
       case 'missed':
         return { label: 'No Paró (5 min)', icon: '❌', color: 'bg-orange-400/20 text-orange-300 border-orange-400/30' };
       case 'accident':

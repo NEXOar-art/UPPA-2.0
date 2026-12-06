@@ -231,7 +231,7 @@ export const TRANSIT_EVENT_TYPES: {
     type: 'late',
     icon: '⏳',
     label: 'Demora Prolongada',
-    subtitle: 'Colectivo con atraso mayor a 20 minutos',
+    subtitle: 'Colectivo con atraso mayor a 20 minutos · Exposición 2 hs',
     defaultTitle: 'Demora en servicio',
     colorClass: 'bg-yellow-500/10 hover:bg-yellow-500/20 border-yellow-500/30 text-yellow-200',
   },
@@ -2752,7 +2752,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
           return { icon: '💥', bg: 'bg-red-600', ring: 'ring-red-400/50', border: 'border-red-500' };
         case 'late':
         case 'demora':
-          // AMARILLO: Demora
+          // AMARILLO: Demora (2 hs)
           return { icon: '⏳', bg: 'bg-yellow-500', ring: 'ring-yellow-300/60', border: 'border-yellow-400' };
         case 'traffic':
         case 'congestion':

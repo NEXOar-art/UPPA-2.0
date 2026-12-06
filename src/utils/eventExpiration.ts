@@ -2,6 +2,7 @@ import { EventType, MapEvent, ReporteFirestore } from '../types';
 
 export const BUS_LOCATION_TTL_MS = 60 * 1000; // 1 minuto
 export const ACCIDENT_EVENT_TTL_MS = 3 * 60 * 60 * 1000; // 3 horas
+export const DELAY_EVENT_TTL_MS = 2 * 60 * 60 * 1000; // 2 horas
 export const CONGESTION_EVENT_TTL_MS = 2 * 60 * 60 * 1000; // 2 horas
 export const CORTE_EVENT_TTL_MS = 3 * 60 * 60 * 1000; // 3 horas
 export const BREAKDOWN_EVENT_TTL_MS = 5 * 60 * 60 * 1000; // 5 horas
@@ -14,13 +15,17 @@ export const GENERAL_ALERT_EVENT_TTL_MS = 6 * 60 * 60 * 1000; // 6 horas
 export function getEventTtlMs(
   type?: EventType | ReporteFirestore['tipo'] | string
 ): number | null {
-  switch (type) {
+  const normalized = String(type || '').toLowerCase().trim();
+  switch (normalized) {
     case 'bus_location':
     case 'ubicacion_colectivo':
       return BUS_LOCATION_TTL_MS;
     case 'accident':
     case 'accidente':
       return ACCIDENT_EVENT_TTL_MS;
+    case 'late':
+    case 'demora':
+      return DELAY_EVENT_TTL_MS;
     case 'traffic':
     case 'congestion':
       return CONGESTION_EVENT_TTL_MS;
@@ -49,9 +54,11 @@ export function getEventTtlMs(
     case 'danger':
     case 'alerta':
     case 'peligro':
+    case 'incidente':
+    case 'other':
       return GENERAL_ALERT_EVENT_TTL_MS;
     default:
-      return null;
+      return GENERAL_ALERT_EVENT_TTL_MS;
   }
 }
 
@@ -86,16 +93,28 @@ export function computeEventExpiresAtMs(
   return undefined;
 }
 
+function resolveAnyTimestampMs(val: any): number | undefined {
+  if (typeof val === 'number' && Number.isFinite(val)) return val;
+  if (typeof val?.toMillis === 'function') {
+    const ms = val.toMillis();
+    if (typeof ms === 'number' && Number.isFinite(ms)) return ms;
+  }
+  if (typeof val?.seconds === 'number' && Number.isFinite(val.seconds)) {
+    return val.seconds * 1000;
+  }
+  if (typeof val?._seconds === 'number' && Number.isFinite(val._seconds)) {
+    return val._seconds * 1000;
+  }
+  return undefined;
+}
+
 export function isMapEventExpired(
   ev: Partial<MapEvent>,
   nowMs: number = Date.now()
 ): boolean {
+  if (ev.estado === 'resuelto' || ev.estado === 'oculto') return true;
   const created =
-    typeof ev.createdAtMs === 'number'
-      ? ev.createdAtMs
-      : typeof ev.reportedAt === 'number'
-      ? ev.reportedAt
-      : undefined;
+    resolveAnyTimestampMs(ev.createdAtMs) ?? resolveAnyTimestampMs(ev.reportedAt);
   const computed =
     created !== undefined ? computeEventExpiresAtMs(ev.type, created) : undefined;
   const expiresAt =
@@ -112,14 +131,9 @@ export function isReporteExpired(
   rep: Partial<ReporteFirestore>,
   nowMs: number = Date.now()
 ): boolean {
+  if (rep.estado === 'resuelto' || rep.estado === 'oculto') return true;
   const created =
-    typeof rep.creadoEnMs === 'number'
-      ? rep.creadoEnMs
-      : typeof rep.creadoEn === 'number'
-      ? rep.creadoEn
-      : typeof rep.creadoEn?.seconds === 'number'
-      ? rep.creadoEn.seconds * 1000
-      : undefined;
+    resolveAnyTimestampMs(rep.creadoEnMs) ?? resolveAnyTimestampMs(rep.creadoEn);
   const computed =
     created !== undefined ? computeEventExpiresAtMs(rep.tipo, created) : undefined;
   const expiresAt =
