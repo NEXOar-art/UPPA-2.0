@@ -838,26 +838,6 @@ export default function App() {
       showToast(activeRideRoleLock.message);
       return;
     }
-    const now = Date.now();
-    if (hasActivePaidDriverHabilitacion && driverPaidEndsAt > now) {
-      const remSec = Math.max(0, Math.floor((driverPaidEndsAt - now) / 1000));
-      const h = Math.floor(remSec / 3600);
-      const m = Math.floor((remSec % 3600) / 60);
-      const s = remSec % 60;
-      const remFmt = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-      showToast(
-        `Ya abonaste y estás prestando servicio (restan ${remFmt}). Esperá a que finalice tu temporizador antes de volver a abonar.`
-      );
-      setActiveTab('taxi');
-      return;
-    }
-
-    if (hasPendingPaidHabilitacion) {
-      showToast(
-        'Ya enviaste todos tus datos y comprobante a la base de datos. Tu habilitación está pendiente de aprobación; no se pueden superponer peticiones.'
-      );
-      return;
-    }
 
     if (!isDriverRoleProfile) {
       showToast(
@@ -955,20 +935,6 @@ export default function App() {
       } else {
         showToast('Modo Pasajero activo en sesión');
       }
-      return;
-    }
-
-    // Si el perfil no es chofer y quiere pasar a Auto Taxi o Moto Taxi:
-    // solo abrir Habilitación de Chofer si no tiene ya un abono vigente activo o solicitud paga pendiente.
-    if (isChofer && !isDriverUser && !hasActivePaidDriverHabilitacion && !hasPendingPaidHabilitacion) {
-      const label = nextRol === 'chofer_moto' ? 'Moto Taxi' : 'Auto Taxi';
-      setPublishTaxiInitialTab('transfer');
-      setPublishTaxiInitialVehicle(nextRol === 'chofer_moto' ? 'moto' : 'auto');
-      setIsProfileDropdownOpen(false);
-      setIsPublishTaxiOpen(true);
-      showToast(
-        `Completá el formulario de Habilitación de Chofer para pasar a ${label}.`
-      );
       return;
     }
 
@@ -5584,7 +5550,11 @@ export default function App() {
                 currentUserPhone={currentUser.phone}
                 currentUserRole={
                   isDriverUser
-                    ? currentUser.rol || 'driver'
+                    ? currentUser.rol === 'chofer_moto' || currentUser.rol === 'chofer_auto'
+                      ? currentUser.rol
+                      : currentUser.tipoVehiculo === 'moto'
+                      ? 'chofer_moto'
+                      : 'driver'
                     : isViajanteProfile
                     ? 'viajante'
                     : isPasajeroProfile
@@ -6495,7 +6465,11 @@ export default function App() {
                   setIsAdminPinUnlocked(false);
                   try {
                     sessionStorage.removeItem('uppa_admin_unlocked');
+                    localStorage.removeItem('uppa_session_mode_override');
+                    localStorage.removeItem('uppa_manual_pasajero_override');
                   } catch {}
+                  setSessionModeOverride(null);
+                  setManualPasajeroOverride(false);
                   setCurrentUser(user);
                   setIsLoggedIn(true);
                   setIsLoginModalOpen(false);

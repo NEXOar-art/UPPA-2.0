@@ -159,12 +159,15 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
     ) {
       return false;
     }
+    const r = String(currentUserRole || '').toLowerCase().trim();
     return Boolean(
       isDriverHabilitado &&
-        (currentUserRole === 'driver' ||
-          currentUserRole === 'chofer' ||
-          currentUserRole === 'chofer_auto' ||
-          currentUserRole === 'chofer_moto')
+        (r === 'driver' ||
+          r === 'chofer' ||
+          r === 'chofer_auto' ||
+          r === 'chofer_moto' ||
+          r === 'prestador' ||
+          r === 'prestador_servicio')
     );
   }, [isDriverHabilitado, currentUserRole, isViajanteProfile]);
 
@@ -184,12 +187,15 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
     ) {
       return false;
     }
+    const r = String(currentUserRole || '').toLowerCase().trim();
     return Boolean(
       isPrestadorLogueado ||
-        currentUserRole === 'driver' ||
-        currentUserRole === 'chofer' ||
-        currentUserRole === 'chofer_auto' ||
-        currentUserRole === 'chofer_moto'
+        r === 'driver' ||
+        r === 'chofer' ||
+        r === 'chofer_auto' ||
+        r === 'chofer_moto' ||
+        r === 'prestador' ||
+        r === 'prestador_servicio'
     );
   }, [isPrestadorLogueado, currentUserRole, isViajanteProfile]);
 
@@ -5037,8 +5043,8 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                 )}
               </div>
 
-              {/* Botones Integrados de Acción de la Ficha: Calificar, Mapa y WhatsApp */}
-              {activeDriverFeatured && featuredAccess && (
+              {/* Botones Integrados de Acción de la Ficha: Calificar, Mapa y WhatsApp (solo para rol Pasajero/espectador, no Prestador) */}
+              {isPasajeroViewer && activeDriverFeatured && featuredAccess && (
                 <div className="space-y-2 pt-0.5">
                   <div className={`grid gap-2 ${isPasajeroViewer && onSelectTaxiOnMap ? 'grid-cols-2' : 'grid-cols-1'}`}>
                     {isPasajeroViewer && (

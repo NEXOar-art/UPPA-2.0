@@ -299,14 +299,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
     const isChofer = nextRol === 'chofer_moto' || nextRol === 'chofer_auto';
 
-    // Si está en rol Pasajero o Viajante y quiere pasar a Auto Taxi o Moto Taxi,
-    // enviarlo directamente a "Habilitación de Chofer" solo si no tiene un abono vigente activo.
-    if (isChofer && !isDriverUser && !isHabilitado && onOpenPublishTaxi) {
-      onClose();
-      onOpenPublishTaxi(nextRol === 'chofer_moto' ? 'moto' : 'auto');
-      return;
-    }
-
     setIsSwitchingRole(true);
     setAuthError(null);
     setSuccessMessage(null);
