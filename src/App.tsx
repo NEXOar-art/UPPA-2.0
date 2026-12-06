@@ -5606,7 +5606,9 @@ export default function App() {
                 }}
                 userLocation={userLocation}
                 onOpenInfo={() => setSectionInfoModal('taxi')}
-                onOpenPublishModal={(tab) => handleRequestPrestarServicio(tab || 'transfer')}
+                onOpenPublishModal={(tab, vehicleType) =>
+                  handleRequestPrestarServicio(tab || 'transfer', vehicleType)
+                }
                 onSelectTaxiOnMap={(taxi) => {
                   setActiveTrackingTaxi(taxi);
                   setActiveTab('map');

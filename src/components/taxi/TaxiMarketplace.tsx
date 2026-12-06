@@ -104,7 +104,7 @@ import { CalificarChoferModal } from './CalificarChoferModal';
 
 interface TaxiMarketplaceProps {
   taxis: TaxiListing[];
-  onOpenPublishModal: (tab?: 'transfer' | 'enter-code') => void;
+  onOpenPublishModal: (tab?: 'transfer' | 'enter-code', vehicleType?: 'auto' | 'moto') => void;
   onSelectTaxiOnMap?: (taxi: TaxiListing) => void;
   onLocatePassengerOnMap?: (solicitud: SolicitudTransporteFirestore) => void;
   currentUserId?: string;
@@ -175,6 +175,26 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
     return Boolean(isViajanteProfile || currentUserRole === 'viajante');
   }, [isViajanteProfile, currentUserRole, isPrestadorLogueado]);
 
+  const isPrestadorRole = useMemo(() => {
+    if (
+      currentUserRole === 'admin' ||
+      currentUserRole === 'administrador' ||
+      currentUserRole === 'viajante' ||
+      isViajanteProfile
+    ) {
+      return false;
+    }
+    return Boolean(
+      isPrestadorLogueado ||
+        currentUserRole === 'driver' ||
+        currentUserRole === 'chofer' ||
+        currentUserRole === 'chofer_auto' ||
+        currentUserRole === 'chofer_moto'
+    );
+  }, [isPrestadorLogueado, currentUserRole, isViajanteProfile]);
+
+  const isPasajeroViewer = !isPrestadorRole && !isViajanteLogueado;
+
   // Modal de pedido de transporte alternativo (solo para pasajeros)
   const [isRequestRideOpen, setIsRequestRideOpen] = useState(false);
   const [reqNombre, setReqNombre] = useState(() =>
@@ -224,6 +244,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
   const [viajanteLinkAceptaMap, setViajanteLinkAceptaMap] = useState<Record<string, boolean>>({});
   const [isMyDriverCardOpen, setIsMyDriverCardOpen] = useState<boolean>(false);
   const [isPassengerConsoleOpen, setIsPassengerConsoleOpen] = useState<boolean>(true);
+  const [isPrestadorConsoleOpen, setIsPrestadorConsoleOpen] = useState<boolean>(false);
   const [isViajanteConsoleOpen, setIsViajanteConsoleOpen] = useState<boolean>(false);
   const prevViajesProgCountRef = useRef<number>(0);
   const prevHasPassengerRideRef = useRef<boolean>(false);
@@ -278,7 +299,17 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
   }, []);
 
   // Consola Interactiva Central: selector de Auto Taxi vs Moto Taxi
-  const [consoleVehicleType, setConsoleVehicleType] = useState<'auto' | 'moto'>('auto');
+  const [consoleVehicleType, setConsoleVehicleType] = useState<'auto' | 'moto'>(() =>
+    currentUserRole === 'chofer_moto' ? 'moto' : 'auto'
+  );
+
+  useEffect(() => {
+    if (currentUserRole === 'chofer_moto') {
+      setConsoleVehicleType('moto');
+    } else if (currentUserRole === 'chofer_auto') {
+      setConsoleVehicleType('auto');
+    }
+  }, [currentUserRole]);
 
   const showActionError = (msg: string) => {
     setRideActionError(msg);
@@ -711,9 +742,9 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
 
   // Solicitudes propias del pasajero
   const myPassengerSolicitudes = useMemo(() => {
-    if (isViajanteLogueado || isPrestadorLogueado) return [];
+    if (isViajanteLogueado || isPrestadorRole) return [];
     return visibleSolicitudes.filter((sol) => doesSolicitudBelongToMeAsPassenger(sol));
-  }, [visibleSolicitudes, currentUserId, currentUserName, isViajanteLogueado, isPrestadorLogueado]);
+  }, [visibleSolicitudes, currentUserId, currentUserName, isViajanteLogueado, isPrestadorRole]);
 
   // Viajes programados propios del Viajante (desaparecen al completarse, cancelarse o tras 20 min desde que los guardó)
   const myViajesProgramados = useMemo(() => {
@@ -914,25 +945,25 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
 
   // Ocultar consola de Taxis & Motos al iniciar un viaje del pasajero (con desplegable para reabrir)
   useEffect(() => {
-    const hasRide = !isPrestadorLogueado && !isViajanteLogueado && myPassengerSolicitudes.length > 0;
+    const hasRide = !isPrestadorRole && !isViajanteLogueado && myPassengerSolicitudes.length > 0;
     if (hasRide && !prevHasPassengerRideRef.current) {
       setIsPassengerConsoleOpen(false);
     } else if (!hasRide && prevHasPassengerRideRef.current) {
       setIsPassengerConsoleOpen(true);
     }
     prevHasPassengerRideRef.current = hasRide;
-  }, [isPrestadorLogueado, isViajanteLogueado, myPassengerSolicitudes.length]);
+  }, [isPrestadorRole, isViajanteLogueado, myPassengerSolicitudes.length]);
 
   // Alarma sonora cada 60s (duración 5s) para "SUBIR AL VEHICULO" (Pasajero tras validar código y Viajante al asignarse chofer)
   const shouldRingPassengerBoardingAlarm = useMemo(() => {
-    if (isPrestadorLogueado || isViajanteLogueado) return false;
+    if (isPrestadorRole || isViajanteLogueado) return false;
     return myPassengerSolicitudes.some(
       (sol) =>
         (sol.estado === 'aceptado' || sol.estado === 'en_camino') &&
         Boolean(sol.codigoValidado) &&
         !sol.pasajeroSubioVehiculo
     );
-  }, [isPrestadorLogueado, isViajanteLogueado, myPassengerSolicitudes]);
+  }, [isPrestadorRole, isViajanteLogueado, myPassengerSolicitudes]);
 
   const shouldRingViajanteBoardingAlarm = useMemo(() => {
     if (!isViajanteLogueado) return false;
@@ -957,7 +988,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
 
   // Viajes completados elegibles para calificar (del pasajero, últimas 3 horas, uno por cada viaje finalizado)
   const eligibleCompletedRides = useMemo(() => {
-    if (isPrestadorLogueado || isViajanteLogueado) return [];
+    if (isPrestadorRole || isViajanteLogueado) return [];
     const cutoff = nowTimestamp - RANKING_WINDOW_MS;
     return solicitudes
       .filter((s) => {
@@ -972,7 +1003,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
           Number(b.fechaCompletado || b.fechaAceptado || 0) -
           Number(a.fechaCompletado || a.fechaAceptado || 0)
       );
-  }, [isPrestadorLogueado, solicitudes, ratedSolicitudIds, nowTimestamp, currentUserId, currentUserName]);
+  }, [isPrestadorRole, isViajanteLogueado, solicitudes, ratedSolicitudIds, nowTimestamp, currentUserId, currentUserName]);
 
   const formatRemainingTime = (endsAt: number) => {
     const diff = endsAt - Date.now();
@@ -1606,7 +1637,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
   };
 
   const handlePassengerBoardVehicle = async (sol: SolicitudTransporteFirestore) => {
-    if (isPrestadorLogueado || isViajanteLogueado || passengerBoardingSolicitudId) return;
+    if (isPrestadorRole || isViajanteLogueado || passengerBoardingSolicitudId) return;
     stopBoardingReminderAlarm();
     setPassengerBoardingSolicitudId(sol.id);
     try {
@@ -2193,9 +2224,15 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
               </>
             )}
 
-            {!isPrestadorLogueado && !isViajanteLogueado && (
+            {isPasajeroViewer && (
               <span className="text-[11px] font-semibold text-[#9299A5] hidden sm:inline">
                 Elegí prestador abajo · Cambiá de rol en Más opciones o Perfil
+              </span>
+            )}
+
+            {isPrestadorRole && !isPrestadorLogueado && (
+              <span className="text-[11px] font-semibold text-[#B7F36B] hidden sm:inline">
+                Elegí vehículo abajo y presioná Prestar Servicio
               </span>
             )}
 
@@ -4215,8 +4252,8 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                  logo interactivo para recorrer fichas y toda la información del móvil.
            ============================================================================ */}
         {(() => {
-          if (isPrestadorLogueado) {
-            return myActiveDriverCards.length > 0 ? (
+          const myDriverCardSection =
+            isPrestadorLogueado && myActiveDriverCards.length > 0 ? (
               <div className="pt-1">
                 <div className="rounded-2xl uppa-frosted-card border border-white/20 overflow-hidden uppa-blur-motion">
                   <button
@@ -4257,7 +4294,6 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                 </div>
               </div>
             ) : null;
-          }
 
           const featuredAccess = activeDriverFeatured
             ? getDriverTripAccess(
@@ -4270,21 +4306,28 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
           const isFeaturedPaused = Boolean(featuredAccess?.isPaused);
 
           const consoleStats = consoleVehicleType === 'auto' ? autoTaxisStats : motoTaxisStats;
-          const hasPassengerActiveRide =
-            !isPrestadorLogueado && !isViajanteLogueado && myPassengerSolicitudes.length > 0;
-          const showConsoleToggle = isViajanteLogueado || hasPassengerActiveRide;
+          const hasPassengerActiveRide = isPasajeroViewer && myPassengerSolicitudes.length > 0;
+          const hasDriverActiveRide = isPrestadorLogueado && Boolean(myAcceptedSolicitud);
+          const showConsoleToggle =
+            isViajanteLogueado || hasPassengerActiveRide || hasDriverActiveRide;
           const isConsoleOpen = isViajanteLogueado
             ? isViajanteConsoleOpen
+            : hasDriverActiveRide
+            ? isPrestadorConsoleOpen
             : !hasPassengerActiveRide || isPassengerConsoleOpen;
 
           return (
-            <div className="space-y-2.5">
+            <div className="space-y-3">
+              {myDriverCardSection}
+              <div className="space-y-2.5">
               {showConsoleToggle && (
                 <button
                   type="button"
                   onClick={() =>
                     isViajanteLogueado
                       ? setIsViajanteConsoleOpen((prev) => !prev)
+                      : hasDriverActiveRide
+                      ? setIsPrestadorConsoleOpen((prev) => !prev)
                       : setIsPassengerConsoleOpen((prev) => !prev)
                   }
                   aria-expanded={isConsoleOpen}
@@ -4293,8 +4336,8 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                   <span className="flex items-center gap-2 min-w-0">
                     <Car className="w-4 h-4 text-[#FFF19A] shrink-0" />
                     <span className="truncate">
-                      {isViajanteLogueado
-                        ? isViajanteConsoleOpen
+                      {isViajanteLogueado || hasDriverActiveRide
+                        ? isConsoleOpen
                           ? 'Ocultar Disponibilidad de Auto Taxi'
                           : 'Disponibilidad de Auto Taxi'
                         : isPassengerConsoleOpen
@@ -4346,9 +4389,14 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                       {`Disponibilidad de ${consoleVehicleType === 'moto' ? 'Moto Taxi' : 'Auto Taxi'}`}
                     </span>
                   </div>
-                  {!isViajanteLogueado && (
+                  {isPasajeroViewer && (
                     <p className="text-[11px] text-[#9299A5] mt-0.5 leading-snug">
                       Tocá la imagen de Auto Taxi o Moto Taxi para ver prestadores, elegí según datos y confort, y presioná Pedir Transporte.
+                    </p>
+                  )}
+                  {isPrestadorRole && (
+                    <p className="text-[11px] text-[#9299A5] mt-0.5 leading-snug">
+                      Tocá la imagen de Auto Taxi o Moto Taxi para elegir tu vehículo y presioná Prestar Servicio para ir al formulario.
                     </p>
                   )}
                 </div>
@@ -4370,11 +4418,16 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                 <button
                   type="button"
                   onClick={() => {
+                    playMicroSound('ui_tap');
                     setConsoleVehicleType('auto');
                     setReqType('auto');
                     setFeaturedIndex(0);
                   }}
-                  title="Tocar imagen para ver todos los prestadores de Auto Taxi"
+                  title={
+                    isPrestadorRole
+                      ? 'Tocar imagen para elegir Auto Taxi y prestar servicio'
+                      : 'Tocar imagen para ver todos los prestadores de Auto Taxi'
+                  }
                   className={`min-h-[64px] px-3 py-2 rounded-2xl border-2 flex items-center gap-2.5 transition-all cursor-pointer active:scale-[0.98] ${
                     consoleVehicleType === 'auto'
                       ? 'bg-[#101114] border-[#FFF19A] text-white shadow-[0_0_0_1px_#FFF19A]'
@@ -4427,11 +4480,16 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                 <button
                   type="button"
                   onClick={() => {
+                    playMicroSound('ui_tap');
                     setConsoleVehicleType('moto');
                     setReqType('moto');
                     setFeaturedIndex(0);
                   }}
-                  title="Tocar imagen para ver todos los prestadores de Moto Taxi"
+                  title={
+                    isPrestadorRole
+                      ? 'Tocar imagen para elegir Moto Taxi y prestar servicio'
+                      : 'Tocar imagen para ver todos los prestadores de Moto Taxi'
+                  }
                   className={`min-h-[64px] px-3 py-2 rounded-2xl border-2 flex items-center gap-2.5 transition-all cursor-pointer active:scale-[0.98] ${
                     consoleVehicleType === 'moto'
                       ? 'bg-[#101114] border-[#FFF19A] text-white shadow-[0_0_0_1px_#FFF19A]'
@@ -4482,9 +4540,9 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                 </button>
               </div>
 
-              {/* Listado completo de prestadores del vehículo seleccionado con Datos y Confort (Rol Pasajero) / Barra rápida (Viajante) */}
+              {/* Listado completo de prestadores del vehículo seleccionado con Datos y Confort (Rol Pasajero) / Barra rápida (Viajante / Prestador) */}
               {consoleMatchingTaxis.length > 0 &&
-                (!isViajanteLogueado ? (
+                (isPasajeroViewer ? (
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between text-[11px] px-0.5">
                       <span className="font-black text-white">
@@ -4964,13 +5022,17 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                         {consoleVehicleType === 'moto' ? 'Moto Taxi' : 'Auto Taxi'} con turno vigente en este momento.
                       </p>
                     </div>
-                    {!isPrestadorLogueado && !isViajanteLogueado && (
+                    {isPasajeroViewer ? (
                       <p className="text-[10.5px] text-[#9299A5] leading-snug pt-1 border-t border-white/10">
                         Si querés postularte como chofer, ingresá en{' '}
                         <strong className="text-white">Más opciones</strong> arriba o desde tu{' '}
                         <strong className="text-white">Perfil</strong>.
                       </p>
-                    )}
+                    ) : isPrestadorRole ? (
+                      <p className="text-[10.5px] text-[#B7F36B] leading-snug pt-1 border-t border-white/10">
+                        Tocá <strong className="text-white">Prestar Servicio</strong> abajo para completar el formulario y activar tu vehículo.
+                      </p>
+                    ) : null}
                   </div>
                 )}
               </div>
@@ -4978,7 +5040,8 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
               {/* Botones Integrados de Acción de la Ficha: Calificar, Mapa y WhatsApp */}
               {activeDriverFeatured && featuredAccess && (
                 <div className="space-y-2 pt-0.5">
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className={`grid gap-2 ${isPasajeroViewer && onSelectTaxiOnMap ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                    {isPasajeroViewer && (
                     <button
                       type="button"
                       disabled={!featuredAccess.canRate}
@@ -5008,6 +5071,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                       <Star className={`w-3.5 h-3.5 ${featuredAccess.canRate ? 'fill-[#101114]' : ''}`} />
                       <span>Calificar</span>
                     </button>
+                    )}
 
                     {onSelectTaxiOnMap && (
                       <button
@@ -5065,7 +5129,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
               )}
 
               {/* CTA Principal dentro del contenedor para el Rol Pasajero: Pedir Transporte */}
-              {!isPrestadorLogueado && !isViajanteLogueado && (
+              {isPasajeroViewer && (
                 <div className="pt-2 border-t border-white/10 space-y-1.5">
                   <button
                     type="button"
@@ -5106,15 +5170,50 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                   </p>
                 </div>
               )}
+
+              {/* CTA Principal dentro del contenedor para el Rol Prestador de Servicio: Prestar Servicio */}
+              {isPrestadorRole && (
+                <div className="pt-2 border-t border-white/10 space-y-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playMicroSound('ui_tap');
+                      onOpenPublishModal('transfer', consoleVehicleType);
+                    }}
+                    title={`Abrir formulario para prestar servicio con ${
+                      consoleVehicleType === 'moto' ? 'Moto Taxi' : 'Auto Taxi'
+                    }`}
+                    className="w-full min-h-[48px] px-4 py-2.5 rounded-2xl uppa-cta-green uppa-micro-lift font-black text-xs sm:text-sm flex items-center justify-center gap-2 transition-all cursor-pointer"
+                  >
+                    {consoleVehicleType === 'moto' ? (
+                      <Bike className="w-4 h-4 shrink-0" />
+                    ) : (
+                      <Car className="w-4 h-4 shrink-0" />
+                    )}
+                    <span>Prestar Servicio</span>
+                  </button>
+                  <p className="text-[10.5px] text-center text-[#9299A5] leading-snug">
+                    Vehículo elegido:{' '}
+                    <strong className="text-white">
+                      {consoleVehicleType === 'moto' ? 'Moto Taxi' : 'Auto Taxi'}
+                    </strong>{' '}
+                    ·{' '}
+                    {isPrestadorLogueado
+                      ? 'Turno vigente activo o renovación al finalizar el temporizador'
+                      : 'Ir al formulario de Habilitación de Chofer'}
+                  </p>
                 </div>
               )}
+                </div>
+              )}
+              </div>
             </div>
           );
         })()}
       </div>
 
       {/* Request Ride Modal Dialog (solo para pasajeros) */}
-      {isRequestRideOpen && !isPrestadorLogueado && (
+      {isRequestRideOpen && !isPrestadorRole && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[#090B0E]/80 backdrop-blur-xl">
           <div className="w-full max-w-md uppa-glass-ios border-2 border-[#FFF19A]/50 rounded-3xl p-5 shadow-[0_24px_60px_rgba(0,0,0,0.8)] relative text-white space-y-4 max-h-[92vh] overflow-y-auto uppa-blur-pop">
             <div className="flex items-center justify-between pb-3 border-b border-white/10 gap-2">
