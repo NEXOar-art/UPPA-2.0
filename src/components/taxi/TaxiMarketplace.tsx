@@ -2514,7 +2514,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
 
                     {/* Paso 2: Validar Código del Pasajero */}
                     {!sol.codigoValidado ? (
-                      <div className="p-3.5 rounded-2xl bg-[#101114] border-2 border-[#FFF19A] shadow-[0_0_20px_rgba(255,241,154,0.16)] space-y-2.5">
+                      <div className="p-3.5 rounded-2xl bg-[#101114] border-2 border-[#FFF19A] uppa-validar-codigo-urgente-titilando space-y-2.5">
                         <div className="flex items-center justify-between text-xs gap-2 flex-wrap">
                           <span className="text-[#FFF19A] font-black flex items-center gap-2">
                             <span className="w-5 h-5 rounded-full bg-[#FFF19A] text-[#101114] text-[10px] font-black flex items-center justify-center shrink-0">
@@ -2522,12 +2522,17 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                             </span>
                             <span>Pedile y validá el Código de Viaje</span>
                           </span>
-                          {typeof sol.intentosFallidosCodigo === 'number' &&
-                            sol.intentosFallidosCodigo > 0 && (
-                              <span className="text-rose-300 font-mono font-bold text-[10.5px]">
-                                {3 - sol.intentosFallidosCodigo} intentos
-                              </span>
-                            )}
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className="text-amber-300 font-black text-[10.5px] uppercase tracking-wide">
+                              Urgente · Iniciar viaje
+                            </span>
+                            {typeof sol.intentosFallidosCodigo === 'number' &&
+                              sol.intentosFallidosCodigo > 0 && (
+                                <span className="text-rose-300 font-mono font-bold text-[10.5px]">
+                                  · {3 - sol.intentosFallidosCodigo} intentos
+                                </span>
+                              )}
+                          </div>
                         </div>
 
                         <p className="text-[11px] text-white/80 leading-snug">

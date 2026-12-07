@@ -1061,6 +1061,27 @@ button:not(:disabled):active,
   animation: uppa-dni-identidades-blink 1.05s ease-in-out infinite;
 }
 
+@keyframes uppa-validar-codigo-urgente-blink {
+  0%, 100% {
+    background-color: #101114;
+    border-color: #FFF19A;
+    box-shadow:
+      0 0 0 1px rgba(255, 241, 154, 0.55),
+      0 0 20px 3px rgba(255, 241, 154, 0.30);
+  }
+  50% {
+    background-color: rgba(245, 158, 11, 0.22);
+    border-color: #f59e0b;
+    box-shadow:
+      0 0 0 4px rgba(245, 158, 11, 0.32),
+      0 0 28px 6px rgba(249, 115, 22, 0.48);
+  }
+}
+
+.uppa-validar-codigo-urgente-titilando {
+  animation: uppa-validar-codigo-urgente-blink 0.95s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .uppa-vehicle-approach-track,
   .uppa-road-scroll,
@@ -1080,6 +1101,7 @@ button:not(:disabled):active,
   .uppa-viajante-testigo-amber,
   .uppa-viajante-testigo-green,
   .uppa-dni-identidades-titilando,
+  .uppa-validar-codigo-urgente-titilando,
   .uppa-blur-motion,
   .uppa-blur-pop,
   .uppa-blur-sheet,
