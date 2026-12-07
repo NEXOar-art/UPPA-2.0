@@ -51,6 +51,11 @@ export const COLECTORA_CIRCUIT_CENTROID: LatLngTuple = [
     COLECTORA_CIRCUIT_COORDINATES.length,
 ];
 
+export const COLECTORA_CIRCUIT_INDICATOR_ANCHOR: LatLngTuple = [
+  Math.max(...COLECTORA_CIRCUIT_COORDINATES.map(([lat]) => lat)),
+  COLECTORA_CIRCUIT_CENTROID[1],
+];
+
 export const COLECTORA_TRAFFIC_THEMES: Record<ColectoraTrafficStage, ColectoraTrafficTheme> = {
   fluido: {
     stage: 'fluido',

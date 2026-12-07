@@ -119,6 +119,7 @@ import {
 import {
   COLECTORA_CIRCUIT_COORDINATES,
   COLECTORA_CIRCUIT_CENTROID,
+  COLECTORA_CIRCUIT_INDICATOR_ANCHOR,
   COLECTORA_CIRCUIT_NAME,
   ColectoraTrafficStage,
   getMinDistanceMetersToColectora,
@@ -2986,20 +2987,25 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
     hitAreaLine.on('mouseover click mousedown touchstart', revealOnInteract);
   }, [colectoraTraffic]);
 
-  // Indicador flotante "Rotonda · Fluido/Moderado/Denso/Severo" con exposición de 2 segundos para evitar superposiciones
+  // Indicador flotante compacto ("Fluido" / "Moderado" / "Denso" / "Severo") con flechita externa por encima de la rotonda y exposición de 2s
   useEffect(() => {
     if (!mapInstanceRef.current || !rotondaBadgeLayerRef.current) return;
     const badgeLayer = rotondaBadgeLayerRef.current;
     badgeLayer.clearLayers();
     if (!isRotondaIndicatorVisible) return;
 
-    const badgeMarker = L.marker(COLECTORA_CIRCUIT_CENTROID, {
+    const badgeMarker = L.marker(COLECTORA_CIRCUIT_INDICATOR_ANCHOR, {
       icon: L.divIcon({
         className: 'custom-colectora-circuit-badge',
         html: `
-          <div style="display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:9999px;background:rgba(16,17,20,0.94);border:1.5px solid ${colectoraTraffic.color};box-shadow:0 0 12px ${colectoraTraffic.glowColor}88;white-space:nowrap;cursor:pointer;transform:translate(-50%,-50%);">
-            <span style="width:8px;height:8px;border-radius:9999px;background:${colectoraTraffic.color};box-shadow:0 0 6px ${colectoraTraffic.color};display:inline-block;"></span>
-            <span style="font-size:10px;font-weight:900;color:#ffffff;letter-spacing:0.01em;">Rotonda · ${escapeHtml(colectoraTraffic.shortLabel)}</span>
+          <div style="display:inline-flex;flex-direction:column;align-items:center;cursor:pointer;transform:translate(-50%,calc(-100% - 6px));pointer-events:auto;">
+            <div style="display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:9999px;background:rgba(16,17,20,0.94);border:1.5px solid ${colectoraTraffic.color};box-shadow:0 2px 8px ${colectoraTraffic.glowColor}66;white-space:nowrap;">
+              <span style="width:6px;height:6px;border-radius:9999px;background:${colectoraTraffic.color};box-shadow:0 0 4px ${colectoraTraffic.color};display:inline-block;flex-shrink:0;"></span>
+              <span style="font-size:9px;line-height:1.1;font-weight:900;color:#ffffff;letter-spacing:0.01em;">${escapeHtml(colectoraTraffic.shortLabel)}</span>
+            </div>
+            <svg width="10" height="8" viewBox="0 0 10 8" fill="none" style="display:block;margin-top:-1px;filter:drop-shadow(0 1px 2px rgba(0,0,0,0.65));" aria-hidden="true">
+              <path d="M5 7.5L1 1.5H9L5 7.5Z" fill="${colectoraTraffic.color}" />
+            </svg>
           </div>
         `,
         iconSize: [0, 0],
