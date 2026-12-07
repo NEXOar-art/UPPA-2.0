@@ -58,6 +58,8 @@ import { Linea228LiveContainer } from './components/common/Linea228LiveContainer
 import { TrenesMitreLiveContainer } from './components/common/TrenesMitreLiveContainer';
 import { ActiveRideGlassWidget } from './components/common/ActiveRideGlassWidget';
 import { PassengerCodeAlertPopup } from './components/common/PassengerCodeAlertPopup';
+import { WeatherDynamicBadge } from './components/common/WeatherDynamicBadge';
+import { useGpsWeather } from './hooks/useGpsWeather';
 import type { AppSectionId } from './components/common/SectionInfoSheetModal';
 import { ZARATE_LUJAN_ROUTE_ID, isZarateLujanEvent } from './data/zarateLujanRoute';
 import { ZARATE_ESCOBAR_ROUTE_ID, isZarateEscobarEvent } from './data/zarateEscobarRoute';
@@ -1298,6 +1300,7 @@ export default function App() {
       : selectedRouteId === LINEA_204_ROUTE_ID
       ? 'linea-204'
       : 'zarate-campana';
+  const gpsWeather = useGpsWeather(userLocation, activeCorridor);
   const handleChangeCorridor = useCallback((corridor: CorridorId) => {
     setSelectedRouteId(
       corridor === 'zarate-lujan'
@@ -1710,6 +1713,78 @@ export default function App() {
       );
     }
   }, [communityChatList]);
+
+  // Alerta automática en el Chat General SOLO cuando el GPS detecta lluvia o alta probabilidad de lluvia (>= 60%)
+  const [weatherChatHydrated, setWeatherChatHydrated] = useState(false);
+  const weatherChatSendingRef = useRef(false);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setWeatherChatHydrated(true);
+    }, 4000);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!weatherChatHydrated || !gpsWeather || gpsWeather.source !== 'gps') return;
+    if (!gpsWeather.isHighRainRisk) return;
+    if (weatherChatSendingRef.current) return;
+
+    const COOLDOWN_MS = 90 * 60 * 1000;
+    const now = Date.now();
+    const WEATHER_CHAT_PREFIXES = ['🌧️ [CLIMA GPS]', '⛈️ [CLIMA GPS]', '🌦️ [CLIMA GPS]'];
+
+    const alreadyPostedInChat = communityChatList.some((m) => {
+      const txt = (m.texto || '').trim();
+      if (!WEATHER_CHAT_PREFIXES.some((p) => txt.startsWith(p))) return false;
+      const msgTs = getMessageTimestampMs(m.enviadoEn);
+      return now - msgTs < COOLDOWN_MS;
+    });
+    if (alreadyPostedInChat) return;
+
+    try {
+      const rawCooldown = localStorage.getItem('uppa_weather_general_alert_v1');
+      if (rawCooldown) {
+        const parsed = JSON.parse(rawCooldown) as { sentAt?: number };
+        if (parsed?.sentAt && now - parsed.sentAt < COOLDOWN_MS) {
+          return;
+        }
+      }
+    } catch {}
+
+    weatherChatSendingRef.current = true;
+    const prefix =
+      gpsWeather.conditionKey === 'storm'
+        ? '⛈️ [CLIMA GPS]'
+        : gpsWeather.isRaining
+        ? '🌧️ [CLIMA GPS]'
+        : '🌦️ [CLIMA GPS]';
+    const zoneLabel =
+      userLocation?.address && !isFallbackZoneAddress(userLocation.address)
+        ? ` en zona ${userLocation.address}`
+        : ' en tu zona';
+    const texto = gpsWeather.isRaining
+      ? `${prefix} Llueve${zoneLabel} (${gpsWeather.temperatureC}°C · ${gpsWeather.conditionLabel}, ${gpsWeather.rainProbability}% prob.). Evaluá pedir un Transporte Alternativo o Viaje Compartido.`
+      : `${prefix} Alta probabilidad de lluvia${zoneLabel} (${gpsWeather.rainProbability}% · ${gpsWeather.temperatureC}°C). Prevení tu traslado evaluando Transporte Alternativo.`;
+
+    try {
+      localStorage.setItem(
+        'uppa_weather_general_alert_v1',
+        JSON.stringify({ sentAt: now, conditionKey: gpsWeather.conditionKey })
+      );
+    } catch {}
+
+    enviarMensajeChat('general', {
+      usuarioId: currentUser.id || 'sistema-clima-uppa',
+      nombreUsuario: 'UPPA Clima GPS',
+      texto,
+      rol: 'pasajero',
+    })
+      .catch(() => {})
+      .finally(() => {
+        weatherChatSendingRef.current = false;
+      });
+  }, [weatherChatHydrated, gpsWeather, communityChatList, currentUser.id, userLocation?.address]);
 
   const selectedEventAutoCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -4251,6 +4326,14 @@ export default function App() {
 
         {/* Right Actions */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {/* Clima GPS compacto: temperatura en números + icono dinámico de probabilidad de lluvia */}
+          <WeatherDynamicBadge
+            weather={gpsWeather}
+            tooltipPlacement="bottom"
+            tooltipAlign="right"
+            variant="header"
+          />
+
           {/* Menú de 3 puntos: Prestar Servicio / Pedir Transporte Alternativo */}
           <div
             className="relative"
@@ -5564,6 +5647,7 @@ export default function App() {
                   activeCorridor={activeCorridor}
                   isViajanteProfile={isViajanteProfile}
                   isPasajeroProfile={isPasajeroProfile}
+                  weather={gpsWeather}
                 />
               )}
             </div>

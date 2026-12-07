@@ -23,6 +23,7 @@ import { isMapEventExpired } from '../../utils/eventExpiration';
 import {
   BusDirection,
   CorridorId,
+  GpsWeatherData,
   MapEvent,
   MensajeChatFirestore,
   SolicitudTransporteFirestore,
@@ -34,6 +35,7 @@ import { getExactDistanceKm } from '../../utils/geolocation';
 import { analyzeLiveCommunityChat } from '../../utils/sentiment';
 import { useGeminiMobilityInsight } from '../../hooks/useGeminiMobilityInsight';
 import { AiMobilitySafetyDetails } from './AiMobilitySafetyDetails';
+import { WeatherDynamicBadge } from './WeatherDynamicBadge';
 
 interface BusReportEventSummary {
   direction?: string;
@@ -65,6 +67,7 @@ interface Linea228LiveContainerProps {
   activeCorridor?: CorridorId;
   isViajanteProfile?: boolean;
   isPasajeroProfile?: boolean;
+  weather?: GpsWeatherData | null;
 }
 
 export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
@@ -85,6 +88,7 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
   activeCorridor = 'zarate-campana',
   isViajanteProfile = false,
   isPasajeroProfile = false,
+  weather = null,
 }) => {
   const isZarateLujan = activeCorridor === 'zarate-lujan';
   const isZarateEscobar = activeCorridor === 'zarate-escobar';
@@ -763,23 +767,31 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  playMicroSound('ui_tap');
-                  isDismissedByCloseRef.current = true;
-                  setIsVisible(false);
-                  setIsAiDetailsOpen(false);
-                  setContainerHovering(false);
-                  window.dispatchEvent(new CustomEvent('uppa-map-hide-controls'));
-                }}
-                className="w-7 h-7 rounded-lg bg-[#101114] hover:border-[#FFF19A] border border-white/15 text-[#9299A5] hover:text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
-                title="Cerrar Línea 228 hasta volver a tocar Mapa"
-                aria-label="Cerrar Línea 228"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <WeatherDynamicBadge
+                  weather={weather}
+                  tooltipPlacement="top"
+                  tooltipAlign="right"
+                  variant="banner"
+                />
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    playMicroSound('ui_tap');
+                    isDismissedByCloseRef.current = true;
+                    setIsVisible(false);
+                    setIsAiDetailsOpen(false);
+                    setContainerHovering(false);
+                    window.dispatchEvent(new CustomEvent('uppa-map-hide-controls'));
+                  }}
+                  className="w-7 h-7 rounded-lg bg-[#101114] hover:border-[#FFF19A] border border-white/15 text-[#9299A5] hover:text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                  title="Cerrar Línea 228 hasta volver a tocar Mapa"
+                  aria-label="Cerrar Línea 228"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
 
             {/* Bloque IA compacto: Análisis de sentimiento del chat + Transporte Alternativo + Viaje Compartido */}

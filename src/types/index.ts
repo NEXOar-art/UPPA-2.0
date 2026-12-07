@@ -491,3 +491,32 @@ export interface AnalyticsSummary {
   reportesPorZona: { zona: string; cantidad: number }[];
   demorasPorHorario: { franja: string; cantidad: number }[];
 }
+
+export type WeatherConditionKey =
+  | 'sunny'
+  | 'night_clear'
+  | 'partly_cloudy'
+  | 'cloudy'
+  | 'fog'
+  | 'drizzle'
+  | 'rain'
+  | 'storm';
+
+export interface GpsWeatherData {
+  temperatureC: number;
+  apparentTemperatureC: number;
+  rainProbability: number;
+  isRaining: boolean;
+  willRainSoon: boolean;
+  isHighRainRisk: boolean;
+  isDay: boolean;
+  weatherCode: number;
+  conditionKey: WeatherConditionKey;
+  conditionLabel: string;
+  precipitationMm: number;
+  lat: number;
+  lng: number;
+  fetchedAt: number;
+  source: 'gps' | 'corridor';
+}
+
