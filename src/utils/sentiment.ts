@@ -857,12 +857,17 @@ export function analyzeLiveCommunityChat(
       (!delayZarate || !delayMalvinas || !delayGeneral)
     ) {
       const place = ev.streetAddress ? ` en ${ev.streetAddress}` : '';
+      const rawExtra =
+        ev.description && ev.description.trim() !== (ev.title || '').trim()
+          ? ` · ${ev.description.trim()}`
+          : '';
+      const summaryText = `${ev.title}${place}${rawExtra}`;
       const insight: ExtractedChatInsight = {
         id: `ev_${ev.id}`,
         category: 'delay_direction',
         badge: `⏱️ Demora ${dirLabel}`,
         title: `${ev.title}${place}`,
-        excerpt: makeConciseExcerpt(ev.description || `${ev.title}${place}`),
+        excerpt: makeConciseExcerpt(summaryText),
         author: ev.reportedBy || 'Comunidad',
         timestampMs: ts,
         ageLabel,
@@ -909,12 +914,16 @@ export function analyzeLiveCommunityChat(
       !latestTransportNews
     ) {
       const place = ev.streetAddress ? ` (${ev.streetAddress})` : '';
+      const rawExtra =
+        ev.description && ev.description.trim() !== (ev.title || '').trim()
+          ? ` · ${ev.description.trim()}`
+          : '';
       const insight: ExtractedChatInsight = {
         id: `ev_${ev.id}`,
         category: 'transport_news',
         badge: '🚨 Alerta en corredor',
         title: `${ev.title}${place}`,
-        excerpt: makeConciseExcerpt(ev.description || `${ev.title}${place}`),
+        excerpt: makeConciseExcerpt(`${ev.title}${place}${rawExtra}`),
         author: ev.reportedBy || 'Comunidad',
         timestampMs: ts,
         ageLabel,
@@ -923,6 +932,41 @@ export function analyzeLiveCommunityChat(
         source: 'event',
       };
       latestTransportNews = insight;
+      pushDetailed(insight);
+    } else if (ev.type === 'control') {
+      const place = ev.streetAddress ? ` (${ev.streetAddress})` : '';
+      const insight: ExtractedChatInsight = {
+        id: `ev_${ev.id}`,
+        category: 'transport_issue',
+        badge: '👮 Control vehicular',
+        title: `${ev.title}${place}`,
+        excerpt: makeConciseExcerpt(`${ev.title}${place}`),
+        author: ev.reportedBy || 'Comunidad',
+        timestampMs: ts,
+        ageLabel,
+        direction: evDir,
+        severity: 'warning',
+        source: 'event',
+      };
+      if (!latestTransportIssue) latestTransportIssue = insight;
+      pushDetailed(insight);
+    } else if (ev.type === 'moving') {
+      positiveCount++;
+      const place = ev.streetAddress ? ` (${ev.streetAddress})` : '';
+      const insight: ExtractedChatInsight = {
+        id: `ev_${ev.id}`,
+        category: 'passing_location',
+        badge: '⚡ Servicio fluido',
+        title: `${ev.title}${place}`,
+        excerpt: makeConciseExcerpt(`${ev.title}${place}`),
+        author: ev.reportedBy || 'Comunidad',
+        timestampMs: ts,
+        ageLabel,
+        direction: evDir,
+        severity: 'positive',
+        source: 'event',
+      };
+      if (!latestPassingLocation) latestPassingLocation = insight;
       pushDetailed(insight);
     }
   }
@@ -1202,7 +1246,7 @@ export function analyzeLiveCommunityChat(
       }
     }
     if (parts.length === 0 && activeEvents.length > 0) {
-      parts.push(`${activeEvents.length} reporte(s) real(es) activo(s) en el mapa`);
+      parts.push(`${activeEvents.length} reporte(s) activo(s) en el corredor`);
     }
 
     if (hasDisruption) {

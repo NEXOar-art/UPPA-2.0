@@ -11,6 +11,8 @@ import {
   Car,
   Bike,
   Lock,
+  CalendarDays,
+  Clock,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { LINEA_228_STOPS } from '../../data/linea228Stops';
@@ -36,6 +38,8 @@ import { analyzeLiveCommunityChat } from '../../utils/sentiment';
 import { useGeminiMobilityInsight } from '../../hooks/useGeminiMobilityInsight';
 import { AiMobilitySafetyDetails } from './AiMobilitySafetyDetails';
 import { WeatherDynamicBadge } from './WeatherDynamicBadge';
+import { formatLiveDateTimeParts } from '../../utils/liveDateTime';
+import { computeColectoraTrafficStatus, isColectoraMapEvent } from '../../utils/colectoraTraffic';
 
 interface BusReportEventSummary {
   direction?: string;
@@ -185,7 +189,10 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
   );
 
   const corridorAllEvents = useMemo(
-    () => allEvents.filter((e) => getCorridorForEvent(e) === activeCorridor),
+    () =>
+      allEvents.filter(
+        (e) => getCorridorForEvent(e) === activeCorridor || isColectoraMapEvent(e)
+      ),
     [allEvents, activeCorridor]
   );
 
@@ -318,6 +325,7 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
     const corridorChatMessages = recentChatMessages.filter((m) => {
       const sala = m.salaId || 'todos';
       const txt = m.texto || '';
+      if (txt.includes('[Rotonda Macdonald]')) return true;
       if (activeCorridor === 'zarate-lujan') {
         if (sala === 'zarate-lujan') return true;
         if (
@@ -507,7 +515,21 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
       etaMinutes = Math.min(45, remaining);
     }
 
+    const rotondaLive = computeColectoraTrafficStatus(allEvents, recentChatMessages, nowTs);
+    const hasRotondaSignal = rotondaLive.reportsCount > 0 || rotondaLive.chatSignalsCount > 0;
+
     const marqueeParts: string[] = [];
+    if (hasRotondaSignal) {
+      const rotondaDot =
+        rotondaLive.stage === 'severa'
+          ? '🔴'
+          : rotondaLive.stage === 'denso'
+          ? '🟠'
+          : rotondaLive.stage === 'moderado'
+          ? '🟡'
+          : '🟢';
+      marqueeParts.push(`${rotondaDot} Rotonda: ${rotondaLive.shortLabel}`);
+    }
     if (liveChat.hasRealData) {
       if (liveChat.userChatCount > 0) {
         marqueeParts.push(
@@ -608,6 +630,7 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
 
     return {
       liveChat,
+      rotondaLive,
       corridorChatMessages,
       recentEventsCount: recentEvents.length,
       delayMinutes,
@@ -619,6 +642,7 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
     };
   }, [
     activeCorridor,
+    allEvents,
     corridorAllEvents,
     corridorBusEvents,
     corridorMeta.corridorTitle,
@@ -675,6 +699,7 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
   }, [availableTaxis, nowTs]);
 
   const showRoleQuickActions = isViajanteProfile || isPasajeroProfile;
+  const liveDateTime = useMemo(() => formatLiveDateTimeParts(nowTs), [nowTs]);
 
   const setContainerHovering = (hovering: boolean) => {
     window.dispatchEvent(
@@ -792,6 +817,23 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
                   <X className="w-3.5 h-3.5" />
                 </button>
               </div>
+            </div>
+
+            {/* Día, Fecha y Hora en vivo de una sola mirada */}
+            <div
+              className="flex items-center justify-between gap-2 px-2.5 py-1 rounded-xl bg-[#101114]/75 border border-white/10 text-[10px] sm:text-[10.5px] tabular-nums"
+              title={liveDateTime.fullLabel}
+            >
+              <span className="flex items-center gap-1.5 text-white/95 font-bold min-w-0 truncate">
+                <CalendarDays className="w-3 h-3 text-[#FFF19A] shrink-0" />
+                <span className="text-[#FFF19A] font-black">{liveDateTime.dayName}</span>
+                <span className="text-white/40" aria-hidden="true">·</span>
+                <span className="font-mono text-white/90">{liveDateTime.dateStr}</span>
+              </span>
+              <span className="flex items-center gap-1 font-mono font-black text-[#B7F36B] shrink-0">
+                <Clock className="w-3 h-3 text-[#B7F36B] shrink-0" />
+                <span>{liveDateTime.timeStr}</span>
+              </span>
             </div>
 
             {/* Bloque IA compacto: Análisis de sentimiento del chat + Transporte Alternativo + Viaje Compartido */}

@@ -65,6 +65,7 @@ import { ZARATE_LUJAN_ROUTE_ID, isZarateLujanEvent } from './data/zarateLujanRou
 import { ZARATE_ESCOBAR_ROUTE_ID, isZarateEscobarEvent } from './data/zarateEscobarRoute';
 import { LINEA_194_ROUTE_ID, isLinea194Event } from './data/linea194Route';
 import { LINEA_204_ROUTE_ID, isLinea204Event } from './data/linea204Route';
+import { isColectoraMapEvent } from './utils/colectoraTraffic';
 
 const TaxiMarketplace = lazy(() =>
   import('./components/taxi/TaxiMarketplace').then((m) => ({ default: m.TaxiMarketplace }))
@@ -2730,7 +2731,9 @@ export default function App() {
       streetAddress: quickStreetCandidate,
     };
     setEvents((prev) => [created, ...prev]);
-    openAutoDismissEvent(created);
+    if (newEventData.type === 'bus_location') {
+      openAutoDismissEvent(created);
+    }
     setActiveTab('map');
 
     const isZl = isZarateLujanEvent(newEventData);
@@ -2785,8 +2788,8 @@ export default function App() {
       const ttlLabel = getEventExposureLabel(newEventData.type);
       showToast(
         ttlLabel
-          ? `✅ ${created.title} registrado en el mapa (visible ${ttlLabel})`
-          : `✅ ${created.title} registrado en el mapa`
+          ? `✅ ${created.title} enviado a Rotonda, Chat y Banners (${ttlLabel})`
+          : `✅ ${created.title} enviado a Rotonda, Chat y Banners`
       );
     }
 
@@ -2894,7 +2897,10 @@ export default function App() {
       : resolvedDir === 'hacia_zarate'
       ? '➡️ De Campana hacia Zárate'
       : '⬅️ De Zárate hacia Malvinas';
-    const corridorChatTag = isZl
+    const isColectoraCreated = isColectoraMapEvent(created);
+    const corridorChatTag = isColectoraCreated
+      ? ' [Rotonda Macdonald]'
+      : isZl
       ? ' [Zárate ↔ Luján]'
       : isZe
       ? ' [Zárate ↔ Escobar]'
@@ -2906,7 +2912,7 @@ export default function App() {
     const eventChatText =
       newEventData.type === 'bus_location'
         ? `📍 [UBICACIÓN COLECTIVO AHORA]${corridorChatTag} Colectivo reportado por ${currentUser.name}: ${busDirChatLabel}${streetChatPart}${newEventData.velocidadKmH ? ` · Velocidad: ${newEventData.velocidadKmH} km/h` : ''}. Visible en el mapa.`
-        : `📢 [EVENTO EN VIVO]${corridorChatTag} ${created.title}${descChatPart}${streetChatPart}. Reportado por ${currentUser.name}. Ya plasmado en el mapa.`;
+        : `📢 [EVENTO EN VIVO]${corridorChatTag} ${created.title}${descChatPart}${streetChatPart}. Reportado por ${currentUser.name}. Actualiza Rotonda, Chat y banners de Líneas 228, 194 y 204.`;
 
     const targetChatRoom = isZl
       ? 'zarate-lujan'

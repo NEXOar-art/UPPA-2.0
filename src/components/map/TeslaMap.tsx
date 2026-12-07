@@ -1125,8 +1125,19 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       if (isColectoraQuickReport) {
         const bounds = L.latLngBounds(COLECTORA_CIRCUIT_COORDINATES);
         mapInstanceRef.current.fitBounds(bounds, { padding: [36, 36], maxZoom: 17, animate: true });
-      } else {
+        triggerRotondaIndicatorRef.current();
+      } else if (evOpt.type === 'bus_location') {
         mapInstanceRef.current.flyTo([lat, lng], 15, { animate: true });
+      } else if (
+        isColectoraMapEvent({
+          ...newEvent,
+          id: 'preview-colectora',
+          confirmations: 1,
+          confirmedByUserIds: [],
+          reportedAt: 'Recién',
+        })
+      ) {
+        triggerRotondaIndicatorRef.current();
       }
     }
 
@@ -1136,7 +1147,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
         const speechText =
           evOpt.type === 'bus_location'
             ? `Colectivo ${dirFullLabel} registrado en el mapa. Velocidad: ${preciseFix.speedKmH} kilómetros por hora.`
-            : `Reporte registrado en ${
+            : `Reporte enviado al chat, banners y estado de la Rotonda en ${
                 isTargetZl
                   ? 'Zárate Luján'
                   : isTargetZe
@@ -1164,7 +1175,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
     const toastMessage =
       evOpt.type === 'bus_location'
         ? `¡📍 Colectivo ${dirFullLabel} · ${preciseFix.speedKmH} km/h${headingSuffix}${precisionSuffix}!`
-        : `¡${evOpt.icon} ${title} (${precisionSuffix.replace(' · ', '')}) registrado!`;
+        : `¡${evOpt.icon} ${title} enviado a Rotonda, Chat y Banners!`;
 
     setEventRegisteredToast(toastMessage);
     setTimeout(() => {
@@ -3073,7 +3084,12 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       // Filtrar y descartar de forma infalible cualquier evento simulado o de prueba
       if (!isRealCommunityReport(ev)) return;
 
-      // Mostrar únicamente los eventos pertenecientes al recorrido activo (Zárate-Campana, Zárate-Luján, Zárate-Escobar, Línea 194 o Línea 204)
+      // No incrustar íconos de eventos/incidentes sobre el mapa para evitar superposición visual:
+      // los reportes nutren el estado/color de la Rotonda, el Chat comunitario y los banners de Líneas 228, 194 y 204.
+      // Solo se renderiza el marcador efímero (60s) de ubicación en vivo de colectivo.
+      if (ev.type !== 'bus_location') return;
+
+      // Mostrar únicamente las ubicaciones de colectivo pertenecientes al recorrido activo (Zárate-Campana, Zárate-Luján, Zárate-Escobar, Línea 194 o Línea 204)
       const evIsZl = isZarateLujanEvent(ev);
       const evIsZe = !evIsZl && isZarateEscobarEvent(ev);
       const evIs194 = !evIsZl && !evIsZe && isLinea194Event(ev);
@@ -3087,12 +3103,10 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
         : evIs204
         ? 'linea-204'
         : 'zarate-campana';
-      const isColectoraEv = isColectoraMapEvent(ev);
-      if (evCorridor !== currentCorridor && !isColectoraEv) return;
+      if (evCorridor !== currentCorridor) return;
 
       const catKey = getEventCategoryKey(ev.type);
       if (activeEventCategories[catKey] === false) return;
-      if (isColectoraEv && activeEventCategories['colectora'] === false) return;
 
       // Caducidad automática según tipo configurado en eventExpiration.ts
       if (isMapEventExpired(ev, nowTimestamp)) {
@@ -4546,10 +4560,10 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                   </h3>
                   <p className="text-xs text-[#9299A5] leading-tight mt-0.5 truncate">
                     {isEventFilterPanelOpen ? (
-                      'Activá capas, prestadores y categorías visibles en el mapa'
+                      'Activá capas, paradas y recorridos visibles en el mapa'
                     ) : (
                       <>
-                        Reportá la ubicación del colectivo o un evento en{' '}
+                        Los reportes actualizan la Rotonda, el Chat y banners de{' '}
                         <strong className="text-white">
                           {currentCorridor === 'zarate-lujan'
                             ? 'Zárate – Luján'
@@ -4559,7 +4573,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                             ? 'Línea 194 (Zárate – Once)'
                             : currentCorridor === 'linea-204'
                             ? 'Línea 204 (Zárate – Escobar)'
-                            : 'Zárate – Campana'}
+                            : 'Línea 228 · 194 · 204'}
                         </strong>
                       </>
                     )}
@@ -4625,10 +4639,10 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                           ? 'bg-[#B7F36B] text-[#101114] border-[#101114]'
                           : 'bg-[#101114] text-[#9299A5] border-white/10'
                       }`}
-                      title={showEvents ? 'Ocultar eventos' : 'Mostrar eventos'}
+                      title={showEvents ? 'Ocultar colectivos en vivo' : 'Mostrar colectivos en vivo'}
                     >
                       {showEvents ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-                      <span>{showEvents ? 'Eventos ON' : 'Eventos OFF'}</span>
+                      <span>{showEvents ? 'Colectivos 📍 ON' : 'Colectivos 📍 OFF'}</span>
                     </button>
 
                     <button
@@ -5036,35 +5050,9 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                   </div>
                 </div>
 
-                {/* Fila 2: Categorías de Eventos e Inconvenientes */}
-                <div className="grid grid-cols-5 sm:grid-cols-6 gap-2 justify-items-center">
-                  {EVENT_FILTER_CATEGORIES.map((cat) => {
-                    const isActive = showEvents && activeEventCategories[cat.key] !== false;
-                    return (
-                      <button
-                        type="button"
-                        key={cat.key}
-                        onClick={() => {
-                          resetHideTimer();
-                          setActiveEventCategories((prev) => ({
-                            ...prev,
-                            [cat.key]: !prev[cat.key],
-                          }));
-                        }}
-                        className={`relative w-11 h-11 rounded-xl flex items-center justify-center text-lg border transition-all cursor-pointer active:scale-90 ${
-                          isActive
-                            ? 'bg-[#101114] border-[#B7F36B] text-white'
-                            : 'bg-[#101114] text-[#9299A5] border-white/10 opacity-40 grayscale'
-                        }`}
-                        title={cat.tooltip}
-                      >
-                        <span className="leading-none select-none">{cat.icon}</span>
-                        {isActive && (
-                          <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-[#B7F36B] ring-2 ring-[#202329]" />
-                        )}
-                      </button>
-                    );
-                  })}
+                {/* Aviso limpio: sin íconos incrustados sobre el mapa */}
+                <div className="px-3 py-2 rounded-xl bg-[#101114]/85 border border-white/10 text-[10.5px] text-slate-300 leading-snug">
+                  Los reportes de incidentes y tránsito no dejan íconos superpuestos en el mapa: actualizan el <strong className="text-white">color de la Rotonda</strong>, el <strong className="text-[#B7F36B]">Chat</strong> y los banners de <strong className="text-[#FFF19A]">Línea 228, 194 y 204</strong>.
                 </div>
 
                 {/* Acceso Rápido Inferior: Volver a Publicar Evento */}

@@ -368,6 +368,11 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
       list = list.filter(
         (m) =>
           m.salaId === selectedChannel ||
+          (selectedChannel === 'general' &&
+            Boolean(
+              m.texto?.startsWith('📢 [EVENTO EN VIVO]') ||
+                m.texto?.includes('[Rotonda Macdonald]')
+            )) ||
           (m.salaId === 'todos' && m.texto?.startsWith('🚨 [ALERTA OFICIAL UPPA]'))
       );
     }

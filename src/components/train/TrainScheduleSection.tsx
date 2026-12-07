@@ -29,6 +29,7 @@ import {
   getServiceStartHourHint,
   parseTrainMinutes,
 } from '../../data/trenMitreData';
+import { formatLiveDateTimeParts } from '../../utils/liveDateTime';
 
 interface TrainScheduleSectionProps {
   initialStationId?: string;
@@ -288,12 +289,26 @@ export const TrainScheduleSection: React.FC<TrainScheduleSectionProps> = ({
               </button>
             </div>
 
-            <div className="px-3 py-1.5 rounded-xl bg-[#202329] border border-white/10 font-mono tabular-nums text-xs font-bold text-[#B7F36B] flex items-center gap-1.5">
-              <Clock className="w-3.5 h-3.5" />
-              <span>
-                {now.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })} hs
-              </span>
-            </div>
+            {(() => {
+              const dt = formatLiveDateTimeParts(now);
+              return (
+                <div
+                  className="px-3 py-1.5 rounded-xl bg-[#202329] border border-white/10 tabular-nums text-xs font-bold flex items-center gap-2"
+                  title={dt.fullLabel}
+                >
+                  <span className="flex items-center gap-1 text-[#FFF19A] font-black">
+                    <CalendarDays className="w-3.5 h-3.5 shrink-0" />
+                    <span>{dt.dayName}</span>
+                    <span className="font-mono text-white/90">{dt.dateStr}</span>
+                  </span>
+                  <span className="text-white/30" aria-hidden="true">·</span>
+                  <span className="flex items-center gap-1 font-mono text-[#B7F36B]">
+                    <Clock className="w-3.5 h-3.5 shrink-0" />
+                    <span>{dt.timeStr}</span>
+                  </span>
+                </div>
+              );
+            })()}
           </div>
         </div>
       </div>
