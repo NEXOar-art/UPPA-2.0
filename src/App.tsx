@@ -5375,6 +5375,7 @@ export default function App() {
                 }}
                 onUpdateUserLocation={(loc) => setUserLocation(loc)}
                 onRequestActivateGps={() => setIsLocationModalOpen(true)}
+                recentChatMessages={communityChatList}
               />
             </div>
 

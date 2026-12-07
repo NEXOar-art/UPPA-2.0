@@ -443,6 +443,26 @@
   animation: dash-flow 1.2s linear infinite;
 }
 
+.leaflet-route-flow-fluido {
+  stroke-dasharray: 10, 12;
+  animation: dash-flow 0.9s linear infinite;
+}
+
+.leaflet-route-flow-moderado {
+  stroke-dasharray: 8, 12;
+  animation: dash-flow 1.55s linear infinite;
+}
+
+.leaflet-route-flow-denso {
+  stroke-dasharray: 6, 12;
+  animation: dash-flow 2.5s linear infinite;
+}
+
+.leaflet-route-flow-severa {
+  stroke-dasharray: 4, 14;
+  animation: dash-flow 4s linear infinite;
+}
+
 /* Infinite Marquee for Local Sponsors Banner */
 @keyframes marquee-scroll {
   0% {

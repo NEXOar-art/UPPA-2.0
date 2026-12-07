@@ -1,6 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
-import { TransitRoute, MapEvent, LiveBus, TaxiListing, BusStop, EventType, SolicitudTransporteFirestore, BusDirection, CorridorId } from '../../types';
+import { TransitRoute, MapEvent, LiveBus, TaxiListing, BusStop, EventType, SolicitudTransporteFirestore, BusDirection, CorridorId, MensajeChatFirestore } from '../../types';
 import {
   UserLocation,
   getExactDistanceKm,
@@ -116,6 +116,14 @@ import {
   LINEA_204_ROUTE_ID,
   isLinea204Event,
 } from '../../data/linea204Route';
+import {
+  COLECTORA_CIRCUIT_COORDINATES,
+  COLECTORA_CIRCUIT_CENTROID,
+  COLECTORA_CIRCUIT_NAME,
+  ColectoraTrafficStage,
+  getMinDistanceMetersToColectora,
+} from '../../data/colectoraCircuitRoute';
+import { computeColectoraTrafficStatus, isColectoraMapEvent } from '../../utils/colectoraTraffic';
 import { computeEventExpiresAtMs, isMapEventExpired } from '../../utils/eventExpiration';
 
 export const CARTOGRAPHY_API_KEY = MAP_CONFIG.API_KEY;
@@ -195,6 +203,7 @@ interface TeslaMapProps {
   onSetShowTaxis?: (show: boolean) => void;
   isStopsPanelOpen?: boolean;
   onSetIsStopsPanelOpen?: (open: boolean) => void;
+  recentChatMessages?: MensajeChatFirestore[];
 }
 
 export const TRANSIT_EVENT_TYPES: {
@@ -326,6 +335,7 @@ export const EVENT_FILTER_CATEGORIES: {
   { key: 'missed', icon: '❌', tooltip: 'No paró / Lleno', ring: 'ring-amber-400/60', bg: 'bg-amber-500/25 text-amber-200 border-amber-500/50 shadow-amber-500/30' },
   { key: 'inundacion', icon: '🌧️', tooltip: 'Calles anegadas', ring: 'ring-cyan-400/60', bg: 'bg-cyan-500/25 text-cyan-200 border-cyan-500/50 shadow-cyan-500/30' },
   { key: 'moving', icon: '⚡', tooltip: 'Servicio fluido', ring: 'ring-emerald-400/60', bg: 'bg-emerald-500/25 text-emerald-200 border-emerald-500/50 shadow-emerald-500/30' },
+  { key: 'colectora', icon: '🛣️', tooltip: 'Reportes en Circuito Colectora (recorrido siempre activo)', ring: 'ring-lime-400/60', bg: 'bg-lime-500/25 text-lime-200 border-lime-500/50 shadow-lime-500/30' },
   { key: 'other', icon: '⚠️', tooltip: 'Otras alertas', ring: 'ring-amber-400/60', bg: 'bg-amber-500/25 text-amber-200 border-amber-500/50 shadow-amber-500/30' },
 ];
 
@@ -374,6 +384,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
   onSetShowTaxis,
   isStopsPanelOpen: controlledStopsPanelOpen,
   onSetIsStopsPanelOpen,
+  recentChatMessages = [],
 }) => {
   const currentCorridor: CorridorId =
     activeCorridor ??
@@ -412,6 +423,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
   const zarateEscobarLayerRef = useRef<L.LayerGroup | null>(null);
   const linea194LayerRef = useRef<L.LayerGroup | null>(null);
   const linea204LayerRef = useRef<L.LayerGroup | null>(null);
+  const colectoraLayerRef = useRef<L.LayerGroup | null>(null);
+  const rotondaBadgeLayerRef = useRef<L.LayerGroup | null>(null);
 
   // Passenger Trajectory state for drivers navigating to passenger pickup
   const [passengerTrajectoryInfo, setPassengerTrajectoryInfo] = useState<{
@@ -505,6 +518,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
     missed: true,
     inundacion: true,
     moving: true,
+    colectora: true,
     other: true,
   });
   const [internalStopsPanelOpen, setInternalStopsPanelOpen] = useState(false);
@@ -545,6 +559,65 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
 
   const nowDateForTrain = new Date(nowTimestamp);
   const trainMinuteBucket = `${nowDateForTrain.getFullYear()}-${nowDateForTrain.getMonth()}-${nowDateForTrain.getDate()}-${nowDateForTrain.getHours()}-${nowDateForTrain.getMinutes()}`;
+
+  const colectoraTraffic = useMemo(
+    () => computeColectoraTrafficStatus(events, recentChatMessages, nowTimestamp),
+    [events, recentChatMessages, nowTimestamp]
+  );
+
+  const [isRotondaIndicatorVisible, setIsRotondaIndicatorVisible] = useState(true);
+  const rotondaHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const wasNearRotondaGpsRef = useRef(false);
+  const triggerRotondaIndicatorRef = useRef<() => void>(() => {});
+
+  const triggerRotondaIndicator = useCallback(() => {
+    setIsRotondaIndicatorVisible(true);
+    if (rotondaHideTimerRef.current) {
+      clearTimeout(rotondaHideTimerRef.current);
+    }
+    rotondaHideTimerRef.current = setTimeout(() => {
+      setIsRotondaIndicatorVisible(false);
+      rotondaHideTimerRef.current = null;
+    }, 2000);
+  }, []);
+
+  triggerRotondaIndicatorRef.current = triggerRotondaIndicator;
+
+  useEffect(() => {
+    triggerRotondaIndicator();
+  }, [
+    colectoraTraffic.stage,
+    colectoraTraffic.reportsCount,
+    colectoraTraffic.chatSignalsCount,
+    triggerRotondaIndicator,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      if (rotondaHideTimerRef.current) {
+        clearTimeout(rotondaHideTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!userLocation || !Number.isFinite(userLocation.lat) || !Number.isFinite(userLocation.lng)) {
+      wasNearRotondaGpsRef.current = false;
+      return;
+    }
+    const nearRotonda = getMinDistanceMetersToColectora(userLocation.lat, userLocation.lng) <= 260;
+    if (nearRotonda && !wasNearRotondaGpsRef.current) {
+      triggerRotondaIndicator();
+    }
+    wasNearRotondaGpsRef.current = nearRotonda;
+  }, [userLocation, triggerRotondaIndicator]);
+
+  const handleFocusColectoraCircuit = () => {
+    if (!mapInstanceRef.current) return;
+    const bounds = L.latLngBounds(COLECTORA_CIRCUIT_COORDINATES);
+    mapInstanceRef.current.fitBounds(bounds, { padding: [38, 38], maxZoom: 17, animate: true });
+    triggerRotondaIndicator();
+  };
 
   // Dirección seleccionada para "Ubicación de colectivo ahora"
   const [busDirection, setBusDirection] = useState<BusDirection>('hacia_zarate');
@@ -747,6 +820,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       defaultTitle: string;
       colorClass: string;
       isPrimary?: boolean;
+      isColectoraReport?: boolean;
     },
     overrideDirection?: BusDirection,
     overrideCorridor?: CorridorId
@@ -758,6 +832,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
     const isTargetZe = targetCorridor === 'zarate-escobar';
     const isTarget194 = targetCorridor === 'linea-194';
     const isTarget204 = targetCorridor === 'linea-204';
+    const isColectoraQuickReport = Boolean(evOpt.isColectoraReport);
 
     const currentLoc = userLocationRef.current;
     const hasRealUserGps = Boolean(
@@ -772,9 +847,9 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
         (currentLoc?.accuracy ?? 9999) <= 500
     );
 
-    const fallbackLat = hasRealUserGps ? currentLoc!.lat : 0;
-    const fallbackLng = hasRealUserGps ? currentLoc!.lng : 0;
-    const fallbackAccuracy = hasRealUserGps ? currentLoc!.accuracy || 25 : 9999;
+    const fallbackLat = hasRealUserGps ? currentLoc!.lat : isColectoraQuickReport ? COLECTORA_CIRCUIT_CENTROID[0] : 0;
+    const fallbackLng = hasRealUserGps ? currentLoc!.lng : isColectoraQuickReport ? COLECTORA_CIRCUIT_CENTROID[1] : 0;
+    const fallbackAccuracy = hasRealUserGps ? currentLoc!.accuracy || 25 : isColectoraQuickReport ? 35 : 9999;
 
     // Buscar si existe un reporte previo de colectivo del mismo corredor y sentido para deducir velocidad real
     const targetDir = overrideDirection || (evOpt.type === 'bus_location' ? busDirection : undefined);
@@ -802,50 +877,69 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
         ? calculateRealBusHeading().cardinalLabel
         : formatHeadingCardinal(hasRealUserGps ? currentLoc?.heading : null);
 
-    setGpsCalibrationStatus({
-      samples: hasRecentRealUserGps ? 1 : 0,
-      bestAccuracy: hasRealUserGps ? Math.round(fallbackAccuracy) : 999,
-      speedKmH: initialSpeed,
-      headingCardinal: initialHeading,
-    });
-
-    let preciseFix;
-    try {
-      // Calibración táctica ±50m: hasta 8 lecturas GPS reales con fusión ponderada
-      preciseFix = await captureMostPreciseGpsReading({
-        fallbackLat,
-        fallbackLng,
-        fallbackAccuracy,
-        fallbackSpeedMps: hasRealUserGps ? (currentLoc?.speed ?? null) : null,
-        fallbackHeadingDeg: hasRealUserGps ? (currentLoc?.heading ?? null) : null,
-        previousReport: previousBusReport
-          ? {
-              lat: previousBusReport.lat,
-              lng: previousBusReport.lng,
-              createdAtMs: previousBusReport.createdAtMs,
-            }
-          : null,
-        maxDurationMs: 3000,
-        targetSamples: 8,
-        onProgress: ({ samplesCollected, bestAccuracyMeters, speedKmH, headingCardinal }) => {
-          setGpsCalibrationStatus({
-            samples: samplesCollected,
-            bestAccuracy: bestAccuracyMeters,
-            speedKmH,
-            headingCardinal,
-          });
-        },
+    let preciseFix: Awaited<ReturnType<typeof captureMostPreciseGpsReading>>;
+    if (isColectoraQuickReport && !hasRealUserGps) {
+      preciseFix = {
+        lat: COLECTORA_CIRCUIT_CENTROID[0],
+        lng: COLECTORA_CIRCUIT_CENTROID[1],
+        accuracyMeters: 25,
+        samplesCollected: 1,
+        discardedCount: 0,
+        speedKmH: 0,
+        headingDeg: null,
+        headingCardinal: '—',
+        rawSpeedMps: null,
+        inferredDirection: null,
+        withinTacticalMargin: true,
+        usedRealGps: false,
+        geoErrorCode: null,
+      };
+    } else {
+      setGpsCalibrationStatus({
+        samples: hasRecentRealUserGps ? 1 : 0,
+        bestAccuracy: hasRealUserGps ? Math.round(fallbackAccuracy) : 999,
+        speedKmH: initialSpeed,
+        headingCardinal: initialHeading,
       });
-    } finally {
-      setGpsCalibrationStatus(null);
+
+      try {
+        // Calibración táctica ±50m: hasta 8 lecturas GPS reales con fusión ponderada
+        preciseFix = await captureMostPreciseGpsReading({
+          fallbackLat,
+          fallbackLng,
+          fallbackAccuracy,
+          fallbackSpeedMps: hasRealUserGps ? (currentLoc?.speed ?? null) : null,
+          fallbackHeadingDeg: hasRealUserGps ? (currentLoc?.heading ?? null) : null,
+          previousReport: previousBusReport
+            ? {
+                lat: previousBusReport.lat,
+                lng: previousBusReport.lng,
+                createdAtMs: previousBusReport.createdAtMs,
+              }
+            : null,
+          maxDurationMs: 3000,
+          targetSamples: 8,
+          onProgress: ({ samplesCollected, bestAccuracyMeters, speedKmH, headingCardinal }) => {
+            setGpsCalibrationStatus({
+              samples: samplesCollected,
+              bestAccuracy: bestAccuracyMeters,
+              speedKmH,
+              headingCardinal,
+            });
+          },
+        });
+      } finally {
+        setGpsCalibrationStatus(null);
+      }
     }
 
     const hasValidGpsFix =
-      (preciseFix.usedRealGps || hasRecentRealUserGps) &&
-      Number.isFinite(preciseFix.lat) &&
-      Number.isFinite(preciseFix.lng) &&
-      !(preciseFix.lat === 0 && preciseFix.lng === 0) &&
-      preciseFix.accuracyMeters <= 500;
+      isColectoraQuickReport ||
+      ((preciseFix.usedRealGps || hasRecentRealUserGps) &&
+        Number.isFinite(preciseFix.lat) &&
+        Number.isFinite(preciseFix.lng) &&
+        !(preciseFix.lat === 0 && preciseFix.lng === 0) &&
+        preciseFix.accuracyMeters <= 500);
 
     if (!hasValidGpsFix) {
       const errorMsg =
@@ -862,8 +956,12 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       return;
     }
 
-    const lat = preciseFix.lat;
-    const lng = preciseFix.lng;
+    const isNearColectora =
+      Number.isFinite(preciseFix.lat) &&
+      Number.isFinite(preciseFix.lng) &&
+      getMinDistanceMetersToColectora(preciseFix.lat, preciseFix.lng) <= 900;
+    const lat = isColectoraQuickReport && !isNearColectora ? COLECTORA_CIRCUIT_CENTROID[0] : preciseFix.lat;
+    const lng = isColectoraQuickReport && !isNearColectora ? COLECTORA_CIRCUIT_CENTROID[1] : preciseFix.lng;
 
     // Sincronizar la posición real del usuario en la app para que el punto propio coincida exacto con el pin publicado
     if (preciseFix.usedRealGps) {
@@ -956,20 +1054,21 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
 
     const now = Date.now();
     const note = eventCustomNote.trim() || evOpt.subtitle;
-    const title =
-      evOpt.type === 'bus_location'
-        ? `Ubicación de colectivo ahora · ${dirTitleSuffix}`
-        : `${evOpt.label} (${
-            isTargetZl
-              ? 'Zárate–Luján'
-              : isTargetZe
-              ? 'Zárate–Escobar'
-              : isTarget194
-              ? 'Línea 194 · Zárate–Once'
-              : isTarget204
-              ? 'Línea 204 · Zárate–Escobar'
-              : 'Zárate–Campana'
-          })`;
+    const title = isColectoraQuickReport
+      ? evOpt.defaultTitle
+      : evOpt.type === 'bus_location'
+      ? `Ubicación de colectivo ahora · ${dirTitleSuffix}`
+      : `${evOpt.label} (${
+          isTargetZl
+            ? 'Zárate–Luján'
+            : isTargetZe
+            ? 'Zárate–Escobar'
+            : isTarget194
+            ? 'Línea 194 · Zárate–Once'
+            : isTarget204
+            ? 'Línea 204 · Zárate–Escobar'
+            : 'Zárate–Campana'
+        })`;
 
     const resolvedRouteId = isTargetZl
       ? ZARATE_LUJAN_ROUTE_ID
@@ -1023,7 +1122,12 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
     }
 
     if (mapInstanceRef.current) {
-      mapInstanceRef.current.flyTo([lat, lng], 15, { animate: true });
+      if (isColectoraQuickReport) {
+        const bounds = L.latLngBounds(COLECTORA_CIRCUIT_COORDINATES);
+        mapInstanceRef.current.fitBounds(bounds, { padding: [36, 36], maxZoom: 17, animate: true });
+      } else {
+        mapInstanceRef.current.flyTo([lat, lng], 15, { animate: true });
+      }
     }
 
     try {
@@ -1241,6 +1345,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
     zarateEscobarLayerRef.current = L.layerGroup().addTo(map);
     linea194LayerRef.current = L.layerGroup().addTo(map);
     linea204LayerRef.current = L.layerGroup().addTo(map);
+    colectoraLayerRef.current = L.layerGroup().addTo(map);
+    rotondaBadgeLayerRef.current = L.layerGroup().addTo(map);
 
     mapInstanceRef.current = map;
 
@@ -1248,7 +1354,27 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       resetHideTimerRef.current();
     };
 
+    let lastRotondaApproachPing = 0;
+    const handleMapRotondaApproach = (e: L.LeafletMouseEvent) => {
+      if (!e?.latlng) return;
+      if (getMinDistanceMetersToColectora(e.latlng.lat, e.latlng.lng) <= 130) {
+        const nowPing = Date.now();
+        if (nowPing - lastRotondaApproachPing >= 650) {
+          lastRotondaApproachPing = nowPing;
+          triggerRotondaIndicatorRef.current();
+        }
+      }
+    };
+    const handleMapRotondaTouch = (e: L.LeafletMouseEvent) => {
+      if (!e?.latlng) return;
+      if (getMinDistanceMetersToColectora(e.latlng.lat, e.latlng.lng) <= 130) {
+        triggerRotondaIndicatorRef.current();
+      }
+    };
+
     map.on('click', handleMapUserAction);
+    map.on('click', handleMapRotondaTouch);
+    map.on('mousemove', handleMapRotondaApproach);
     map.on('mousedown', handleMapUserAction);
     map.on('touchstart', handleMapUserAction);
     map.on('dragstart', handleMapUserAction);
@@ -1266,6 +1392,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       clearTimeout(initialResizeTimer);
       window.removeEventListener('resize', handleResize);
       map.off('click', handleMapUserAction);
+      map.off('click', handleMapRotondaTouch);
+      map.off('mousemove', handleMapRotondaApproach);
       map.off('mousedown', handleMapUserAction);
       map.off('touchstart', handleMapUserAction);
       map.off('dragstart', handleMapUserAction);
@@ -2732,6 +2860,148 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
     });
   }, [showLinea204Route, routes]);
 
+  // Circuito del Recorrido de la Colectora — SIEMPRE ACTIVO en todos los corredores, con color dinámico según reportes y sentimiento del chat
+  useEffect(() => {
+    if (!mapInstanceRef.current || !colectoraLayerRef.current) return;
+    const layer = colectoraLayerRef.current;
+    layer.clearLayers();
+
+    // 1. Glow exterior según estadio de tránsito (Verde / Amarillo / Naranja / Rojo)
+    L.polyline(COLECTORA_CIRCUIT_COORDINATES, {
+      color: colectoraTraffic.glowColor,
+      weight: 14,
+      opacity: 0.4,
+      lineCap: 'round',
+      lineJoin: 'round',
+    }).addTo(layer);
+
+    // 2. Traza principal del circuito de Colectora
+    const mainCircuitLine = L.polyline(COLECTORA_CIRCUIT_COORDINATES, {
+      color: colectoraTraffic.color,
+      weight: 6,
+      opacity: 0.96,
+      lineCap: 'round',
+      lineJoin: 'round',
+    }).addTo(layer);
+
+    // 3. Efecto de flujo direccional de tránsito animado según velocidad del estadio
+    const flowCircuitLine = L.polyline(COLECTORA_CIRCUIT_COORDINATES, {
+      color: colectoraTraffic.flowColor,
+      weight: 2.5,
+      opacity: 0.92,
+      dashArray:
+        colectoraTraffic.stage === 'fluido'
+          ? '10, 12'
+          : colectoraTraffic.stage === 'moderado'
+          ? '8, 12'
+          : colectoraTraffic.stage === 'denso'
+          ? '6, 12'
+          : '4, 14',
+      className: colectoraTraffic.flowClassName,
+      lineCap: 'round',
+      lineJoin: 'round',
+    }).addTo(layer);
+
+    const reasonsHtml =
+      colectoraTraffic.reasons.length > 0
+        ? `<div style="margin-top:6px;padding-top:6px;border-top:1px solid rgba(255,255,255,0.12);font-size:10px;color:#cbd5e1;display:flex;flex-direction:column;gap:3px;">
+            ${colectoraTraffic.reasons
+              .map((r) => `<div>• ${escapeHtml(r)}</div>`)
+              .join('')}
+          </div>`
+        : '';
+
+    const tooltipHtml = `
+      <div style="min-width:190px;max-width:255px;line-height:1.3;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:3px;">
+          <span style="font-size:11px;font-weight:900;color:#ffffff;">🛣️ ${COLECTORA_CIRCUIT_NAME}</span>
+          <span style="background:${colectoraTraffic.badgeBgCss};color:${colectoraTraffic.badgeTextColor};border:1px solid ${colectoraTraffic.badgeBorderCss};font-size:9.5px;font-weight:900;padding:1px 6px;border-radius:6px;">
+            ${escapeHtml(colectoraTraffic.label)}
+          </span>
+        </div>
+        <div style="font-size:10px;color:#e2e8f0;">${escapeHtml(colectoraTraffic.summary)}</div>
+        <div style="font-size:9.5px;color:#94a3b8;margin-top:3px;">Siempre activo · Tocá para ver detalle y referencias</div>
+      </div>
+    `;
+
+    const popupHtml = `
+      <div style="font-family:inherit;padding:2px;color:#ffffff;max-width:270px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+          <span style="font-size:10px;font-weight:900;text-transform:uppercase;letter-spacing:0.04em;color:${colectoraTraffic.badgeTextColor};">
+            🛣️ ${COLECTORA_CIRCUIT_NAME} · En Vivo
+          </span>
+          <span style="font-size:9px;font-weight:900;padding:1px 5px;border-radius:5px;background:rgba(255,255,255,0.1);color:#e2e8f0;">
+            Siempre activo
+          </span>
+        </div>
+        <div style="margin-top:5px;padding:6px 8px;border-radius:10px;background:${colectoraTraffic.badgeBgCss};border:1px solid ${colectoraTraffic.badgeBorderCss};display:flex;align-items:center;gap:7px;">
+          <span style="width:10px;height:10px;border-radius:9999px;background:${colectoraTraffic.color};box-shadow:0 0 8px ${colectoraTraffic.color};display:inline-block;flex-shrink:0;"></span>
+          <div>
+            <div style="font-size:12px;font-weight:900;color:${colectoraTraffic.badgeTextColor};">${escapeHtml(colectoraTraffic.label)}</div>
+            <div style="font-size:10px;color:#f1f5f9;">${escapeHtml(colectoraTraffic.summary)}</div>
+          </div>
+        </div>
+        ${reasonsHtml}
+        <div style="margin-top:7px;padding-top:6px;border-top:1px solid rgba(255,255,255,0.12);display:grid;grid-template-columns:1fr 1fr;gap:4px;font-size:9.5px;color:#cbd5e1;">
+          <div style="display:flex;align-items:center;gap:4px;"><span style="width:7px;height:7px;border-radius:9999px;background:#22c55e;display:inline-block;"></span>Fluido (Verde)</div>
+          <div style="display:flex;align-items:center;gap:4px;"><span style="width:7px;height:7px;border-radius:9999px;background:#eab308;display:inline-block;"></span>Moderado (Amarillo)</div>
+          <div style="display:flex;align-items:center;gap:4px;"><span style="width:7px;height:7px;border-radius:9999px;background:#f97316;display:inline-block;"></span>Denso (Naranja)</div>
+          <div style="display:flex;align-items:center;gap:4px;"><span style="width:7px;height:7px;border-radius:9999px;background:#ef4444;display:inline-block;"></span>Severa (Rojo)</div>
+        </div>
+      </div>
+    `;
+
+    const hitAreaLine = L.polyline(COLECTORA_CIRCUIT_COORDINATES, {
+      color: colectoraTraffic.color,
+      weight: 22,
+      opacity: 0.01,
+      lineCap: 'round',
+      lineJoin: 'round',
+    }).addTo(layer);
+
+    mainCircuitLine.bindTooltip(tooltipHtml, {
+      sticky: true,
+      className: 'uppa-map-tooltip',
+    });
+    mainCircuitLine.bindPopup(popupHtml, { autoPan: false });
+    flowCircuitLine.bindPopup(popupHtml, { autoPan: false });
+    hitAreaLine.bindPopup(popupHtml, { autoPan: false });
+
+    const revealOnInteract = () => {
+      triggerRotondaIndicatorRef.current();
+    };
+    mainCircuitLine.on('mouseover click mousedown touchstart', revealOnInteract);
+    flowCircuitLine.on('mouseover click mousedown touchstart', revealOnInteract);
+    hitAreaLine.on('mouseover click mousedown touchstart', revealOnInteract);
+  }, [colectoraTraffic]);
+
+  // Indicador flotante "Rotonda · Fluido/Moderado/Denso/Severo" con exposición de 2 segundos para evitar superposiciones
+  useEffect(() => {
+    if (!mapInstanceRef.current || !rotondaBadgeLayerRef.current) return;
+    const badgeLayer = rotondaBadgeLayerRef.current;
+    badgeLayer.clearLayers();
+    if (!isRotondaIndicatorVisible) return;
+
+    const badgeMarker = L.marker(COLECTORA_CIRCUIT_CENTROID, {
+      icon: L.divIcon({
+        className: 'custom-colectora-circuit-badge',
+        html: `
+          <div style="display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:9999px;background:rgba(16,17,20,0.94);border:1.5px solid ${colectoraTraffic.color};box-shadow:0 0 12px ${colectoraTraffic.glowColor}88;white-space:nowrap;cursor:pointer;transform:translate(-50%,-50%);">
+            <span style="width:8px;height:8px;border-radius:9999px;background:${colectoraTraffic.color};box-shadow:0 0 6px ${colectoraTraffic.color};display:inline-block;"></span>
+            <span style="font-size:10px;font-weight:900;color:#ffffff;letter-spacing:0.01em;">Rotonda · ${escapeHtml(colectoraTraffic.shortLabel)}</span>
+          </div>
+        `,
+        iconSize: [0, 0],
+        iconAnchor: [0, 0],
+      }),
+      zIndexOffset: 470,
+    });
+    badgeMarker.on('click mousedown touchstart', () => {
+      triggerRotondaIndicatorRef.current();
+    });
+    badgeMarker.addTo(badgeLayer);
+  }, [isRotondaIndicatorVisible, colectoraTraffic]);
+
   // Events Markers (Waze Style with Pastel Tones & Category Filtering)
   useEffect(() => {
     if (!mapInstanceRef.current || !eventsLayerRef.current) return;
@@ -2817,10 +3087,12 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
         : evIs204
         ? 'linea-204'
         : 'zarate-campana';
-      if (evCorridor !== currentCorridor) return;
+      const isColectoraEv = isColectoraMapEvent(ev);
+      if (evCorridor !== currentCorridor && !isColectoraEv) return;
 
       const catKey = getEventCategoryKey(ev.type);
       if (activeEventCategories[catKey] === false) return;
+      if (isColectoraEv && activeEventCategories['colectora'] === false) return;
 
       // Caducidad automática según tipo configurado en eventExpiration.ts
       if (isMapEventExpired(ev, nowTimestamp)) {
@@ -4385,6 +4657,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                           missed: true,
                           inundacion: true,
                           moving: true,
+                          colectora: true,
                           other: true,
                         });
                       }}
@@ -4694,6 +4967,24 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                     type="button"
                     onClick={() => {
                       resetHideTimer();
+                      handleFocusColectoraCircuit();
+                      setIsEventFilterPanelOpen(false);
+                      setIsEventsPanelOpen(false);
+                    }}
+                    className="relative w-10 h-10 rounded-xl flex items-center justify-center text-base border transition-all cursor-pointer active:scale-95 bg-[#101114] text-white border-white/25 hover:border-[#FFF19A]"
+                    title={`Circuito Colectora (Siempre activo) · ${colectoraTraffic.label} · Tocar para enfocar`}
+                    aria-label="Enfocar Circuito Colectora en el mapa"
+                  >
+                    <span className="leading-none select-none">🛣️</span>
+                    <span
+                      className={`absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border border-[#101114] ${colectoraTraffic.tailwindDotClass}`}
+                    />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      resetHideTimer();
                       setIsStopsPanelOpen(true);
                       setIsEventFilterPanelOpen(false);
                       setIsEventsPanelOpen(false);
@@ -4703,6 +4994,46 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                   >
                     <Search className="w-4 h-4" />
                   </button>
+                </div>
+
+                {/* Circuito Colectora (Siempre Activo) — Estado de Tránsito en Vivo */}
+                <div className="p-2.5 rounded-2xl bg-[#101114] border border-white/15 flex flex-col gap-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className={`w-2.5 h-2.5 rounded-full shrink-0 animate-pulse ${colectoraTraffic.tailwindDotClass}`}
+                      />
+                      <div className="min-w-0">
+                        <div className="text-[11px] font-black text-white flex items-center gap-1.5 flex-wrap">
+                          <span>🛣️ Circuito Colectora</span>
+                          <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-white/10 text-slate-200">
+                            Siempre activo
+                          </span>
+                        </div>
+                        <div className="text-[10px] text-[#9299A5] truncate">
+                          {colectoraTraffic.summary}
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        resetHideTimer();
+                        handleFocusColectoraCircuit();
+                        setIsEventFilterPanelOpen(false);
+                        setIsEventsPanelOpen(false);
+                      }}
+                      className={`px-2.5 py-1 rounded-lg border text-[10px] font-black shrink-0 cursor-pointer active:scale-95 transition-all ${colectoraTraffic.tailwindPillClass}`}
+                    >
+                      {colectoraTraffic.shortLabel} · Ver
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-4 gap-1 text-[9.5px] font-bold text-slate-300 border-t border-white/10 pt-1.5">
+                    <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-green-500 inline-block" />Fluido</span>
+                    <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-yellow-400 inline-block" />Moderado</span>
+                    <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-orange-500 inline-block" />Denso</span>
+                    <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-red-500 inline-block" />Severa</span>
+                  </div>
                 </div>
 
                 {/* Fila 2: Categorías de Eventos e Inconvenientes */}
@@ -4957,6 +5288,87 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                                 : 'Zárate-Campana 📍'}
                             </span>
                           </button>
+                        </div>
+                      </div>
+
+                      {/* Bloque integrado: Reportar estado de tránsito del Circuito Rotonda Macdonald */}
+                      <div className="p-2.5 rounded-xl bg-[#181B20] border border-white/15 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="text-sm">🛣️</span>
+                            <span className="text-[11px] font-black text-white truncate">
+                              Circuito Rotonda Macdonald · Reportar tránsito
+                            </span>
+                          </div>
+                          <span
+                            className={`text-[9.5px] font-black px-2 py-0.5 rounded-md border shrink-0 ${colectoraTraffic.tailwindPillClass}`}
+                          >
+                            Rotonda · {colectoraTraffic.shortLabel}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                          {(
+                            [
+                              {
+                                stage: 'fluido' as ColectoraTrafficStage,
+                                type: 'moving' as EventType,
+                                icon: '🟢',
+                                btnLabel: 'Fluido',
+                                title: 'Circuito Rotonda Macdonald: Tránsito Fluido',
+                                subtitle: 'Circulación ágil en Circuito Colectora · Rotonda Macdonald · Verde',
+                                cls: 'bg-green-500/20 hover:bg-green-500/30 border-green-400/60 text-green-200',
+                              },
+                              {
+                                stage: 'moderado' as ColectoraTrafficStage,
+                                type: 'late' as EventType,
+                                icon: '🟡',
+                                btnLabel: 'Moderado',
+                                title: 'Circuito Rotonda Macdonald: Tránsito Moderado',
+                                subtitle: 'Tránsito moderado con flujo cargado en Colectora · Rotonda Macdonald · Amarillo',
+                                cls: 'bg-yellow-500/20 hover:bg-yellow-500/30 border-yellow-400/60 text-yellow-200',
+                              },
+                              {
+                                stage: 'denso' as ColectoraTrafficStage,
+                                type: 'traffic' as EventType,
+                                icon: '🟠',
+                                btnLabel: 'Denso',
+                                title: 'Circuito Rotonda Macdonald: Tránsito Denso',
+                                subtitle: 'Tránsito denso y marcha lenta en Colectora · Rotonda Macdonald · Naranja',
+                                cls: 'bg-orange-500/20 hover:bg-orange-500/30 border-orange-400/60 text-orange-200',
+                              },
+                              {
+                                stage: 'severa' as ColectoraTrafficStage,
+                                type: 'corte' as EventType,
+                                icon: '🔴',
+                                btnLabel: 'Severo',
+                                title: 'Circuito Rotonda Macdonald: Tránsito Severo',
+                                subtitle: 'Congestión severa o bloqueo en Colectora · Rotonda Macdonald · Rojo',
+                                cls: 'bg-red-500/20 hover:bg-red-500/30 border-red-400/60 text-red-200',
+                              },
+                            ] as const
+                          ).map((item) => (
+                            <button
+                              key={item.stage}
+                              type="button"
+                              onClick={() =>
+                                handleRegisterEventFromDropdown({
+                                  id: `colectora-${item.stage}`,
+                                  type: item.type,
+                                  icon: item.icon,
+                                  label: item.title,
+                                  subtitle: item.subtitle,
+                                  defaultTitle: item.title,
+                                  colorClass: item.cls,
+                                  isColectoraReport: true,
+                                })
+                              }
+                              className={`min-h-[38px] px-2 rounded-lg border font-black text-[11px] flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition-all ${item.cls}`}
+                              title={item.title}
+                            >
+                              <span>{item.icon}</span>
+                              <span>{item.btnLabel}</span>
+                            </button>
+                          ))}
                         </div>
                       </div>
                     </div>
