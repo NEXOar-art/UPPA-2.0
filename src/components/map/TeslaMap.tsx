@@ -205,6 +205,8 @@ interface TeslaMapProps {
   isStopsPanelOpen?: boolean;
   onSetIsStopsPanelOpen?: (open: boolean) => void;
   recentChatMessages?: MensajeChatFirestore[];
+  hasTranslucentBottomDock?: boolean;
+  hasAdBannerOffset?: boolean;
 }
 
 export const TRANSIT_EVENT_TYPES: {
@@ -386,6 +388,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
   isStopsPanelOpen: controlledStopsPanelOpen,
   onSetIsStopsPanelOpen,
   recentChatMessages = [],
+  hasTranslucentBottomDock = false,
+  hasAdBannerOffset = false,
 }) => {
   const currentCorridor: CorridorId =
     activeCorridor ??
@@ -533,6 +537,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
     }
   };
   const [isEventsPanelOpen, setIsEventsPanelOpen] = useState(false);
+  const [highlightRotondaReportCard, setHighlightRotondaReportCard] = useState(false);
+  const rotondaReportCardRef = useRef<HTMLDivElement | null>(null);
   const [stopSearchQuery, setStopSearchQuery] = useState('');
   const [eventCustomNote, setEventCustomNote] = useState('');
   const [eventRegisteredToast, setEventRegisteredToast] = useState<string | null>(null);
@@ -2960,6 +2966,15 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
           <div style="display:flex;align-items:center;gap:4px;"><span style="width:7px;height:7px;border-radius:9999px;background:#f97316;display:inline-block;"></span>Denso (Naranja)</div>
           <div style="display:flex;align-items:center;gap:4px;"><span style="width:7px;height:7px;border-radius:9999px;background:#ef4444;display:inline-block;"></span>Severa (Rojo)</div>
         </div>
+        <button
+          type="button"
+          data-rotonda-report-btn="true"
+          style="margin-top:8px;width:100%;padding:7px 10px;border-radius:10px;background:#FFF19A;color:#101114;border:1.5px solid #101114;font-size:10.5px;font-weight:900;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:5px;box-shadow:0 2px 8px rgba(0,0,0,0.45);"
+        >
+          <span>🛣️</span>
+          <span>Reportar en Circuito Rotonda Macdonald</span>
+          <span>➔</span>
+        </button>
       </div>
     `;
 
@@ -2985,6 +3000,34 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
     mainCircuitLine.on('mouseover click mousedown touchstart', revealOnInteract);
     flowCircuitLine.on('mouseover click mousedown touchstart', revealOnInteract);
     hitAreaLine.on('mouseover click mousedown touchstart', revealOnInteract);
+
+    const bindPopupReportButton = (ev: L.PopupEvent) => {
+      const popupEl = ev.popup.getElement();
+      if (!popupEl) return;
+      const btn = popupEl.querySelector('[data-rotonda-report-btn="true"]') as HTMLButtonElement | null;
+      if (!btn) return;
+      btn.onclick = (clickEv) => {
+        clickEv.preventDefault();
+        clickEv.stopPropagation();
+        playMicroSound('ui_tap');
+        mapInstanceRef.current?.closePopup();
+        resetHideTimerRef.current();
+        setIsStopsPanelOpen(false);
+        setIsEventFilterPanelOpen(false);
+        setIsEventsPanelOpen(true);
+        setHighlightRotondaReportCard(true);
+        setTimeout(() => {
+          rotondaReportCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }, 120);
+        setTimeout(() => {
+          setHighlightRotondaReportCard(false);
+        }, 2600);
+      };
+    };
+
+    mainCircuitLine.on('popupopen', bindPopupReportButton);
+    flowCircuitLine.on('popupopen', bindPopupReportButton);
+    hitAreaLine.on('popupopen', bindPopupReportButton);
   }, [colectoraTraffic]);
 
   // Indicador flotante compacto ("Fluido" / "Moderado" / "Denso" / "Severo") con flechita externa por encima de la rotonda y exposición de 2s
@@ -4450,7 +4493,13 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
 
       {/* Botones Pequeños Fijos en la Parte Inferior Izquierda del Mapa (sin texto; desaparecen al activarse Línea 228) */}
       <div
-        className={`absolute bottom-3 left-3 z-[44] flex flex-col gap-1.5 transition-all duration-200 ${
+        className={`absolute left-3 z-[44] flex flex-col gap-1.5 transition-all duration-200 ${
+          hasTranslucentBottomDock
+            ? hasAdBannerOffset
+              ? 'bottom-[182px] lg:bottom-[130px]'
+              : 'bottom-[134px] lg:bottom-[82px]'
+            : 'bottom-3'
+        } ${
           isLinea228Visible
             ? 'opacity-0 scale-90 pointer-events-none'
             : 'opacity-100 scale-100 pointer-events-auto'
@@ -5286,7 +5335,14 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                       </div>
 
                       {/* Bloque integrado: Reportar estado de tránsito del Circuito Rotonda Macdonald */}
-                      <div className="p-2.5 rounded-xl bg-[#181B20] border border-white/15 space-y-2">
+                      <div
+                        ref={rotondaReportCardRef}
+                        className={`p-2.5 rounded-xl bg-[#181B20] space-y-2 transition-all ${
+                          highlightRotondaReportCard
+                            ? 'border-2 border-[#FFF19A] ring-2 ring-[#FFF19A]/40 shadow-[0_0_18px_rgba(255,241,154,0.3)]'
+                            : 'border border-white/15'
+                        }`}
+                      >
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-1.5 min-w-0">
                             <span className="text-sm">🛣️</span>
@@ -5920,7 +5976,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
         <div
           onMouseEnter={handleCardMouseEnter}
           onMouseLeave={handleCardMouseLeave}
-          className={`absolute bottom-24 left-3 right-3 sm:right-auto sm:left-4 sm:w-92 z-[55] transition-all duration-500 ease-in-out ${
+          className={`absolute bottom-36 lg:bottom-24 left-3 right-3 sm:right-auto sm:left-4 sm:w-92 z-[55] transition-all duration-500 ease-in-out ${
             areCardsVisible
               ? 'opacity-100 translate-y-0 pointer-events-auto'
               : 'opacity-0 translate-y-4 pointer-events-none'

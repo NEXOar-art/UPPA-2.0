@@ -4049,7 +4049,7 @@ export default function App() {
   }
 
   return (
-    <div className="flex flex-col h-screen w-screen bg-[#101114] text-white overflow-hidden font-sans">
+    <div className="relative flex flex-col h-screen w-screen bg-[#101114] text-white overflow-hidden font-sans">
       <GlobalHoverTooltip />
 
       {/* Pop-up exclusivo de 10 segundos para el prestador cuando el pasajero recibe su código */}
@@ -5382,6 +5382,8 @@ export default function App() {
                 onUpdateUserLocation={(loc) => setUserLocation(loc)}
                 onRequestActivateGps={() => setIsLocationModalOpen(true)}
                 recentChatMessages={communityChatList}
+                hasTranslucentBottomDock={activeTab === 'map'}
+                hasAdBannerOffset={isAdBannerEnabled}
               />
             </div>
 
@@ -5571,7 +5573,7 @@ export default function App() {
             {/* Aviso en vivo para el pasajero al finalizar el viaje (por encima de los botones inferiores) */}
             {unratedCompletedPassengerRide &&
               unratedCompletedPassengerRide.id !== dismissedRateBannerId && (
-                <div className="absolute bottom-24 left-1/2 -translate-x-1/2 z-[56] w-[calc(100vw-1.5rem)] max-w-md pointer-events-auto uppa-card-enter">
+                <div className="absolute bottom-36 lg:bottom-24 left-1/2 -translate-x-1/2 z-[56] w-[calc(100vw-1.5rem)] max-w-md pointer-events-auto uppa-card-enter">
                   <div className="uppa-glass-ios rounded-2xl border-2 border-[#FFF19A]/75 shadow-[0_12px_32px_rgba(0,0,0,0.78)] p-3 text-white flex items-center justify-between gap-2.5">
                     <div className="flex items-center gap-2.5 min-w-0">
                       <div className="w-9 h-9 rounded-xl bg-[#B7F36B] text-[#101114] border border-[#101114] flex items-center justify-center shrink-0">
@@ -5624,7 +5626,13 @@ export default function App() {
               )}
 
             {/* Contenedor flotante encima del banner: Estaciones de Trenes (Línea Mitre) o Línea 228 según recorrido activo */}
-            <div className="absolute bottom-2 left-0 right-0 z-30 pointer-events-none">
+            <div
+              className={`absolute left-0 right-0 z-30 pointer-events-none ${
+                isAdBannerEnabled
+                  ? 'bottom-[180px] lg:bottom-[128px]'
+                  : 'bottom-[132px] lg:bottom-[80px]'
+              }`}
+            >
               {isTrainCorridorActive ? (
                 <TrenesMitreLiveContainer
                   userLocation={userLocation}
@@ -5843,7 +5851,11 @@ export default function App() {
 
       {/* Barra Flotante de Acceso Rápido al Chat Comunitario (visible en otras pantallas excepto Chat y Taxis & Motos por 4.5s) */}
       {activeTab !== 'chat' && activeTab !== 'taxi' && latestCommunityMessage && latestCommunityMessage.id !== dismissedChatMsgId && (
-        <div className="fixed bottom-24 sm:bottom-28 right-3 sm:right-5 max-w-[calc(100vw-24px)] sm:max-w-sm z-[46] uppa-blur-sheet">
+        <div
+          className={`fixed right-3 sm:right-5 max-w-[calc(100vw-24px)] sm:max-w-sm z-[46] uppa-blur-sheet ${
+            activeTab === 'map' ? 'bottom-36 lg:bottom-24' : 'bottom-24 sm:bottom-28'
+          }`}
+        >
           <div className="p-2.5 rounded-2xl uppa-glass-ios border-2 border-[#FFF19A]/50 flex items-center justify-between gap-2.5 text-xs">
             <button
               onClick={() => setActiveTab('chat')}
@@ -5887,13 +5899,29 @@ export default function App() {
         </div>
       )}
 
-      {/* Footer Advertising Banner (habilitado/deshabilitado exclusivamente desde el botón Publicidad del panel inferior) */}
-      {isAdBannerEnabled && (
-        <AdBanner ads={ads} onOpenContactModal={() => setIsContactAdOpen(true)} />
-      )}
+      {/* Dock inferior: sobre el mapa usa efecto cristal translúcido dejando ver el mapa real por debajo */}
+      <div
+        className={
+          activeTab === 'map'
+            ? 'absolute bottom-0 left-0 right-0 z-40 pointer-events-none flex flex-col'
+            : 'shrink-0 z-40 flex flex-col'
+        }
+      >
+        {/* Footer Advertising Banner (habilitado/deshabilitado exclusivamente desde el botón Publicidad del panel inferior) */}
+        {isAdBannerEnabled && (
+          <div className="pointer-events-auto">
+            <AdBanner ads={ads} onOpenContactModal={() => setIsContactAdOpen(true)} />
+          </div>
+        )}
 
-      {/* Barra de Navegación Inferior — Fija permanentemente (botón circular SOS centrado simétricamente) */}
-      <nav className="shrink-0 uppa-frosted-bar border-t border-white/15 px-1.5 sm:px-3 py-1.5 sm:py-2 z-40 safe-area-pb">
+        {/* Barra de Navegación Inferior — Fija permanentemente (botón circular SOS centrado simétricamente) */}
+        <nav
+          className={`pointer-events-auto shrink-0 px-1.5 sm:px-3 py-1.5 sm:py-2 safe-area-pb transition-colors duration-300 ${
+            activeTab === 'map'
+              ? 'uppa-map-translucent-dock'
+              : 'uppa-frosted-bar border-t border-white/15'
+          }`}
+        >
         {(() => {
           const btnMapa = (
             <button
@@ -6303,7 +6331,8 @@ export default function App() {
             </>
           );
         })()}
-      </nav>
+        </nav>
+      </div>
 
       {/* Location Modal */}
       {isLocationModalOpen && (

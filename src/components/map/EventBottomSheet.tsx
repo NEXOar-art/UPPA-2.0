@@ -84,7 +84,7 @@ export const EventBottomSheet: React.FC<EventBottomSheetProps> = ({
     : '⬅️ De Zárate hacia Malvinas';
 
   return (
-    <div className="fixed inset-x-0 bottom-24 sm:bottom-24 z-[60] p-3 sm:p-5 flex justify-center pointer-events-none uppa-blur-sheet">
+    <div className="fixed inset-x-0 bottom-36 lg:bottom-24 z-[60] p-3 sm:p-5 flex justify-center pointer-events-none uppa-blur-sheet">
       <div className="w-full max-w-sm uppa-glass-ios rounded-2xl p-4.5 pointer-events-auto text-white flex flex-col gap-3">
         {/* Grab Handle */}
         <div className="w-10 h-1 bg-white/30 rounded-full mx-auto cursor-pointer" onClick={onClose} />
