@@ -2430,52 +2430,72 @@ export default function App() {
       return;
     }
 
+    const onSuccess = async (pos: GeolocationPosition) => {
+      await applyFreshGpsFix(pos);
+      setIsLocationModalOpen(false);
+      const acc = Math.round(pos.coords.accuracy || 15);
+      if (isWithinTacticalGpsMargin(acc)) {
+        showToast(`📡 GPS táctico activo (±${acc}m · dentro de margen ±50m)`);
+        return;
+      }
+      // Si la primera lectura supera 50m, ejecutar ráfaga silenciosa para afinar a ≤ 50m sin bloquear la app
+      try {
+        const refined = await captureMostPreciseGpsReading({
+          fallbackLat: pos.coords.latitude,
+          fallbackLng: pos.coords.longitude,
+          fallbackAccuracy: acc,
+          fallbackSpeedMps: pos.coords.speed ?? null,
+          fallbackHeadingDeg: pos.coords.heading ?? null,
+          maxDurationMs: 4500,
+          targetSamples: 5,
+        });
+        if (refined.usedRealGps) {
+          await applyTacticalCoordsFix({
+            latitude: refined.lat,
+            longitude: refined.lng,
+            accuracy: refined.accuracyMeters,
+            speed: refined.rawSpeedMps,
+            heading: refined.headingDeg,
+            timestamp: Date.now(),
+          });
+        }
+        showToast(
+          refined.withinTacticalMargin
+            ? `📡 GPS táctico fijado (±${refined.accuracyMeters}m · ≤ 50m)`
+            : `📡 GPS activo (±${refined.accuracyMeters}m)`
+        );
+      } catch {
+        showToast('📡 GPS del dispositivo activado automáticamente');
+      }
+    };
+
     navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        await applyFreshGpsFix(pos);
-        setIsLocationModalOpen(false);
-        const acc = Math.round(pos.coords.accuracy || 15);
-        if (isWithinTacticalGpsMargin(acc)) {
-          showToast(`📡 GPS táctico activo (±${acc}m · dentro de margen ±50m)`);
+      onSuccess,
+      (err) => {
+        // Si el permiso fue denegado explícitamente (code 1), abrir modal de permisos
+        if (err?.code === 1) {
+          setIsLocationModalOpen(true);
           return;
         }
-        // Si la primera lectura supera 50m, ejecutar ráfaga táctica silenciosa para afinar a ≤ 50m
-        try {
-          const refined = await captureMostPreciseGpsReading({
-            fallbackLat: pos.coords.latitude,
-            fallbackLng: pos.coords.longitude,
-            fallbackAccuracy: acc,
-            fallbackSpeedMps: pos.coords.speed ?? null,
-            fallbackHeadingDeg: pos.coords.heading ?? null,
-            maxDurationMs: 2400,
-            targetSamples: 6,
-          });
-          if (refined.usedRealGps) {
-            await applyTacticalCoordsFix({
-              latitude: refined.lat,
-              longitude: refined.lng,
-              accuracy: refined.accuracyMeters,
-              speed: refined.rawSpeedMps,
-              heading: refined.headingDeg,
-              timestamp: Date.now(),
-            });
+        // En móviles, si alta precisión venció o no tuvo señal satelital inmediata, intentar A-GPS estándar
+        navigator.geolocation.getCurrentPosition(
+          onSuccess,
+          () => {
+            if (!userLocationLatestRef.current || userLocationLatestRef.current.isSimulated) {
+              setIsLocationModalOpen(true);
+            }
+          },
+          {
+            enableHighAccuracy: false,
+            maximumAge: 60000,
+            timeout: 10000,
           }
-          showToast(
-            refined.withinTacticalMargin
-              ? `📡 GPS táctico fijado (±${refined.accuracyMeters}m · ≤ 50m)`
-              : `📡 GPS activo (±${refined.accuracyMeters}m · afinando a ±50m)`
-          );
-        } catch {
-          showToast('📡 GPS del dispositivo activado automáticamente');
-        }
-      },
-      () => {
-        setIsLocationModalOpen(true);
+        );
       },
       {
         enableHighAccuracy: true,
-        maximumAge: 0,
-        timeout: 6500,
+        maximumAge: 10000,
+        timeout: 10000,
       }
     );
   }, [applyFreshGpsFix, applyTacticalCoordsFix]);
@@ -2496,31 +2516,68 @@ export default function App() {
     }
   }, [isLoggedIn, currentUser.id, currentUser.uid, activateDeviceGpsOnLogin]);
 
-  // Continuous GPS Watcher + Active 3-Second Polling + Background Visibility Sync (Speed & Heading)
+  // Continuous GPS Watcher + Mobile A-GPS Warmup + Background Visibility Sync (Speed & Heading)
   useEffect(() => {
     if (!('geolocation' in navigator)) return;
 
-    const geoOptions: PositionOptions = {
+    const highAccWatchOpts: PositionOptions = {
       enableHighAccuracy: true,
-      maximumAge: 0,
-      timeout: 5500,
+      maximumAge: 4000,
+      timeout: 15000,
+    };
+    const highAccPollOpts: PositionOptions = {
+      enableHighAccuracy: true,
+      maximumAge: 4000,
+      timeout: 10000,
+    };
+    const standardFallbackOpts: PositionOptions = {
+      enableHighAccuracy: false,
+      maximumAge: 45000,
+      timeout: 10000,
     };
 
-    navigator.geolocation.getCurrentPosition(applyFreshGpsFix, () => {}, geoOptions);
+    const requestWithFallback = () => {
+      navigator.geolocation.getCurrentPosition(
+        applyFreshGpsFix,
+        (err) => {
+          if (err?.code !== 1) {
+            navigator.geolocation.getCurrentPosition(
+              applyFreshGpsFix,
+              () => {},
+              standardFallbackOpts
+            );
+          }
+        },
+        highAccPollOpts
+      );
+    };
+
+    // Arranque inmediato en teléfonos: pedir A-GPS rápido si todavía no hay ubicación real y en paralelo iniciar watch de alta precisión
+    if (!userLocationLatestRef.current || userLocationLatestRef.current.isSimulated) {
+      navigator.geolocation.getCurrentPosition(applyFreshGpsFix, () => {}, standardFallbackOpts);
+    }
+    requestWithFallback();
 
     watchIdRef.current = navigator.geolocation.watchPosition(
       applyFreshGpsFix,
-      () => {},
-      geoOptions
+      (err) => {
+        if (err?.code !== 1 && (!userLocationLatestRef.current || userLocationLatestRef.current.isSimulated)) {
+          navigator.geolocation.getCurrentPosition(applyFreshGpsFix, () => {}, standardFallbackOpts);
+        }
+      },
+      highAccWatchOpts
     );
 
+    const pollIntervalMs = Math.max(8000, GPS_UPDATE_INTERVAL_MS * 2);
     const gpsPollInterval = setInterval(() => {
-      navigator.geolocation.getCurrentPosition(applyFreshGpsFix, () => {}, geoOptions);
-    }, GPS_UPDATE_INTERVAL_MS);
+      if (document.visibilityState !== 'hidden') {
+        requestWithFallback();
+      }
+    }, pollIntervalMs);
 
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
-        navigator.geolocation.getCurrentPosition(applyFreshGpsFix, () => {}, geoOptions);
+        requestWithFallback();
       }
     };
     document.addEventListener('visibilitychange', handleVisibilityChange);
@@ -5381,7 +5438,16 @@ export default function App() {
                   setSelectedTrainStation(stationId);
                   setActiveTab('tren');
                 }}
-                onUpdateUserLocation={(loc) => setUserLocation(loc)}
+                onUpdateUserLocation={(loc) => {
+                  void applyTacticalCoordsFix({
+                    latitude: loc.lat,
+                    longitude: loc.lng,
+                    accuracy: loc.accuracy,
+                    speed: loc.speed,
+                    heading: loc.heading,
+                    timestamp: loc.timestamp,
+                  });
+                }}
                 onRequestActivateGps={() => setIsLocationModalOpen(true)}
                 recentChatMessages={communityChatList}
                 hasTranslucentBottomDock={activeTab === 'map'}

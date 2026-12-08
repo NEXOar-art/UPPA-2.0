@@ -90,7 +90,11 @@ export function recordGpsSample(coords: {
     return;
   }
 
-  const now = coords.timestamp || Date.now();
+  const rawTs = coords.timestamp;
+  const now =
+    typeof rawTs === 'number' && Number.isFinite(rawTs) && Math.abs(Date.now() - rawTs) <= 120000
+      ? rawTs
+      : Date.now();
   const sampleAccuracy =
     coords.accuracy && Number.isFinite(coords.accuracy) && coords.accuracy > 0
       ? Math.round(coords.accuracy)
@@ -323,8 +327,8 @@ export async function captureMostPreciseGpsReading(options: {
     fallbackSpeedMps = null,
     fallbackHeadingDeg = null,
     previousReport = null,
-    maxDurationMs = 3000,
-    targetSamples = 8,
+    maxDurationMs = 7000,
+    targetSamples = 6,
     onProgress,
   } = options;
 
@@ -332,9 +336,9 @@ export async function captureMostPreciseGpsReading(options: {
   const candidates: GpsPositionSample[] = [];
   let geoErrorCode: number | null = null;
 
-  // Incluir solo hasta 2 lecturas recientes dentro del margen táctico ±50m (< 6s)
+  // Incluir hasta 2 lecturas recientes dentro del margen táctico ±50m (< 10s)
   const recentTacticalBackground = gpsSampleBuffer
-    .filter((s) => now - s.timestamp <= 6000 && s.accuracy <= GPS_TARGET_ACCURACY_METERS)
+    .filter((s) => now - s.timestamp <= 10000 && s.accuracy <= GPS_TARGET_ACCURACY_METERS)
     .slice(-2);
   candidates.push(...recentTacticalBackground);
 
@@ -354,8 +358,10 @@ export async function captureMostPreciseGpsReading(options: {
     await new Promise<void>((resolve) => {
       let finished = false;
       let watchId: number | null = null;
-      let pollTimer: number | null = null;
+      let fallbackTimer: number | null = null;
+      let finishWaitTimer: number | null = null;
       let timeoutTimer: number | null = null;
+      let fallbackRequested = false;
 
       const finish = () => {
         if (finished) return;
@@ -365,7 +371,8 @@ export async function captureMostPreciseGpsReading(options: {
             navigator.geolocation.clearWatch(watchId);
           } catch {}
         }
-        if (pollTimer !== null) window.clearInterval(pollTimer);
+        if (fallbackTimer !== null) window.clearTimeout(fallbackTimer);
+        if (finishWaitTimer !== null) window.clearTimeout(finishWaitTimer);
         if (timeoutTimer !== null) window.clearTimeout(timeoutTimer);
         resolve();
       };
@@ -374,8 +381,13 @@ export async function captureMostPreciseGpsReading(options: {
         if (finished) return;
         const { latitude, longitude, accuracy, speed, heading } = pos.coords;
         if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return;
+        if (latitude === 0 && longitude === 0) return;
 
-        const ts = pos.timestamp || Date.now();
+        const rawTs = pos.timestamp;
+        const ts =
+          typeof rawTs === 'number' && Number.isFinite(rawTs) && Math.abs(Date.now() - rawTs) <= 120000
+            ? rawTs
+            : Date.now();
         const sampleAcc =
           accuracy && Number.isFinite(accuracy) && accuracy > 0 ? Math.round(accuracy) : 15;
 
@@ -417,12 +429,40 @@ export async function captureMostPreciseGpsReading(options: {
           withinTacticalMargin: bestAcc <= GPS_TARGET_ACCURACY_METERS,
         });
 
-        // Cierre táctico temprano: si ya logramos >= 3 lecturas ≤ 25m o >= 5 lecturas ≤ 50m
+        // Cierre táctico temprano: si ya logramos >= 2 lecturas ≤ 25m o >= 3 lecturas ≤ 50m
         const sub50 = candidates.filter((c) => c.accuracy <= GPS_TARGET_ACCURACY_METERS);
         const sub25 = sub50.filter((c) => c.accuracy <= 25);
-        if (candidates.length >= targetSamples || sub25.length >= 3 || sub50.length >= 5) {
+        if (candidates.length >= targetSamples || sub25.length >= 2 || sub50.length >= 3) {
           finish();
+          return;
         }
+
+        // Si ya obtuvimos al menos una lectura real de red/GPS (>50m), dar hasta 1.4s por si llega satélite más fino y luego cerrar
+        if (finishWaitTimer === null) {
+          finishWaitTimer = window.setTimeout(() => {
+            if (candidates.length > 0) finish();
+          }, 1400);
+        }
+      };
+
+      const triggerStandardAgpsFallback = () => {
+        if (finished || fallbackRequested) return;
+        fallbackRequested = true;
+        try {
+          navigator.geolocation.getCurrentPosition(
+            pushPosition,
+            (err) => {
+              if (err && typeof err.code === 'number') {
+                geoErrorCode = err.code;
+              }
+            },
+            {
+              enableHighAccuracy: false,
+              maximumAge: 45000,
+              timeout: Math.max(3000, maxDurationMs - 500),
+            }
+          );
+        } catch {}
       };
 
       const handleGeoError = (err: GeolocationPositionError) => {
@@ -430,24 +470,30 @@ export async function captureMostPreciseGpsReading(options: {
           geoErrorCode = err.code;
           if (err.code === 1 && candidates.length === 0) {
             finish();
+            return;
+          }
+          // En móviles, si alta precisión falla o vence (code 2 o 3), usar A-GPS estándar de inmediato
+          if ((err.code === 2 || err.code === 3) && candidates.length === 0) {
+            triggerStandardAgpsFallback();
           }
         }
       };
 
-      const geoOpts: PositionOptions = {
+      const highAccOpts: PositionOptions = {
         enableHighAccuracy: true,
-        maximumAge: 0,
-        timeout: Math.max(1500, maxDurationMs - 200),
+        maximumAge: 5000,
+        timeout: Math.max(3500, maxDurationMs - 300),
       };
 
       try {
-        watchId = navigator.geolocation.watchPosition(pushPosition, handleGeoError, geoOpts);
-        navigator.geolocation.getCurrentPosition(pushPosition, handleGeoError, geoOpts);
-        pollTimer = window.setInterval(() => {
-          if (!finished && candidates.length < targetSamples) {
-            navigator.geolocation.getCurrentPosition(pushPosition, handleGeoError, geoOpts);
+        watchId = navigator.geolocation.watchPosition(pushPosition, handleGeoError, highAccOpts);
+        navigator.geolocation.getCurrentPosition(pushPosition, handleGeoError, highAccOpts);
+        // Si tras 1.6s aún no respondió el chip GPS de alta precisión, consultar A-GPS / Wi-Fi / red celular en paralelo
+        fallbackTimer = window.setTimeout(() => {
+          if (!finished && candidates.length === 0) {
+            triggerStandardAgpsFallback();
           }
-        }, 300);
+        }, 1600);
       } catch {
         finish();
         return;

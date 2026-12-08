@@ -5,7 +5,7 @@ import {
   GPS_TARGET_ACCURACY_METERS,
 } from '../../utils/geolocation';
 import { captureMostPreciseGpsReading } from '../../utils/busSpeedEstimator';
-import { Navigation, CheckCircle2, AlertCircle, RefreshCw, Smartphone } from 'lucide-react';
+import { Navigation, CheckCircle2, AlertCircle, RefreshCw, Smartphone, X } from 'lucide-react';
 import { UserRole } from '../../types';
 
 interface LocationPermissionModalProps {
@@ -21,6 +21,7 @@ export const LocationPermissionModal: React.FC<LocationPermissionModalProps> = (
   userRole,
   userName,
   onLocationGranted,
+  onDismiss,
 }) => {
   const [isDetecting, setIsDetecting] = useState(false);
   const [calibrationStatus, setCalibrationStatus] = useState<string | null>(null);
@@ -45,13 +46,13 @@ export const LocationPermissionModal: React.FC<LocationPermissionModalProps> = (
         fallbackLat: 0,
         fallbackLng: 0,
         fallbackAccuracy: 9999,
-        maxDurationMs: 2800,
-        targetSamples: 8,
+        maxDurationMs: 8500,
+        targetSamples: 6,
         onProgress: ({ samplesCollected, bestAccuracyMeters, withinTacticalMargin }) => {
           setCalibrationStatus(
             withinTacticalMargin
-              ? `🎯 Bloqueo táctico ±${bestAccuracyMeters}m (${samplesCollected}/8)`
-              : `📡 Afinando GPS (${samplesCollected}/8 · ±${bestAccuracyMeters}m → objetivo ±50m)`
+              ? `🎯 Bloqueo táctico ±${bestAccuracyMeters}m (${samplesCollected}/6)`
+              : `📡 Detectando GPS real (${samplesCollected}/6 · ±${bestAccuracyMeters}m)`
           );
         },
       });
@@ -119,6 +120,16 @@ export const LocationPermissionModal: React.FC<LocationPermissionModalProps> = (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-sm animate-in fade-in duration-200">
       <div className="w-full max-w-md bg-[#202329] border-2 border-white/20 rounded-3xl shadow-[0_8px_0_rgba(0,0,0,0.65)] p-6 text-white flex flex-col gap-4 relative overflow-hidden">
         <div className="h-1.5 bg-[#FFF19A] absolute top-0 left-0 right-0" />
+        {onDismiss && (
+          <button
+            type="button"
+            onClick={onDismiss}
+            aria-label="Cerrar aviso de ubicación"
+            className="absolute top-4 right-4 w-8 h-8 rounded-full bg-[#101114] border border-white/15 hover:border-[#FFF19A] text-[#9299A5] hover:text-white flex items-center justify-center cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        )}
 
         <div className="w-14 h-14 rounded-2xl bg-[#101114] border-2 border-[#FFF19A]/50 flex items-center justify-center text-[#FFF19A] mx-auto mt-1">
           <Navigation className="w-7 h-7 animate-pulse text-[#FFF19A]" />

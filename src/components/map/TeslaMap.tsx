@@ -948,14 +948,14 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
         Number.isFinite(preciseFix.lat) &&
         Number.isFinite(preciseFix.lng) &&
         !(preciseFix.lat === 0 && preciseFix.lng === 0) &&
-        preciseFix.accuracyMeters <= 500);
+        preciseFix.accuracyMeters <= 3500);
 
     if (!hasValidGpsFix) {
       const errorMsg =
         preciseFix.geoErrorCode === 1
           ? '📡 Permiso de GPS denegado. Activá la ubicación del teléfono para publicar coordenadas reales (±50m).'
-          : preciseFix.accuracyMeters > 500 && preciseFix.usedRealGps
-          ? `📡 Señal GPS fuera de rango (±${preciseFix.accuracyMeters}m · objetivo ±50m). Movete a cielo abierto o activá alta precisión.`
+          : preciseFix.accuracyMeters > 3500 && preciseFix.usedRealGps
+          ? `📡 Señal GPS fuera de rango (±${preciseFix.accuracyMeters}m). Movete a cielo abierto o activá alta precisión.`
           : '📡 No se detectó GPS real del teléfono. Activá la geolocalización antes de marcar el punto.';
       setEventRegisteredToast(errorMsg);
       setTimeout(() => {
@@ -4284,12 +4284,48 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
     }
   };
 
-  const handleLocateMe = () => {
-    if (!userLocation || userLocation.isSimulated) {
-      onRequestActivateGps?.();
+  const handleLocateMe = async () => {
+    const existing = userLocationRef.current;
+    if (mapInstanceRef.current && existing && !existing.isSimulated) {
+      mapInstanceRef.current.flyTo([existing.lat, existing.lng], 16, { duration: 0.9 });
     }
-    if (!mapInstanceRef.current || !userLocation) return;
-    mapInstanceRef.current.flyTo([userLocation.lat, userLocation.lng], 15, { duration: 1.2 });
+
+    try {
+      const fresh = await captureMostPreciseGpsReading({
+        fallbackLat: existing?.lat ?? 0,
+        fallbackLng: existing?.lng ?? 0,
+        fallbackAccuracy: existing?.accuracy ?? 9999,
+        fallbackSpeedMps: existing?.speed ?? null,
+        fallbackHeadingDeg: existing?.heading ?? null,
+        maxDurationMs: 6500,
+        targetSamples: 4,
+      });
+
+      if (fresh.usedRealGps && !(fresh.lat === 0 && fresh.lng === 0)) {
+        onUpdateUserLocation?.({
+          lat: fresh.lat,
+          lng: fresh.lng,
+          accuracy: fresh.accuracyMeters,
+          speed: fresh.rawSpeedMps,
+          heading: fresh.headingDeg,
+          address: existing?.address,
+          timestamp: Date.now(),
+          isSimulated: false,
+        });
+        if (mapInstanceRef.current) {
+          mapInstanceRef.current.flyTo([fresh.lat, fresh.lng], 16, { duration: 1.0 });
+        }
+        return;
+      }
+    } catch {
+      // Continuar al fallback de permiso si falló
+    }
+
+    if (!existing || existing.isSimulated) {
+      onRequestActivateGps?.();
+    } else if (mapInstanceRef.current) {
+      mapInstanceRef.current.flyTo([existing.lat, existing.lng], 15, { duration: 1.0 });
+    }
   };
 
   const registerBusEventRef = useRef<(direction: BusDirection, corridor?: CorridorId) => void>(() => {});

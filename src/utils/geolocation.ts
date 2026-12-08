@@ -68,7 +68,13 @@ export function shouldAcceptTacticalGpsUpdate(
 
   if (!prev || prev.isSimulated) return true;
 
-  const nowTs = incoming.timestamp || Date.now();
+  const rawIncomingTs = incoming.timestamp;
+  const nowTs =
+    typeof rawIncomingTs === 'number' &&
+    Number.isFinite(rawIncomingTs) &&
+    Math.abs(Date.now() - rawIncomingTs) <= 120000
+      ? rawIncomingTs
+      : Date.now();
   const prevAgeMs = Math.max(0, nowTs - (prev.timestamp || 0));
   const incomingAcc =
     typeof incoming.accuracy === 'number' && Number.isFinite(incoming.accuracy) && incoming.accuracy > 0
@@ -79,28 +85,32 @@ export function shouldAcceptTacticalGpsUpdate(
       ? prev.accuracy
       : 999;
 
-  // Si tenemos una lectura real reciente dentro de ±50m, no permitir que una lectura > 50m la degrade
+  const jumpMeters = getDistanceMeters(prev.lat, prev.lng, incoming.lat, incoming.lng);
+
+  // Si tenemos una lectura real reciente dentro de ±50m, filtrar rebotes cercanos (> 50m)
+  // pero permitir actualizaciones si el usuario se desplazó realmente más allá de la imprecisión reportada
   if (
     prevAcc <= GPS_TARGET_ACCURACY_METERS &&
     prevAgeMs <= GPS_STALE_FIX_MS &&
-    incomingAcc > GPS_TARGET_ACCURACY_METERS
+    incomingAcc > GPS_TARGET_ACCURACY_METERS &&
+    jumpMeters <= Math.max(incomingAcc * 1.15, 120)
   ) {
     return false;
   }
 
-  // Si aún estamos refinando señal > 50m, evitar saltos hacia una señal notablemente peor
+  // Si aún estamos refinando señal > 50m, evitar saltos hacia una señal notablemente peor sin movimiento real
   if (
     prevAcc > GPS_TARGET_ACCURACY_METERS &&
     incomingAcc > GPS_TARGET_ACCURACY_METERS &&
     prevAgeMs < 12000 &&
-    incomingAcc > prevAcc * 1.35 + 15
+    incomingAcc > prevAcc * 1.5 + 25 &&
+    jumpMeters <= Math.max(incomingAcc, 150)
   ) {
     return false;
   }
 
   // Descartar saltos teleportados improbables (> 280m en < 2.5s) con peor precisión
   if (prevAgeMs > 0 && prevAgeMs < 2500) {
-    const jumpMeters = getDistanceMeters(prev.lat, prev.lng, incoming.lat, incoming.lng);
     if (jumpMeters > 280 && incomingAcc > Math.max(prevAcc, 25)) {
       return false;
     }
