@@ -4323,9 +4323,9 @@ export default function App() {
       )}
 
       {/* Top Navigation Header — Luxury Dark Frosted Glass Automotive */}
-      <header className="h-14 px-2.5 sm:px-4 uppa-frosted-bar border-b border-white/15 flex items-center justify-between gap-1.5 sm:gap-3 shrink-0 z-30">
+      <header className="h-14 px-2 sm:px-4 uppa-frosted-bar border-b border-white/15 flex items-center justify-between gap-1 sm:gap-3 shrink-0 z-30">
         {/* Brand: Solo el texto UPPA sin icono + Indicador luminoso rojo de solicitud de transporte */}
-        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+        <div className="flex items-center gap-1 sm:gap-2.5 shrink-0">
           <button
             onClick={() => setActiveTab('map')}
             title="Ir al Mapa"
@@ -4359,38 +4359,110 @@ export default function App() {
           )}
         </div>
 
-        {/* Route status indicator + Personas conectadas en vivo */}
-        <div
-          className="flex items-center gap-1.5 sm:gap-2 px-2 sm:px-3 py-1 sm:py-1.5 rounded-xl bg-white/[0.06] backdrop-blur-md border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] text-xs min-w-0"
-          title={`${connectedUsersCount} ${connectedUsersCount === 1 ? 'persona conectada' : 'personas conectadas'} en vivo`}
-        >
-          <span className="w-2 h-2 rounded-full bg-[#B7F36B] shadow-[0_0_8px_rgba(183,243,107,0.8)] shrink-0" />
-          <div className="flex flex-col sm:flex-row sm:items-center sm:gap-1.5 leading-none min-w-0">
-            <span className="font-extrabold text-white text-[11px] sm:text-xs truncate">
-              {isTrainCorridorActive
-                ? 'Tren Mitre'
-                : activeCorridor === 'linea-194'
-                ? 'Línea 194'
-                : activeCorridor === 'linea-204'
-                ? 'Línea 204'
-                : 'Línea 228'}
-            </span>
-            <span className="text-[9px] sm:text-[10px] text-[#9299A5] font-semibold font-mono mt-0.5 sm:mt-0">
-              En Vivo
-            </span>
-          </div>
-          <span className="h-4 w-px bg-white/15 shrink-0" />
-          <div
-            className="flex items-center gap-1 text-[#B7F36B] font-mono font-black text-[11px] sm:text-xs shrink-0"
-            aria-label={`${connectedUsersCount} personas conectadas`}
-          >
-            <Users className="w-3.5 h-3.5 text-[#B7F36B] shrink-0" />
-            <span>{connectedUsersCount}</span>
-          </div>
-        </div>
+        {/* Route status indicator + Personas conectadas en la plataforma */}
+        {(() => {
+          const headerIndicator = isTrainCorridorActive
+            ? {
+                key: 'tren-mitre',
+                lineLabel: 'Tren Mitre',
+                routeLabel: 'V. Ballester ↔ Zárate',
+                dotClass: 'bg-[#38bdf8] shadow-[0_0_10px_rgba(56,189,248,0.95)]',
+                routeTextClass: 'text-[#38bdf8]',
+              }
+            : activeCorridor === 'linea-194'
+            ? {
+                key: 'linea-194',
+                lineLabel: 'Línea 194',
+                routeLabel: 'Zárate ↔ Once',
+                dotClass: 'bg-[#f97316] shadow-[0_0_10px_rgba(249,115,22,0.95)]',
+                routeTextClass: 'text-[#fb923c]',
+              }
+            : activeCorridor === 'linea-204'
+            ? {
+                key: 'linea-204',
+                lineLabel: 'Línea 204',
+                routeLabel: 'Zárate ↔ Escobar',
+                dotClass: 'bg-[#6366f1] shadow-[0_0_10px_rgba(99,102,241,0.95)]',
+                routeTextClass: 'text-[#818cf8]',
+              }
+            : activeCorridor === 'zarate-lujan'
+            ? {
+                key: 'zarate-lujan',
+                lineLabel: 'Línea 228',
+                routeLabel: 'Zárate ↔ Luján',
+                dotClass: 'bg-[#e879f9] shadow-[0_0_10px_rgba(232,121,249,0.95)]',
+                routeTextClass: 'text-[#e879f9]',
+              }
+            : activeCorridor === 'zarate-escobar'
+            ? {
+                key: 'zarate-escobar',
+                lineLabel: 'Línea 228',
+                routeLabel: 'Zárate ↔ Escobar',
+                dotClass: 'bg-[#10b981] shadow-[0_0_10px_rgba(16,185,129,0.95)]',
+                routeTextClass: 'text-[#34d399]',
+              }
+            : {
+                key: 'zarate-campana',
+                lineLabel: 'Línea 228',
+                routeLabel: 'Zárate ↔ Campana',
+                dotClass: 'bg-[#22d3ee] shadow-[0_0_10px_rgba(34,211,238,0.95)]',
+                routeTextClass: 'text-[#22d3ee]',
+              };
+
+          return (
+            <div
+              className="h-9 sm:h-10 flex items-center gap-1.5 sm:gap-2.5 px-2 sm:px-3 rounded-xl bg-white/[0.06] backdrop-blur-md border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] text-xs min-w-0 shrink-0 sm:shrink"
+              title={`${headerIndicator.lineLabel} (${headerIndicator.routeLabel}) · ${connectedUsersCount} ${
+                connectedUsersCount === 1 ? 'persona conectada' : 'personas conectadas'
+              } en la plataforma`}
+              aria-label={`${headerIndicator.lineLabel} ${headerIndicator.routeLabel}, ${connectedUsersCount} ${
+                connectedUsersCount === 1 ? 'persona conectada' : 'personas conectadas'
+              }`}
+            >
+              {/* Mobile: solo punto de color idéntico al recorrido del mapa (sin línea ni texto) */}
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.div
+                  key={headerIndicator.key}
+                  initial={{ opacity: 0, scale: 0.8 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.8 }}
+                  transition={{ duration: 0.18 }}
+                  className="flex items-center sm:gap-2 min-w-0 shrink-0"
+                >
+                  <span
+                    className={`w-2.5 h-2.5 rounded-full shrink-0 transition-colors duration-200 ${headerIndicator.dotClass}`}
+                  />
+                  <div className="hidden sm:flex flex-col justify-center leading-none min-w-0">
+                    <span className="font-extrabold text-white text-[11px] leading-none truncate">
+                      {headerIndicator.lineLabel}
+                    </span>
+                    <span
+                      className={`text-[10px] font-bold tracking-tight leading-none mt-0.5 truncate ${headerIndicator.routeTextClass}`}
+                    >
+                      {headerIndicator.routeLabel}
+                    </span>
+                  </div>
+                </motion.div>
+              </AnimatePresence>
+
+              <span className="h-4 sm:h-5 w-px bg-white/15 shrink-0" aria-hidden="true" />
+
+              {/* Cantidad de usuarios conectados (sin texto en mobile, con etiqueta en desktop) */}
+              <div className="flex flex-col items-center justify-center leading-none shrink-0">
+                <div className="flex items-center gap-1 text-[#B7F36B] font-mono font-black text-xs leading-none tabular-nums">
+                  <Users className="w-3.5 h-3.5 text-[#B7F36B] shrink-0" />
+                  <span>{connectedUsersCount}</span>
+                </div>
+                <span className="hidden sm:inline text-[9px] text-[#9299A5] font-semibold tracking-tight leading-none mt-0.5 whitespace-nowrap">
+                  conectados
+                </span>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Right Actions */}
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <div className="flex items-center gap-1 sm:gap-2 shrink-0">
           {/* Clima GPS compacto: temperatura en números + icono dinámico de probabilidad de lluvia */}
           <WeatherDynamicBadge
             weather={gpsWeather}
@@ -4595,7 +4667,7 @@ export default function App() {
                   setIsHeaderMenuHovered(false);
                   setIsProfileDropdownOpen((prev) => !prev);
                 }}
-                className={`relative min-h-[44px] px-3 py-1.5 rounded-xl text-xs cursor-pointer flex items-center gap-2 transition-all border backdrop-blur-md shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] ${
+                className={`relative min-h-[44px] px-2 sm:px-3 py-1.5 rounded-xl text-xs cursor-pointer flex items-center gap-1 sm:gap-2 transition-all border backdrop-blur-md shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] ${
                   isDriverUser && isDriverHabilitado
                     ? driverDisponibilidad === 'ocupado'
                       ? 'bg-[#FFF19A]/15 border-[#FFF19A] text-[#FFF19A]'
