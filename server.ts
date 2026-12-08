@@ -300,6 +300,374 @@ async function createApp() {
     }
   });
 
+  const MITRE_OFFICIAL_URL =
+    'https://www.argentina.gob.ar/transporte/trenes-argentinos/horarios-tarifas-y-recorridos/areametropolitana/lineamitre/villa-ballester-zarate';
+  const MITRE_CACHE_TTL_MS = 5 * 60 * 1000;
+
+  interface MitreAlertItemServer {
+    level: 'info' | 'warning' | 'danger';
+    title: string;
+    body: string;
+  }
+
+  interface MitreTimeWindowServer {
+    startMinutes: number;
+    endMinutes: number;
+    startLabel: string;
+    endLabel: string;
+    dateHints: Array<{ day: number; month: number }>;
+  }
+
+  interface MitreOfficialPayloadServer {
+    sourceUrl: string;
+    hasNotice: boolean;
+    alerts: MitreAlertItemServer[];
+    primaryTitle: string;
+    primaryBody: string;
+    combinedBannerText: string;
+    isTotalInterruptionKeyword: boolean;
+    timeWindow: MitreTimeWindowServer | null;
+    fetchedAt: number;
+    lastUpdatedAt: number;
+  }
+
+  let mitreOfficialCache: {
+    expiresAt: number;
+    payload: MitreOfficialPayloadServer;
+  } | null = null;
+  let mitreLastSuccessfulPayload: MitreOfficialPayloadServer | null = null;
+
+  function decodeHtmlEntities(input: string): string {
+    const namedMap: Record<string, string> = {
+      aacute: 'á',
+      eacute: 'é',
+      iacute: 'í',
+      oacute: 'ó',
+      uacute: 'ú',
+      ntilde: 'ñ',
+      uuml: 'ü',
+      Aacute: 'Á',
+      Eacute: 'É',
+      Iacute: 'Í',
+      Oacute: 'Ó',
+      Uacute: 'Ú',
+      Ntilde: 'Ñ',
+      Uuml: 'Ü',
+      nbsp: ' ',
+      amp: '&',
+      quot: '"',
+      apos: "'",
+      lt: '<',
+      gt: '>',
+      deg: '°',
+      ndash: '–',
+      mdash: '—',
+    };
+    return input
+      .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => {
+        const code = parseInt(hex, 16);
+        return Number.isFinite(code) ? String.fromCodePoint(code) : '';
+      })
+      .replace(/&#(\d+);/g, (_, dec) => {
+        const code = parseInt(dec, 10);
+        return Number.isFinite(code) ? String.fromCodePoint(code) : '';
+      })
+      .replace(/&([a-zA-Z]+);/g, (full, name) => namedMap[name] ?? full);
+  }
+
+  function stripHtmlToPlainText(fragment: string): string {
+    const withSpaces = fragment
+      .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+      .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+      .replace(/<br\s*\/?>/gi, ' ')
+      .replace(/<\/(p|h[1-6]|li|div)>/gi, ' ')
+      .replace(/<[^>]+>/g, ' ');
+    return decodeHtmlEntities(withSpaces).replace(/\s+/g, ' ').trim();
+  }
+
+  function extractBalancedDivBlocks(html: string, openTagRegex: RegExp): Array<{ tag: string; innerHtml: string }> {
+    const results: Array<{ tag: string; innerHtml: string }> = [];
+    const globalRegex = new RegExp(openTagRegex.source, 'gi');
+    let match: RegExpExecArray | null;
+
+    while ((match = globalRegex.exec(html)) !== null) {
+      const startTagEnd = match.index + match[0].length;
+      let depth = 1;
+      let cursor = startTagEnd;
+      const divTagScanner = /<\/?div\b[^>]*>/gi;
+      divTagScanner.lastIndex = startTagEnd;
+
+      let tagMatch: RegExpExecArray | null;
+      while ((tagMatch = divTagScanner.exec(html)) !== null) {
+        if (tagMatch[0].toLowerCase().startsWith('</div')) {
+          depth -= 1;
+          if (depth === 0) {
+            results.push({
+              tag: match[0],
+              innerHtml: html.slice(startTagEnd, tagMatch.index),
+            });
+            cursor = tagMatch.index + tagMatch[0].length;
+            break;
+          }
+        } else {
+          depth += 1;
+        }
+      }
+      if (cursor > match.index) {
+        globalRegex.lastIndex = cursor;
+      }
+    }
+    return results;
+  }
+
+  function normalizeSpanishForMatch(text: string): string {
+    return text
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function detectTotalInterruptionKeyword(text: string): boolean {
+    const norm = normalizeSpanishForMatch(text);
+    if (!norm) return false;
+    const interruptionPatterns: RegExp[] = [
+      /\bservicio(?:\s+se\s+encuentra)?\s+interrumpido(?:\s+total)?\b/,
+      /\binterrupcion\s+total\b/,
+      /\binterrumpido\s+(?:el\s+)?servicio\b/,
+      /\bramal\s+(?:se\s+encuentra\s+)?interrumpido\b/,
+      /\bcirculacion\s+interrumpida\b/,
+      /\bservicio\s+suspendido\b/,
+      /\bsuspension\s+total\b/,
+      /\bsin\s+servicio\b/,
+      /\bno\s+presta\s+servicio\b/,
+      /\btrenes\s+no\s+circulan\b/,
+      /\bno\s+circula[n]?\b/,
+      /\bservicio\s+cancelado\b/,
+      /\bservicio\s+detenido\b/,
+      /\bparo\s+total\b/,
+      /\bcorte\s+total\s+de\s+vias\b/,
+    ];
+    return interruptionPatterns.some((re) => re.test(norm));
+  }
+
+  function parseInterruptionTimeWindow(text: string): MitreTimeWindowServer | null {
+    const norm = normalizeSpanishForMatch(text);
+    const dateHints: Array<{ day: number; month: number }> = [];
+    const dateRegex = /\b(\d{1,2})\/(\d{1,2})(?:\/\d{2,4})?\b/g;
+    let dm: RegExpExecArray | null;
+    while ((dm = dateRegex.exec(norm)) !== null) {
+      const day = Number(dm[1]);
+      const month = Number(dm[2]);
+      if (day >= 1 && day <= 31 && month >= 1 && month <= 12) {
+        dateHints.push({ day, month });
+      }
+    }
+
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const toMins = (hStr: string, mStr?: string): number | null => {
+      const h = Number(hStr);
+      const m = mStr ? Number(mStr) : 0;
+      if (!Number.isFinite(h) || !Number.isFinite(m) || h < 0 || h > 24 || m < 0 || m > 59) {
+        return null;
+      }
+      if (h === 24 && m === 0) return 0;
+      if (h === 24) return null;
+      return h * 60 + m;
+    };
+
+    const rangeRegex =
+      /(?:desde(?:\s+las)?|de|entre(?:\s+las)?)\s*(\d{1,2})(?:[:.](\d{2}))?\s*(?:hs?|horas?)?\s*(?:hasta(?:\s+las)?|a|y(?:\s+las)?|-|–)\s*(\d{1,2})(?:[:.](\d{2}))?\s*(?:hs?|horas?)?/;
+    const rm = rangeRegex.exec(norm);
+    if (rm) {
+      const startMinutes = toMins(rm[1], rm[2]);
+      const endMinutes = toMins(rm[3], rm[4]);
+      if (startMinutes !== null && endMinutes !== null) {
+        const sh = Math.floor(startMinutes / 60);
+        const sm = startMinutes % 60;
+        const eh = Math.floor(endMinutes / 60);
+        const em = endMinutes % 60;
+        return {
+          startMinutes,
+          endMinutes,
+          startLabel: `${pad(sh)}:${pad(sm)}`,
+          endLabel: `${pad(eh)}:${pad(em)}`,
+          dateHints,
+        };
+      }
+    }
+
+    const untilRegex = /\bhasta(?:\s+las)?\s*(\d{1,2})(?:[:.](\d{2}))?\s*(?:hs?|horas?)\b/;
+    const um = untilRegex.exec(norm);
+    if (um) {
+      const endMinutes = toMins(um[1], um[2]);
+      if (endMinutes !== null) {
+        const eh = Math.floor(endMinutes / 60);
+        const em = endMinutes % 60;
+        return {
+          startMinutes: 0,
+          endMinutes,
+          startLabel: '00:00',
+          endLabel: `${pad(eh)}:${pad(em)}`,
+          dateHints,
+        };
+      }
+    }
+
+    return null;
+  }
+
+  function parseMitreOfficialAlertsFromHtml(html: string): MitreAlertItemServer[] {
+    const mainStart = html.search(/<main\b/i);
+    const mainEnd = html.search(/<\/main>/i);
+    const scopeHtml =
+      mainStart !== -1 && mainEnd > mainStart ? html.slice(mainStart, mainEnd) : html;
+
+    const alertDivs = extractBalancedDivBlocks(
+      scopeHtml,
+      /<div\b[^>]*class="[^"]*\balert\b[^"]*"[^>]*>/i
+    );
+
+    const parsed: MitreAlertItemServer[] = [];
+    for (const block of alertDivs) {
+      const classMatch = block.tag.match(/class="([^"]*)"/i);
+      const classNames = (classMatch?.[1] || '').toLowerCase();
+      const hasInfoIcon =
+        /fa-info-circle|fa-exclamation|icono-arg|media-left|highlight-wrapper/i.test(
+          block.innerHtml
+        ) ||
+        classNames.includes('alert-info') ||
+        classNames.includes('alert-warning') ||
+        classNames.includes('alert-danger');
+
+      if (!hasInfoIcon) continue;
+
+      const level: 'info' | 'warning' | 'danger' = classNames.includes('alert-danger')
+        ? 'danger'
+        : classNames.includes('alert-warning')
+        ? 'warning'
+        : 'info';
+
+      const mediaBodies = extractBalancedDivBlocks(
+        block.innerHtml,
+        /<div\b[^>]*class="[^"]*\bmedia-body\b[^"]*"[^>]*>/i
+      );
+      const contentHtml = mediaBodies[0]?.innerHtml ?? block.innerHtml;
+
+      const headingMatch = contentHtml.match(/<h[1-6]\b[^>]*>([\s\S]*?)<\/h[1-6]>/i);
+      let title = headingMatch ? stripHtmlToPlainText(headingMatch[1]) : '';
+
+      const pMatches = [...contentHtml.matchAll(/<(?:p|li)\b[^>]*>([\s\S]*?)<\/(?:p|li)>/gi)];
+      const bodyParts = pMatches
+        .map((m) => stripHtmlToPlainText(m[1]))
+        .filter((t) => t.length > 0 && t !== title);
+
+      let body = bodyParts.join(' · ');
+      if (!body) {
+        const cleanedFull = stripHtmlToPlainText(
+          headingMatch ? contentHtml.replace(headingMatch[0], ' ') : contentHtml
+        );
+        body = cleanedFull;
+      }
+
+      if (!title && body) {
+        title = 'Información oficial de servicio';
+      }
+      if (!title && !body) continue;
+
+      parsed.push({
+        level,
+        title: title.slice(0, 180),
+        body: body.slice(0, 500),
+      });
+    }
+
+    return parsed;
+  }
+
+  app.get('/api/tren-mitre/official-info', async (req: Request, res: Response) => {
+    const forceRefresh = req.query.force === '1';
+    if (!forceRefresh && mitreOfficialCache && mitreOfficialCache.expiresAt > Date.now()) {
+      res.json({ ok: true, data: { ...mitreOfficialCache.payload, cached: true } });
+      return;
+    }
+
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 7500);
+      const upstream = await fetch(MITRE_OFFICIAL_URL, {
+        signal: controller.signal,
+        headers: {
+          Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          'Accept-Language': 'es-AR,es;q=0.9',
+          'User-Agent':
+            'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        },
+      });
+      clearTimeout(timeout);
+
+      if (!upstream.ok) {
+        throw new Error(`HTTP ${upstream.status} al consultar Trenes Argentinos.`);
+      }
+
+      const html = await upstream.text();
+      const alerts = parseMitreOfficialAlertsFromHtml(html);
+      const nowMs = Date.now();
+      const primary = alerts[0] ?? null;
+      const combinedAllText = alerts
+        .map((a) => `${a.title}. ${a.body}`)
+        .join(' · ')
+        .trim();
+
+      const combinedBannerText = primary
+        ? `${primary.title}${primary.body ? `: ${primary.body}` : ''}`
+        : '';
+
+      const isTotalInterruptionKeyword = detectTotalInterruptionKeyword(combinedAllText);
+      const timeWindow = isTotalInterruptionKeyword
+        ? parseInterruptionTimeWindow(combinedAllText)
+        : null;
+
+      const payload: MitreOfficialPayloadServer = {
+        sourceUrl: MITRE_OFFICIAL_URL,
+        hasNotice: alerts.length > 0,
+        alerts,
+        primaryTitle: primary?.title || '',
+        primaryBody: primary?.body || '',
+        combinedBannerText,
+        isTotalInterruptionKeyword,
+        timeWindow,
+        fetchedAt: nowMs,
+        lastUpdatedAt: nowMs,
+      };
+
+      mitreOfficialCache = {
+        expiresAt: nowMs + MITRE_CACHE_TTL_MS,
+        payload,
+      };
+      mitreLastSuccessfulPayload = payload;
+
+      res.json({ ok: true, data: { ...payload, cached: false } });
+    } catch (err: any) {
+      if (mitreLastSuccessfulPayload) {
+        res.json({
+          ok: true,
+          data: {
+            ...mitreLastSuccessfulPayload,
+            fetchedAt: Date.now(),
+            cached: true,
+          },
+        });
+        return;
+      }
+      res.status(502).json({
+        ok: false,
+        message: err?.message || 'No se pudo obtener la información oficial de Línea Mitre.',
+      });
+    }
+  });
+
   app.post('/api/ai/mobility-insight', async (req: Request, res: Response) => {
     const ai = getGeminiClient();
     if (!ai) {

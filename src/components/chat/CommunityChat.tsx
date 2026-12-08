@@ -23,9 +23,6 @@ import {
   isRealChatMessage,
 } from '../../services/realtimeFirebaseService';
 import { auth, ensureFirebaseAuthSession } from '../../config/firebase';
-import { analyzeLiveCommunityChat } from '../../utils/sentiment';
-import { useGeminiMobilityInsight } from '../../hooks/useGeminiMobilityInsight';
-import { AiMobilitySafetyDetails } from '../common/AiMobilitySafetyDetails';
 import { playMicroSound } from '../../utils/soundEffects';
 import {
   Send,
@@ -49,12 +46,9 @@ import {
   RefreshCw,
   Smile,
   ChevronDown,
-  ChevronUp,
   RotateCcw,
   Info,
   AlertTriangle,
-  Sparkles,
-  Users,
 } from 'lucide-react';
 
 interface CommunityChatProps {
@@ -190,17 +184,10 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
   activeContextEvent,
   onClearContextEvent,
   onOpenInfo,
-  availableTaxis = [],
-  viajesProgramados = [],
-  activeRequests = [],
-  mapEvents = [],
-  onRequestSharedAlternative,
-  onOpenTaxis,
 }) => {
   const [selectedChannel, setSelectedChannel] = useState<ChannelType>(() =>
     resolveDefaultChannelForCorridor(activeCorridor)
   );
-  const [isChatAiExpanded, setIsChatAiExpanded] = useState(false);
   const [roleFilter, setRoleFilter] = useState<RoleFilter>('todos');
   const [searchQuery, setSearchQuery] = useState('');
   const [messages, setMessages] = useState<MensajeChatFirestore[]>([]);
@@ -572,77 +559,6 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
   const currentRoleOption = ROLE_OPTIONS.find((r) => r.id === roleFilter) || ROLE_OPTIONS[0];
   const hasActiveFilters = selectedChannel !== 'todos' || roleFilter !== 'todos' || searchQuery.trim() !== '';
 
-  const chatCorridorForAi: CorridorId =
-    selectedChannel === 'zarate-lujan'
-      ? 'zarate-lujan'
-      : selectedChannel === 'zarate-escobar'
-      ? 'zarate-escobar'
-      : selectedChannel === 'linea-194'
-      ? 'linea-194'
-      : selectedChannel === 'linea-204'
-      ? 'linea-204'
-      : activeCorridor || 'zarate-campana';
-
-  const chatChannelMessages = useMemo(() => {
-    const twentyMinMs = 20 * 60 * 1000;
-    return messages.filter((m) => {
-      if (!isRealChatMessage(m)) return false;
-      if (nowTimestamp - getMessageTimestampMs(m.enviadoEn) >= twentyMinMs) return false;
-      if (selectedChannel === 'todos') return true;
-      return (
-        m.salaId === selectedChannel ||
-        (m.salaId === 'todos' && m.texto?.startsWith('🚨 [ALERTA OFICIAL UPPA]'))
-      );
-    });
-  }, [messages, selectedChannel, nowTimestamp]);
-
-  const chatAiReport = useMemo(
-    () =>
-      analyzeLiveCommunityChat(
-        chatChannelMessages,
-        mapEvents,
-        nowTimestamp,
-        chatCorridorForAi,
-        {
-          availableTaxis,
-          viajesProgramados,
-          activeRequests,
-          corridorTitle: currentChannelOption.label,
-        }
-      ),
-    [
-      chatChannelMessages,
-      mapEvents,
-      nowTimestamp,
-      chatCorridorForAi,
-      availableTaxis,
-      viajesProgramados,
-      activeRequests,
-      currentChannelOption.label,
-    ]
-  );
-
-  const { geminiInsight, geminiLoading, geminiError } = useGeminiMobilityInsight({
-    corridorTitle: currentChannelOption.label,
-    recentMessages: chatChannelMessages,
-    activeEvents: mapEvents,
-    availableTaxis,
-    viajesProgramados,
-    activeRequests,
-    enabled: true,
-  });
-
-  const chatAiMarqueeText = useMemo(() => {
-    if (geminiInsight?.bannerSummary) {
-      return `${geminiInsight.bannerSummary} · ${chatAiReport.bannerHeadline}`;
-    }
-    return chatAiReport.bannerHeadline;
-  }, [geminiInsight?.bannerSummary, chatAiReport.bannerHeadline]);
-
-  const chatAiHasAlert =
-    chatAiReport.aiMobilityAdvisory.hasDisruption ||
-    Boolean(geminiInsight?.suggestAlternativeTransport);
-
   const myUid = currentUser.uid || currentUser.id;
 
   return (
@@ -982,143 +898,6 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
           )}
         </div>
       )}
-
-      {/* Banner IA en vivo: Análisis de sentimiento del chat + Transporte Alternativo + Viaje Compartido */}
-      <div
-        className={`px-3 py-1.5 sm:px-4 border-b shrink-0 relative z-10 transition-colors ${
-          chatAiHasAlert
-            ? 'bg-gradient-to-r from-rose-500/12 via-[#181B20]/95 to-amber-500/12 border-amber-400/45'
-            : chatAiReport.tone === 'positivo'
-            ? 'bg-[#13161B]/95 border-[#B7F36B]/30'
-            : 'bg-[#13161B]/95 border-white/10'
-        }`}
-      >
-        <div className="rounded-xl border border-white/15 bg-[#101114]/80 overflow-hidden">
-          <button
-            type="button"
-            onClick={() => {
-              playMicroSound('ui_tap');
-              setIsChatAiExpanded((prev) => !prev);
-            }}
-            className="w-full px-2.5 py-1.5 flex items-center gap-2 text-left cursor-pointer group"
-            title={`IA ${currentChannelOption.shortLabel}: ${chatAiMarqueeText}`}
-          >
-            <span
-              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[9px] font-black shrink-0 ${
-                chatAiReport.tone === 'critico'
-                  ? 'border-rose-400/55 text-rose-300 bg-rose-500/15'
-                  : chatAiReport.tone === 'alerta'
-                  ? 'border-amber-400/55 text-amber-300 bg-amber-500/15'
-                  : chatAiReport.tone === 'positivo'
-                  ? 'border-[#B7F36B]/50 text-[#B7F36B] bg-[#B7F36B]/15'
-                  : 'border-sky-400/45 text-sky-300 bg-sky-500/15'
-              }`}
-            >
-              <Sparkles className="w-2.5 h-2.5 shrink-0" />
-              <span>IA</span>
-              <span className="font-bold">· {chatAiReport.statusBadge}</span>
-            </span>
-
-            <div className="flex-1 min-w-0 overflow-hidden [mask-image:linear-gradient(to_right,transparent,black_3%,black_97%,transparent)]">
-              <div className="animate-ai-micro-banner text-[10.5px] font-semibold text-white/95 whitespace-nowrap">
-                <span className="inline-flex items-center shrink-0 pr-10">
-                  <span>{chatAiMarqueeText}</span>
-                  <span className="mx-2 text-[#FFF19A]/60">•</span>
-                </span>
-                <span className="inline-flex items-center shrink-0 pr-10" aria-hidden="true">
-                  <span>{chatAiMarqueeText}</span>
-                  <span className="mx-2 text-[#FFF19A]/60">•</span>
-                </span>
-              </div>
-            </div>
-
-            <span className="shrink-0 text-[#9299A5] group-hover:text-white transition-colors">
-              {isChatAiExpanded ? (
-                <ChevronUp className="w-3.5 h-3.5" />
-              ) : (
-                <ChevronDown className="w-3.5 h-3.5" />
-              )}
-            </span>
-          </button>
-
-          {chatAiHasAlert && (onRequestSharedAlternative || onOpenTaxis) && (
-            <div className="px-2.5 py-1.5 border-t border-white/10 bg-[#181B20]/90 flex items-center justify-between gap-2 flex-wrap">
-              <span className="text-[10px] font-bold text-[#FFF19A] leading-tight">
-                🛡️ {chatAiReport.aiMobilityAdvisory.disruptionTitle} ·{' '}
-                {chatAiReport.aiMobilityAdvisory.availableProvidersCount > 0
-                  ? `${chatAiReport.aiMobilityAdvisory.availableProvidersCount} prestador(es) disponibles`
-                  : 'Transporte alternativo disponible'}{' '}
-                · Sumá Viaje Compartido (-tarifa)
-              </span>
-              <div className="flex items-center gap-1.5 shrink-0">
-                {onRequestSharedAlternative && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      playMicroSound('ui_tap');
-                      onRequestSharedAlternative();
-                    }}
-                    className="px-2.5 py-1 rounded-lg bg-gradient-to-r from-[#B7F36B] to-emerald-400 text-[#101114] font-black text-[10px] flex items-center gap-1 cursor-pointer hover:brightness-105 active:scale-95 transition-all"
-                  >
-                    <Users className="w-3 h-3" />
-                    <span>Pedir Viaje + Compartido</span>
-                  </button>
-                )}
-                {onOpenTaxis && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      playMicroSound('ui_tap');
-                      onOpenTaxis();
-                    }}
-                    className="px-2.5 py-1 rounded-lg bg-[#202329] hover:border-[#FFF19A] border border-white/20 text-white font-bold text-[10px] flex items-center gap-1 cursor-pointer"
-                  >
-                    <Car className="w-3 h-3 text-[#FFF19A]" />
-                    <span>Prestadores ({chatAiReport.aiMobilityAdvisory.availableProvidersCount})</span>
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
-
-          <AnimatePresence>
-            {isChatAiExpanded && (
-              <motion.div
-                initial={{ opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: 'auto' }}
-                exit={{ opacity: 0, height: 0 }}
-                transition={{ duration: 0.16 }}
-                className="overflow-hidden border-t border-white/10"
-              >
-                <AiMobilitySafetyDetails
-                  corridorTitle={currentChannelOption.label}
-                  report={chatAiReport}
-                  geminiInsight={geminiInsight}
-                  geminiLoading={geminiLoading}
-                  geminiError={geminiError}
-                  onRequestSharedAlternative={
-                    onRequestSharedAlternative
-                      ? () => {
-                          playMicroSound('ui_tap');
-                          onRequestSharedAlternative();
-                        }
-                      : undefined
-                  }
-                  onOpenTaxis={
-                    onOpenTaxis
-                      ? () => {
-                          playMicroSound('ui_tap');
-                          onOpenTaxis();
-                        }
-                      : undefined
-                  }
-                  onClose={() => setIsChatAiExpanded(false)}
-                />
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </div>
-      </div>
 
       {/* Message Stream */}
       <div className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-4">

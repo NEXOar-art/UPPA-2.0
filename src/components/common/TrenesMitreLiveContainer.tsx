@@ -32,12 +32,14 @@ import {
 import { getExactDistanceKm } from '../../utils/geolocation';
 import { playMicroSound } from '../../utils/soundEffects';
 import { formatLiveDateTimeParts } from '../../utils/liveDateTime';
+import { MitreOfficialLiveState } from '../../types';
 
 interface TrenesMitreLiveContainerProps {
   userLocation?: { lat: number; lng: number; address?: string; isSimulated?: boolean } | null;
   hasActivePassengerTracking?: boolean;
   isExternalMenuOpen?: boolean;
   onOpenTrainSection: (stationId: string) => void;
+  mitreOfficialState?: MitreOfficialLiveState | null;
 }
 
 export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> = ({
@@ -45,6 +47,7 @@ export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> =
   hasActivePassengerTracking = false,
   isExternalMenuOpen = false,
   onOpenTrainSection,
+  mitreOfficialState = null,
 }) => {
   // Al activarse el recorrido de Estaciones de Trenes, aparece visible de inmediato
   // y si el usuario cierra con "X", queda oculto hasta volver a presionar "Mapa".
@@ -182,7 +185,10 @@ export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> =
       return Math.abs(a.minsToUserStation ?? 999) - Math.abs(b.minsToUserStation ?? 999);
     });
 
-    const primaryTransit = sortedInTransit[0] ?? null;
+    const isInterruptedNow = Boolean(mitreOfficialState?.isServiceInterruptedNow);
+    const officialNotice = mitreOfficialState?.notice;
+
+    const primaryTransit = isInterruptedNow ? null : (sortedInTransit[0] ?? null);
     const nextRetiro = stationStatus.nextHaciaBallester;
     const nextZarate = stationStatus.nextHaciaZarate;
 
@@ -190,7 +196,11 @@ export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> =
     let badgeToneClass = 'border-sky-400/50 text-sky-300 bg-sky-500/15';
     let borderToneClass = 'border-sky-400/40 bg-[#101114]/90';
 
-    if (stationStatus.tier === 'arrived_now') {
+    if (isInterruptedNow) {
+      statusBadge = 'INTERRUMPIDO';
+      badgeToneClass = 'border-rose-400/75 text-rose-200 bg-rose-500/25';
+      borderToneClass = 'border-rose-400/65 bg-rose-500/[0.10]';
+    } else if (stationStatus.tier === 'arrived_now') {
       statusBadge = 'EN ESTACIÓN';
       badgeToneClass = 'border-emerald-400/60 text-emerald-300 bg-emerald-500/20';
       borderToneClass = 'border-emerald-400/55 bg-emerald-500/[0.07]';
@@ -209,13 +219,26 @@ export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> =
     }
 
     const marqueeParts: string[] = [];
+
+    if (officialNotice?.hasNotice && officialNotice.combinedBannerText) {
+      marqueeParts.push(
+        `${isInterruptedNow ? '⛔' : 'ℹ️'} Oficial Mitre · ${officialNotice.combinedBannerText}`
+      );
+    }
+
     marqueeParts.push(
       `📍 Est. ${activeStation.shortName}${
         activeStationDistanceKm !== null ? ` (${activeStationDistanceKm} km)` : ''
       }`
     );
 
-    if (stationStatus.activeTrigger) {
+    if (isInterruptedNow) {
+      marqueeParts.push(
+        mitreOfficialState?.notice?.timeWindow
+          ? `Animación de trenes en pausa hasta las ${mitreOfficialState.notice.timeWindow.endLabel} hs (luego se reactiva automáticamente)`
+          : 'Animación de trenes en pausa hasta nueva actualización oficial'
+      );
+    } else if (stationStatus.activeTrigger) {
       const trig = stationStatus.activeTrigger;
       const trigDir =
         trig.service.direction === 'hacia_zarate' ? '→ Zárate' : '→ V. Ballester/Retiro';
@@ -227,7 +250,7 @@ export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> =
       );
     }
 
-    if (sortedInTransit.length > 0) {
+    if (!isInterruptedNow && sortedInTransit.length > 0) {
       sortedInTransit.slice(0, 2).forEach((tr) => {
         const dirShort =
           tr.service.direction === 'hacia_zarate' ? '→ Zárate' : '→ V. Ballester';
@@ -247,7 +270,7 @@ export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> =
           `🚆 Tren N° ${tr.service.trainNo} (${dirShort}) ahora entre ${tr.fromStation.shortName} (${tr.fromTime}) y ${tr.toStation.shortName} (${tr.toTime})${arrivalBit}${retiroBit}`
         );
       });
-    } else {
+    } else if (!isInterruptedNow) {
       marqueeParts.push('Sin trenes en vía en este instante');
     }
 
@@ -279,7 +302,7 @@ export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> =
 
     return {
       stationStatus,
-      inTransit: sortedInTransit,
+      inTransit: isInterruptedNow ? [] : sortedInTransit,
       primaryTransit,
       nextRetiro,
       nextZarate,
@@ -287,8 +310,10 @@ export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> =
       badgeToneClass,
       borderToneClass,
       marqueeLine: marqueeParts.join(' · '),
+      isInterruptedNow,
+      officialNotice,
     };
-  }, [activeStation, activeStationDistanceKm, nowDate]);
+  }, [activeStation, activeStationDistanceKm, nowDate, mitreOfficialState]);
 
   // Grilla de horarios del día para la estación enfocada y sentido seleccionado
   const scheduleRows = useMemo(() => {
@@ -492,6 +517,40 @@ export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> =
                     className="overflow-hidden border-t border-white/10"
                   >
                     <div className="px-2 py-2 space-y-2 bg-[#101114]/90 rounded-b-xl max-h-72 overflow-y-auto pr-1">
+                      {/* 0. Información oficial ("i") extraída de Trenes Argentinos (argentina.gob.ar) */}
+                      {trainLiveIntel.officialNotice?.hasNotice && (
+                        <div
+                          className={`p-2 rounded-lg border text-[10px] space-y-1 ${
+                            trainLiveIntel.isInterruptedNow
+                              ? 'bg-rose-500/15 border-rose-400/60 text-rose-100'
+                              : 'bg-sky-500/12 border-sky-400/45 text-sky-100'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-black uppercase tracking-wider text-[9.5px] flex items-center gap-1 text-[#FFF19A]">
+                              <span>{trainLiveIntel.isInterruptedNow ? '⛔' : 'ℹ️'}</span>
+                              <span>{trainLiveIntel.officialNotice.primaryTitle}</span>
+                            </span>
+                            <span className="text-[8.5px] font-mono text-white/70 shrink-0">
+                              Oficial Mitre
+                            </span>
+                          </div>
+                          {trainLiveIntel.officialNotice.primaryBody && (
+                            <p className="text-[10px] leading-snug text-white/90">
+                              {trainLiveIntel.officialNotice.primaryBody}
+                            </p>
+                          )}
+                          {trainLiveIntel.isInterruptedNow && (
+                            <p className="text-[9.5px] font-bold text-rose-200">
+                              Animación de circulación en pausa
+                              {trainLiveIntel.officialNotice.timeWindow
+                                ? ` hasta las ${trainLiveIntel.officialNotice.timeWindow.endLabel} hs (luego se reactiva automáticamente).`
+                                : ' hasta que se restablezca el servicio oficial.'}
+                            </p>
+                          )}
+                        </div>
+                      )}
+
                       {/* 1. Selector de Estación con detección GPS automática */}
                       <div className="space-y-1">
                         <div className="flex items-center justify-between gap-2 text-[9.5px]">
@@ -557,7 +616,14 @@ export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> =
                           </span>
                         </div>
 
-                        {trainLiveIntel.inTransit.length > 0 ? (
+                        {trainLiveIntel.isInterruptedNow ? (
+                          <div className="p-2 rounded-lg bg-rose-500/12 border border-rose-400/45 text-[10px] text-rose-100 font-semibold">
+                            ⛔ Servicio interrumpido informado oficialmente: circulación en pausa temporal
+                            {trainLiveIntel.officialNotice?.timeWindow
+                              ? ` (${trainLiveIntel.officialNotice.timeWindow.startLabel}–${trainLiveIntel.officialNotice.timeWindow.endLabel} hs). Se reactivará en automático al finalizar.`
+                              : '.'}
+                          </div>
+                        ) : trainLiveIntel.inTransit.length > 0 ? (
                           <div className="space-y-1">
                             {trainLiveIntel.inTransit.map((tr) => (
                               <div

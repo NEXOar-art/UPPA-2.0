@@ -30,10 +30,12 @@ import {
   parseTrainMinutes,
 } from '../../data/trenMitreData';
 import { formatLiveDateTimeParts } from '../../utils/liveDateTime';
+import { MitreOfficialLiveState } from '../../types';
 
 interface TrainScheduleSectionProps {
   initialStationId?: string;
   onBackToMap: () => void;
+  mitreOfficialState?: MitreOfficialLiveState | null;
 }
 
 const CHART_MIN_MINS = 90; // 01:30
@@ -42,6 +44,7 @@ const CHART_MAX_MINS = 1520; // 01:20 (+1 día)
 export const TrainScheduleSection: React.FC<TrainScheduleSectionProps> = ({
   initialStationId = 'campana',
   onBackToMap,
+  mitreOfficialState = null,
 }) => {
   const [dayType, setDayType] = useState<TrainDayType>(() => getDefaultTrainDayType());
   const [direction, setDirection] = useState<TrainDirection>(() =>
@@ -179,9 +182,10 @@ export const TrainScheduleSection: React.FC<TrainScheduleSectionProps> = ({
     [servicesForDayAndDir]
   );
 
-  // Seguimiento en tiempo real respecto a la hora actual
+  // Seguimiento en tiempo real respecto a la hora actual (en pausa si hay servicio interrumpido oficial)
+  const isServiceInterruptedNow = Boolean(mitreOfficialState?.isServiceInterruptedNow);
   const todayDayType = getDefaultTrainDayType(now);
-  const isLiveTodaySchedule = dayType === todayDayType;
+  const isLiveTodaySchedule = !isServiceInterruptedNow && dayType === todayDayType;
 
   const getStopDiffMinutes = (
     timeStr: string | null | undefined,
@@ -314,6 +318,33 @@ export const TrainScheduleSection: React.FC<TrainScheduleSectionProps> = ({
       </div>
 
       <div className="max-w-7xl mx-auto px-3 sm:px-6 pt-5 space-y-5">
+        {/* Aviso Oficial ("i") de Trenes Argentinos para Línea Mitre */}
+        {mitreOfficialState?.notice?.hasNotice && (
+          <div
+            className={`rounded-2xl border px-4 py-3 flex items-start justify-between gap-3 text-xs ${
+              isServiceInterruptedNow
+                ? 'bg-rose-500/15 border-rose-400/60 text-rose-100'
+                : 'bg-sky-500/10 border-sky-400/40 text-sky-100'
+            }`}
+          >
+            <div className="space-y-0.5 min-w-0">
+              <div className="font-black text-[#FFF19A] flex items-center gap-1.5 flex-wrap">
+                <span>{isServiceInterruptedNow ? '⛔' : 'ℹ️'}</span>
+                <span>{mitreOfficialState.notice.primaryTitle}</span>
+                {isServiceInterruptedNow && (
+                  <span className="px-2 py-0.5 rounded bg-rose-500/30 border border-rose-400/60 text-rose-100 text-[10px] font-black uppercase">
+                    Animación en pausa
+                  </span>
+                )}
+              </div>
+              {mitreOfficialState.notice.primaryBody && (
+                <p className="text-white/90 leading-snug">{mitreOfficialState.notice.primaryBody}</p>
+              )}
+            </div>
+            <span className="text-[10px] font-mono text-white/60 shrink-0">Oficial Mitre</span>
+          </div>
+        )}
+
         {/* Resumen inteligente de Próximos Trenes desde la estación seleccionada */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
           {[
@@ -1045,7 +1076,11 @@ export const TrainScheduleSection: React.FC<TrainScheduleSectionProps> = ({
                     Grilla Horaria Completa · {TRAIN_DAY_LABELS[dayType].label} ·{' '}
                     {TRAIN_DIRECTION_LABELS[direction].label}
                   </h2>
-                  {isLiveTodaySchedule ? (
+                  {isServiceInterruptedNow ? (
+                    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-rose-500/20 border border-rose-400/60 text-rose-200 text-[10px] font-black">
+                      ⛔ SERVICIO INTERRUMPIDO · ANIMACIÓN EN PAUSA
+                    </span>
+                  ) : isLiveTodaySchedule ? (
                     <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-400/60 text-emerald-300 text-[10px] font-black">
                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping" />
                       SEGUIMIENTO EN VIVO · {now.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })} hs

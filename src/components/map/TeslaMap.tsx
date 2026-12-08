@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
-import { TransitRoute, MapEvent, LiveBus, TaxiListing, BusStop, EventType, SolicitudTransporteFirestore, BusDirection, CorridorId, MensajeChatFirestore } from '../../types';
+import { TransitRoute, MapEvent, LiveBus, TaxiListing, BusStop, EventType, SolicitudTransporteFirestore, BusDirection, CorridorId, MensajeChatFirestore, MitreOfficialLiveState } from '../../types';
 import {
   UserLocation,
   getExactDistanceKm,
@@ -207,6 +207,7 @@ interface TeslaMapProps {
   recentChatMessages?: MensajeChatFirestore[];
   hasTranslucentBottomDock?: boolean;
   hasAdBannerOffset?: boolean;
+  mitreOfficialState?: MitreOfficialLiveState | null;
 }
 
 export const TRANSIT_EVENT_TYPES: {
@@ -390,6 +391,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
   recentChatMessages = [],
   hasTranslucentBottomDock = false,
   hasAdBannerOffset = false,
+  mitreOfficialState = null,
 }) => {
   const currentCorridor: CorridorId =
     activeCorridor ??
@@ -1637,6 +1639,11 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
     if (!showTrainStations) return;
 
     const nowDate = new Date();
+    const isMitreServiceInterrupted = Boolean(mitreOfficialState?.isServiceInterruptedNow);
+    const officialPauseReason =
+      mitreOfficialState?.pauseReasonLabel ||
+      mitreOfficialState?.notice?.primaryTitle ||
+      'Servicio interrumpido';
 
     // 1. Trazado ferroviario completo desde Zárate hasta Comb. a Retiro
     const branchZarateBallesterCoords: [number, number][] = MITRE_FULL_ROUTE_STATIONS.slice(0, 11).map(
@@ -1646,7 +1653,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       (s) => [s.lat, s.lng]
     );
 
-    // Base oscura + vía celeste principal (Zárate - V. Ballester)
+    // Base oscura + vía celeste principal (o pausada en rojo si el servicio está interrumpido)
     L.polyline(branchZarateBallesterCoords, {
       color: '#101114',
       weight: 8,
@@ -1656,24 +1663,29 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
     }).addTo(layer);
 
     const ramalLine = L.polyline(branchZarateBallesterCoords, {
-      color: '#38bdf8',
+      color: isMitreServiceInterrupted ? '#f43f5e' : '#38bdf8',
       weight: 4,
-      opacity: 0.95,
+      opacity: isMitreServiceInterrupted ? 0.78 : 0.95,
       lineCap: 'round',
       lineJoin: 'round',
     }).addTo(layer);
 
     L.polyline(branchZarateBallesterCoords, {
-      color: '#e0f2fe',
+      color: isMitreServiceInterrupted ? '#fecdd3' : '#e0f2fe',
       weight: 1.5,
-      opacity: 0.7,
+      opacity: isMitreServiceInterrupted ? 0.55 : 0.7,
       dashArray: '6, 10',
     }).addTo(layer);
 
-    ramalLine.bindTooltip('🚆 Línea Mitre · Ramal Zárate – V. Ballester', {
-      sticky: true,
-      className: 'uppa-map-tooltip',
-    });
+    ramalLine.bindTooltip(
+      isMitreServiceInterrupted
+        ? `⛔ Línea Mitre · ${escapeHtml(officialPauseReason)} (animación en pausa)`
+        : '🚆 Línea Mitre · Ramal Zárate – V. Ballester',
+      {
+        sticky: true,
+        className: 'uppa-map-tooltip',
+      }
+    );
 
     // Conexión V. Ballester -> Comb. a Retiro
     L.polyline(comboRetiroCoords, {
@@ -1684,20 +1696,27 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
     }).addTo(layer);
 
     const retiroLine = L.polyline(comboRetiroCoords, {
-      color: '#FFF19A',
+      color: isMitreServiceInterrupted ? '#fda4af' : '#FFF19A',
       weight: 3.5,
-      opacity: 0.92,
+      opacity: isMitreServiceInterrupted ? 0.7 : 0.92,
       dashArray: '9, 7',
       lineCap: 'round',
     }).addTo(layer);
 
-    retiroLine.bindTooltip('🚆 Combinación Eléctrica Mitre · V. Ballester ↔ Retiro', {
-      sticky: true,
-      className: 'uppa-map-tooltip',
-    });
+    retiroLine.bindTooltip(
+      isMitreServiceInterrupted
+        ? `⛔ Combinación Eléctrica Mitre · En pausa (${escapeHtml(officialPauseReason)})`
+        : '🚆 Combinación Eléctrica Mitre · V. Ballester ↔ Retiro',
+      {
+        sticky: true,
+        className: 'uppa-map-tooltip',
+      }
+    );
 
-    // 2. Trenes actualmente en circulación sobre la traza (interpolados por horario oficial)
-    const activeTrains = getActiveInTransitTrainsOnTrack(nowDate);
+    // 2. Trenes actualmente en circulación sobre la traza (en pausa si el servicio está interrumpido)
+    const activeTrains = isMitreServiceInterrupted
+      ? []
+      : getActiveInTransitTrainsOnTrack(nowDate);
     activeTrains.forEach((tr) => {
       L.polyline(
         [
@@ -1787,15 +1806,23 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       }
     };
 
-    // 3. Marcadores circulares de las 12 estaciones con titilación en vivo
+    // 3. Marcadores circulares de las 12 estaciones (titilan en vivo o quedan estáticos en pausa si el servicio está interrumpido)
     MITRE_FULL_ROUTE_STATIONS.forEach((station) => {
       const live = getStationLiveStatus(station.id, nowDate);
-      const visual = getTierVisual(live.tier, station.isRetiroCombo);
+      const visual = isMitreServiceInterrupted
+        ? {
+            circleClass: 'bg-rose-950/90 border-rose-400/80 text-rose-200',
+            badgeClass: 'bg-[#101114]/95 text-rose-200 border-rose-400/70',
+            dotColor: '#fb7185',
+            statusLabel: 'SERVICIO EN PAUSA',
+          }
+        : getTierVisual(live.tier, station.isRetiroCombo);
       const isActiveBlink =
-        live.tier === 'arrived_now' ||
-        live.tier === 'imminent' ||
-        live.tier === 'approaching' ||
-        live.tier === 'upcoming';
+        !isMitreServiceInterrupted &&
+        (live.tier === 'arrived_now' ||
+          live.tier === 'imminent' ||
+          live.tier === 'approaching' ||
+          live.tier === 'upcoming');
 
       const sizeClass = station.isMainHub ? 'w-9 h-9 text-sm' : 'w-7 h-7 text-xs';
       const iconSizePx = station.isMainHub ? 36 : 28;
@@ -1816,7 +1843,9 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
             <div class="absolute -bottom-5 px-1.5 py-0.2 rounded-md border text-[9px] font-black whitespace-nowrap shadow-md pointer-events-none flex items-center gap-1 ${visual.badgeClass}">
               <span>${escapeHtml(station.shortName)}</span>
               ${
-                isActiveBlink && liveTimeChip
+                isMitreServiceInterrupted
+                  ? `<span style="color:#fda4af;">· EN PAUSA</span>`
+                  : isActiveBlink && liveTimeChip
                   ? `<span style="color:${visual.dotColor};">· ${escapeHtml(liveTimeChip)}</span>`
                   : ''
               }
@@ -1830,7 +1859,18 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       const targetScheduleStationId = station.isRetiroCombo ? 'villa_ballester' : station.id;
       const dayLabel = TRAIN_DAY_LABELS[live.dayType].shortLabel;
 
-      const liveBannerHtml = live.activeTrigger
+      const liveBannerHtml = isMitreServiceInterrupted
+        ? `
+          <div style="margin-top:6px;padding:6px 8px;border-radius:8px;background:#1f1215;border:1.5px solid #fb7185;">
+            <div style="font-size:10px;font-weight:900;color:#fda4af;text-transform:uppercase;letter-spacing:0.04em;">
+              ⛔ ${escapeHtml(officialPauseReason)}
+            </div>
+            <div style="font-size:10.5px;color:#ffe4e6;margin-top:2px;">
+              Recorrido en pausa hasta que se normalice el servicio oficial.
+            </div>
+          </div>
+        `
+        : live.activeTrigger
         ? `
           <div style="margin-top:6px;padding:6px 8px;border-radius:8px;background:#101114;border:1.5px solid ${visual.dotColor};">
             <div style="font-size:10px;font-weight:900;color:${visual.dotColor};text-transform:uppercase;letter-spacing:0.04em;">
@@ -1965,7 +2005,12 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
 
       marker.addTo(layer);
     });
-  }, [showTrainStations, trainMinuteBucket]);
+  }, [
+    showTrainStations,
+    trainMinuteBucket,
+    mitreOfficialState?.isServiceInterruptedNow,
+    mitreOfficialState?.pauseReasonLabel,
+  ]);
 
   // Handle map click
   useEffect(() => {

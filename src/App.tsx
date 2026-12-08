@@ -60,6 +60,7 @@ import { ActiveRideGlassWidget } from './components/common/ActiveRideGlassWidget
 import { PassengerCodeAlertPopup } from './components/common/PassengerCodeAlertPopup';
 import { WeatherDynamicBadge } from './components/common/WeatherDynamicBadge';
 import { useGpsWeather } from './hooks/useGpsWeather';
+import { useMitreOfficialInfo } from './hooks/useMitreOfficialInfo';
 import type { AppSectionId } from './components/common/SectionInfoSheetModal';
 import { ZARATE_LUJAN_ROUTE_ID, isZarateLujanEvent } from './data/zarateLujanRoute';
 import { ZARATE_ESCOBAR_ROUTE_ID, isZarateEscobarEvent } from './data/zarateEscobarRoute';
@@ -1302,6 +1303,7 @@ export default function App() {
       ? 'linea-204'
       : 'zarate-campana';
   const gpsWeather = useGpsWeather(userLocation, activeCorridor);
+  const mitreOfficialState = useMitreOfficialInfo();
   const handleChangeCorridor = useCallback((corridor: CorridorId) => {
     setSelectedRouteId(
       corridor === 'zarate-lujan'
@@ -5384,6 +5386,7 @@ export default function App() {
                 recentChatMessages={communityChatList}
                 hasTranslucentBottomDock={activeTab === 'map'}
                 hasAdBannerOffset={isAdBannerEnabled}
+                mitreOfficialState={mitreOfficialState}
               />
             </div>
 
@@ -5642,6 +5645,7 @@ export default function App() {
                     setSelectedTrainStation(stationId);
                     setActiveTab('tren');
                   }}
+                  mitreOfficialState={mitreOfficialState}
                 />
               ) : (
                 <Linea228LiveContainer
@@ -5843,6 +5847,7 @@ export default function App() {
               <TrainScheduleSection
                 initialStationId={selectedTrainStation}
                 onBackToMap={() => setActiveTab('map')}
+                mitreOfficialState={mitreOfficialState}
               />
             </Suspense>
           </motion.div>

@@ -520,3 +520,37 @@ export interface GpsWeatherData {
   source: 'gps' | 'corridor';
 }
 
+export interface MitreOfficialAlertItem {
+  level: 'info' | 'warning' | 'danger';
+  title: string;
+  body: string;
+}
+
+export interface MitreTimeWindow {
+  startMinutes: number;
+  endMinutes: number;
+  startLabel: string;
+  endLabel: string;
+  dateHints: Array<{ day: number; month: number }>;
+}
+
+export interface MitreOfficialNoticeData {
+  sourceUrl: string;
+  hasNotice: boolean;
+  alerts: MitreOfficialAlertItem[];
+  primaryTitle: string;
+  primaryBody: string;
+  combinedBannerText: string;
+  isTotalInterruptionKeyword: boolean;
+  timeWindow: MitreTimeWindow | null;
+  fetchedAt: number;
+  lastUpdatedAt: number;
+  cached?: boolean;
+}
+
+export interface MitreOfficialLiveState {
+  notice: MitreOfficialNoticeData | null;
+  loading: boolean;
+  isServiceInterruptedNow: boolean;
+  pauseReasonLabel: string | null;
+}
