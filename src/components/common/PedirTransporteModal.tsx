@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { SolicitudTransporteFirestore, TaxiListing, ViajeProgramadoFirestore } from '../../types';
 import {
   crearSolicitudTransporte,
@@ -307,93 +308,94 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="w-full max-w-lg bg-[#202329] border-2 border-white/20 rounded-3xl p-5 sm:p-6 text-white shadow-[0_8px_0_rgba(0,0,0,0.65)] relative overflow-hidden flex flex-col max-h-[92vh]">
-        <div className="absolute top-0 left-0 right-0 h-1.5 bg-[#FFF19A]" />
+  const modalContent = (
+    <div className="fixed inset-0 z-[95] flex items-center justify-center p-2.5 sm:p-4 bg-black/85 backdrop-blur-sm animate-in fade-in duration-200">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="uppa-pedir-transporte-title"
+        className="w-full max-w-lg bg-[#202329] border-2 border-white/20 rounded-2xl sm:rounded-3xl text-white shadow-[0_8px_0_rgba(0,0,0,0.65)] relative overflow-hidden flex flex-col max-h-[92dvh] sm:max-h-[88dvh]"
+      >
+        <div className="h-1.5 bg-[#FFF19A] w-full shrink-0" />
 
-        <div className="flex items-center justify-between pb-3 border-b border-white/10 shrink-0 gap-2">
-          <div className="flex items-start sm:items-center gap-2.5 min-w-0">
-            <div className="w-10 h-10 rounded-2xl bg-[#101114] border border-[#FFF19A]/50 flex items-center justify-center text-[#FFF19A] shrink-0">
-              <Zap className="w-4 h-4 fill-[#FFF19A]" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-base font-extrabold text-white font-display">
+        {/* Header */}
+        <div className="px-3.5 pt-3 pb-2.5 sm:px-5 sm:pt-4 sm:pb-3 border-b border-white/10 bg-[#101114] shrink-0">
+          <div className="flex items-start justify-between gap-2.5">
+            <div className="flex items-start gap-2.5 min-w-0 flex-1">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl bg-[#202329] border border-[#FFF19A]/50 flex items-center justify-center text-[#FFF19A] shrink-0 mt-0.5">
+                <Zap className="w-4 h-4 fill-[#FFF19A]" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h2
+                  id="uppa-pedir-transporte-title"
+                  className="text-sm sm:text-base font-extrabold text-white font-display leading-snug"
+                >
                   Pedir Transporte Alternativo
                 </h2>
-                <button
-                  type="button"
-                  onClick={() => setIsPoliticasOpen(true)}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] font-extrabold text-[#101114] bg-[#FFF19A] hover:brightness-105 border border-white transition-all cursor-pointer"
-                  title="Políticas y Descargo"
-                >
-                  <ShieldAlert className="w-3 h-3 text-[#101114]" />
-                  <span>Políticas & Descargo</span>
-                </button>
-                <RankingPrestadoresDropdown
-                  useFixedOverlay
-                  triggerLabel="Ver ranking de prestadores"
-                  onOpenTaxiTab={() => {
-                    onClose();
-                    if (onOpenTaxiTab) onOpenTaxiTab();
-                  }}
-                  triggerButtonClassName="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] font-extrabold text-[#FFF19A] bg-[#101114] hover:bg-[#FFF19A] hover:text-[#101114] border border-[#FFF19A]/50 transition-all cursor-pointer active:scale-95"
-                />
+                <p className="text-[10.5px] sm:text-[11px] text-[#9299A5] leading-snug mt-0.5">
+                  Privacidad protegida: solo el chofer que acepte verá tu GPS y WhatsApp
+                </p>
               </div>
-              <p className="text-[11px] text-[#9299A5] mt-0.5">
-                Privacidad protegida: solo el chofer que acepte verá tu GPS y WhatsApp
-              </p>
             </div>
+
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Cerrar"
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#202329] hover:bg-white/10 border border-white/15 text-[#9299A5] hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
+              title="Cerrar"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-10 h-10 rounded-xl bg-[#101114] hover:bg-white/10 border border-white/15 text-[#9299A5] hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
-            title="Cerrar"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="mt-2.5 flex items-center flex-wrap gap-1.5 sm:gap-2">
+            <button
+              type="button"
+              onClick={() => setIsPoliticasOpen(true)}
+              className="inline-flex items-center gap-1.5 min-h-[34px] px-2.5 py-1 rounded-lg text-[10.5px] font-extrabold text-[#101114] bg-[#FFF19A] hover:brightness-105 border border-white transition-all cursor-pointer active:scale-95"
+              title="Políticas y Descargo"
+            >
+              <ShieldAlert className="w-3.5 h-3.5 text-[#101114] shrink-0" />
+              <span>Políticas &amp; Descargo</span>
+            </button>
+            <RankingPrestadoresDropdown
+              useFixedOverlay
+              triggerLabel="Ver ranking de prestadores"
+              onOpenTaxiTab={() => {
+                onClose();
+                if (onOpenTaxiTab) onOpenTaxiTab();
+              }}
+              triggerButtonClassName="inline-flex items-center gap-1.5 min-h-[34px] px-2.5 py-1 rounded-lg text-[10.5px] font-extrabold text-[#FFF19A] bg-[#202329] hover:bg-[#FFF19A] hover:text-[#101114] border border-[#FFF19A]/50 transition-all cursor-pointer active:scale-95"
+            />
+          </div>
         </div>
 
-        <div className="my-3 p-3 rounded-2xl bg-[#101114] border border-[#FFF19A]/35 text-xs flex items-start gap-2.5">
-          <Clock className="w-4 h-4 text-[#FFF19A] shrink-0 mt-0.5" />
-          <div className="space-y-0.5 leading-relaxed">
-            <span className="font-bold text-[#FFF19A]">Privacidad de Identidad &amp; Temporizador de 12 min:</span>
-            <p className="text-[11px] text-[#9299A5]">
-              Tu solicitud dura <strong className="text-white">12 minutos</strong>. Tu <strong className="text-white">DNI, GPS y código</strong> quedan ocultos al público y solo son visibles para el prestador (y Viajante en viajes compartidos) cuando aceptan el viaje.
-            </p>
-          </div>
-        </div>
+        <form onSubmit={handleSubmit} className="flex-1 min-h-0 flex flex-col overflow-hidden">
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3.5 py-3 sm:px-5 sm:py-4 space-y-3">
+            <div className="p-2.5 sm:p-3 rounded-2xl bg-[#101114] border border-[#FFF19A]/35 text-xs flex items-start gap-2.5">
+              <Clock className="w-4 h-4 text-[#FFF19A] shrink-0 mt-0.5" />
+              <div className="space-y-0.5 leading-relaxed min-w-0 flex-1">
+                <span className="font-bold text-[#FFF19A]">Privacidad de Identidad &amp; Temporizador de 12 min:</span>
+                <p className="text-[11px] text-[#9299A5]">
+                  Tu solicitud dura <strong className="text-white">12 minutos</strong>. Tu <strong className="text-white">DNI, GPS y código</strong> quedan ocultos al público y solo son visibles para el prestador (y Viajante en viajes compartidos) cuando aceptan el viaje.
+                </p>
+              </div>
+            </div>
 
-        {errorMsg && (
-          <div className="mb-3 p-2.5 rounded-xl bg-rose-500/15 border border-rose-400/40 text-rose-200 text-xs flex items-center gap-2">
-            <span>{errorMsg}</span>
-          </div>
-        )}
-
-        {successMsg && (
-          <div className="mb-3 p-3 rounded-xl bg-[#B7F36B]/15 border border-[#B7F36B]/50 text-[#B7F36B] text-xs flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-[#B7F36B] shrink-0" />
-            <span className="font-semibold">{successMsg}</span>
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} className="space-y-3.5 flex-1 overflow-y-auto pr-1">
-          {liveAvailableProviders.length > 0 && (
-            <div className="p-2.5 rounded-2xl bg-[#B7F36B]/10 border border-[#B7F36B]/45 flex items-center justify-between gap-2 text-[11px]">
-              <span className="font-bold text-[#B7F36B] flex items-center gap-1.5">
-                <ShieldCheck className="w-4 h-4 shrink-0" />
-                <span>
-                  {liveAvailableProviders.length} prestador(es) registrado(s) disponibles ahora ({liveAutoProvidersCount} Auto · {liveMotoProvidersCount} Moto)
+            {liveAvailableProviders.length > 0 && (
+              <div className="p-2.5 rounded-2xl bg-[#B7F36B]/10 border border-[#B7F36B]/45 flex items-center justify-between gap-2 text-[11px]">
+                <span className="font-bold text-[#B7F36B] flex items-center gap-1.5 min-w-0 flex-1">
+                  <ShieldCheck className="w-4 h-4 shrink-0" />
+                  <span className="leading-snug">
+                    {liveAvailableProviders.length} prestador(es) registrado(s) disponibles ahora ({liveAutoProvidersCount} Auto · {liveMotoProvidersCount} Moto)
+                  </span>
                 </span>
-              </span>
-              <span className="px-2 py-0.5 rounded-md bg-[#101114] text-[#FFF19A] font-black text-[9.5px] shrink-0">
-                Listos
-              </span>
-            </div>
-          )}
+                <span className="px-2 py-0.5 rounded-md bg-[#101114] text-[#FFF19A] font-black text-[9.5px] shrink-0">
+                  Listos
+                </span>
+              </div>
+            )}
 
           <div>
             <label className="block text-[11px] font-bold text-white mb-1.5 uppercase tracking-wider">
@@ -598,7 +600,7 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
                   liveAllActiveAutoCount === 0 ? 'cursor-not-allowed' : 'cursor-pointer'
                 }`}
               >
-                <div className="flex items-start gap-2.5 min-w-0">
+                <div className="flex items-start gap-2.5 min-w-0 flex-1">
                   <div
                     className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
                       liveAllActiveAutoCount === 0
@@ -618,7 +620,7 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
                       <Users className="w-4 h-4" />
                     )}
                   </div>
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <span className="text-xs font-black text-white">Viaje Compartido</span>
                       <span
@@ -693,7 +695,7 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
                 : 'bg-[#101114] border-white/15 hover:border-[#FFF19A]/40'
             }`}
           >
-            <label className="flex items-start gap-3 cursor-pointer select-none">
+            <label className="flex items-start gap-2.5 sm:gap-3 cursor-pointer select-none">
               <input
                 type="checkbox"
                 checked={aceptaPoliticas}
@@ -703,9 +705,9 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
                     setErrorMsg('');
                   }
                 }}
-                className="mt-0.5 w-4 h-4 rounded border-white/20 accent-[#FFF19A] cursor-pointer"
+                className="mt-0.5 w-4 h-4 shrink-0 rounded border-white/20 accent-[#FFF19A] cursor-pointer"
               />
-              <div className="text-xs text-[#9299A5] leading-snug">
+              <div className="text-xs text-[#9299A5] leading-snug min-w-0 flex-1">
                 <span className="text-white">He leído y acepto la </span>
                 <button
                   type="button"
@@ -717,8 +719,8 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
                   title="Leer Política y Descargo"
                   className="font-bold text-[#FFF19A] hover:underline underline-offset-2 transition-colors cursor-pointer inline-flex items-center gap-1"
                 >
-                  <ShieldAlert className="w-3.5 h-3.5 text-[#FFF19A] inline" />
-                  <span>Política & Descargo</span>
+                  <ShieldAlert className="w-3.5 h-3.5 text-[#FFF19A] inline shrink-0" />
+                  <span>Política &amp; Descargo</span>
                 </button>
                 <span className="text-[#9299A5] block text-[11px] mt-0.5">
                   Obligatorio para emitir la solicitud a los prestadores habilitados.
@@ -726,8 +728,24 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
               </div>
             </label>
           </div>
+          </div>
 
-          <div className="pt-1">
+          {/* Pinned Footer — siempre visible en desktop y mobile */}
+          <div className="px-3.5 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-5 sm:py-3.5 border-t border-white/10 bg-[#101114] space-y-2 shrink-0">
+            {errorMsg && (
+              <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-400/40 text-rose-200 text-[11px] leading-snug flex items-start gap-2">
+                <AlertTriangle className="w-3.5 h-3.5 text-rose-300 shrink-0 mt-0.5" />
+                <span>{errorMsg}</span>
+              </div>
+            )}
+
+            {successMsg && (
+              <div className="p-2.5 rounded-xl bg-[#B7F36B]/15 border border-[#B7F36B]/50 text-[#B7F36B] text-[11px] leading-snug flex items-start gap-2">
+                <CheckCircle2 className="w-4 h-4 text-[#B7F36B] shrink-0 mt-0.5" />
+                <span className="font-semibold">{successMsg}</span>
+              </div>
+            )}
+
             <button
               type="submit"
               disabled={
@@ -740,28 +758,29 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
                 !isValidDni(dni)
               }
               title="Emitir pedido de viaje"
-              className={`w-full h-12 font-extrabold text-xs uppercase tracking-wider rounded-2xl flex items-center justify-center gap-2 transition-all ${
+              className={`w-full min-h-[46px] px-3.5 sm:px-4 py-2.5 font-extrabold text-[11px] sm:text-xs uppercase tracking-wide rounded-xl sm:rounded-2xl flex items-center justify-center gap-2 text-center transition-all ${
                 !aceptaPoliticas ||
                 !origen.trim() ||
                 !destino.trim() ||
                 nombre.trim().length < 2 ||
                 !isValidDni(dni) ||
                 isLoading
-                  ? 'bg-[#101114] text-[#9299A5] border border-white/10 cursor-not-allowed opacity-60'
+                  ? 'bg-[#202329] text-[#9299A5] border border-white/15 cursor-not-allowed opacity-70'
                   : 'uppa-cta-yellow cursor-pointer'
               }`}
             >
-              <Send className="w-4 h-4" />
-              <span>
+              <Send className="w-4 h-4 shrink-0" />
+              <span className="leading-snug">
                 {isLoading
                   ? 'Emitiendo aviso a los choferes...'
                   : 'Emitir Pedido de Transporte Alternativo'}
               </span>
             </button>
-            {!aceptaPoliticas && (
-              <p className="text-[10.5px] text-[#FFF19A] text-center mt-2 flex items-center justify-center gap-1.5 font-medium">
+
+            {!aceptaPoliticas && !errorMsg && !successMsg && (
+              <p className="text-[10.5px] text-[#FFF19A] text-center flex items-center justify-center gap-1.5 font-medium leading-snug">
                 <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                <span>Debés aceptar la "Política & Descargo" para poder emitir el pedido.</span>
+                <span>Debés aceptar la &quot;Política &amp; Descargo&quot; para poder emitir el pedido.</span>
               </p>
             )}
           </div>
@@ -771,7 +790,19 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
       <PoliticasTransporteModal
         isOpen={isPoliticasOpen}
         onClose={() => setIsPoliticasOpen(false)}
+        onAccept={() => {
+          setAceptaPoliticas(true);
+          if (errorMsg.includes('Política')) {
+            setErrorMsg('');
+          }
+        }}
       />
     </div>
   );
+
+  if (typeof document !== 'undefined') {
+    return createPortal(modalContent, document.body);
+  }
+
+  return modalContent;
 };

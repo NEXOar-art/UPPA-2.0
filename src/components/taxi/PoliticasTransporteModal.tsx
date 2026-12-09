@@ -1,4 +1,5 @@
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { ShieldCheck, X, AlertTriangle, Check } from 'lucide-react';
 
 export const UPPA_POLITICAS_VERSION = '2026-12-01';
@@ -16,37 +17,46 @@ export const PoliticasTransporteModal: React.FC<PoliticasTransporteModalProps> =
 }) => {
   if (!isOpen) return null;
 
-  return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-5 bg-black/85 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="w-full max-w-2xl bg-[#202329] border-2 border-white/20 rounded-3xl text-white shadow-[0_8px_0_rgba(0,0,0,0.65)] relative flex flex-col max-h-[90vh] overflow-hidden">
+  const modalContent = (
+    <div className="fixed inset-0 z-[120] flex items-center justify-center p-2.5 sm:p-5 bg-black/85 backdrop-blur-sm animate-in fade-in duration-200">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="uppa-politicas-modal-title"
+        className="w-full max-w-2xl bg-[#202329] border-2 border-white/20 rounded-2xl sm:rounded-3xl text-white shadow-[0_8px_0_rgba(0,0,0,0.65)] relative flex flex-col max-h-[92dvh] sm:max-h-[88dvh] overflow-hidden"
+      >
         {/* Top Accent Stripe */}
         <div className="h-1.5 bg-[#FFF19A] w-full shrink-0" />
 
         {/* Modal Header */}
-        <div className="p-4 sm:p-5 border-b border-white/10 flex items-start justify-between gap-3 shrink-0 bg-[#101114]">
-          <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-[#202329] border border-[#FFF19A]/50 flex items-center justify-center text-[#FFF19A] shrink-0 mt-0.5">
-              <ShieldCheck className="w-5 h-5 text-[#FFF19A]" />
+        <div className="px-3.5 py-3 sm:p-5 border-b border-white/10 flex items-start justify-between gap-2.5 sm:gap-3 shrink-0 bg-[#101114]">
+          <div className="flex items-start gap-2.5 sm:gap-3 min-w-0 flex-1">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl bg-[#202329] border border-[#FFF19A]/50 flex items-center justify-center text-[#FFF19A] shrink-0 mt-0.5">
+              <ShieldCheck className="w-4 h-4 sm:w-5 sm:h-5 text-[#FFF19A]" />
             </div>
-            <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-sm sm:text-base font-extrabold text-white tracking-tight font-display">
-                  POLÍTICA Y DESCARGO DE RESPONSABILIDAD DE UPPA
-                </h2>
-                <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#FFF19A]/15 text-[#FFF19A] border border-[#FFF19A]/40">
+            <div className="min-w-0 flex-1">
+              <h2
+                id="uppa-politicas-modal-title"
+                className="text-[13px] sm:text-base font-extrabold text-white tracking-tight leading-snug font-display break-words"
+              >
+                POLÍTICA Y DESCARGO DE RESPONSABILIDAD DE UPPA
+              </h2>
+              <div className="flex items-center flex-wrap gap-x-2 gap-y-1 mt-1">
+                <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#FFF19A]/15 text-[#FFF19A] border border-[#FFF19A]/40 whitespace-nowrap">
                   Versión {UPPA_POLITICAS_VERSION}
                 </span>
+                <p className="text-[10.5px] sm:text-[11px] text-[#9299A5] whitespace-nowrap">
+                  Última actualización: <strong className="text-[#FFF19A]">01/12/2026</strong>
+                </p>
               </div>
-              <p className="text-[11px] text-[#9299A5] mt-0.5">
-                Última actualización: <strong className="text-[#FFF19A]">01/12/2026</strong>
-              </p>
             </div>
           </div>
 
           <button
             type="button"
             onClick={onClose}
-            className="w-10 h-10 rounded-xl bg-[#202329] hover:bg-white/10 border border-white/15 text-[#9299A5] hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
+            aria-label="Cerrar política y descargo de responsabilidad"
+            className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#202329] hover:bg-white/10 border border-white/15 text-[#9299A5] hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
             title="Cerrar política y descargo de responsabilidad"
           >
             <X className="w-4 h-4" />
@@ -54,15 +64,15 @@ export const PoliticasTransporteModal: React.FC<PoliticasTransporteModalProps> =
         </div>
 
         {/* Notice badge */}
-        <div className="px-4 py-2.5 bg-[#101114]/90 border-b border-white/10 text-[#FFF19A] text-xs flex items-center gap-2 shrink-0">
-          <AlertTriangle className="w-4 h-4 text-[#FFF19A] shrink-0" />
+        <div className="px-3.5 py-2 sm:px-4 sm:py-2.5 bg-[#101114]/90 border-b border-white/10 text-[#FFF19A] text-xs flex items-start sm:items-center gap-2 shrink-0">
+          <AlertTriangle className="w-4 h-4 text-[#FFF19A] shrink-0 mt-0.5 sm:mt-0" />
           <p className="text-[11px] leading-snug text-[#9299A5]">
             El registro y el uso de UPPA en cualquier rol implican la <strong className="text-white">lectura y aceptación obligatoria</strong> de la presente Política y Descargo de Responsabilidad.
           </p>
         </div>
 
         {/* Scrollable Content with all 24 points + Final Disclaimer */}
-        <div className="p-4 sm:p-6 overflow-y-auto space-y-3 text-xs sm:text-[13px] text-[#9299A5] leading-relaxed font-normal bg-[#101114]/50">
+        <div className="flex-1 min-h-0 p-3.5 sm:p-6 overflow-y-auto overscroll-contain space-y-3 text-xs sm:text-[13px] text-[#9299A5] leading-relaxed font-normal bg-[#101114]/50">
           {/* 1 */}
           <div className="p-3 rounded-xl bg-[#202329] border border-white/10 space-y-1.5">
             <h4 className="font-bold text-white text-xs sm:text-sm flex items-center gap-1.5">
@@ -413,7 +423,7 @@ export const PoliticasTransporteModal: React.FC<PoliticasTransporteModalProps> =
         </div>
 
         {/* Modal Footer */}
-        <div className="p-3 sm:p-4 border-t border-white/10 bg-[#101114] flex items-center justify-between gap-3 shrink-0">
+        <div className="px-3.5 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:p-4 border-t border-white/10 bg-[#101114] flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 sm:gap-3 shrink-0">
           <span className="text-[11px] text-[#9299A5] hidden sm:inline">
             Documento oficial · Política y Descargo de Responsabilidad UPPA
           </span>
@@ -424,13 +434,19 @@ export const PoliticasTransporteModal: React.FC<PoliticasTransporteModalProps> =
               onClose();
             }}
             title="Confirmar lectura y aceptar la Política y Descargo de UPPA"
-            className="w-full sm:w-auto px-5 min-h-[44px] rounded-xl uppa-cta-yellow text-xs flex items-center justify-center gap-2 cursor-pointer ml-auto"
+            className="w-full sm:w-auto px-3.5 sm:px-5 py-2.5 min-h-[46px] rounded-xl uppa-cta-yellow text-[11.5px] sm:text-xs font-black flex items-center justify-center gap-2 text-center cursor-pointer sm:ml-auto"
           >
-            <Check className="w-4 h-4 stroke-[3]" />
-            <span>Entendido y Acepto la Política &amp; Descargo</span>
+            <Check className="w-4 h-4 stroke-[3] shrink-0" />
+            <span className="leading-snug">Entendido y Acepto la Política &amp; Descargo</span>
           </button>
         </div>
       </div>
     </div>
   );
+
+  if (typeof document !== 'undefined') {
+    return createPortal(modalContent, document.body);
+  }
+
+  return modalContent;
 };

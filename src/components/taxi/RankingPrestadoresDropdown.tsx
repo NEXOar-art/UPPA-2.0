@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { CalificacionChoferFirestore } from '../../types';
 import {
   subscribeToRankingChoferes,
@@ -35,6 +36,7 @@ export const RankingPrestadoresDropdown: React.FC<RankingPrestadoresDropdownProp
   const [internalIsOpen, setInternalIsOpen] = useState(false);
   const [rankingList, setRankingList] = useState<CalificacionChoferFirestore[]>([]);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const fixedOverlayRef = useRef<HTMLDivElement>(null);
 
   const isOpen = controlledIsOpen !== undefined ? controlledIsOpen : internalIsOpen;
 
@@ -47,7 +49,12 @@ export const RankingPrestadoresDropdown: React.FC<RankingPrestadoresDropdownProp
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (
+        dropdownRef.current &&
+        !dropdownRef.current.contains(target) &&
+        (!fixedOverlayRef.current || !fixedOverlayRef.current.contains(target))
+      ) {
         if (onClose) onClose();
         else setInternalIsOpen(false);
       }
@@ -94,19 +101,21 @@ export const RankingPrestadoresDropdown: React.FC<RankingPrestadoresDropdownProp
         )}
       </button>
 
-      {isOpen && useFixedOverlay && (
-        <div
-          className="fixed inset-0 z-[70] bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-150"
-          onClick={(e) => {
-            e.stopPropagation();
-            if (onClose) onClose();
-            else setInternalIsOpen(false);
-          }}
-        >
+      {isOpen && useFixedOverlay && (() => {
+        const overlayNode = (
           <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md max-h-[82vh] rounded-3xl bg-[#202329] border-2 border-[#FFF19A]/55 shadow-[0_12px_36px_rgba(0,0,0,0.85)] p-4 flex flex-col text-white animate-in fade-in zoom-in-95 duration-200"
+            ref={fixedOverlayRef}
+            className="fixed inset-0 z-[115] bg-black/75 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-4 animate-in fade-in duration-150"
+            onClick={(e) => {
+              e.stopPropagation();
+              if (onClose) onClose();
+              else setInternalIsOpen(false);
+            }}
           >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md max-h-[86dvh] rounded-2xl sm:rounded-3xl bg-[#202329] border-2 border-[#FFF19A]/55 shadow-[0_12px_36px_rgba(0,0,0,0.85)] p-3.5 sm:p-4 flex flex-col text-white animate-in fade-in zoom-in-95 duration-200 overflow-hidden"
+            >
             <div className="flex items-center justify-between pb-3 border-b border-white/10 shrink-0">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-2xl bg-[#101114] text-[#FFF19A] border border-[#FFF19A]/50 flex items-center justify-center text-base">
@@ -224,8 +233,10 @@ export const RankingPrestadoresDropdown: React.FC<RankingPrestadoresDropdownProp
               )}
             </div>
           </div>
-        </div>
-      )}
+          </div>
+        );
+        return typeof document !== 'undefined' ? createPortal(overlayNode, document.body) : overlayNode;
+      })()}
 
       {isOpen && !useFixedOverlay && (
         <div
