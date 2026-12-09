@@ -58,40 +58,74 @@ export function calculateDriverSafetyIndex(data: DriverSafetyInput): {
   } else {
     // Moto Taxi / Delivery
     if (data.bolsoDelivery) {
-      completedItems.push('Bolso/Mochila para delivery (Servicio Delivery)');
-      if (hasPatente) completedItems.push('Patente registrada');
-      if (hasSeguro) {
-        completedItems.push(`Seguro ${data.empresaAseguradora!.trim()} (Póliza ${data.numeroPoliza!.trim()})`);
+      let percentage = 40; // Bolso/Mochila para delivery suma 40%
+      completedItems.push('Bolso/Mochila para delivery (+40% · Servicio Delivery)');
+      if (hasPatente) {
+        percentage += 20;
+        completedItems.push('Patente registrada (+20%)');
+      }
+      if (hasAseguradora) {
+        percentage += 10;
+        completedItems.push(`Aseguradora ${data.empresaAseguradora!.trim()} (+10%)`);
+      }
+      if (hasPoliza) {
+        percentage += 10;
+        completedItems.push(`Póliza ${data.numeroPoliza!.trim()} (+10%)`);
+      }
+      if (hasWhatsapp) {
+        percentage += 20;
+        completedItems.push('Contacto verificado (+20%)');
       }
       if (data.cascoExtra === true) completedItems.push('Casco extra para pasajero');
       if (data.baul === true) completedItems.push('Baúl / portaequipaje');
-      if (hasWhatsapp) completedItems.push('Contacto verificado');
+
+      percentage = Math.min(100, percentage);
+      const dots = Math.max(1, Math.min(4, Math.round((percentage / 100) * 4)));
 
       return {
-        percentage: 100,
-        dots: 4,
+        percentage,
+        dots,
         completedItems,
-        totalItemsCount: completedItems.length,
+        totalItemsCount: 5,
       };
     }
 
-    const totalItems = 5;
-    if (hasPatente) completedItems.push('Patente registrada');
-    if (hasSeguro) {
-      completedItems.push(`Seguro ${data.empresaAseguradora!.trim()} (Póliza ${data.numeroPoliza!.trim()})`);
+    let percentage = 0;
+    if (hasPatente) {
+      percentage += 20;
+      completedItems.push('Patente registrada');
     }
-    if (data.cascoExtra !== false) completedItems.push('Casco extra para pasajero');
-    if (data.baul !== false) completedItems.push('Baúl / portaequipaje');
-    if (hasWhatsapp) completedItems.push('Contacto verificado');
+    if (hasAseguradora && hasPoliza) {
+      percentage += 20;
+      completedItems.push(`Seguro ${data.empresaAseguradora!.trim()} (Póliza ${data.numeroPoliza!.trim()})`);
+    } else if (hasAseguradora) {
+      percentage += 10;
+      completedItems.push(`Aseguradora ${data.empresaAseguradora!.trim()}`);
+    } else if (hasPoliza) {
+      percentage += 10;
+      completedItems.push(`Póliza ${data.numeroPoliza!.trim()}`);
+    }
+    if (data.cascoExtra !== false) {
+      percentage += 20;
+      completedItems.push('Casco extra para pasajero');
+    }
+    if (data.baul !== false) {
+      percentage += 20;
+      completedItems.push('Baúl / portaequipaje');
+    }
+    if (hasWhatsapp) {
+      percentage += 20;
+      completedItems.push('Contacto verificado');
+    }
 
-    const percentage = Math.round((completedItems.length / totalItems) * 100);
+    percentage = Math.min(100, percentage);
     const dots = Math.max(1, Math.min(4, Math.round((percentage / 100) * 4)));
 
     return {
       percentage,
       dots,
       completedItems,
-      totalItemsCount: totalItems,
+      totalItemsCount: 5,
     };
   }
 }

@@ -114,7 +114,11 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
     [liveAvailableProviders]
   );
   const liveMotoProvidersCount = useMemo(
-    () => liveAvailableProviders.filter((t) => t.vehicleType === 'moto').length,
+    () => liveAvailableProviders.filter((t) => t.vehicleType === 'moto' && !t.bolsoDelivery).length,
+    [liveAvailableProviders]
+  );
+  const liveMotoDeliveryCount = useMemo(
+    () => liveAvailableProviders.filter((t) => t.vehicleType === 'moto' && Boolean(t.bolsoDelivery)).length,
     [liveAvailableProviders]
   );
 
@@ -388,7 +392,10 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
                 <span className="font-bold text-[#B7F36B] flex items-center gap-1.5 min-w-0 flex-1">
                   <ShieldCheck className="w-4 h-4 shrink-0" />
                   <span className="leading-snug">
-                    {liveAvailableProviders.length} prestador(es) registrado(s) disponibles ahora ({liveAutoProvidersCount} Auto · {liveMotoProvidersCount} Moto)
+                    {liveAutoProvidersCount + liveMotoProvidersCount} prestador(es) de viaje disponibles ahora ({liveAutoProvidersCount} Auto · {liveMotoProvidersCount} Moto Taxi)
+                    {liveMotoDeliveryCount > 0
+                      ? ` · ${liveMotoDeliveryCount} Moto Delivery (solo WhatsApp en Taxis & Motos)`
+                      : ''}
                   </span>
                 </span>
                 <span className="px-2 py-0.5 rounded-md bg-[#101114] text-[#FFF19A] font-black text-[9.5px] shrink-0">

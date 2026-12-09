@@ -944,7 +944,7 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
                     <>
                       {bolsoDelivery && (
                         <span className="text-[#B7F36B] font-black">
-                          🎒 Bolso/Mochila Delivery: Sí (100% Servicio Delivery)
+                          🎒 Bolso/Mochila Delivery: Sí (+40% · Total {currentSafetyIndex}%)
                         </span>
                       )}
                       <span>Casco extra: <strong className="text-white">{cascoExtra ? 'Sí' : 'No'}</strong></span>
@@ -1239,12 +1239,16 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
                   <span
                     className={`text-[10px] font-bold ${
                       vehicleType === 'moto' && bolsoDelivery
-                        ? 'px-2 py-0.5 rounded-md bg-[#B7F36B]/15 border border-[#B7F36B]/50 text-[#B7F36B]'
+                        ? currentSafetyIndex === 100
+                          ? 'px-2 py-0.5 rounded-md bg-[#B7F36B]/15 border border-[#B7F36B]/50 text-[#B7F36B]'
+                          : 'px-2 py-0.5 rounded-md bg-[#FFF19A]/15 border border-[#FFF19A]/45 text-[#FFF19A]'
                         : 'text-[#9299A5] font-medium'
                     }`}
                   >
                     {vehicleType === 'moto' && bolsoDelivery
-                      ? '🛵 Servicio Delivery activo (100%)'
+                      ? currentSafetyIndex === 100
+                        ? '🛵 Delivery completo · 100%'
+                        : '🛵 Bolso +40% · Completá patente y seguro para 100%'
                       : '(Incluye patente, seguro y confort)'}
                   </span>
                 </div>
@@ -1439,7 +1443,7 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
                           setBaul(false);
                         }
                       }}
-                      title="Activar servicio de Delivery con Bolso o Mochila (marca 100%)"
+                      title="Activar servicio de Delivery con Bolso o Mochila (suma +40%)"
                       className={`w-full min-h-[50px] p-2.5 rounded-xl border-2 text-left text-xs font-bold flex items-center justify-between gap-2 transition-all cursor-pointer ${
                         bolsoDelivery
                           ? 'bg-[#B7F36B]/15 border-[#B7F36B] text-white shadow-[0_0_0_1px_rgba(183,243,107,0.3)]'
@@ -1452,15 +1456,15 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
                           <span className="block font-black">Bolso/Mochila para delivery</span>
                           <span className="text-[10px] text-[#9299A5] block font-normal">
                             {bolsoDelivery
-                              ? 'Servicio configurado como Delivery · 100% Confort y Capacidad'
-                              : 'Marcar si este servicio va a ser exclusivo de Delivery'}
+                              ? 'Suma +40% · Llegás al 100% con patente, aseguradora, póliza y contacto'
+                              : 'Servicio de Delivery (+40% · Se completa al 100% con patente y seguro)'}
                           </span>
                         </div>
                       </span>
                       <div className="flex items-center gap-2 shrink-0">
                         {bolsoDelivery && (
                           <span className="px-2 py-0.5 rounded-md bg-[#B7F36B] text-[#101114] text-[10px] font-black">
-                            100% DELIVERY
+                            +40% DELIVERY
                           </span>
                         )}
                         <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-black shrink-0 ${

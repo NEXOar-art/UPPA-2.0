@@ -6724,6 +6724,7 @@ export default function App() {
           <SectionInfoSheetModal
             isOpen={Boolean(sectionInfoModal)}
             initialSection={sectionInfoModal || 'map'}
+            isViajanteMode={isViajanteProfile}
             onClose={() => setSectionInfoModal(null)}
           />
         </Suspense>

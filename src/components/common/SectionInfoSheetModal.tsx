@@ -15,6 +15,10 @@ import {
   CheckCircle2,
   Ticket,
   Users,
+  Calendar,
+  ShieldCheck,
+  MessageCircle,
+  Sparkles,
 } from 'lucide-react';
 
 export type AppSectionId = 'map' | 'taxi' | 'chat';
@@ -22,6 +26,7 @@ export type AppSectionId = 'map' | 'taxi' | 'chat';
 interface SectionInfoSheetModalProps {
   isOpen: boolean;
   initialSection: AppSectionId;
+  isViajanteMode?: boolean;
   onClose: () => void;
 }
 
@@ -37,10 +42,61 @@ interface SectionConfig {
   subtitle: string;
   accentColor: string;
   headerIcon: React.ReactNode;
+  conceptCard?: {
+    badge: string;
+    title: string;
+    description: string;
+  };
   features: FeatureItem[];
 }
 
-const SECTIONS: SectionConfig[] = [
+const VIAJANTE_SECTION: SectionConfig = {
+  id: 'taxi',
+  label: 'Viajante · Viaje Compartido',
+  subtitle: 'Concepto de Viajante y Funcionalidad del Viaje Compartido',
+  accentColor: '#38BDF8',
+  headerIcon: <Users className="w-5 h-5 text-sky-300" />,
+  conceptCard: {
+    badge: '¿Qué significa "Viajante" en UPPA?',
+    title: 'Concepto de Viajante en la aplicación',
+    description:
+      'En UPPA, el Viajante es el usuario de la comunidad que se suma a un Auto Taxi ya pedido con la opción "Viaje Compartido" por otro Pasajero (o agenda su traslado con anticipación para coincidir), con el objetivo de compartir un mismo recorrido o trayecto compatible y dividir el costo del viaje entre ambos, cuidando el bolsillo y aprovechando los asientos libres del vehículo.',
+  },
+  features: [
+    {
+      title: 'Viajes Compartidos Disponibles y Vinculación Directa',
+      description:
+        'En "Viajante · Viaje Compartido" ves únicamente pedidos reales de Auto Taxi publicados con Viaje Compartido activo (cuando hay autos habilitados). Podés revisar origen, destino, orden de recogida y vincularte para compartir el traslado y coordinar gastos por WhatsApp con el pasajero.',
+      icon: <MessageCircle className="w-4 h-4 text-[#B7F36B]" />,
+    },
+    {
+      title: 'Agendar Viaje Programado en 2° Plano',
+      description:
+        'Desde "Agendar Viaje" cargás fecha, horario, zona de salida y destino con tus datos y DNI protegidos. Tu programación queda monitoreando en segundo plano para emparejarse automáticamente cuando aparezca un Pasajero con Viaje Compartido compatible.',
+      icon: <Calendar className="w-4 h-4 text-[#FFF19A]" />,
+    },
+    {
+      title: 'Testigo Inteligente y Alarma de Compatibilidad',
+      description:
+        'El sistema analiza rutas y horarios: la luz testigo se enciende en ámbar (con alarma sonora) apenas detecta un Viaje Compartido compatible para que puedas vincularte al instante, y pasa a verde cuando tu viaje ya quedó emparejado.',
+      icon: <Sparkles className="w-4 h-4 text-sky-300" />,
+    },
+    {
+      title: 'Seguimiento en Vivo y Botón "SUBIR AL VEHICULO"',
+      description:
+        'Cuando un chofer habilitado acepta el traslado y valida el código del pasajero, seguís el progreso paso a paso en tu panel. Al abordar el auto, tocás "SUBIR AL VEHICULO" para completar la etapa Viaje Compartido y avanzar juntos hasta el destino.',
+      icon: <Navigation className="w-4 h-4 text-[#B7F36B]" />,
+    },
+    {
+      title: 'DNI Privado y Políticas & Descargo',
+      description:
+        'Tu DNI permanece oculto para el público y solo se habilita a las partes al concretarse el viaje. Además tenés acceso rápido a "Políticas & Descargo" en la cabecera de la sección.',
+      icon: <ShieldCheck className="w-4 h-4 text-[#FFF19A]" />,
+    },
+  ],
+};
+
+const BASE_SECTIONS: SectionConfig[] = [
   {
     id: 'map',
     label: 'Mapa en Vivo',
@@ -157,6 +213,7 @@ const SECTIONS: SectionConfig[] = [
 export const SectionInfoSheetModal: React.FC<SectionInfoSheetModalProps> = ({
   isOpen,
   initialSection,
+  isViajanteMode = false,
   onClose,
 }) => {
   const [selectedSection, setSelectedSection] = useState<AppSectionId>(initialSection);
@@ -169,25 +226,49 @@ export const SectionInfoSheetModal: React.FC<SectionInfoSheetModalProps> = ({
 
   if (!isOpen) return null;
 
-  const activeConfig = SECTIONS.find((s) => s.id === selectedSection) || SECTIONS[0];
+  const sections = BASE_SECTIONS.map((sec) =>
+    sec.id === 'taxi' && isViajanteMode ? VIAJANTE_SECTION : sec
+  );
+
+  const activeConfig = sections.find((s) => s.id === selectedSection) || sections[0];
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
-      <div className="w-full max-w-xl max-h-[88vh] flex flex-col bg-[#202329] border-2 border-white/20 rounded-3xl shadow-[0_14px_38px_rgba(0,0,0,0.75)] overflow-hidden text-white">
-        <div className="h-1.5 w-full bg-gradient-to-r from-[#FFF19A] via-[#B7F36B] to-[#FFF19A] shrink-0" />
+      <div className="w-full max-w-xl max-h-[88dvh] flex flex-col bg-[#202329] border-2 border-white/20 rounded-3xl shadow-[0_14px_38px_rgba(0,0,0,0.75)] overflow-hidden text-white">
+        <div
+          className={`h-1.5 w-full shrink-0 ${
+            isViajanteMode && activeConfig.id === 'taxi'
+              ? 'bg-gradient-to-r from-sky-400 via-[#B7F36B] to-sky-400'
+              : 'bg-gradient-to-r from-[#FFF19A] via-[#B7F36B] to-[#FFF19A]'
+          }`}
+        />
 
         {/* Modal Header */}
         <div className="p-4 sm:p-5 border-b border-white/10 flex items-center justify-between gap-3 shrink-0 bg-[#181B20]">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-[#101114] border-2 border-[#FFF19A]/50 flex items-center justify-center shrink-0">
-              <Info className="w-5 h-5 text-[#FFF19A]" />
+            <div
+              className={`w-10 h-10 rounded-xl bg-[#101114] border-2 flex items-center justify-center shrink-0 ${
+                isViajanteMode && activeConfig.id === 'taxi'
+                  ? 'border-sky-400/60'
+                  : 'border-[#FFF19A]/50'
+              }`}
+            >
+              <Info
+                className={`w-5 h-5 ${
+                  isViajanteMode && activeConfig.id === 'taxi' ? 'text-sky-300' : 'text-[#FFF19A]'
+                }`}
+              />
             </div>
             <div className="min-w-0">
               <h2 className="text-sm sm:text-base font-black text-white font-display tracking-tight truncate">
-                Guía de Funcionalidades · UPPA
+                {isViajanteMode && activeConfig.id === 'taxi'
+                  ? 'Guía de Viajante · Viaje Compartido'
+                  : 'Guía de Funcionalidades · UPPA'}
               </h2>
               <p className="text-[11px] text-[#9299A5] truncate">
-                Detalle completo de herramientas según cada sección
+                {isViajanteMode && activeConfig.id === 'taxi'
+                  ? 'Concepto de Viajante y herramientas de la sección'
+                  : 'Detalle completo de herramientas según cada sección'}
               </p>
             </div>
           </div>
@@ -205,8 +286,9 @@ export const SectionInfoSheetModal: React.FC<SectionInfoSheetModalProps> = ({
 
         {/* Section Tabs Selector */}
         <div className="px-4 py-2.5 bg-[#101114]/70 border-b border-white/10 flex items-center gap-1.5 overflow-x-auto shrink-0">
-          {SECTIONS.map((sec) => {
+          {sections.map((sec) => {
             const isSelected = sec.id === selectedSection;
+            const isViajanteTab = isViajanteMode && sec.id === 'taxi';
             return (
               <button
                 key={sec.id}
@@ -215,7 +297,9 @@ export const SectionInfoSheetModal: React.FC<SectionInfoSheetModalProps> = ({
                 title={`Ver funcionalidades de ${sec.label}`}
                 className={`px-3 py-1.5 rounded-xl text-[11px] font-black whitespace-nowrap border transition-all cursor-pointer active:scale-95 ${
                   isSelected
-                    ? 'bg-[#FFF19A] text-[#101114] border-[#FFF19A]'
+                    ? isViajanteTab
+                      ? 'bg-sky-300 text-[#101114] border-sky-300'
+                      : 'bg-[#FFF19A] text-[#101114] border-[#FFF19A]'
                     : 'bg-[#202329] text-[#9299A5] hover:text-white border-white/10 hover:border-white/30'
                 }`}
               >
@@ -226,7 +310,7 @@ export const SectionInfoSheetModal: React.FC<SectionInfoSheetModalProps> = ({
         </div>
 
         {/* Sheet Content */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3.5">
           <div className="p-3.5 rounded-2xl bg-[#101114] border border-white/15 flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-[#202329] border border-white/15 flex items-center justify-center shrink-0">
               {activeConfig.headerIcon}
@@ -236,6 +320,20 @@ export const SectionInfoSheetModal: React.FC<SectionInfoSheetModalProps> = ({
               <p className="text-[11px] text-[#9299A5]">{activeConfig.subtitle}</p>
             </div>
           </div>
+
+          {activeConfig.conceptCard && (
+            <div className="p-3.5 sm:p-4 rounded-2xl bg-sky-500/10 border-2 border-sky-400/45 space-y-1.5">
+              <span className="inline-block px-2 py-0.5 rounded-md bg-sky-300 text-[#101114] text-[10px] font-black uppercase tracking-wider">
+                {activeConfig.conceptCard.badge}
+              </span>
+              <h4 className="text-xs sm:text-sm font-black text-white leading-snug">
+                {activeConfig.conceptCard.title}
+              </h4>
+              <p className="text-[11.5px] text-white/85 leading-relaxed">
+                {activeConfig.conceptCard.description}
+              </p>
+            </div>
+          )}
 
           <div className="space-y-2.5">
             {activeConfig.features.map((feat, idx) => (

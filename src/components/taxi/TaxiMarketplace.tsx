@@ -1024,9 +1024,16 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
   };
 
   const getWhatsAppLink = (taxi: TaxiListing) => {
-    const vehicleText = normalizeVehicleType(taxi.vehicleType) === 'moto' ? 'Moto Taxi' : 'Auto Taxi';
+    const isMotoDelivery = normalizeVehicleType(taxi.vehicleType) === 'moto' && Boolean(taxi.bolsoDelivery);
+    const vehicleText = isMotoDelivery
+      ? 'Moto Taxi/Delivery'
+      : normalizeVehicleType(taxi.vehicleType) === 'moto'
+      ? 'Moto Taxi'
+      : 'Auto Taxi';
     const text = encodeURIComponent(
-      `Hola ${taxi.driverName}! Te contacto por UPPA (${vehicleText}). ¿Tenés disponibilidad para un viaje?`
+      isMotoDelivery
+        ? `Hola ${taxi.driverName}! Te contacto por UPPA (${vehicleText}). ¿Tenés disponibilidad para hacer un delivery / envío?`
+        : `Hola ${taxi.driverName}! Te contacto por UPPA (${vehicleText}). ¿Tenés disponibilidad para un viaje?`
     );
     return `https://wa.me/${taxi.whatsapp}?text=${text}`;
   };
@@ -1128,6 +1135,34 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
     return null;
   }, [consoleMatchingTaxis, safeFeaturedIndex]);
 
+  const isLoggedDriverMotoDelivery = useMemo(
+    () =>
+      Boolean(
+        isPrestadorLogueado &&
+          myActiveDriverCards.some(
+            (t) => normalizeVehicleType(t.vehicleType) === 'moto' && Boolean(t.bolsoDelivery)
+          )
+      ),
+    [isPrestadorLogueado, myActiveDriverCards]
+  );
+
+  const myMatchingFeaturedIdx = useMemo(() => {
+    if (!isPrestadorLogueado) return -1;
+    return consoleMatchingTaxis.findIndex((t) => isDriverCardOwnedByMe(t));
+  }, [isPrestadorLogueado, consoleMatchingTaxis, currentUserId, currentUserName, currentUserPhone]);
+
+  const myActiveDriverSignature = myActiveDriverCards[0]
+    ? `${myActiveDriverCards[0].id}:${myActiveDriverCards[0].vehicleType}:${Boolean(
+        myActiveDriverCards[0].bolsoDelivery
+      )}`
+    : '';
+
+  useEffect(() => {
+    if (isPrestadorLogueado && myMatchingFeaturedIdx >= 0) {
+      setFeaturedIndex(myMatchingFeaturedIdx);
+    }
+  }, [isPrestadorLogueado, consoleVehicleType, myActiveDriverSignature]);
+
   const doesSolicitudMatchDriver = (
     sol: SolicitudTransporteFirestore,
     driverId?: string,
@@ -1210,9 +1245,16 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
     }
     const clean = activeDriverFeatured.whatsapp.replace(/\D/g, '');
     const phone = clean.startsWith('54') ? clean : `549${clean}`;
-    const vehiculoText = consoleVehicleType === 'moto' ? 'Moto Taxi' : 'Auto Taxi';
+    const isDelivery = consoleVehicleType === 'moto' && Boolean(activeDriverFeatured.bolsoDelivery);
+    const vehiculoText = isDelivery
+      ? 'Moto Taxi/Delivery'
+      : consoleVehicleType === 'moto'
+      ? 'Moto Taxi'
+      : 'Auto Taxi';
     const text = encodeURIComponent(
-      `Hola ${activeDriverFeatured.driverName}! Te contacto por UPPA (${vehiculoText}). ¿Tenés disponibilidad para realizar un viaje?`
+      isDelivery
+        ? `Hola ${activeDriverFeatured.driverName}! Te contacto por UPPA (${vehiculoText}). ¿Tenés disponibilidad para hacer un delivery / envío?`
+        : `Hola ${activeDriverFeatured.driverName}! Te contacto por UPPA (${vehiculoText}). ¿Tenés disponibilidad para realizar un viaje?`
     );
     return `https://wa.me/${phone}?text=${text}`;
   }, [activeDriverFeatured, consoleVehicleType]);
@@ -1236,11 +1278,13 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
     const available = dispList.filter((d) => d === 'desocupado').length;
     const paused = dispList.filter((d) => d === 'en_pausa').length;
     const busy = dispList.filter((d) => d === 'ocupado').length;
-    return { total: active.length, available, busy, paused };
+    const deliveryCount = active.filter((t) => Boolean(t.bolsoDelivery)).length;
+    return { total: active.length, available, busy, paused, deliveryCount };
   }, [taxis, nowTimestamp, disponibilidadMap, solicitudes]);
 
   const autoCount = autoTaxisStats.total;
   const motoCount = motoTaxisStats.total;
+  const motoDeliveryCount = motoTaxisStats.deliveryCount;
 
   const handleToggleMyDisponibilidad = async (
     forceNext?: DriverDisponibilidadEstado,
@@ -1897,7 +1941,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
               <h3 className="text-sm font-black text-white">{taxi.driverName}</h3>
               <span className="text-[10px] px-2 py-0.5 rounded-md bg-[#101114] text-white border border-white/20 font-black uppercase tracking-wide flex items-center gap-1">
                 {isMoto ? <Bike className="w-3 h-3 text-[#FFF19A]" /> : <Car className="w-3 h-3 text-[#B7F36B]" />}
-                <span>{isMoto ? (taxi.bolsoDelivery ? 'Moto Delivery' : 'Moto Taxi/Delivery') : 'Auto Taxi'}</span>
+                <span>{isMoto ? (taxi.bolsoDelivery ? 'Moto Delivery' : 'Moto Taxi') : 'Auto Taxi'}</span>
               </span>
               <div
                 className="flex items-center gap-0.5 text-xs text-[#FFF19A] font-mono font-bold"
@@ -1943,13 +1987,15 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                   {taxi.bolsoDelivery && (
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-black bg-[#B7F36B]/15 border border-[#B7F36B]/55 text-[#B7F36B]">
                       <span>🎒</span>
-                      <span>Bolso/Mochila Delivery · 100%</span>
+                      <span>Bolso/Mochila Delivery</span>
                     </span>
                   )}
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#101114] border border-[#FFF19A]/40 text-[#FFF19A]">
-                    <span>🪖</span>
-                    <span>{taxi.cascoExtra ? 'Casco extra para pasajero' : 'Sin casco extra'}</span>
-                  </span>
+                  {(!taxi.bolsoDelivery || taxi.cascoExtra) && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#101114] border border-[#FFF19A]/40 text-[#FFF19A]">
+                      <span>🪖</span>
+                      <span>{taxi.cascoExtra ? 'Casco extra para pasajero' : 'Sin casco extra'}</span>
+                    </span>
+                  )}
                   {taxi.baul && (
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#101114] border border-white/15 text-white">
                       <span>📦</span>
@@ -2127,8 +2173,16 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                 <button
                   type="button"
                   onClick={onOpenInfo}
-                  title="Ver funcionalidades de Taxis & Motos"
-                  aria-label="Información de Taxis & Motos"
+                  title={
+                    isViajanteLogueado
+                      ? 'Ver funcionalidades de Viajante · Viaje Compartido'
+                      : 'Ver funcionalidades de Taxis & Motos'
+                  }
+                  aria-label={
+                    isViajanteLogueado
+                      ? 'Información de Viajante · Viaje Compartido'
+                      : 'Información de Taxis & Motos'
+                  }
                   className="w-6 h-6 rounded-full bg-white/[0.08] backdrop-blur-md border border-white/25 hover:border-[#FFF19A] text-[#FFF19A] flex items-center justify-center shrink-0 cursor-pointer uppa-micro-lift transition-all"
                 >
                   <Info className="w-3.5 h-3.5" />
@@ -4331,6 +4385,9 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
             : null;
           const isFeaturedOcupado = Boolean(featuredAccess?.isBusy);
           const isFeaturedPaused = Boolean(featuredAccess?.isPaused);
+          const isFeaturedMotoDelivery =
+            consoleVehicleType === 'moto' &&
+            Boolean(activeDriverFeatured ? activeDriverFeatured.bolsoDelivery : isLoggedDriverMotoDelivery);
 
           const consoleStats = consoleVehicleType === 'auto' ? autoTaxisStats : motoTaxisStats;
           const showConsoleToggle =
@@ -4411,7 +4468,11 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                       }`}
                     />
                     <span>
-                      {`Disponibilidad de ${consoleVehicleType === 'moto' ? 'Moto Taxi' : 'Auto Taxi'}`}
+                      {consoleVehicleType === 'moto'
+                        ? isFeaturedMotoDelivery
+                          ? 'Disponibilidad Moto Delivery'
+                          : 'Disponibilidad de Moto Taxi'
+                        : 'Disponibilidad de Auto Taxi'}
                     </span>
                   </div>
                   {isPasajeroViewer && (
@@ -4512,8 +4573,8 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                   }}
                   title={
                     isPrestadorRole
-                      ? 'Tocar imagen para elegir Moto Taxi y prestar servicio'
-                      : 'Tocar imagen para ver todos los prestadores de Moto Taxi'
+                      ? 'Tocar imagen para elegir Moto Taxi o Moto Delivery y prestar servicio'
+                      : 'Tocar imagen para ver prestadores de Moto Taxi y Moto Delivery'
                   }
                   className={`min-h-[64px] px-3 py-2 rounded-2xl border-2 flex items-center gap-2.5 transition-all cursor-pointer active:scale-[0.98] ${
                     consoleVehicleType === 'moto'
@@ -4524,18 +4585,25 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                   <div className="w-12 h-12 rounded-xl bg-[#202329] border border-white/15 flex items-center justify-center p-1 shrink-0 overflow-hidden">
                     <img
                       src="/assets/aistudio/moto_vehicle.png"
-                      alt="Moto Taxi"
+                      alt={motoDeliveryCount > 0 ? 'Moto Taxi y Delivery' : 'Moto Taxi'}
                       referrerPolicy="no-referrer"
                       className="w-full h-full object-contain"
                     />
                   </div>
                   <div className="text-left min-w-0">
-                    <div
-                      className={`text-xs font-black leading-tight ${
-                        consoleVehicleType === 'moto' ? 'text-[#FFF19A]' : 'text-white'
-                      }`}
-                    >
-                      Moto Taxi
+                    <div className="flex items-center gap-1 flex-wrap">
+                      <span
+                        className={`text-xs font-black leading-tight ${
+                          consoleVehicleType === 'moto' ? 'text-[#FFF19A]' : 'text-white'
+                        }`}
+                      >
+                        {motoDeliveryCount > 0 ? 'Moto Taxi/Delivery' : 'Moto Taxi'}
+                      </span>
+                      {motoDeliveryCount > 0 && (
+                        <span className="px-1.5 py-0.5 rounded bg-[#B7F36B]/20 border border-[#B7F36B]/60 text-[#B7F36B] text-[9px] font-black leading-none shrink-0">
+                          🛵 {motoDeliveryCount} Deliv.
+                        </span>
+                      )}
                     </div>
                     <div className="text-[10px] font-bold flex items-center gap-1 truncate mt-0.5 tabular-nums">
                       <span
@@ -4571,7 +4639,13 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between text-[11px] px-0.5">
                       <span className="font-black text-white">
-                        Prestadores de {consoleVehicleType === 'moto' ? 'Moto Taxi' : 'Auto Taxi'} ({consoleMatchingTaxis.length})
+                        Prestadores de{' '}
+                        {consoleVehicleType === 'moto'
+                          ? motoDeliveryCount > 0
+                            ? 'Moto Taxi / Delivery'
+                            : 'Moto Taxi'
+                          : 'Auto Taxi'}{' '}
+                        ({consoleMatchingTaxis.length})
                       </span>
                       <span className="text-[#9299A5] font-semibold">
                         Tocá uno para elegirlo
@@ -4602,9 +4676,11 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                         const comfortSummary: string[] = [];
                         if (normType === 'moto') {
                           if (item.bolsoDelivery) {
-                            comfortSummary.push('🎒 Bolso/Mochila Delivery (100%)');
+                            comfortSummary.push('🎒 Bolso/Mochila Delivery');
+                            if (item.cascoExtra) comfortSummary.push('Casco extra');
+                          } else {
+                            comfortSummary.push(item.cascoExtra ? 'Casco extra' : 'Sin casco extra');
                           }
-                          comfortSummary.push(item.cascoExtra ? 'Casco extra' : 'Sin casco extra');
                           if (item.baul) comfortSummary.push('Baúl');
                         } else {
                           comfortSummary.push(`${item.asientos || 4} plazas`);
@@ -4644,6 +4720,17 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                                 <span className="font-black text-xs text-white truncate">
                                   {item.driverName}
                                 </span>
+                                {normType === 'moto' && (
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase shrink-0 border ${
+                                      item.bolsoDelivery
+                                        ? 'bg-[#B7F36B]/15 border-[#B7F36B]/55 text-[#B7F36B]'
+                                        : 'bg-[#FFF19A]/12 border-[#FFF19A]/40 text-[#FFF19A]'
+                                    }`}
+                                  >
+                                    {item.bolsoDelivery ? '🎒 Delivery' : '🏍️ Moto Taxi'}
+                                  </span>
+                                )}
                                 {isSelected && (
                                   <span className="text-[10px] font-black text-[#B7F36B] shrink-0">
                                     · Elegido
@@ -4722,6 +4809,17 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                             }`}
                           />
                           <span className="truncate max-w-[92px] text-white">{item.driverName}</span>
+                          {normalizeVehicleType(item.vehicleType) === 'moto' && (
+                            <span
+                              className={`text-[8.5px] font-black uppercase px-1 py-0.2 rounded ${
+                                item.bolsoDelivery
+                                  ? 'bg-[#B7F36B]/20 text-[#B7F36B]'
+                                  : 'bg-[#FFF19A]/15 text-[#FFF19A]'
+                              }`}
+                            >
+                              {item.bolsoDelivery ? 'Deliv.' : 'Taxi'}
+                            </span>
+                          )}
                           <span
                             className={`text-[9px] font-black uppercase ${
                               itemBusy ? 'text-[#FFF19A]' : itemPaused ? 'text-[#D0D5DD]' : 'text-[#B7F36B]'
@@ -4754,14 +4852,34 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                   title={
                     consoleMatchingTaxis.length > 1
                       ? `Tocar logo para ver el siguiente ${
-                          consoleVehicleType === 'auto' ? 'Auto Taxi' : 'Moto Taxi'
+                          consoleVehicleType === 'auto'
+                            ? 'Auto Taxi'
+                            : isFeaturedMotoDelivery
+                            ? 'Moto Delivery'
+                            : 'Moto Taxi'
                         } (${safeFeaturedIndex + 1} de ${consoleMatchingTaxis.length})`
-                      : `${consoleVehicleType === 'auto' ? 'Auto Taxi' : 'Moto Taxi'} activo`
+                      : `${
+                          consoleVehicleType === 'auto'
+                            ? 'Auto Taxi'
+                            : isFeaturedMotoDelivery
+                            ? 'Moto Delivery'
+                            : 'Moto Taxi'
+                        } activo`
                   }
                 >
                   <div className="w-full flex items-center justify-between text-[10px] font-black uppercase tracking-wider px-0.5 gap-1">
-                    <span className="text-[#FFF19A] font-mono truncate">
-                      {consoleVehicleType === 'auto' ? 'AUTO TAXI' : 'MOTO TAXI'}
+                    <span
+                      className={`font-mono truncate ${
+                        consoleVehicleType === 'moto' && isFeaturedMotoDelivery
+                          ? 'text-[#B7F36B]'
+                          : 'text-[#FFF19A]'
+                      }`}
+                    >
+                      {consoleVehicleType === 'auto'
+                        ? 'AUTO TAXI'
+                        : isFeaturedMotoDelivery
+                        ? 'MOTO DELIVERY'
+                        : 'MOTO TAXI'}
                     </span>
                     <span className="text-[9px] bg-[#202329] px-1.5 py-0.5 rounded text-white border border-white/10 font-mono shrink-0">
                       {consoleMatchingTaxis.length > 0
@@ -4777,7 +4895,13 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                           ? '/assets/aistudio/auto_vehicle.png'
                           : '/assets/aistudio/moto_vehicle.png'
                       }
-                      alt={consoleVehicleType === 'auto' ? 'Auto Taxi UPPA' : 'Moto Taxi UPPA'}
+                      alt={
+                        consoleVehicleType === 'auto'
+                          ? 'Auto Taxi UPPA'
+                          : isFeaturedMotoDelivery
+                          ? 'Moto Delivery UPPA'
+                          : 'Moto Taxi UPPA'
+                      }
                       className={`max-h-full object-contain transition-transform duration-300 ${
                         consoleMatchingTaxis.length > 1 ? 'group-hover:scale-105' : ''
                       }`}
@@ -4971,15 +5095,17 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                             {activeDriverFeatured.bolsoDelivery && (
                               <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9.5px] font-black bg-[#B7F36B]/15 border border-[#B7F36B]/55 text-[#B7F36B]">
                                 <span>🎒</span>
-                                <span>Delivery 100%</span>
+                                <span>Bolso/Mochila Delivery</span>
                               </span>
                             )}
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9.5px] font-bold bg-[#202329] border border-[#FFF19A]/35 text-[#FFF19A]">
-                              <span>🪖</span>
-                              <span>
-                                {activeDriverFeatured.cascoExtra ? 'Casco extra' : 'Sin casco extra'}
+                            {(!activeDriverFeatured.bolsoDelivery || activeDriverFeatured.cascoExtra) && (
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9.5px] font-bold bg-[#202329] border border-[#FFF19A]/35 text-[#FFF19A]">
+                                <span>🪖</span>
+                                <span>
+                                  {activeDriverFeatured.cascoExtra ? 'Casco extra' : 'Sin casco extra'}
+                                </span>
                               </span>
-                            </span>
+                            )}
                             {activeDriverFeatured.baul && (
                               <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9.5px] font-bold bg-[#202329] border border-white/15 text-white">
                                 <span>📦</span>
@@ -5072,54 +5198,58 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                 )}
               </div>
 
-              {/* Botones Integrados de Acción de la Ficha: Calificar, Mapa y WhatsApp (solo para rol Pasajero/espectador, no Prestador) */}
+              {/* Botones Integrados de Acción de la Ficha:
+                  - Para Moto Delivery: SOLO botón de WhatsApp "Chatear con [prestador]" (sin Calificar/Mapa ni proceso de viaje)
+                  - Para Moto Taxi y Auto Taxi: Calificar, Mapa y WhatsApp */}
               {isPasajeroViewer && activeDriverFeatured && featuredAccess && (
                 <div className="space-y-2 pt-0.5">
-                  <div className={`grid gap-2 ${isPasajeroViewer && onSelectTaxiOnMap ? 'grid-cols-2' : 'grid-cols-1'}`}>
-                    {isPasajeroViewer && (
-                    <button
-                      type="button"
-                      disabled={!featuredAccess.canRate}
-                      onClick={() => {
-                        if (!featuredAccess.canRate || !featuredAccess.eligibleCompletedRide) return;
-                        setCalificarTarget({
-                          driverId: activeDriverFeatured.userId || activeDriverFeatured.id,
-                          driverName: activeDriverFeatured.driverName,
-                          solicitudId: featuredAccess.eligibleCompletedRide.id,
-                          origen: featuredAccess.eligibleCompletedRide.origen,
-                          destino: featuredAccess.eligibleCompletedRide.destino,
-                        });
-                      }}
-                      className={`min-h-[42px] px-3 py-2 rounded-xl border-2 text-xs font-black flex items-center justify-center gap-1.5 transition-all ${
-                        featuredAccess.canRate
-                          ? 'uppa-cta-yellow uppa-calificar-destello border-[#101114] text-[#101114] cursor-pointer active:scale-95'
-                          : 'bg-[#101114]/60 text-[#9299A5] border-white/10 opacity-45 cursor-not-allowed'
-                      }`}
-                      title={
-                        featuredAccess.canRate
-                          ? `Calificar tu viaje finalizado con ${activeDriverFeatured.driverName} (1 = Malo, 5 = Muy Bueno)`
-                          : isFeaturedOcupado
-                          ? 'No disponible mientras el prestador lleva un pasajero'
-                          : 'Solo podés calificar cuando tomes un servicio con este prestador y finalice el viaje'
-                      }
-                    >
-                      <Star className={`w-3.5 h-3.5 ${featuredAccess.canRate ? 'fill-[#101114]' : ''}`} />
-                      <span>Calificar</span>
-                    </button>
-                    )}
-
-                    {onSelectTaxiOnMap && (
+                  {!(consoleVehicleType === 'moto' && activeDriverFeatured.bolsoDelivery) && (
+                    <div className={`grid gap-2 ${isPasajeroViewer && onSelectTaxiOnMap ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                      {isPasajeroViewer && (
                       <button
                         type="button"
-                        onClick={() => onSelectTaxiOnMap(activeDriverFeatured.rawTaxi)}
-                        className="min-h-[42px] px-3 py-2 rounded-xl bg-[#101114] hover:border-white text-white border-2 border-white/20 text-xs font-bold flex items-center justify-center gap-1.5 transition-all active:scale-95 cursor-pointer"
-                        title={`Ver a ${activeDriverFeatured.driverName} en el mapa y trazar ruta`}
+                        disabled={!featuredAccess.canRate}
+                        onClick={() => {
+                          if (!featuredAccess.canRate || !featuredAccess.eligibleCompletedRide) return;
+                          setCalificarTarget({
+                            driverId: activeDriverFeatured.userId || activeDriverFeatured.id,
+                            driverName: activeDriverFeatured.driverName,
+                            solicitudId: featuredAccess.eligibleCompletedRide.id,
+                            origen: featuredAccess.eligibleCompletedRide.origen,
+                            destino: featuredAccess.eligibleCompletedRide.destino,
+                          });
+                        }}
+                        className={`min-h-[42px] px-3 py-2 rounded-xl border-2 text-xs font-black flex items-center justify-center gap-1.5 transition-all ${
+                          featuredAccess.canRate
+                            ? 'uppa-cta-yellow uppa-calificar-destello border-[#101114] text-[#101114] cursor-pointer active:scale-95'
+                            : 'bg-[#101114]/60 text-[#9299A5] border-white/10 opacity-45 cursor-not-allowed'
+                        }`}
+                        title={
+                          featuredAccess.canRate
+                            ? `Calificar tu viaje finalizado con ${activeDriverFeatured.driverName} (1 = Malo, 5 = Muy Bueno)`
+                            : isFeaturedOcupado
+                            ? 'No disponible mientras el prestador lleva un pasajero'
+                            : 'Solo podés calificar cuando tomes un servicio con este prestador y finalice el viaje'
+                        }
                       >
-                        <Navigation className="w-3.5 h-3.5 text-[#FFF19A]" />
-                        <span>Mapa</span>
+                        <Star className={`w-3.5 h-3.5 ${featuredAccess.canRate ? 'fill-[#101114]' : ''}`} />
+                        <span>Calificar</span>
                       </button>
-                    )}
-                  </div>
+                      )}
+
+                      {onSelectTaxiOnMap && (
+                        <button
+                          type="button"
+                          onClick={() => onSelectTaxiOnMap(activeDriverFeatured.rawTaxi)}
+                          className="min-h-[42px] px-3 py-2 rounded-xl bg-[#101114] hover:border-white text-white border-2 border-white/20 text-xs font-bold flex items-center justify-center gap-1.5 transition-all active:scale-95 cursor-pointer"
+                          title={`Ver a ${activeDriverFeatured.driverName} en el mapa y trazar ruta`}
+                        >
+                          <Navigation className="w-3.5 h-3.5 text-[#FFF19A]" />
+                          <span>Mapa</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
 
                   {chatWhatsAppUrl &&
                     (featuredAccess.isWhatsAppLocked ? (
@@ -5163,74 +5293,98 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                 </div>
               )}
 
-              {/* CTA Principal dentro del contenedor para el Rol Pasajero: Pedir Transporte (bloqueado durante viaje en curso) */}
-              {isPasajeroViewer && (
-                <div className="pt-2 border-t border-white/10 space-y-1.5">
-                  <button
-                    type="button"
-                    disabled={hasPassengerActiveRide}
-                    onClick={() => {
-                      if (hasPassengerActiveRide) {
-                        showActionError(
-                          'Tenés un viaje en curso. Esperá a que finalice el proceso del viaje antes de pedir otro transporte.'
-                        );
-                        return;
+              {/* CTA Principal dentro del contenedor para el Rol Pasajero: Pedir Transporte (bloqueado durante viaje en curso o en fichas Delivery) */}
+              {isPasajeroViewer && (() => {
+                const isDeliveryServiceSelected =
+                  consoleVehicleType === 'moto' && Boolean(activeDriverFeatured?.bolsoDelivery);
+                const isPedirDisabled = hasPassengerActiveRide || isDeliveryServiceSelected;
+
+                return (
+                  <div className="pt-2 border-t border-white/10 space-y-1.5">
+                    <button
+                      type="button"
+                      disabled={isPedirDisabled}
+                      onClick={() => {
+                        if (isDeliveryServiceSelected) {
+                          showActionError(
+                            'Servicio Delivery: coordiná tu envío directamente por el botón de WhatsApp del prestador (sin proceso de viaje).'
+                          );
+                          return;
+                        }
+                        if (hasPassengerActiveRide) {
+                          showActionError(
+                            'Tenés un viaje en curso. Esperá a que finalice el proceso del viaje antes de pedir otro transporte.'
+                          );
+                          return;
+                        }
+                        if (!isPasajeroProfile) {
+                          showActionError(
+                            'Para pedir transporte alternativo tu perfil debe estar en "Pasajero". Cambiá tu rol en tu perfil.'
+                          );
+                          onRequirePasajeroRole?.();
+                          return;
+                        }
+                        playMicroSound('ui_tap');
+                        setAceptaPoliticasRide(false);
+                        setReqType(consoleVehicleType);
+                        setReqViajeCompartido(false);
+                        setIsRequestRideOpen(true);
+                      }}
+                      title={
+                        isDeliveryServiceSelected
+                          ? 'Bloqueado para Delivery: este servicio se pide directo por el botón de WhatsApp del prestador'
+                          : hasPassengerActiveRide
+                          ? 'Bloqueado hasta que finalice el proceso de tu viaje actual'
+                          : activeDriverFeatured
+                          ? `Abrir formulario de ${
+                              consoleVehicleType === 'moto' ? 'Moto Taxi' : 'Auto Taxi'
+                            } con ${activeDriverFeatured.driverName}`
+                          : `Abrir formulario para pedir ${consoleVehicleType === 'moto' ? 'Moto Taxi' : 'Auto Taxi'}`
                       }
-                      if (!isPasajeroProfile) {
-                        showActionError(
-                          'Para pedir transporte alternativo tu perfil debe estar en "Pasajero". Cambiá tu rol en tu perfil.'
-                        );
-                        onRequirePasajeroRole?.();
-                        return;
-                      }
-                      playMicroSound('ui_tap');
-                      setAceptaPoliticasRide(false);
-                      setReqType(consoleVehicleType);
-                      setReqViajeCompartido(false);
-                      setIsRequestRideOpen(true);
-                    }}
-                    title={
-                      hasPassengerActiveRide
-                        ? 'Bloqueado hasta que finalice el proceso de tu viaje actual'
-                        : activeDriverFeatured
-                        ? `Abrir formulario de ${consoleVehicleType === 'moto' ? 'Moto Taxi' : 'Auto Taxi'} con ${activeDriverFeatured.driverName}`
-                        : `Abrir formulario para pedir ${consoleVehicleType === 'moto' ? 'Moto Taxi' : 'Auto Taxi'}`
-                    }
-                    className={`w-full min-h-[48px] px-4 py-2.5 rounded-2xl font-black text-xs sm:text-sm flex items-center justify-center gap-2 transition-all ${
-                      hasPassengerActiveRide
-                        ? 'bg-[#101114]/75 border-2 border-white/15 text-[#9299A5] opacity-60 cursor-not-allowed'
-                        : 'uppa-cta-yellow uppa-micro-lift cursor-pointer'
-                    }`}
-                  >
-                    {hasPassengerActiveRide ? (
-                      <Lock className="w-4 h-4 text-[#FFF19A] shrink-0" />
-                    ) : (
-                      <Zap className="w-4 h-4 shrink-0" />
-                    )}
-                    <span>Pedir Transporte</span>
-                    {hasPassengerActiveRide && (
-                      <span className="text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-white/10 text-[#FFF19A]">
-                        En viaje
-                      </span>
-                    )}
-                  </button>
-                  <p className="text-[10.5px] text-center text-[#9299A5] leading-snug">
-                    {hasPassengerActiveRide ? (
-                      <span className="text-[#FFF19A] font-semibold">
-                        Viaje en curso · Bloqueado hasta finalizar el proceso del viaje
-                      </span>
-                    ) : activeDriverFeatured ? (
-                      <>
-                        Prestador elegido:{' '}
-                        <strong className="text-white">{activeDriverFeatured.driverName}</strong> (
-                        {consoleVehicleType === 'moto' ? 'Moto Taxi' : 'Auto Taxi'})
-                      </>
-                    ) : (
-                      `Emitir solicitud de ${consoleVehicleType === 'moto' ? 'Moto Taxi' : 'Auto Taxi'} desde el formulario`
-                    )}
-                  </p>
-                </div>
-              )}
+                      className={`w-full min-h-[48px] px-4 py-2.5 rounded-2xl font-black text-xs sm:text-sm flex items-center justify-center gap-2 transition-all ${
+                        isPedirDisabled
+                          ? 'bg-[#101114]/75 border-2 border-white/15 text-[#9299A5] opacity-60 cursor-not-allowed'
+                          : 'uppa-cta-yellow uppa-micro-lift cursor-pointer'
+                      }`}
+                    >
+                      {isPedirDisabled ? (
+                        <Lock className="w-4 h-4 text-[#FFF19A] shrink-0" />
+                      ) : (
+                        <Zap className="w-4 h-4 shrink-0" />
+                      )}
+                      <span>Pedir Transporte</span>
+                      {hasPassengerActiveRide ? (
+                        <span className="text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-white/10 text-[#FFF19A]">
+                          En viaje
+                        </span>
+                      ) : isDeliveryServiceSelected ? (
+                        <span className="text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-[#B7F36B]/15 border border-[#B7F36B]/40 text-[#B7F36B]">
+                          Solo WhatsApp
+                        </span>
+                      ) : null}
+                    </button>
+                    <p className="text-[10.5px] text-center text-[#9299A5] leading-snug">
+                      {hasPassengerActiveRide ? (
+                        <span className="text-[#FFF19A] font-semibold">
+                          Viaje en curso · Bloqueado hasta finalizar el proceso del viaje
+                        </span>
+                      ) : isDeliveryServiceSelected && activeDriverFeatured ? (
+                        <span className="text-[#B7F36B] font-semibold">
+                          🛵 Servicio Delivery con <strong className="text-white">{activeDriverFeatured.driverName}</strong> · Coordiná directo por WhatsApp (no usa proceso de viaje)
+                        </span>
+                      ) : activeDriverFeatured ? (
+                        <>
+                          Prestador elegido:{' '}
+                          <strong className="text-white">{activeDriverFeatured.driverName}</strong> (
+                          {consoleVehicleType === 'moto' ? 'Moto Taxi' : 'Auto Taxi'})
+                        </>
+                      ) : (
+                        `Emitir solicitud de ${consoleVehicleType === 'moto' ? 'Moto Taxi' : 'Auto Taxi'} desde el formulario`
+                      )}
+                    </p>
+                  </div>
+                );
+              })()}
 
               {/* CTA Principal dentro del contenedor para el Rol Prestador de Servicio: Prestar Servicio (bloqueado durante viaje en curso) */}
               {isPrestadorRole && (
@@ -5252,7 +5406,11 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                       hasDriverActiveRide
                         ? 'Bloqueado hasta que finalice el proceso del viaje actual'
                         : `Abrir formulario para prestar servicio con ${
-                            consoleVehicleType === 'moto' ? 'Moto Taxi' : 'Auto Taxi'
+                            consoleVehicleType === 'moto'
+                              ? isFeaturedMotoDelivery
+                                ? 'Moto Delivery'
+                                : 'Moto Taxi/Delivery'
+                              : 'Auto Taxi'
                           }`
                     }
                     className={`w-full min-h-[48px] px-4 py-2.5 rounded-2xl font-black text-xs sm:text-sm flex items-center justify-center gap-2 transition-all ${
@@ -5284,7 +5442,11 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                       <>
                         Vehículo elegido:{' '}
                         <strong className="text-white">
-                          {consoleVehicleType === 'moto' ? 'Moto Taxi' : 'Auto Taxi'}
+                          {consoleVehicleType === 'moto'
+                            ? isFeaturedMotoDelivery
+                              ? 'Moto Delivery'
+                              : 'Moto Taxi'
+                            : 'Auto Taxi'}
                         </strong>{' '}
                         ·{' '}
                         {isPrestadorLogueado
@@ -5350,7 +5512,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                       {reqType === 'moto'
                         ? activeDriverFeatured.bolsoDelivery
                           ? 'Moto Delivery'
-                          : 'Moto Taxi/Delivery'
+                          : 'Moto Taxi'
                         : 'Auto Taxi'}
                       )
                     </span>
@@ -5367,7 +5529,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                   <div className="text-[10.5px] text-[#9299A5] truncate">
                     {activeDriverFeatured.vehicleModel}
                     {reqType === 'moto'
-                      ? `${activeDriverFeatured.bolsoDelivery ? ' · 🎒 Bolso/Mochila Delivery (100%)' : ''} · ${activeDriverFeatured.cascoExtra ? 'Casco extra' : 'Sin casco extra'}${activeDriverFeatured.baul ? ' · Baúl' : ''}`
+                      ? `${activeDriverFeatured.bolsoDelivery ? ' · 🎒 Bolso/Mochila Delivery' : ''} · ${activeDriverFeatured.cascoExtra ? 'Casco extra' : 'Sin casco extra'}${activeDriverFeatured.baul ? ' · Baúl' : ''}`
                       : ` · ${activeDriverFeatured.asientos} plazas${activeDriverFeatured.aireAcondicionado ? ' · Aire' : ''}${activeDriverFeatured.baul ? ' · Baúl' : ''}${activeDriverFeatured.aceptaMascotas ? ' · Mascotas' : ''}`}
                   </div>
                 </div>

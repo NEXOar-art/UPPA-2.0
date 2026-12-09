@@ -43,6 +43,7 @@ import {
   saveActiveDriverSession,
   ActiveDriverSession,
 } from './driverActivationService';
+import { calculateDriverSafetyIndex } from '../utils/driverSafety';
 import { normalizeDni } from '../utils/dniPrivacy';
 import {
   computeEventExpiresAtMs,
@@ -3435,27 +3436,22 @@ export async function solicitarHabilitacionChofer(data: {
   const resolvedCasco = !isAuto ? (data.cascoExtra ?? true) : false;
   const resolvedBolsoDelivery = !isAuto ? Boolean(data.bolsoDelivery) : false;
 
-  let completedCount = 0;
-  const totalCount = isAuto ? 7 : 5;
-  if (cleanPatente) completedCount++;
-  if (cleanAseguradora && cleanPoliza) completedCount++;
-  if (isAuto) {
-    if (resolvedAsientos >= 1) completedCount++;
-    if (resolvedAire) completedCount++;
-    if (resolvedBaul) completedCount++;
-    if (resolvedMascotas) completedCount++;
-    if (rawDigits.length >= 6) completedCount++;
-  } else {
-    if (resolvedCasco) completedCount++;
-    if (resolvedBaul) completedCount++;
-    if (rawDigits.length >= 6) completedCount++;
-  }
   const indiceSeguridad =
     typeof data.indiceSeguridad === 'number'
       ? data.indiceSeguridad
-      : resolvedBolsoDelivery
-      ? 100
-      : Math.round((completedCount / totalCount) * 100);
+      : calculateDriverSafetyIndex({
+          vehicleType: data.vehicleType,
+          patente: cleanPatente,
+          empresaAseguradora: cleanAseguradora,
+          numeroPoliza: cleanPoliza,
+          asientos: resolvedAsientos,
+          aireAcondicionado: resolvedAire,
+          baul: resolvedBaul,
+          aceptaMascotas: resolvedMascotas,
+          cascoExtra: resolvedCasco,
+          bolsoDelivery: resolvedBolsoDelivery,
+          whatsapp: rawDigits.length >= 6 ? formattedWhatsapp : '',
+        }).percentage;
 
   const cleanDni = normalizeDni(data.dni);
   const cleanSosTelefono = normalizeSosPhone(data.sosTelefono);

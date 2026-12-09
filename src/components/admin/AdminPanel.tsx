@@ -976,7 +976,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                           <span className="text-[#9299A5]">Confort / Capacidad:</span>
                           <span className="text-[#B7F36B] font-semibold text-right">
                             {hab.vehicleType === 'moto'
-                              ? `${hab.bolsoDelivery ? '🎒 Bolso/Mochila Delivery (100% Delivery) · ' : ''}${hab.cascoExtra ? '🪖 Casco extra' : 'Sin casco'}${hab.baul ? ' · 📦 Baúl' : ''}`
+                              ? `${hab.bolsoDelivery ? '🎒 Bolso/Mochila Delivery (+40%) · ' : ''}${hab.cascoExtra ? '🪖 Casco extra' : 'Sin casco'}${hab.baul ? ' · 📦 Baúl' : ''}`
                               : `${hab.asientos || 4} asientos${hab.aireAcondicionado !== false ? ' · ❄️ Aire' : ''}${hab.baul !== false ? ' · 🧳 Baúl' : ''}${hab.aceptaMascotas ? ' · 🐾 Mascotas' : ''}`}
                           </span>
                         </div>
@@ -1383,7 +1383,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                           <span className="text-[#9299A5]">Confort / Capacidad:</span>
                           <span className="text-[#B7F36B] font-medium text-right">
                             {hab.vehicleType === 'moto'
-                              ? `${hab.bolsoDelivery ? '🎒 Bolso/Mochila Delivery (100% Delivery) · ' : ''}${hab.cascoExtra ? '🪖 Casco extra' : 'Sin casco'}${hab.baul ? ' · 📦 Baúl' : ''}`
+                              ? `${hab.bolsoDelivery ? '🎒 Bolso/Mochila Delivery (+40%) · ' : ''}${hab.cascoExtra ? '🪖 Casco extra' : 'Sin casco'}${hab.baul ? ' · 📦 Baúl' : ''}`
                               : `${hab.asientos || 4} asientos${hab.aireAcondicionado !== false ? ' · ❄️ Aire' : ''}${hab.baul !== false ? ' · 🧳 Baúl' : ''}${hab.aceptaMascotas ? ' · 🐾 Mascotas' : ''}`}
                           </span>
                         </div>
