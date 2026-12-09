@@ -6,6 +6,7 @@ import { updateUserDocument } from '../../services/firestoreService';
 import { ResetPasswordModal } from './ResetPasswordModal';
 import { GoogleAccountChooserModal } from './GoogleAccountChooserModal';
 import { PoliticasTransporteModal, UPPA_POLITICAS_VERSION } from '../taxi/PoliticasTransporteModal';
+import { normalizeSosPhone } from '../../utils/sosWhatsapp';
 import {
   X,
   Mail,
@@ -89,6 +90,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [regEmail, setRegEmail] = useState('');
   const [regPassword, setRegPassword] = useState('');
   const [regPhone, setRegPhone] = useState('');
+  const [regSosPhone, setRegSosPhone] = useState('');
   const [regBarrio, setRegBarrio] = useState('');
   const [regRole, setRegRole] = useState<'pasajero' | 'viajante' | 'chofer_moto' | 'chofer_auto'>('pasajero');
   const [showRegPassword, setShowRegPassword] = useState(false);
@@ -103,6 +105,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [editName, setEditName] = useState('');
   const [editBarrio, setEditBarrio] = useState('');
   const [editPhone, setEditPhone] = useState('');
+  const [editSosPhone, setEditSosPhone] = useState('');
 
   // UI state
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -154,12 +157,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setEditName(authUser.nombre || currentUser.name || '');
       setEditBarrio(authUser.barrio || currentUser.barrio || '');
       setEditPhone(authUser.phone || currentUser.phone || '');
+      setEditSosPhone(authUser.sosTelefono || currentUser.sosTelefono || '');
     } else {
       setEditName(currentUser.name || '');
       setEditBarrio(currentUser.barrio || '');
       setEditPhone(currentUser.phone || '');
+      setEditSosPhone(currentUser.sosTelefono || '');
     }
-  }, [isOpen, isAuthenticated, authUser, defaultMode, focusEmailVerificationTick]);
+  }, [isOpen, isAuthenticated, authUser, currentUser, defaultMode, focusEmailVerificationTick]);
 
   useEffect(() => {
     if (!isOpen || mode !== 'profile' || !focusEmailVerificationTick) return;
@@ -409,10 +414,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     try {
       const isChofer = regRole === 'chofer_moto' || regRole === 'chofer_auto';
       const tipoVehiculo = regRole === 'chofer_moto' ? 'moto' : regRole === 'chofer_auto' ? 'auto' : null;
+      const normalizedDriverSos = isChofer ? normalizeSosPhone(regSosPhone) : '';
       const acceptedAt = new Date().toISOString();
 
       const profile = await registerWithEmail(cleanEmail, cleanPassword, cleanName, regRole, {
         phone: regPhone.trim(),
+        ...(normalizedDriverSos ? { sosTelefono: normalizedDriverSos } : {}),
         barrio: regBarrio.trim(),
         esChofer: isChofer,
         tipoVehiculo: tipoVehiculo,
@@ -433,6 +440,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         esChofer: isChofer,
         tipoVehiculo: tipoVehiculo,
         phone: profile.phone,
+        ...(normalizedDriverSos ? { sosTelefono: normalizedDriverSos } : {}),
         barrio: profile.barrio,
         emailVerificado: Boolean(profile.emailVerificado),
         estado: profile.estado,
@@ -547,12 +555,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         (auth.currentUser && !auth.currentUser.isAnonymous ? auth.currentUser.uid : null) ||
         auth.currentUser?.uid ||
         currentUid;
+      const cleanEditSos = normalizeSosPhone(editSosPhone);
 
       if (targetFsUid) {
         await updateUserDocument(targetFsUid, {
           nombre: editName.trim(),
           barrio: editBarrio.trim(),
           phone: editPhone.trim(),
+          sosTelefono: cleanEditSos,
         });
       }
       if (updateProfileData) {
@@ -561,6 +571,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           nombre: editName.trim(),
           barrio: editBarrio.trim(),
           phone: editPhone.trim(),
+          sosTelefono: cleanEditSos,
         });
       }
 
@@ -570,6 +581,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         nombre: editName.trim(),
         barrio: editBarrio.trim(),
         phone: editPhone.trim(),
+        sosTelefono: cleanEditSos,
       });
 
       setSuccessMessage('¡Datos actualizados en Firestore!');
@@ -990,6 +1002,26 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   </button>
                 </div>
               </div>
+
+              {(regRole === 'chofer_moto' || regRole === 'chofer_auto') && (
+                <div className="p-3 rounded-xl bg-[#101114] border border-red-500/35 space-y-1.5">
+                  <label className="text-xs font-bold text-white flex items-center gap-1.5 flex-wrap">
+                    <Phone className="w-3.5 h-3.5 text-red-400 shrink-0" />
+                    <span>WhatsApp SOS de Emergencia</span>
+                    <span className="text-[10px] font-bold text-[#9299A5]">(Opcional · Prestador)</span>
+                  </label>
+                  <input
+                    type="tel"
+                    value={regSosPhone}
+                    onChange={(e) => setRegSosPhone(e.target.value)}
+                    placeholder="Ej: 3489 654321 (para activar botón rojo SOS)"
+                    className="w-full min-h-[40px] bg-[#202329] border border-red-500/40 focus:border-red-400 rounded-xl px-3 py-1.5 text-xs text-white placeholder:text-[#9299A5] focus:outline-none font-mono"
+                  />
+                  <p className="text-[10px] text-[#9299A5] leading-snug">
+                    Si cargás un contacto de confianza, el botón rojo SOS enviará tu ubicación GPS por WhatsApp ante emergencias.
+                  </p>
+                </div>
+              )}
 
               <div
                 className={`p-3 rounded-2xl border-2 transition-all ${
@@ -1727,6 +1759,25 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     </div>
                   </div>
                 </div>
+
+                {isDriverUser && (
+                  <div className="p-3 rounded-xl bg-[#101114] border border-red-500/35 space-y-1.5">
+                    <label className="text-xs font-bold text-white flex items-center gap-1.5 flex-wrap">
+                      <Phone className="w-3.5 h-3.5 text-red-400 shrink-0" />
+                      <span>WhatsApp SOS de Emergencia (Prestador)</span>
+                    </label>
+                    <input
+                      type="tel"
+                      value={editSosPhone}
+                      onChange={(e) => setEditSosPhone(e.target.value)}
+                      placeholder="Ej: 3489 654321 (dejar vacío si no querés SOS)"
+                      className="w-full min-h-[40px] bg-[#202329] border border-red-500/40 focus:border-red-400 rounded-xl px-3 py-2 text-xs text-white placeholder-[#9299A5] focus:outline-none font-mono"
+                    />
+                    <p className="text-[10px] text-[#9299A5] leading-snug">
+                      Activa el botón rojo SOS del panel inferior para enviar tu GPS directo por WhatsApp a este contacto.
+                    </p>
+                  </div>
+                )}
 
                 <div className="flex items-center gap-2 pt-2">
                   <button

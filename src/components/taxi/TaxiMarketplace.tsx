@@ -1089,6 +1089,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
               baul: match.baul,
               aceptaMascotas: match.aceptaMascotas,
               cascoExtra: match.cascoExtra,
+              bolsoDelivery: match.bolsoDelivery,
               whatsapp: match.whatsapp,
             }).percentage;
 
@@ -1119,6 +1120,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
         baul: match.baul !== false,
         aceptaMascotas: Boolean(match.aceptaMascotas),
         cascoExtra: match.cascoExtra !== false,
+        bolsoDelivery: Boolean(match.bolsoDelivery),
         safetyIndex,
         disponibilidad: match.disponibilidad,
       };
@@ -1697,12 +1699,15 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
       return;
     }
     try {
+      const driverSosTelefono = myActiveDriverCards.find((t) => Boolean(t.sosTelefono))?.sosTelefono || null;
       const acceptedSol = await aceptarSolicitudTransporte(
         solId,
         currentUserId,
         currentUserName,
         currentUserPhone || '',
-        userLocation ? { lat: userLocation.lat, lng: userLocation.lng } : null
+        userLocation ? { lat: userLocation.lat, lng: userLocation.lng } : null,
+        null,
+        driverSosTelefono
       );
 
       if (!acceptedSol) {
@@ -1847,6 +1852,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
             baul: taxi.baul,
             aceptaMascotas: taxi.aceptaMascotas,
             cascoExtra: taxi.cascoExtra,
+            bolsoDelivery: taxi.bolsoDelivery,
             whatsapp: taxi.whatsapp,
           }).percentage;
 
@@ -1891,7 +1897,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
               <h3 className="text-sm font-black text-white">{taxi.driverName}</h3>
               <span className="text-[10px] px-2 py-0.5 rounded-md bg-[#101114] text-white border border-white/20 font-black uppercase tracking-wide flex items-center gap-1">
                 {isMoto ? <Bike className="w-3 h-3 text-[#FFF19A]" /> : <Car className="w-3 h-3 text-[#B7F36B]" />}
-                <span>{isMoto ? 'Moto Taxi' : 'Auto Taxi'}</span>
+                <span>{isMoto ? (taxi.bolsoDelivery ? 'Moto Delivery' : 'Moto Taxi/Delivery') : 'Auto Taxi'}</span>
               </span>
               <div
                 className="flex items-center gap-0.5 text-xs text-[#FFF19A] font-mono font-bold"
@@ -1934,11 +1940,17 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
             <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
               {isMoto ? (
                 <>
+                  {taxi.bolsoDelivery && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-black bg-[#B7F36B]/15 border border-[#B7F36B]/55 text-[#B7F36B]">
+                      <span>🎒</span>
+                      <span>Bolso/Mochila Delivery · 100%</span>
+                    </span>
+                  )}
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#101114] border border-[#FFF19A]/40 text-[#FFF19A]">
                     <span>🪖</span>
-                    <span>{taxi.cascoExtra !== false ? 'Casco extra para pasajero' : 'Sin casco extra'}</span>
+                    <span>{taxi.cascoExtra ? 'Casco extra para pasajero' : 'Sin casco extra'}</span>
                   </span>
-                  {taxi.baul !== false && (
+                  {taxi.baul && (
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#101114] border border-white/15 text-white">
                       <span>📦</span>
                       <span>Baúl / Portaequipaje</span>
@@ -4584,12 +4596,16 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                                 baul: item.baul,
                                 aceptaMascotas: item.aceptaMascotas,
                                 cascoExtra: item.cascoExtra,
+                                bolsoDelivery: item.bolsoDelivery,
                                 whatsapp: item.whatsapp,
                               }).percentage;
                         const comfortSummary: string[] = [];
                         if (normType === 'moto') {
-                          comfortSummary.push(item.cascoExtra !== false ? 'Casco extra' : 'Sin casco extra');
-                          if (item.baul !== false) comfortSummary.push('Baúl');
+                          if (item.bolsoDelivery) {
+                            comfortSummary.push('🎒 Bolso/Mochila Delivery (100%)');
+                          }
+                          comfortSummary.push(item.cascoExtra ? 'Casco extra' : 'Sin casco extra');
+                          if (item.baul) comfortSummary.push('Baúl');
                         } else {
                           comfortSummary.push(`${item.asientos || 4} plazas`);
                           if (item.aireAcondicionado !== false) comfortSummary.push('Aire');
@@ -4952,6 +4968,12 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                       <div className="flex flex-wrap items-center gap-1 pt-0.5">
                         {consoleVehicleType === 'moto' ? (
                           <>
+                            {activeDriverFeatured.bolsoDelivery && (
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9.5px] font-black bg-[#B7F36B]/15 border border-[#B7F36B]/55 text-[#B7F36B]">
+                                <span>🎒</span>
+                                <span>Delivery 100%</span>
+                              </span>
+                            )}
                             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9.5px] font-bold bg-[#202329] border border-[#FFF19A]/35 text-[#FFF19A]">
                               <span>🪖</span>
                               <span>
@@ -5324,7 +5346,13 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                 <div className="p-3 rounded-2xl bg-[#101114] border border-[#B7F36B]/55 text-xs space-y-1">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[10.5px] font-black uppercase tracking-wider text-[#B7F36B]">
-                      Prestador elegido ({reqType === 'moto' ? 'Moto Taxi' : 'Auto Taxi'})
+                      Prestador elegido (
+                      {reqType === 'moto'
+                        ? activeDriverFeatured.bolsoDelivery
+                          ? 'Moto Delivery'
+                          : 'Moto Taxi/Delivery'
+                        : 'Auto Taxi'}
+                      )
                     </span>
                     <span className="text-[10px] font-bold text-[#9299A5] tabular-nums">
                       a {activeDriverFeatured.formattedDistance}
@@ -5339,7 +5367,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                   <div className="text-[10.5px] text-[#9299A5] truncate">
                     {activeDriverFeatured.vehicleModel}
                     {reqType === 'moto'
-                      ? ` · ${activeDriverFeatured.cascoExtra ? 'Casco extra' : 'Sin casco extra'}${activeDriverFeatured.baul ? ' · Baúl' : ''}`
+                      ? `${activeDriverFeatured.bolsoDelivery ? ' · 🎒 Bolso/Mochila Delivery (100%)' : ''} · ${activeDriverFeatured.cascoExtra ? 'Casco extra' : 'Sin casco extra'}${activeDriverFeatured.baul ? ' · Baúl' : ''}`
                       : ` · ${activeDriverFeatured.asientos} plazas${activeDriverFeatured.aireAcondicionado ? ' · Aire' : ''}${activeDriverFeatured.baul ? ' · Baúl' : ''}${activeDriverFeatured.aceptaMascotas ? ' · Mascotas' : ''}`}
                   </div>
                 </div>

@@ -11,7 +11,7 @@ export async function fetchMitreOfficialNotice(
       : '/api/tren-mitre/official-info';
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), 8000);
-    const res = await fetch(endpoint, { signal: controller.signal });
+    const res = await fetch(endpoint, { signal: controller.signal, cache: 'no-store' });
     window.clearTimeout(timeout);
 
     if (!res.ok) {

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { TaxiListing, PaymentProof } from '../../types';
 import {
   generateActivationCode,
@@ -10,6 +11,7 @@ import {
 } from '../../services/realtimeFirebaseService';
 import { calculateDriverSafetyIndex } from '../../utils/driverSafety';
 import { isValidDni, normalizeDni } from '../../utils/dniPrivacy';
+import { normalizeSosPhone } from '../../utils/sosWhatsapp';
 import { playMicroSound } from '../../utils/soundEffects';
 import { PoliticasTransporteModal } from './PoliticasTransporteModal';
 import {
@@ -32,6 +34,7 @@ import {
   Edit3,
   Database,
   Clock,
+  PhoneCall,
 } from 'lucide-react';
 
 interface PublishTaxiModalProps {
@@ -47,6 +50,7 @@ interface PublishTaxiModalProps {
   currentUserId: string;
   currentUserName: string;
   currentUserPhone?: string;
+  currentUserSosPhone?: string;
   activePaidEndsAt?: number;
   hasPendingHabilitacion?: boolean;
 }
@@ -154,6 +158,7 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
   currentUserId,
   currentUserName,
   currentUserPhone = '',
+  currentUserSosPhone = '',
   activePaidEndsAt = 0,
   hasPendingHabilitacion = false,
 }) => {
@@ -162,6 +167,7 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
   const [driverName, setDriverName] = useState('');
   const [driverDni, setDriverDni] = useState('');
   const [whatsapp, setWhatsapp] = useState('');
+  const [sosWhatsapp, setSosWhatsapp] = useState('');
   const [vehicleType, setVehicleType] = useState<'auto' | 'moto'>('auto');
   const [vehicleModel, setVehicleModel] = useState('');
   const [patente, setPatente] = useState('');
@@ -179,6 +185,7 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
   const [baul, setBaul] = useState<boolean>(true);
   const [aceptaMascotas, setAceptaMascotas] = useState<boolean>(false);
   const [cascoExtra, setCascoExtra] = useState<boolean>(true);
+  const [bolsoDelivery, setBolsoDelivery] = useState<boolean>(false);
 
   // Generated code & step state
   const [formStep, setFormStep] = useState<'form' | 'review-payment' | 'submitted'>('form');
@@ -234,6 +241,7 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
       setDriverName(validDefaultName);
       setDriverDni('');
       setWhatsapp(currentUserPhone || '');
+      setSosWhatsapp(currentUserSosPhone || '');
       setVehicleType(initialVehicleType || 'auto');
       setVehicleModel('');
       setPatente('');
@@ -246,9 +254,10 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
       setBaul(true);
       setAceptaMascotas(false);
       setCascoExtra(true);
+      setBolsoDelivery(false);
       setAceptaPoliticas(false);
     }
-  }, [isOpen, initialVehicleType, currentUserName, currentUserPhone]);
+  }, [isOpen, initialVehicleType, currentUserName, currentUserPhone, currentUserSosPhone]);
 
   if (!isOpen) return null;
 
@@ -278,6 +287,7 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
     baul,
     aceptaMascotas,
     cascoExtra,
+    bolsoDelivery: vehicleType === 'moto' ? bolsoDelivery : false,
     whatsapp,
   }).percentage;
 
@@ -403,6 +413,7 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
     }
 
     const cleanWhatsapp = whatsapp.replace(/\D/g, '');
+    const normalizedSosPhone = normalizeSosPhone(sosWhatsapp);
     const cleanPatente = patente.trim().toUpperCase();
     const cleanAseguradora = empresaAseguradora.trim();
     const cleanPoliza = numeroPoliza.trim().toUpperCase();
@@ -431,6 +442,7 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
         empresaAseguradora: cleanAseguradora,
         numeroPoliza: cleanPoliza,
         whatsapp: formattedWhatsapp,
+        sosTelefono: normalizedSosPhone || undefined,
         zone: zone.trim() || 'Zárate ↔ Campana',
         horas: selectedHours,
         comprobanteUrl: proofDataUrl,
@@ -441,6 +453,7 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
         baul,
         aceptaMascotas: vehicleType === 'auto' ? aceptaMascotas : false,
         cascoExtra: vehicleType === 'moto' ? cascoExtra : false,
+        bolsoDelivery: vehicleType === 'moto' ? bolsoDelivery : false,
         indiceSeguridad: currentSafetyIndex,
       });
       if (createdHab?.id) setCreatedHabId(createdHab.id);
@@ -456,6 +469,7 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
           empresaAseguradora: cleanAseguradora,
           numeroPoliza: cleanPoliza,
           whatsapp: formattedWhatsapp,
+          sosTelefono: normalizedSosPhone || undefined,
           zone: zone.trim() || 'Zárate ↔ Campana',
           lat: -34.175 + (Math.random() - 0.5) * 0.03,
           lng: -58.965 + (Math.random() - 0.5) * 0.03,
@@ -466,6 +480,7 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
           baul,
           aceptaMascotas: vehicleType === 'auto' ? aceptaMascotas : false,
           cascoExtra: vehicleType === 'moto' ? cascoExtra : false,
+          bolsoDelivery: vehicleType === 'moto' ? bolsoDelivery : false,
           indiceSeguridad: currentSafetyIndex,
         },
         {
@@ -501,6 +516,7 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
     setIsActivatingOnClose(true);
     setErrorMsg('');
     const cleanWhatsapp = whatsapp.replace(/\D/g, '');
+    const normalizedSosPhone = normalizeSosPhone(sosWhatsapp);
     const formattedWhatsapp = cleanWhatsapp.startsWith('54') ? cleanWhatsapp : `549${cleanWhatsapp}`;
     try {
       const result = await activarHabilitacionInmediataChofer({
@@ -514,6 +530,7 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
         empresaAseguradora: empresaAseguradora.trim(),
         numeroPoliza: numeroPoliza.trim().toUpperCase(),
         whatsapp: formattedWhatsapp,
+        sosTelefono: normalizedSosPhone || undefined,
         zone: zone.trim() || 'Zárate ↔ Campana',
         horas: selectedHours,
         activationCode: generatedCodeResult || undefined,
@@ -525,6 +542,7 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
         baul,
         aceptaMascotas: vehicleType === 'auto' ? aceptaMascotas : false,
         cascoExtra: vehicleType === 'moto' ? cascoExtra : false,
+        bolsoDelivery: vehicleType === 'moto' ? bolsoDelivery : false,
         indiceSeguridad: currentSafetyIndex,
       });
       onActivateDriverSession?.(result.session);
@@ -537,9 +555,9 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-[#101114]/90 backdrop-blur-md animate-in fade-in duration-200">
-      <div className="w-full max-w-lg bg-[#202329] border-2 border-[#FFF19A]/40 rounded-2xl sm:rounded-3xl p-4 sm:p-5 md:p-6 text-white shadow-[6px_6px_0px_rgba(0,0,0,0.65)] relative overflow-hidden flex flex-col max-h-[95vh] sm:max-h-[90vh]">
+  return createPortal(
+    <div className="fixed inset-0 z-[95] flex items-center justify-center p-2.5 sm:p-4 bg-[#101114]/90 backdrop-blur-md animate-in fade-in duration-200">
+      <div className="w-full max-w-lg bg-[#202329] border-2 border-[#FFF19A]/40 rounded-2xl sm:rounded-3xl p-4 sm:p-5 md:p-6 text-white shadow-[6px_6px_0px_rgba(0,0,0,0.65)] relative overflow-hidden flex flex-col max-h-[92dvh] sm:max-h-[90dvh]">
         {/* Minimalist Top Bar */}
         <div className="flex items-center justify-between pb-3 border-b border-white/10 shrink-0 gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -619,7 +637,7 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
         )}
 
         {/* Scrollable Form Content */}
-        <div ref={scrollBodyRef} className="flex-1 overflow-y-auto pr-1">
+        <div ref={scrollBodyRef} className="flex-1 min-h-0 overflow-y-auto overscroll-contain pr-1">
           {isBlockedFromNewPayment ? (
             <div className="py-5 space-y-4 text-center animate-in fade-in duration-200">
               <div className="w-14 h-14 rounded-2xl bg-[#FFF19A]/15 border-2 border-[#FFF19A] text-[#FFF19A] mx-auto flex items-center justify-center">
@@ -688,7 +706,12 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
                 <div className="flex justify-between text-white">
                   <span className="text-[#9299A5]">Vehículo:</span>
                   <span className="font-bold text-[#B7F36B]">
-                    {vehicleType === 'moto' ? 'Moto Taxi' : 'Auto Taxi'} ({vehicleModel})
+                    {vehicleType === 'moto'
+                      ? bolsoDelivery
+                        ? 'Moto Taxi/Delivery (Modo Delivery)'
+                        : 'Moto Taxi/Delivery'
+                      : 'Auto Taxi'}{' '}
+                    ({vehicleModel})
                   </span>
                 </div>
                 <div className="flex justify-between text-white items-center">
@@ -705,8 +728,10 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
                   </span>
                 </div>
                 <div className="flex justify-between text-white">
-                  <span className="text-[#9299A5]">Índice de Seguridad:</span>
-                  <span className="font-black text-[#B7F36B] font-mono">{currentSafetyIndex}%</span>
+                  <span className="text-[#9299A5]">Índice de Seguridad / Confort:</span>
+                  <span className="font-black text-[#B7F36B] font-mono">
+                    {currentSafetyIndex}%{vehicleType === 'moto' && bolsoDelivery ? ' · Delivery' : ''}
+                  </span>
                 </div>
                 <div className="flex justify-between text-white">
                   <span className="text-[#9299A5]">Tiempo Solicitado:</span>
@@ -716,6 +741,14 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
                   <span className="text-[#9299A5]">WhatsApp de contacto:</span>
                   <span className="font-mono text-white">+{whatsapp.replace(/\D/g, '')}</span>
                 </div>
+                {normalizeSosPhone(sosWhatsapp) && (
+                  <div className="flex justify-between text-white">
+                    <span className="text-red-300 font-bold">WhatsApp SOS (Emergencia):</span>
+                    <span className="font-mono font-bold text-red-300">
+                      +{normalizeSosPhone(sosWhatsapp)}
+                    </span>
+                  </div>
+                )}
                 <div className="flex justify-between text-white">
                   <span className="text-[#9299A5]">Comprobante en BD:</span>
                   <span className="font-semibold text-[#B7F36B] truncate max-w-[180px]">
@@ -858,10 +891,21 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
                     <span className="text-[#9299A5] block text-[10px]">WhatsApp de Contacto</span>
                     <strong className="text-white font-mono">{whatsapp.trim()}</strong>
                   </div>
+                  <div className="p-2 rounded-xl bg-[#202329] border border-red-500/25">
+                    <span className="text-red-300 block text-[10px]">WhatsApp SOS (Opcional)</span>
+                    <strong className="text-white font-mono">
+                      {normalizeSosPhone(sosWhatsapp) ? `+${normalizeSosPhone(sosWhatsapp)}` : 'Sin configurar'}
+                    </strong>
+                  </div>
                   <div className="p-2 rounded-xl bg-[#202329] border border-white/5">
                     <span className="text-[#9299A5] block text-[10px]">Servicio y Vehículo</span>
                     <strong className="text-[#B7F36B]">
-                      {vehicleType === 'moto' ? 'Moto Taxi' : 'Auto Taxi'} · {vehicleModel.trim()}
+                      {vehicleType === 'moto'
+                        ? bolsoDelivery
+                          ? 'Moto Delivery'
+                          : 'Moto Taxi/Delivery'
+                        : 'Auto Taxi'}{' '}
+                      · {vehicleModel.trim()}
                     </strong>
                   </div>
                   <div className="p-2 rounded-xl bg-[#202329] border border-white/5">
@@ -898,6 +942,11 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
                     </>
                   ) : (
                     <>
+                      {bolsoDelivery && (
+                        <span className="text-[#B7F36B] font-black">
+                          🎒 Bolso/Mochila Delivery: Sí (100% Servicio Delivery)
+                        </span>
+                      )}
                       <span>Casco extra: <strong className="text-white">{cascoExtra ? 'Sí' : 'No'}</strong></span>
                       <span>Baúl/Portaequipaje: <strong className="text-white">{baul ? 'Sí' : 'No'}</strong></span>
                     </>
@@ -1018,15 +1067,15 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setVehicleType('moto')}
-                    title="Seleccionar servicio Moto Taxi"
+                    title="Seleccionar servicio Moto Taxi/Delivery"
                     className={`min-h-[44px] p-2.5 rounded-xl border-2 text-center font-black text-xs flex items-center justify-center gap-2 transition-all cursor-pointer ${
                       vehicleType === 'moto'
                         ? 'bg-[#FFF19A] border-[#FFF19A] text-[#101114] shadow-[3px_3px_0px_rgba(0,0,0,0.5)]'
                         : 'bg-[#101114] border-white/10 text-[#9299A5] hover:text-white hover:border-white/25'
                     }`}
                   >
-                    <Bike className="w-4 h-4" />
-                    <span>Moto Taxi</span>
+                    <Bike className="w-4 h-4 shrink-0" />
+                    <span>{vehicleType === 'moto' ? 'Moto Taxi/Delivery' : 'Moto Taxi'}</span>
                   </button>
                 </div>
               </div>
@@ -1137,6 +1186,26 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
                     className="w-full min-h-[42px] bg-[#101114] border-2 border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder-[#9299A5] focus:outline-none focus:border-[#FFF19A]"
                   />
                 </div>
+
+                <div className="sm:col-span-2 p-2.5 rounded-xl bg-[#101114] border border-red-500/35 space-y-1.5">
+                  <label className="text-[11px] font-bold text-white flex items-center gap-1.5 flex-wrap">
+                    <PhoneCall className="w-3.5 h-3.5 text-red-400 shrink-0" />
+                    <span>WhatsApp SOS de Emergencia</span>
+                    <span className="text-[10px] font-bold text-[#9299A5]">
+                      (Opcional · Familiar, amigo, etc.)
+                    </span>
+                  </label>
+                  <input
+                    type="tel"
+                    value={sosWhatsapp}
+                    onChange={(e) => setSosWhatsapp(e.target.value)}
+                    placeholder="Ej: 3489 654321 (dejar vacío si no querés activar SOS)"
+                    className="w-full min-h-[40px] bg-[#202329] border border-red-500/40 focus:border-red-400 rounded-xl px-3 py-2 text-xs text-white placeholder-[#9299A5] focus:outline-none font-mono"
+                  />
+                  <p className="text-[10px] text-[#9299A5] leading-snug">
+                    Para tu seguridad como prestador: si cargás un número, el botón rojo <strong className="text-red-300">SOS</strong> del panel enviará tu ubicación GPS por WhatsApp a ese contacto.
+                  </p>
+                </div>
               </div>
 
               <div className="px-3 py-2 rounded-xl bg-[#101114] border border-white/10 text-[10.5px] text-[#9299A5] flex items-center gap-2">
@@ -1157,16 +1226,26 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
                 </div>
 
                 {/* Banner de Índice de Seguridad del Vehículo calculado en vivo */}
-                <div className="p-2.5 rounded-xl bg-[#202329] border border-[#B7F36B]/40 flex items-center justify-between gap-2 text-xs">
+                <div className="p-2.5 rounded-xl bg-[#202329] border border-[#B7F36B]/40 flex flex-wrap items-center justify-between gap-2 text-xs">
                   <div className="flex items-center gap-1.5 font-bold text-white">
                     <ShieldCheck className="w-4 h-4 text-[#B7F36B] shrink-0" />
                     <span>
-                      Índice de Seguridad:{' '}
+                      {vehicleType === 'moto' && bolsoDelivery
+                        ? 'Confort y Capacidad (Delivery):'
+                        : 'Índice de Seguridad:'}{' '}
                       <span className="font-mono text-[#B7F36B] text-sm font-black">{currentSafetyIndex}%</span>
                     </span>
                   </div>
-                  <span className="text-[10px] text-[#9299A5] font-medium">
-                    (Incluye patente, seguro y confort)
+                  <span
+                    className={`text-[10px] font-bold ${
+                      vehicleType === 'moto' && bolsoDelivery
+                        ? 'px-2 py-0.5 rounded-md bg-[#B7F36B]/15 border border-[#B7F36B]/50 text-[#B7F36B]'
+                        : 'text-[#9299A5] font-medium'
+                    }`}
+                  >
+                    {vehicleType === 'moto' && bolsoDelivery
+                      ? '🛵 Servicio Delivery activo (100%)'
+                      : '(Incluye patente, seguro y confort)'}
                   </span>
                 </div>
 
@@ -1299,53 +1378,97 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
                     </div>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setCascoExtra(!cascoExtra)}
-                      title="Indicar si cuenta con casco extra obligatorio para el pasajero"
-                      className={`min-h-[48px] p-2.5 rounded-xl border-2 text-left text-xs font-bold flex items-center justify-between gap-2 transition-all cursor-pointer ${
-                        cascoExtra
-                          ? 'bg-[#B7F36B]/15 border-[#B7F36B] text-white'
-                          : 'bg-[#202329] border-white/10 text-[#9299A5]'
-                      }`}
-                    >
-                      <span className="flex items-center gap-2">
-                        <span className="text-base">🪖</span>
-                        <div>
-                          <span className="block font-black">Casco extra para pasajero</span>
-                          <span className="text-[10px] text-[#9299A5] block font-normal">Cuenta con casco extra para el pasajero</span>
-                        </div>
-                      </span>
-                      <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-black shrink-0 ${
-                        cascoExtra ? 'bg-[#B7F36B] text-[#101114]' : 'bg-[#101114] text-[#9299A5]'
-                      }`}>
-                        {cascoExtra ? '✓' : '×'}
-                      </span>
-                    </button>
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setCascoExtra(!cascoExtra)}
+                        title="Indicar si cuenta con casco extra obligatorio para el pasajero"
+                        className={`min-h-[48px] p-2.5 rounded-xl border-2 text-left text-xs font-bold flex items-center justify-between gap-2 transition-all cursor-pointer ${
+                          cascoExtra
+                            ? 'bg-[#B7F36B]/15 border-[#B7F36B] text-white'
+                            : 'bg-[#202329] border-white/10 text-[#9299A5]'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2">
+                          <span className="text-base">🪖</span>
+                          <div>
+                            <span className="block font-black">Casco extra para pasajero</span>
+                            <span className="text-[10px] text-[#9299A5] block font-normal">Cuenta con casco extra para el pasajero</span>
+                          </div>
+                        </span>
+                        <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-black shrink-0 ${
+                          cascoExtra ? 'bg-[#B7F36B] text-[#101114]' : 'bg-[#101114] text-[#9299A5]'
+                        }`}>
+                          {cascoExtra ? '✓' : '×'}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setBaul(!baul)}
+                        title="Indicar si cuenta con baúl o portaequipaje en la moto"
+                        className={`min-h-[48px] p-2.5 rounded-xl border-2 text-left text-xs font-bold flex items-center justify-between gap-2 transition-all cursor-pointer ${
+                          baul
+                            ? 'bg-[#B7F36B]/15 border-[#B7F36B] text-white'
+                            : 'bg-[#202329] border-white/10 text-[#9299A5]'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2">
+                          <span className="text-base">📦</span>
+                          <div>
+                            <span className="block font-black">Baúl / Portaequipaje</span>
+                            <span className="text-[10px] text-[#9299A5] block font-normal">Espacio para bolso o mochila</span>
+                          </div>
+                        </span>
+                        <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-black shrink-0 ${
+                          baul ? 'bg-[#B7F36B] text-[#101114]' : 'bg-[#101114] text-[#9299A5]'
+                        }`}>
+                          {baul ? '✓' : '×'}
+                        </span>
+                      </button>
+                    </div>
 
                     <button
                       type="button"
-                      onClick={() => setBaul(!baul)}
-                      title="Indicar si cuenta con baúl o portaequipaje en la moto"
-                      className={`min-h-[48px] p-2.5 rounded-xl border-2 text-left text-xs font-bold flex items-center justify-between gap-2 transition-all cursor-pointer ${
-                        baul
-                          ? 'bg-[#B7F36B]/15 border-[#B7F36B] text-white'
-                          : 'bg-[#202329] border-white/10 text-[#9299A5]'
+                      onClick={() => {
+                        const next = !bolsoDelivery;
+                        setBolsoDelivery(next);
+                        if (next) {
+                          setCascoExtra(false);
+                          setBaul(false);
+                        }
+                      }}
+                      title="Activar servicio de Delivery con Bolso o Mochila (marca 100%)"
+                      className={`w-full min-h-[50px] p-2.5 rounded-xl border-2 text-left text-xs font-bold flex items-center justify-between gap-2 transition-all cursor-pointer ${
+                        bolsoDelivery
+                          ? 'bg-[#B7F36B]/15 border-[#B7F36B] text-white shadow-[0_0_0_1px_rgba(183,243,107,0.3)]'
+                          : 'bg-[#202329] border-white/10 text-[#9299A5] hover:border-white/25'
                       }`}
                     >
-                      <span className="flex items-center gap-2">
-                        <span className="text-base">📦</span>
-                        <div>
-                          <span className="block font-black">Baúl / Portaequipaje</span>
-                          <span className="text-[10px] text-[#9299A5] block font-normal">Espacio para bolso o mochila</span>
+                      <span className="flex items-center gap-2 min-w-0">
+                        <span className="text-base shrink-0">🎒</span>
+                        <div className="min-w-0">
+                          <span className="block font-black">Bolso/Mochila para delivery</span>
+                          <span className="text-[10px] text-[#9299A5] block font-normal">
+                            {bolsoDelivery
+                              ? 'Servicio configurado como Delivery · 100% Confort y Capacidad'
+                              : 'Marcar si este servicio va a ser exclusivo de Delivery'}
+                          </span>
                         </div>
                       </span>
-                      <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-black shrink-0 ${
-                        baul ? 'bg-[#B7F36B] text-[#101114]' : 'bg-[#101114] text-[#9299A5]'
-                      }`}>
-                        {baul ? '✓' : '×'}
-                      </span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {bolsoDelivery && (
+                          <span className="px-2 py-0.5 rounded-md bg-[#B7F36B] text-[#101114] text-[10px] font-black">
+                            100% DELIVERY
+                          </span>
+                        )}
+                        <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-black shrink-0 ${
+                          bolsoDelivery ? 'bg-[#B7F36B] text-[#101114]' : 'bg-[#101114] text-[#9299A5]'
+                        }`}>
+                          {bolsoDelivery ? '✓' : '×'}
+                        </span>
+                      </div>
                     </button>
                   </div>
                 )}
@@ -1431,6 +1554,7 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
           if (errorMsg.includes('Política')) setErrorMsg('');
         }}
       />
-    </div>
+    </div>,
+    document.body
   );
 };

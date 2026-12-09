@@ -166,6 +166,7 @@ import { ensureFirebaseAuthSession } from './config/firebase';
 import { getActiveRideRoleLock } from './utils/activeRideLock';
 import { buildSosWhatsAppUrl, normalizeSosPhone } from './utils/sosWhatsapp';
 import { evaluateViajanteScheduledCompatibility } from './utils/sharedRideMatcher';
+import { checkPlatformFreshness } from './utils/cacheFreshness';
 import {
   MapPin,
   Car,
@@ -449,6 +450,49 @@ export default function App() {
     return () => {
       window.removeEventListener('uppa-firestore-permission-error', handlePermErr);
       window.removeEventListener('uppa-firestore-sync-ok', handleSyncOk);
+    };
+  }, []);
+
+  // Garantiza que los usuarios reciban la última versión publicada y datos en tiempo real sin caché antiguo
+  useEffect(() => {
+    let lastCheckMs = 0;
+
+    const triggerVersionAndDataSync = (forceCheck = false) => {
+      const now = Date.now();
+      if (!forceCheck && now - lastCheckMs < 60_000) return;
+      lastCheckMs = now;
+      void checkPlatformFreshness({
+        onBeforeReload: () => {
+          setToastMessage('Actualizando UPPA a la última versión...');
+        },
+      });
+    };
+
+    const handleVisibilityOrOnline = () => {
+      if (document.visibilityState === 'visible') {
+        try {
+          window.dispatchEvent(new CustomEvent('uppa-firestore-retry-sync'));
+        } catch {}
+        triggerVersionAndDataSync(false);
+      }
+    };
+
+    const handleOnline = () => {
+      try {
+        window.dispatchEvent(new CustomEvent('uppa-firestore-retry-sync'));
+      } catch {}
+      triggerVersionAndDataSync(true);
+    };
+
+    triggerVersionAndDataSync(true);
+    const interval = window.setInterval(() => triggerVersionAndDataSync(true), 3 * 60 * 1000);
+    document.addEventListener('visibilitychange', handleVisibilityOrOnline);
+    window.addEventListener('online', handleOnline);
+
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibilityOrOnline);
+      window.removeEventListener('online', handleOnline);
     };
   }, []);
 
@@ -2045,6 +2089,7 @@ export default function App() {
           baul: h.baul,
           aceptaMascotas: h.aceptaMascotas,
           cascoExtra: h.cascoExtra,
+          bolsoDelivery: h.bolsoDelivery,
         }));
         setTaxis(habTaxis);
       } else {
@@ -3097,6 +3142,7 @@ export default function App() {
           empresaAseguradora: hab.empresaAseguradora || '',
           numeroPoliza: hab.numeroPoliza || '',
           whatsapp: hab.whatsapp,
+          sosTelefono: hab.sosTelefono,
           zone: hab.zone || 'Zárate ↔ Campana',
           lat: liveLat,
           lng: liveLng,
@@ -3115,6 +3161,7 @@ export default function App() {
           baul: hab.baul,
           aceptaMascotas: hab.aceptaMascotas,
           cascoExtra: hab.cascoExtra,
+          bolsoDelivery: hab.bolsoDelivery,
         });
       }
     });
@@ -3148,6 +3195,7 @@ export default function App() {
           empresaAseguradora: driverSession.empresaAseguradora || '',
           numeroPoliza: driverSession.numeroPoliza || '',
           whatsapp: driverSession.whatsapp || (currentUser.phone ? currentUser.phone.replace(/\D/g, '') : '5493487552190'),
+          sosTelefono: driverSession.sosTelefono,
           zone: driverSession.zone || userLocation?.address || 'Zárate ↔ Campana',
           lat: userLocation ? userLocation.lat : -34.1914,
           lng: userLocation ? userLocation.lng : -58.9447,
@@ -3166,6 +3214,7 @@ export default function App() {
           baul: (driverSession as any).baul,
           aceptaMascotas: (driverSession as any).aceptaMascotas,
           cascoExtra: (driverSession as any).cascoExtra,
+          bolsoDelivery: (driverSession as any).bolsoDelivery,
         });
       }
     }
@@ -3295,13 +3344,34 @@ export default function App() {
     return sorted[0] || null;
   }, [solicitudesList, currentUser.id, currentUser.uid, isDriverUser, isViajanteProfile, requestNowTick]);
 
-  // Botón rojo SOS del panel inferior: solo se habilita si el Pasajero o Viajante cargó un número SOS opcional en su viaje activo/programado
+  // Botón rojo SOS del panel inferior: habilitado si Pasajero, Viajante o Prestador de Servicio cargó un WhatsApp SOS
   const activeSosWhatsAppUrl = useMemo(() => {
-    if (isDriverUser || currentUser.role === 'admin' || currentUser.rol === 'administrador') {
+    if (currentUser.role === 'admin' || currentUser.rol === 'administrador') {
       return null;
     }
 
     const userName = currentUser.name || currentUser.nombre || '';
+
+    if (isDriverUser) {
+      const driverSosPhone = normalizeSosPhone(
+        userHabilitacionRecord?.sosTelefono ||
+          driverSession?.sosTelefono ||
+          currentUser.sosTelefono ||
+          myDriverActiveRide?.choferSosTelefono
+      );
+      if (!driverSosPhone) return null;
+      const resolvedDriverVehicleType =
+        userHabilitacionRecord?.vehicleType ||
+        driverSession?.vehicleType ||
+        currentUser.tipoVehiculo ||
+        (currentUser.rol === 'chofer_moto' ? 'moto' : 'auto');
+      return buildSosWhatsAppUrl(driverSosPhone, {
+        userName,
+        roleLabel: resolvedDriverVehicleType === 'moto' ? 'Prestador Moto' : 'Prestador Auto',
+        userLocation,
+        solicitud: myDriverActiveRide,
+      });
+    }
     const myIds = new Set([currentUser.id, currentUser.uid].filter(Boolean) as string[]);
     const rawCleanName = userName.trim().toLowerCase();
     const myCleanName =
@@ -3404,6 +3474,13 @@ export default function App() {
     currentUser.nombre,
     currentUser.id,
     currentUser.uid,
+    currentUser.tipoVehiculo,
+    currentUser.sosTelefono,
+    userHabilitacionRecord?.sosTelefono,
+    userHabilitacionRecord?.vehicleType,
+    driverSession?.sosTelefono,
+    driverSession?.vehicleType,
+    myDriverActiveRide,
     solicitudesList,
     viajesProgramadosList,
     myLiveActiveSolicitud,
@@ -3943,6 +4020,7 @@ export default function App() {
                 role: 'driver',
                 esChofer: true,
                 tipoVehiculo: listingData.vehicleType,
+                ...(listingData.sosTelefono ? { sosTelefono: listingData.sosTelefono } : {}),
               }
             : {
                 ...prev,
@@ -3952,6 +4030,7 @@ export default function App() {
                 tipoVehiculo: listingData.vehicleType,
                 name: listingData.driverName || prev.name,
                 phone: listingData.whatsapp || prev.phone,
+                ...(listingData.sosTelefono ? { sosTelefono: listingData.sosTelefono } : {}),
               };
           try {
             localStorage.setItem('uppa_session_user', JSON.stringify(nextUser));
@@ -6212,7 +6291,7 @@ export default function App() {
               type="button"
               disabled
               aria-disabled="true"
-              data-tooltip="SOS sin número asignado: cargá un contacto SOS opcional en tu ficha de Pasajero o Viajante"
+              data-tooltip="SOS sin número asignado: cargá un contacto SOS opcional en tu ficha de Pasajero, Viajante o Prestador"
               aria-label="SOS desactivado"
               className="w-[48px] h-[48px] sm:w-[54px] sm:h-[54px] rounded-full bg-gradient-to-b from-[#4a141c] to-[#26090e] border-2 border-red-500/45 text-red-200/70 shadow-[inset_0_1px_1px_rgba(255,255,255,0.12)] flex flex-col items-center justify-center gap-0.5 shrink-0 cursor-default select-none mx-auto"
             >
@@ -6565,6 +6644,7 @@ export default function App() {
                   name: session.driverName,
                   nombre: session.driverName,
                   phone: session.whatsapp,
+                  ...(session.sosTelefono ? { sosTelefono: session.sosTelefono } : {}),
                 };
                 try {
                   localStorage.setItem('uppa_session_user', JSON.stringify(updatedUser));
@@ -6588,6 +6668,12 @@ export default function App() {
             currentUserId={currentUser.id}
             currentUserName={currentUser.name}
             currentUserPhone={currentUser.phone}
+            currentUserSosPhone={
+              userHabilitacionRecord?.sosTelefono ||
+              driverSession?.sosTelefono ||
+              currentUser.sosTelefono ||
+              ''
+            }
             activePaidEndsAt={hasActivePaidDriverHabilitacion ? driverPaidEndsAt : 0}
             hasPendingHabilitacion={hasPendingPaidHabilitacion}
           />

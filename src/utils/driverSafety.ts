@@ -15,6 +15,7 @@ export interface DriverSafetyInput {
   baul?: boolean;
   aceptaMascotas?: boolean;
   cascoExtra?: boolean;
+  bolsoDelivery?: boolean;
   whatsapp?: string;
   comprobanteFileName?: string;
 }
@@ -55,7 +56,25 @@ export function calculateDriverSafetyIndex(data: DriverSafetyInput): {
       totalItemsCount: totalItems,
     };
   } else {
-    // Moto Taxi
+    // Moto Taxi / Delivery
+    if (data.bolsoDelivery) {
+      completedItems.push('Bolso/Mochila para delivery (Servicio Delivery)');
+      if (hasPatente) completedItems.push('Patente registrada');
+      if (hasSeguro) {
+        completedItems.push(`Seguro ${data.empresaAseguradora!.trim()} (Póliza ${data.numeroPoliza!.trim()})`);
+      }
+      if (data.cascoExtra === true) completedItems.push('Casco extra para pasajero');
+      if (data.baul === true) completedItems.push('Baúl / portaequipaje');
+      if (hasWhatsapp) completedItems.push('Contacto verificado');
+
+      return {
+        percentage: 100,
+        dots: 4,
+        completedItems,
+        totalItemsCount: completedItems.length,
+      };
+    }
+
     const totalItems = 5;
     if (hasPatente) completedItems.push('Patente registrada');
     if (hasSeguro) {

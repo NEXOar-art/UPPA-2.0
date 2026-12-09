@@ -24,6 +24,7 @@ import { solicitarHabilitacionChofer } from '../services/realtimeFirebaseService
 
 interface RegisterExtraData {
   phone?: string;
+  sosTelefono?: string;
   barrio?: string;
   tipoVehiculo?: 'moto' | 'auto' | 'micro' | null;
   esChofer?: boolean;
@@ -209,6 +210,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 esChofer: Boolean(fsDoc.esChofer),
                 tipoVehiculo: fsDoc.tipoVehiculo ?? null,
                 phone: fsDoc.phone || '',
+                sosTelefono: fsDoc.sosTelefono || '',
                 barrio: fsDoc.barrio || 'Campana Centro',
                 avatarUrl:
                   fsDoc.avatarUrl ||
@@ -485,6 +487,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           esChofer: isChofer,
           tipoVehiculo,
           phone: extraData?.phone || registered.phone || '',
+          sosTelefono: extraData?.sosTelefono || '',
           barrio: extraData?.barrio || registered.barrio || 'Campana Centro',
           emailVerificado: true,
           aceptaPoliticas: acceptedPoliciesFlag,
@@ -499,6 +502,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           estado: 'activo',
           fechaRegistro: new Date().toISOString(),
           phone: finalUser.phone,
+          sosTelefono: finalUser.sosTelefono,
           barrio: finalUser.barrio,
           esChofer: isChofer,
           tipoVehiculo,
@@ -516,6 +520,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             vehicleType,
             vehicleModel: vehicleType === 'moto' ? 'Moto Taxi UPPA (Completar datos)' : 'Auto Taxi UPPA (Completar datos)',
             whatsapp: finalUser.phone || '54900000000',
+            ...(finalUser.sosTelefono ? { sosTelefono: finalUser.sosTelefono } : {}),
             zone: finalUser.barrio || 'Zárate ↔ Campana',
             horas: 12,
             comprobanteFileName: 'Registro inicial de chofer (pendiente comprobante)',
@@ -554,6 +559,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         esChofer: isChofer,
         tipoVehiculo,
         phone: extraData?.phone || '',
+        sosTelefono: extraData?.sosTelefono || '',
         barrio: extraData?.barrio || 'Campana Centro',
         avatarUrl: `https://api.dicebear.com/7.x/bottts/svg?seed=${fbUid}&backgroundColor=12141c`,
         estado: 'activo',
@@ -572,6 +578,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         estado: 'activo',
         fechaRegistro: finalUser.fechaRegistro,
         phone: finalUser.phone,
+        sosTelefono: finalUser.sosTelefono,
         barrio: finalUser.barrio,
         esChofer: isChofer,
         tipoVehiculo,
@@ -589,6 +596,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           vehicleType,
           vehicleModel: vehicleType === 'moto' ? 'Moto Taxi UPPA (Completar datos)' : 'Auto Taxi UPPA (Completar datos)',
           whatsapp: finalUser.phone || '54900000000',
+          ...(finalUser.sosTelefono ? { sosTelefono: finalUser.sosTelefono } : {}),
           zone: finalUser.barrio || 'Zárate ↔ Campana',
           horas: 12,
           comprobanteFileName: 'Registro inicial de chofer (pendiente comprobante)',
@@ -1096,6 +1104,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await updateUserDocument(targetFirestoreUid, {
         nombre: data.name ?? data.nombre,
         phone: data.phone ?? data.telefono,
+        sosTelefono: data.sosTelefono,
         barrio: data.barrio,
         rol: data.rol,
         esChofer: data.esChofer,

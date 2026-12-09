@@ -44,6 +44,7 @@ export interface ActiveDriverSession {
   vehicleModel: string;
   patente?: string;
   whatsapp: string;
+  sosTelefono?: string;
   zone: string;
   activationCode: string;
   hoursPaid: number;
@@ -57,6 +58,7 @@ export interface ActiveDriverSession {
   baul?: boolean;
   aceptaMascotas?: boolean;
   cascoExtra?: boolean;
+  bolsoDelivery?: boolean;
 }
 
 // Get all codes

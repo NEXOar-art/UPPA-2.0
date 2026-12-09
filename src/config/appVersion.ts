@@ -1,0 +1,2 @@
+export const UPPA_PLATFORM_VERSION = '2026.12.08.2';
+export const UPPA_CACHE_SCHEMA_VERSION = '2026-12-08-v2';

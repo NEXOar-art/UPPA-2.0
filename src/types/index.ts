@@ -37,6 +37,7 @@ export interface User {
   activo?: boolean;
   fotoPerfil?: string;
   telefono?: string;
+  sosTelefono?: string;
   estado?: 'activo' | 'inactivo' | 'suspendido';
   emailVerificado?: boolean;
   ultimaConexion?: any;
@@ -57,6 +58,7 @@ export interface UsuarioFirestore {
   emailVerificado?: boolean;
   fotoPerfil?: string;
   telefono?: string;
+  sosTelefono?: string;
   barrio?: string;
   ultimaConexion?: any;
   fechaRegistro?: any;
@@ -200,6 +202,7 @@ export interface HabilitacionChofer {
   vehicleType: 'moto' | 'auto';
   vehicleModel: string;
   whatsapp: string;
+  sosTelefono?: string;
   zone: string;
   horas: number;
   estado: 'pendiente' | 'activo' | 'expirado' | 'revocado';
@@ -227,6 +230,7 @@ export interface HabilitacionChofer {
   baul?: boolean;
   aceptaMascotas?: boolean;
   cascoExtra?: boolean;
+  bolsoDelivery?: boolean;
   indiceSeguridad?: number;
   rating?: number;
   completedRides?: number;
@@ -252,6 +256,7 @@ export interface TaxiListing {
   plate?: string;
   patente?: string;
   whatsapp: string;
+  sosTelefono?: string;
   zone: string;
   lat: number;
   lng: number;
@@ -273,6 +278,7 @@ export interface TaxiListing {
   baul?: boolean;
   aceptaMascotas?: boolean;
   cascoExtra?: boolean;
+  bolsoDelivery?: boolean;
   indiceSeguridad?: number;
 }
 
@@ -293,6 +299,7 @@ export interface SolicitudTransporteFirestore {
   choferNombre?: string | null;
   choferDni?: string | null;
   choferTelefono?: string | null;
+  choferSosTelefono?: string | null;
   codigoSeguridad?: string; // Código alfanumérico generado al aceptar, visible solo para el pasajero
   codigoEnviadoPasajero?: boolean; // True cuando el pasajero presiona Enviar Código al chofer
   codigoEnviadoEn?: number;

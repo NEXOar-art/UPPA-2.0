@@ -1986,7 +1986,8 @@ export async function aceptarSolicitudTransporte(
   choferNombre: string,
   choferTelefono: string,
   choferCoords?: { lat: number; lng: number } | null,
-  choferDni?: string | null
+  choferDni?: string | null,
+  choferSosTelefono?: string | null
 ): Promise<SolicitudTransporteFirestore | null> {
   const cached = getCached<SolicitudTransporteFirestore[]>('solicitudes', MOCK_INITIAL_SOLICITUDES);
   let existing = cached.find((s) => s.id === solicitudId);
@@ -2070,12 +2071,31 @@ export async function aceptarSolicitudTransporte(
     };
   }
 
+  let resolvedChoferSos = normalizeSosPhone(choferSosTelefono);
+  if (!resolvedChoferSos) {
+    try {
+      const habs = getCached<HabilitacionChofer[]>('habilitaciones', MOCK_INITIAL_HABILITACIONES);
+      const cleanPhoneSuffix = (choferTelefono || '').replace(/\D/g, '').slice(-8);
+      const matchingSosHab = habs.find((h) => {
+        if (!normalizeSosPhone(h.sosTelefono)) return false;
+        if (choferId && h.driverId === choferId) return true;
+        if (normChoferName && h.driverName?.trim().toLowerCase() === normChoferName) return true;
+        const hPhoneSuffix = (h.whatsapp || '').replace(/\D/g, '').slice(-8);
+        return Boolean(cleanPhoneSuffix.length >= 8 && hPhoneSuffix === cleanPhoneSuffix);
+      });
+      if (matchingSosHab?.sosTelefono) {
+        resolvedChoferSos = normalizeSosPhone(matchingSosHab.sosTelefono);
+      }
+    } catch {}
+  }
+
   const patch = {
     estado: 'aceptado' as const,
     choferId,
     choferNombre,
     choferDni: resolvedChoferDni || null,
     choferTelefono,
+    ...(resolvedChoferSos ? { choferSosTelefono: resolvedChoferSos } : {}),
     fechaAceptado: now,
     codigoSeguridad,
     codigoValidado: false,
@@ -3317,6 +3337,7 @@ export async function solicitarHabilitacionChofer(data: {
   vehicleType: 'moto' | 'auto';
   vehicleModel: string;
   whatsapp: string;
+  sosTelefono?: string;
   zone: string;
   horas: number;
   comprobanteUrl?: string;
@@ -3330,6 +3351,7 @@ export async function solicitarHabilitacionChofer(data: {
   baul?: boolean;
   aceptaMascotas?: boolean;
   cascoExtra?: boolean;
+  bolsoDelivery?: boolean;
   indiceSeguridad?: number;
 }): Promise<HabilitacionChofer> {
   const effectiveDriverId = (data.driverId || '').trim() || `drv-${Date.now()}`;
@@ -3411,6 +3433,7 @@ export async function solicitarHabilitacionChofer(data: {
   const resolvedBaul = data.baul ?? true;
   const resolvedMascotas = isAuto ? Boolean(data.aceptaMascotas) : false;
   const resolvedCasco = !isAuto ? (data.cascoExtra ?? true) : false;
+  const resolvedBolsoDelivery = !isAuto ? Boolean(data.bolsoDelivery) : false;
 
   let completedCount = 0;
   const totalCount = isAuto ? 7 : 5;
@@ -3430,9 +3453,12 @@ export async function solicitarHabilitacionChofer(data: {
   const indiceSeguridad =
     typeof data.indiceSeguridad === 'number'
       ? data.indiceSeguridad
+      : resolvedBolsoDelivery
+      ? 100
       : Math.round((completedCount / totalCount) * 100);
 
   const cleanDni = normalizeDni(data.dni);
+  const cleanSosTelefono = normalizeSosPhone(data.sosTelefono);
   const newHab: HabilitacionChofer = {
     id: localId,
     driverId: effectiveDriverId,
@@ -3444,6 +3470,7 @@ export async function solicitarHabilitacionChofer(data: {
     ...(cleanAseguradora ? { empresaAseguradora: cleanAseguradora } : {}),
     ...(cleanPoliza ? { numeroPoliza: cleanPoliza } : {}),
     whatsapp: formattedWhatsapp,
+    ...(cleanSosTelefono ? { sosTelefono: cleanSosTelefono } : {}),
     zone: (data.zone || '').trim() || 'Zárate ↔ Campana',
     horas: data.horas || 12,
     estado: 'pendiente',
@@ -3468,6 +3495,7 @@ export async function solicitarHabilitacionChofer(data: {
     baul: resolvedBaul,
     aceptaMascotas: resolvedMascotas,
     cascoExtra: resolvedCasco,
+    bolsoDelivery: resolvedBolsoDelivery,
     indiceSeguridad,
   };
 
@@ -3649,6 +3677,7 @@ export async function habilitarChoferConClaveAdmin(
       vehicleModel: docData.vehicleModel || 'Vehículo Habilitado',
       patente: docData.patente || '',
       whatsapp: docData.whatsapp,
+      ...(normalizeSosPhone(docData.sosTelefono) ? { sosTelefono: normalizeSosPhone(docData.sosTelefono) } : {}),
       zone: docData.zone || 'Zárate ↔ Campana',
       activationCode,
       hoursPaid: hours,
@@ -3660,6 +3689,7 @@ export async function habilitarChoferConClaveAdmin(
       baul: docData.baul,
       aceptaMascotas: docData.aceptaMascotas,
       cascoExtra: docData.cascoExtra,
+      bolsoDelivery: docData.bolsoDelivery,
     };
 
     saveActiveDriverSession(session);
@@ -3699,6 +3729,7 @@ export async function activarHabilitacionInmediataChofer(params: {
   empresaAseguradora?: string;
   numeroPoliza?: string;
   whatsapp: string;
+  sosTelefono?: string;
   zone: string;
   horas: number;
   activationCode?: string;
@@ -3710,6 +3741,7 @@ export async function activarHabilitacionInmediataChofer(params: {
   baul?: boolean;
   aceptaMascotas?: boolean;
   cascoExtra?: boolean;
+  bolsoDelivery?: boolean;
   indiceSeguridad?: number;
 }): Promise<{ success: boolean; session: ActiveDriverSession; habilitacion: HabilitacionChofer; message: string }> {
   const cachedList = getCached<HabilitacionChofer[]>('habilitaciones', MOCK_INITIAL_HABILITACIONES);
@@ -3761,6 +3793,7 @@ export async function activarHabilitacionInmediataChofer(params: {
     (baseData.driverName || params.driverName || 'Chofer UPPA').trim().slice(0, 100);
   const resolvedDriverId = baseData.driverId || params.driverId || `drv-${now}`;
   const resolvedWhatsapp = String(baseData.whatsapp || params.whatsapp || '54900000000').slice(0, 30);
+  const resolvedSosTelefono = normalizeSosPhone(params.sosTelefono || baseData.sosTelefono);
   const habilitadoPorLabel = 'Habilitación Rápida (Comprobante en BD)';
   const adminNotesText =
     'Habilitado inmediatamente tras enviar comprobante (Entendido / Cerrar). Ficha y comprobante disponibles en Administración UPPA.';
@@ -3775,6 +3808,7 @@ export async function activarHabilitacionInmediataChofer(params: {
     habilitadoPor: habilitadoPorLabel,
     disponibilidad: 'desocupado' as const,
     adminNotes: adminNotesText,
+    ...(resolvedSosTelefono ? { sosTelefono: resolvedSosTelefono } : {}),
     actualizadoEn: serverTimestamp(),
   };
 
@@ -3805,6 +3839,7 @@ export async function activarHabilitacionInmediataChofer(params: {
             ? { numeroPoliza: baseData.numeroPoliza || params.numeroPoliza }
             : {}),
           whatsapp: resolvedWhatsapp,
+          ...(resolvedSosTelefono ? { sosTelefono: resolvedSosTelefono } : {}),
           zone: baseData.zone || params.zone || 'Zárate ↔ Campana',
           comprobanteUrl: baseData.comprobanteUrl || params.comprobanteUrl || '',
           comprobanteFileName:
@@ -3817,6 +3852,7 @@ export async function activarHabilitacionInmediataChofer(params: {
           baul: baseData.baul ?? params.baul,
           aceptaMascotas: baseData.aceptaMascotas ?? params.aceptaMascotas,
           cascoExtra: baseData.cascoExtra ?? params.cascoExtra,
+          bolsoDelivery: baseData.bolsoDelivery ?? params.bolsoDelivery,
           indiceSeguridad: baseData.indiceSeguridad ?? params.indiceSeguridad,
           alias: baseData.alias || 'luciaveronicag',
           cvu: baseData.cvu || '0000003100020253501840',
@@ -3845,6 +3881,7 @@ export async function activarHabilitacionInmediataChofer(params: {
       (resolvedVehicleType === 'moto' ? 'Moto Taxi UPPA' : 'Auto Taxi UPPA'),
     patente: (baseData.patente || params.patente || '').trim().toUpperCase(),
     whatsapp: resolvedWhatsapp,
+    ...(resolvedSosTelefono ? { sosTelefono: resolvedSosTelefono } : {}),
     zone: baseData.zone || params.zone || 'Zárate ↔ Campana',
     horas: hours,
     estado: 'activo',
@@ -3877,6 +3914,7 @@ export async function activarHabilitacionInmediataChofer(params: {
     vehicleModel: resolvedHab.vehicleModel,
     patente: resolvedHab.patente || '',
     whatsapp: resolvedWhatsapp,
+    ...(resolvedSosTelefono ? { sosTelefono: resolvedSosTelefono } : {}),
     zone: resolvedHab.zone,
     activationCode,
     hoursPaid: hours,
@@ -3888,6 +3926,7 @@ export async function activarHabilitacionInmediataChofer(params: {
     baul: resolvedHab.baul,
     aceptaMascotas: resolvedHab.aceptaMascotas,
     cascoExtra: resolvedHab.cascoExtra,
+    bolsoDelivery: resolvedHab.bolsoDelivery,
   };
 
   saveActiveDriverSession(session);

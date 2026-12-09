@@ -5,6 +5,7 @@ import { useAuth } from '../../context/AuthContext';
 import { ResetPasswordModal } from './ResetPasswordModal';
 import { GoogleAccountChooserModal } from './GoogleAccountChooserModal';
 import { PoliticasTransporteModal, UPPA_POLITICAS_VERSION } from '../taxi/PoliticasTransporteModal';
+import { normalizeSosPhone } from '../../utils/sosWhatsapp';
 import {
   Car,
   Shield,
@@ -47,6 +48,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
   const [name, setName] = useState('');
   const [role, setRole] = useState<'pasajero' | 'viajante' | 'chofer_moto' | 'chofer_auto'>('pasajero');
   const [phone, setPhone] = useState('');
+  const [sosPhone, setSosPhone] = useState('');
   const [barrio, setBarrio] = useState('');
 
   const [showPassword, setShowPassword] = useState(false);
@@ -96,9 +98,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
         const effectiveName = cleanName || cleanEmail.split('@')[0] || 'Usuario UPPA';
         const isChofer = role === 'chofer_moto' || role === 'chofer_auto';
         const tipoVehiculo = role === 'chofer_moto' ? 'moto' : role === 'chofer_auto' ? 'auto' : null;
+        const normalizedDriverSos = isChofer ? normalizeSosPhone(sosPhone) : '';
         const acceptedAt = new Date().toISOString();
         const userProfile = await registerWithEmail(cleanEmail, cleanPassword, effectiveName, role, {
           phone: phone.trim(),
+          ...(normalizedDriverSos ? { sosTelefono: normalizedDriverSos } : {}),
           barrio: barrio.trim(),
           esChofer: isChofer,
           tipoVehiculo: tipoVehiculo,
@@ -124,6 +128,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
           fechaRegistro: userProfile.fechaRegistro || new Date().toISOString(),
           barrio: userProfile.barrio || barrio,
           phone: userProfile.phone || phone,
+          ...(normalizedDriverSos ? { sosTelefono: normalizedDriverSos } : {}),
           avatarUrl: userProfile.avatarUrl,
           emailVerificado: Boolean(userProfile.emailVerificado),
           aceptaPoliticas: true,
@@ -463,6 +468,26 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
                         </div>
                       </div>
                     </div>
+
+                    {(role === 'chofer_moto' || role === 'chofer_auto') && (
+                      <div className="p-2.5 rounded-xl bg-[#101114] border border-red-500/35 space-y-1">
+                        <label className="text-[11px] font-bold text-white flex items-center gap-1.5 flex-wrap">
+                          <Phone className="w-3.5 h-3.5 text-red-400 shrink-0" />
+                          <span>WhatsApp SOS de Emergencia</span>
+                          <span className="text-[9.5px] font-bold text-[#9299A5]">(Opcional · Prestador)</span>
+                        </label>
+                        <input
+                          type="tel"
+                          value={sosPhone}
+                          onChange={(e) => setSosPhone(e.target.value)}
+                          placeholder="Ej: 3489 654321 (para activar botón SOS)"
+                          className="w-full min-h-[40px] bg-[#202329] border border-red-500/40 focus:border-red-400 rounded-xl px-3 py-1.5 text-xs text-white placeholder:text-[#9299A5] focus:outline-none font-mono"
+                        />
+                        <p className="text-[10px] text-[#9299A5] leading-snug">
+                          Tu contacto de confianza recibirá alerta SOS con tu GPS si presionás el botón rojo.
+                        </p>
+                      </div>
+                    )}
                   </>
                 )}
 

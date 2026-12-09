@@ -24,6 +24,7 @@ export interface UserProfile {
   estado: 'activo' | 'inactivo' | 'suspendido';
   fechaRegistro: string;
   phone?: string;
+  sosTelefono?: string;
   barrio?: string;
   avatarUrl?: string;
   emailVerificado?: boolean;
@@ -53,6 +54,7 @@ export async function getUserDocument(uid: string): Promise<UserProfile | null> 
         estado: data.activo === false ? 'suspendido' : 'activo',
         fechaRegistro: typeof data.fechaRegistro === 'string' ? data.fechaRegistro : new Date().toISOString(),
         phone: data.telefono || data.phone || '',
+        sosTelefono: data.sosTelefono || '',
         barrio: data.barrio || 'Zárate ↔ Campana',
         avatarUrl: data.fotoPerfil || data.avatarUrl || `https://api.dicebear.com/7.x/bottts/svg?seed=${uid}&backgroundColor=12141c`,
         emailVerificado: data.emailVerificado ?? false,
@@ -97,6 +99,7 @@ export async function createUserDocument(
       estado: data.estado || 'activo',
       fechaRegistro: data.fechaRegistro || new Date().toISOString(),
       phone: data.phone || data.telefono || '',
+      ...(data.sosTelefono ? { sosTelefono: data.sosTelefono } : {}),
       barrio: data.barrio || 'Zárate ↔ Campana',
       avatarUrl: data.avatarUrl || `https://api.dicebear.com/7.x/bottts/svg?seed=${uid}&backgroundColor=12141c`,
       emailVerificado: data.emailVerificado ?? false,
@@ -119,6 +122,7 @@ export async function createUserDocument(
       emailVerificado: data.emailVerificado ?? false,
       fotoPerfil: fullProfile.avatarUrl,
       telefono: data.phone || data.telefono || '',
+      ...(data.sosTelefono ? { sosTelefono: data.sosTelefono } : {}),
       barrio: data.barrio || 'Zárate ↔ Campana',
       ...(data.aceptaPoliticas !== undefined ? { aceptaPoliticas: data.aceptaPoliticas } : {}),
       ...(data.fechaAceptacionPoliticas ? { fechaAceptacionPoliticas: data.fechaAceptacionPoliticas } : {}),
@@ -188,6 +192,7 @@ export async function updateUserDocument(
       const uPatch: Record<string, any> = {};
       if (partial.nombre !== undefined) uPatch.nombre = partial.nombre;
       if (partial.phone !== undefined) uPatch.telefono = partial.phone;
+      if (partial.sosTelefono !== undefined) uPatch.sosTelefono = partial.sosTelefono;
       if (partial.barrio !== undefined) uPatch.barrio = partial.barrio;
       if (partial.avatarUrl !== undefined) uPatch.fotoPerfil = partial.avatarUrl;
       if (partial.emailVerificado !== undefined) uPatch.emailVerificado = partial.emailVerificado;

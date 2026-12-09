@@ -57,6 +57,11 @@ export function buildSosWhatsAppUrl(
   }
 
   const sol = ctx?.solicitud;
+  const isPrestador = Boolean(
+    ctx?.roleLabel &&
+      (ctx.roleLabel.toLowerCase().includes('prestador') ||
+        ctx.roleLabel.toLowerCase().includes('chofer'))
+  );
   const origen = (sol?.viajanteOrigen && ctx?.roleLabel === 'Viajante' ? sol.viajanteOrigen : sol?.origen) || ctx?.origen;
   const destino = sol?.destino || ctx?.destino;
 
@@ -64,7 +69,10 @@ export function buildSosWhatsAppUrl(
     lines.push(`📍 *Trayecto:* ${origen || 'Ubicación actual'} ➔ ${destino || 'Destino'}`);
   }
 
-  if (sol?.choferNombre) {
+  if (isPrestador && sol?.nombrePasajero) {
+    const sharedText = sol.viajanteNombre ? ` + Viajante ${sol.viajanteNombre}` : '';
+    lines.push(`🚕 *Servicio en curso:* Pasajero ${sol.nombrePasajero}${sharedText}`);
+  } else if (sol?.choferNombre) {
     lines.push(
       `🚖 *Prestador asignado:* ${sol.choferNombre}${
         sol.tipoVehiculoRequerido === 'moto' ? ' (Moto)' : ' (Auto)'

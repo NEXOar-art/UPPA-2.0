@@ -1,11 +1,47 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
+import {UPPA_PLATFORM_VERSION} from './src/config/appVersion.ts';
 
-export default defineConfig(() => {
+export default defineConfig(({command}) => {
+  const buildId =
+    command === 'build'
+      ? `${UPPA_PLATFORM_VERSION}-${Date.now().toString(36)}`
+      : `${UPPA_PLATFORM_VERSION}-dev`;
+
   return {
-    plugins: [react(), tailwindcss()],
+    define: {
+      __UPPA_BUILD_ID__: JSON.stringify(buildId),
+    },
+    plugins: [
+      react(),
+      tailwindcss(),
+      {
+        name: 'uppa-version-manifest',
+        closeBundle() {
+          if (command !== 'build') return;
+          const distDir = path.resolve('dist');
+          try {
+            fs.mkdirSync(distDir, { recursive: true });
+            fs.writeFileSync(
+              path.join(distDir, 'version.json'),
+              JSON.stringify(
+                {
+                  version: UPPA_PLATFORM_VERSION,
+                  buildId,
+                  builtAt: new Date().toISOString(),
+                },
+                null,
+                2
+              ),
+              'utf8'
+            );
+          } catch {}
+        },
+      },
+    ],
     resolve: {
       alias: {
         '@': path.resolve('.'),
