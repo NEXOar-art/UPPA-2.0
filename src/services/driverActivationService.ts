@@ -45,6 +45,7 @@ export interface ActiveDriverSession {
   patente?: string;
   whatsapp: string;
   sosTelefono?: string;
+  ciudad?: string;
   zone: string;
   activationCode: string;
   hoursPaid: number;
@@ -167,6 +168,7 @@ export function validateAndActivateCode(
     vehicleType?: 'auto' | 'moto';
     vehicleModel?: string;
     whatsapp?: string;
+    ciudad?: string;
     zone?: string;
   }
 ): { success: boolean; session?: ActiveDriverSession; message: string } {
@@ -203,6 +205,7 @@ export function validateAndActivateCode(
     vehicleType: driverFallback?.vehicleType || codeData.vehicleType || 'auto',
     vehicleModel: driverFallback?.vehicleModel?.trim() || codeData.vehicleModel || 'Vehículo Habilitado',
     whatsapp: driverFallback?.whatsapp?.replace(/\D/g, '') || codeData.whatsapp || '5493487552190',
+    ...(driverFallback?.ciudad?.trim() ? { ciudad: driverFallback.ciudad.trim() } : {}),
     zone: driverFallback?.zone?.trim() || 'Zárate ↔ Campana',
     activationCode: cleanCode,
     hoursPaid: hours,

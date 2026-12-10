@@ -49,6 +49,7 @@ import {
   captureMostPreciseGpsReading,
 } from './utils/busSpeedEstimator';
 import { computeEventExpiresAtMs, isMapEventExpired, getEventExposureLabel } from './utils/eventExpiration';
+import { resolvePassengerCity } from './utils/cityResolver';
 import { TeslaMap } from './components/map/TeslaMap';
 import { EventBottomSheet } from './components/map/EventBottomSheet';
 import { AdBanner } from './components/ads/AdBanner';
@@ -2068,6 +2069,7 @@ export default function App() {
           empresaAseguradora: h.empresaAseguradora || '',
           numeroPoliza: h.numeroPoliza || '',
           whatsapp: h.whatsapp,
+          ciudad: h.ciudad || '',
           zone: h.zone || 'Zárate ↔ Campana',
           lat: -34.195 + ((i % 7) * 0.006) - 0.015,
           lng: -58.945 + ((i % 5) * 0.006) - 0.012,
@@ -2653,6 +2655,11 @@ export default function App() {
       const activeLat = userLocation ? userLocation.lat : -34.1914;
       const activeLng = userLocation ? userLocation.lng : -58.9447;
       const activeZone = userLocation?.address || driverSession?.zone || 'Zárate ↔ Campana';
+      const activeCiudad =
+        driverSession?.ciudad ||
+        userHabilitacionRecord?.ciudad ||
+        resolvePassengerCity(userLocation) ||
+        '';
 
       setTaxis((prev) => {
         const existingIdx = prev.findIndex(
@@ -2668,6 +2675,7 @@ export default function App() {
             whatsapp: activeWhatsapp,
             lat: activeLat,
             lng: activeLng,
+            ciudad: copy[existingIdx].ciudad || activeCiudad,
             zone: activeZone,
             endsAt: activeEndsAt,
             status: 'active',
@@ -2684,6 +2692,7 @@ export default function App() {
             vehicleType: activeType,
             vehicleModel: activeModel,
             whatsapp: activeWhatsapp,
+            ciudad: activeCiudad,
             zone: activeZone,
             lat: activeLat,
             lng: activeLng,
@@ -3143,6 +3152,7 @@ export default function App() {
           numeroPoliza: hab.numeroPoliza || '',
           whatsapp: hab.whatsapp,
           sosTelefono: hab.sosTelefono,
+          ciudad: hab.ciudad || '',
           zone: hab.zone || 'Zárate ↔ Campana',
           lat: liveLat,
           lng: liveLng,
@@ -3196,6 +3206,7 @@ export default function App() {
           numeroPoliza: driverSession.numeroPoliza || '',
           whatsapp: driverSession.whatsapp || (currentUser.phone ? currentUser.phone.replace(/\D/g, '') : '5493487552190'),
           sosTelefono: driverSession.sosTelefono,
+          ciudad: driverSession.ciudad || '',
           zone: driverSession.zone || userLocation?.address || 'Zárate ↔ Campana',
           lat: userLocation ? userLocation.lat : -34.1914,
           lng: userLocation ? userLocation.lng : -58.9447,
@@ -6618,6 +6629,7 @@ export default function App() {
             isOpen={isPublishTaxiOpen}
             initialTab={publishTaxiInitialTab}
             initialVehicleType={publishTaxiInitialVehicle}
+            initialCity={resolvePassengerCity(userLocation) || ''}
             onClose={() => setIsPublishTaxiOpen(false)}
             onSubmit={handlePublishTaxi}
             onActivateDriverSession={(session) => {

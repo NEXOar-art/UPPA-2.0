@@ -203,6 +203,7 @@ export interface HabilitacionChofer {
   vehicleModel: string;
   whatsapp: string;
   sosTelefono?: string;
+  ciudad?: string;
   zone: string;
   horas: number;
   estado: 'pendiente' | 'activo' | 'expirado' | 'revocado';
@@ -257,6 +258,7 @@ export interface TaxiListing {
   patente?: string;
   whatsapp: string;
   sosTelefono?: string;
+  ciudad?: string;
   zone: string;
   lat: number;
   lng: number;

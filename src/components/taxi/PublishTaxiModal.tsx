@@ -12,6 +12,7 @@ import {
 import { calculateDriverSafetyIndex } from '../../utils/driverSafety';
 import { isValidDni, normalizeDni } from '../../utils/dniPrivacy';
 import { normalizeSosPhone } from '../../utils/sosWhatsapp';
+import { UPPA_SUGGESTED_CITIES, normalizeCityName } from '../../utils/cityResolver';
 import { playMicroSound } from '../../utils/soundEffects';
 import { PoliticasTransporteModal } from './PoliticasTransporteModal';
 import {
@@ -35,12 +36,14 @@ import {
   Database,
   Clock,
   PhoneCall,
+  MapPin,
 } from 'lucide-react';
 
 interface PublishTaxiModalProps {
   isOpen: boolean;
   initialTab?: 'transfer' | 'enter-code';
   initialVehicleType?: 'auto' | 'moto';
+  initialCity?: string;
   onClose: () => void;
   onSubmit: (
     listing: Omit<TaxiListing, 'id' | 'startsAt' | 'endsAt' | 'status' | 'rating' | 'completedRides'>,
@@ -152,6 +155,7 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
   isOpen,
   initialTab = 'transfer',
   initialVehicleType = 'auto',
+  initialCity = '',
   onClose,
   onSubmit,
   onActivateDriverSession,
@@ -173,6 +177,7 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
   const [patente, setPatente] = useState('');
   const [empresaAseguradora, setEmpresaAseguradora] = useState('');
   const [numeroPoliza, setNumeroPoliza] = useState('');
+  const [ciudad, setCiudad] = useState('');
   const [zone, setZone] = useState('');
   const [proofFileName, setProofFileName] = useState<string>('');
   const [copiedAlias, setCopiedAlias] = useState(false);
@@ -247,6 +252,7 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
       setPatente('');
       setEmpresaAseguradora('');
       setNumeroPoliza('');
+      setCiudad(normalizeCityName(initialCity) || '');
       setZone('');
       setProofFileName('');
       setAsientos(4);
@@ -257,7 +263,7 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
       setBolsoDelivery(false);
       setAceptaPoliticas(false);
     }
-  }, [isOpen, initialVehicleType, currentUserName, currentUserPhone, currentUserSosPhone]);
+  }, [isOpen, initialVehicleType, initialCity, currentUserName, currentUserPhone, currentUserSosPhone]);
 
   if (!isOpen) return null;
 
@@ -378,6 +384,10 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
       setErrorMsg('Ingresá el Número de Póliza del seguro del vehículo.');
       return;
     }
+    if (!ciudad.trim()) {
+      setErrorMsg('Ingresá la ciudad donde prestás servicio (ej: Campana, Zárate, Escobar).');
+      return;
+    }
     if (!aceptaPoliticas) {
       setErrorMsg('Debés leer y aceptar la Política & Descargo de UPPA antes de avanzar.');
       return;
@@ -417,6 +427,8 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
     const cleanPatente = patente.trim().toUpperCase();
     const cleanAseguradora = empresaAseguradora.trim();
     const cleanPoliza = numeroPoliza.trim().toUpperCase();
+    const cleanCiudad = normalizeCityName(ciudad) || ciudad.trim();
+    const cleanZona = zone.trim() || cleanCiudad || 'Zárate ↔ Campana';
     const formattedWhatsapp = cleanWhatsapp.startsWith('54') ? cleanWhatsapp : `549${cleanWhatsapp}`;
 
     setIsSubmitting(true);
@@ -443,7 +455,8 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
         numeroPoliza: cleanPoliza,
         whatsapp: formattedWhatsapp,
         sosTelefono: normalizedSosPhone || undefined,
-        zone: zone.trim() || 'Zárate ↔ Campana',
+        ciudad: cleanCiudad,
+        zone: cleanZona,
         horas: selectedHours,
         comprobanteUrl: proofDataUrl,
         comprobanteFileName: finalProofName,
@@ -470,7 +483,8 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
           numeroPoliza: cleanPoliza,
           whatsapp: formattedWhatsapp,
           sosTelefono: normalizedSosPhone || undefined,
-          zone: zone.trim() || 'Zárate ↔ Campana',
+          ciudad: cleanCiudad,
+          zone: cleanZona,
           lat: -34.175 + (Math.random() - 0.5) * 0.03,
           lng: -58.965 + (Math.random() - 0.5) * 0.03,
           hoursPaid: selectedHours,
@@ -489,7 +503,7 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
           whatsapp: cleanWhatsapp,
           vehicleType,
           vehicleModel: vehicleModel.trim(),
-          zone: zone.trim() || 'Zárate ↔ Campana',
+          zone: cleanZona,
           amount: totalAmount,
           hours: selectedHours,
           proofUrl: proofDataUrl,
@@ -531,7 +545,8 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
         numeroPoliza: numeroPoliza.trim().toUpperCase(),
         whatsapp: formattedWhatsapp,
         sosTelefono: normalizedSosPhone || undefined,
-        zone: zone.trim() || 'Zárate ↔ Campana',
+        ciudad: normalizeCityName(ciudad) || ciudad.trim(),
+        zone: zone.trim() || normalizeCityName(ciudad) || ciudad.trim() || 'Zárate ↔ Campana',
         horas: selectedHours,
         activationCode: generatedCodeResult || undefined,
         comprobanteUrl: proofDataUrl || undefined,
@@ -728,6 +743,10 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
                   </span>
                 </div>
                 <div className="flex justify-between text-white">
+                  <span className="text-[#9299A5]">Ciudad donde prestás servicio:</span>
+                  <span className="font-bold text-[#FFF19A]">{normalizeCityName(ciudad) || ciudad.trim()}</span>
+                </div>
+                <div className="flex justify-between text-white">
                   <span className="text-[#9299A5]">Índice de Seguridad / Confort:</span>
                   <span className="font-black text-[#B7F36B] font-mono">
                     {currentSafetyIndex}%{vehicleType === 'moto' && bolsoDelivery ? ' · Delivery' : ''}
@@ -920,9 +939,13 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
                     <span className="text-[#9299A5] block text-[10px]">Número de Póliza</span>
                     <strong className="font-mono uppercase text-[#B7F36B]">{numeroPoliza.trim().toUpperCase()}</strong>
                   </div>
+                  <div className="p-2 rounded-xl bg-[#202329] border border-[#FFF19A]/30">
+                    <span className="text-[#FFF19A] block text-[10px]">Ciudad del Servicio</span>
+                    <strong className="text-white">{normalizeCityName(ciudad) || ciudad.trim()}</strong>
+                  </div>
                   <div className="p-2 rounded-xl bg-[#202329] border border-white/5">
-                    <span className="text-[#9299A5] block text-[10px]">Zona Habitual</span>
-                    <strong className="text-white">{zone.trim() || 'Zárate ↔ Campana'}</strong>
+                    <span className="text-[#9299A5] block text-[10px]">Zona / Barrio Habitual</span>
+                    <strong className="text-white">{zone.trim() || normalizeCityName(ciudad) || ciudad.trim()}</strong>
                   </div>
                   <div className="p-2 rounded-xl bg-[#202329] border border-white/5 sm:col-span-2">
                     <span className="text-[#9299A5] block text-[10px]">Turno y Seguridad</span>
@@ -1176,13 +1199,63 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
                   />
                 </div>
 
+                <div className="sm:col-span-2 p-2.5 rounded-xl bg-[#101114] border border-[#FFF19A]/35 space-y-2">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <label className="text-[11px] font-bold text-white flex items-center gap-1.5">
+                      <MapPin className="w-3.5 h-3.5 text-[#FFF19A] shrink-0" />
+                      <span>Ciudad donde prestás servicio *</span>
+                    </label>
+                    <span className="text-[10px] font-bold text-[#B7F36B]">
+                      Visible al pasajero en Disponibilidad
+                    </span>
+                  </div>
+                  <input
+                    type="text"
+                    required
+                    list="uppa-cities-datalist"
+                    value={ciudad}
+                    onChange={(e) => setCiudad(e.target.value)}
+                    placeholder="Ej: Campana, Zárate, Escobar, Lima..."
+                    className="w-full min-h-[40px] bg-[#202329] border border-white/15 focus:border-[#FFF19A] rounded-xl px-3 py-2 text-xs text-white placeholder-[#9299A5] focus:outline-none font-bold"
+                  />
+                  <datalist id="uppa-cities-datalist">
+                    {UPPA_SUGGESTED_CITIES.map((c) => (
+                      <option key={c} value={c} />
+                    ))}
+                  </datalist>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {UPPA_SUGGESTED_CITIES.slice(0, 6).map((c) => {
+                      const isPicked = normalizeCityName(ciudad).toLowerCase() === c.toLowerCase();
+                      return (
+                        <button
+                          key={c}
+                          type="button"
+                          onClick={() => {
+                            playMicroSound('ui_tap');
+                            setCiudad(c);
+                          }}
+                          className={`px-2 py-1 rounded-lg text-[10px] font-black border transition-all cursor-pointer ${
+                            isPicked
+                              ? 'bg-[#FFF19A] border-[#FFF19A] text-[#101114]'
+                              : 'bg-[#202329] border-white/10 text-[#9299A5] hover:text-white hover:border-white/25'
+                          }`}
+                        >
+                          {c}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 <div>
-                  <label className="block text-[11px] font-bold text-white mb-1">Zona Habitual</label>
+                  <label className="block text-[11px] font-bold text-white mb-1">
+                    Zona / Barrio Habitual <span className="text-[10px] font-normal text-[#9299A5]">(Opcional)</span>
+                  </label>
                   <input
                     type="text"
                     value={zone}
                     onChange={(e) => setZone(e.target.value)}
-                    placeholder="Ej: B° Malvinas ↔ Zárate"
+                    placeholder="Ej: Centro / B° Malvinas"
                     className="w-full min-h-[42px] bg-[#101114] border-2 border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder-[#9299A5] focus:outline-none focus:border-[#FFF19A]"
                   />
                 </div>

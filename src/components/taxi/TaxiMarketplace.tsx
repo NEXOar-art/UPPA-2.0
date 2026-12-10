@@ -42,6 +42,11 @@ import {
 import { captureMostPreciseGpsReading } from '../../utils/busSpeedEstimator';
 import { calculateDriverSafetyIndex } from '../../utils/driverSafety';
 import {
+  resolveServiceCity,
+  resolvePassengerCity,
+  isSameCity,
+} from '../../utils/cityResolver';
+import {
   playMicroSound,
   startBoardingReminderAlarm,
   stopBoardingReminderAlarm,
@@ -146,6 +151,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
   onToggleDriverOnline,
 }) => {
   const [featuredIndex, setFeaturedIndex] = useState<number>(0);
+  const [selectedCityFilter, setSelectedCityFilter] = useState<string>('all');
   const [solicitudes, setSolicitudes] = useState<SolicitudTransporteFirestore[]>([]);
   const [viajesProgramados, setViajesProgramados] = useState<ViajeProgramadoFirestore[]>([]);
 
@@ -1038,8 +1044,13 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
     return `https://wa.me/${taxi.whatsapp}?text=${text}`;
   };
 
-  // Prestadores activos del tipo de vehículo seleccionado en la Consola Interactiva
-  const consoleMatchingTaxis = useMemo(() => {
+  const passengerDetectedCity = useMemo(
+    () => resolvePassengerCity(userLocation),
+    [userLocation]
+  );
+
+  // Todos los prestadores activos del tipo de vehículo seleccionado en la Consola Interactiva (con ciudad resuelta)
+  const consoleVehicleAllTaxis = useMemo(() => {
     const list = taxis
       .filter((t) => t.endsAt > nowTimestamp && normalizeVehicleType(t.vehicleType) === consoleVehicleType)
       .map((t) => {
@@ -1049,8 +1060,19 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
         const isEnPausa = disp === 'en_pausa';
         const formattedDistance =
           distKm < 1 ? `${Math.round(distKm * 1000)} m` : `${distKm.toFixed(1)} km`;
+        const resolvedCiudad = resolveServiceCity({
+          ciudad: t.ciudad,
+          zone: t.zone,
+          lat: t.lat,
+          lng: t.lng,
+        });
+        const isSameCityAsPassenger = Boolean(
+          passengerDetectedCity && isSameCity(resolvedCiudad, passengerDetectedCity)
+        );
         return {
           ...t,
+          resolvedCiudad,
+          isSameCityAsPassenger,
           disponibilidad: disp,
           distanceKm: distKm,
           formattedDistance,
@@ -1064,16 +1086,67 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
           item.isDesocupado ? 0 : item.isEnPausa ? 2 : 1;
         const diff = rank(a) - rank(b);
         if (diff !== 0) return diff;
+        if (a.isSameCityAsPassenger !== b.isSameCityAsPassenger) {
+          return a.isSameCityAsPassenger ? -1 : 1;
+        }
         return a.distanceKm - b.distanceKm;
       });
 
+    return list;
+  }, [taxis, consoleVehicleType, nowTimestamp, refCoords, disponibilidadMap, solicitudes, passengerDetectedCity]);
+
+  const availableCitiesForConsole = useMemo(() => {
+    const map = new Map<
+      string,
+      { city: string; count: number; availableCount: number; isMyCity: boolean }
+    >();
+    consoleVehicleAllTaxis.forEach((item) => {
+      const key = item.resolvedCiudad.trim();
+      const existing = map.get(key);
+      if (existing) {
+        existing.count += 1;
+        if (item.isDesocupado) existing.availableCount += 1;
+      } else {
+        map.set(key, {
+          city: key,
+          count: 1,
+          availableCount: item.isDesocupado ? 1 : 0,
+          isMyCity: item.isSameCityAsPassenger,
+        });
+      }
+    });
+    return Array.from(map.values()).sort((a, b) => {
+      if (a.isMyCity !== b.isMyCity) return a.isMyCity ? -1 : 1;
+      if (b.count !== a.count) return b.count - a.count;
+      return a.city.localeCompare(b.city, 'es');
+    });
+  }, [consoleVehicleAllTaxis]);
+
+  useEffect(() => {
+    if (
+      selectedCityFilter !== 'all' &&
+      !availableCitiesForConsole.some((c) => isSameCity(c.city, selectedCityFilter))
+    ) {
+      setSelectedCityFilter('all');
+      setFeaturedIndex(0);
+    }
+  }, [selectedCityFilter, availableCitiesForConsole]);
+
+  // Prestadores filtrados por ciudad seleccionada (si aplica)
+  const consoleMatchingTaxis = useMemo(() => {
+    const filtered =
+      selectedCityFilter === 'all'
+        ? consoleVehicleAllTaxis
+        : consoleVehicleAllTaxis.filter((item) => isSameCity(item.resolvedCiudad, selectedCityFilter));
+
+    const list = filtered.map((item) => ({ ...item, isClosest: false }));
     const firstDesocupado = list.find((item) => item.isDesocupado);
     if (firstDesocupado) {
       firstDesocupado.isClosest = true;
     }
 
     return list;
-  }, [taxis, consoleVehicleType, nowTimestamp, refCoords, disponibilidadMap, solicitudes]);
+  }, [consoleVehicleAllTaxis, selectedCityFilter]);
 
   const safeFeaturedIndex =
     consoleMatchingTaxis.length > 0 ? featuredIndex % consoleMatchingTaxis.length : 0;
@@ -1115,7 +1188,9 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
         completedRides: match.completedRides || 0,
         whatsapp: match.whatsapp || '',
         avatarUrl: match.avatarUrl,
-        zone: match.zone || 'Zárate ↔ Campana',
+        ciudad: match.resolvedCiudad,
+        isSameCityAsPassenger: match.isSameCityAsPassenger,
+        zone: match.zone || match.resolvedCiudad || 'Zárate ↔ Campana',
         endsAt: match.endsAt,
         distanceKm: match.distanceKm,
         formattedDistance: match.formattedDistance,
@@ -2058,9 +2133,18 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
 
               <span>·</span>
 
-              <span className="flex items-center gap-1">
-                <MapPin className="w-3 h-3 text-[#FFF19A]" />
-                <span className="truncate max-w-[180px] text-white">{taxi.zone}</span>
+              <span className="flex items-center gap-1 min-w-0">
+                <MapPin className="w-3 h-3 text-[#FFF19A] shrink-0" />
+                <span className="font-bold text-[#FFF19A] truncate">
+                  {resolveServiceCity({ ciudad: taxi.ciudad, zone: taxi.zone, lat: taxi.lat, lng: taxi.lng })}
+                </span>
+                {taxi.zone &&
+                  !isSameCity(
+                    taxi.zone,
+                    resolveServiceCity({ ciudad: taxi.ciudad, zone: taxi.zone, lat: taxi.lat, lng: taxi.lng })
+                  ) && (
+                    <span className="truncate max-w-[140px] text-[#9299A5]">· {taxi.zone}</span>
+                  )}
               </span>
 
               <span>·</span>
@@ -4633,6 +4717,90 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                 </button>
               </div>
 
+              {/* Selector inteligente de Ciudad en Disponibilidad para el rol Pasajero */}
+              {isPasajeroViewer && availableCitiesForConsole.length > 0 && (
+                <div className="p-2.5 rounded-2xl bg-[#101114]/90 border border-[#FFF19A]/30 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 text-[10.5px] flex-wrap">
+                    <span className="font-black text-[#FFF19A] flex items-center gap-1">
+                      <MapPin className="w-3.5 h-3.5 shrink-0" />
+                      <span>Ciudad donde prestan servicio</span>
+                    </span>
+                    <span className="text-[10px] font-bold text-[#9299A5]">
+                      {passengerDetectedCity ? (
+                        <span className="text-[#B7F36B]">Tu ciudad: {passengerDetectedCity}</span>
+                      ) : (
+                        'Identificá la ciudad antes de elegir'
+                      )}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {availableCitiesForConsole.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playMicroSound('ui_tap');
+                          setSelectedCityFilter('all');
+                          setFeaturedIndex(0);
+                        }}
+                        className={`px-2.5 py-1 rounded-xl text-[10.5px] font-black border transition-all cursor-pointer ${
+                          selectedCityFilter === 'all'
+                            ? 'bg-[#FFF19A] border-[#FFF19A] text-[#101114]'
+                            : 'bg-[#202329] border-white/15 text-[#9299A5] hover:text-white'
+                        }`}
+                      >
+                        Todas ({consoleVehicleAllTaxis.length})
+                      </button>
+                    )}
+                    {availableCitiesForConsole.map((c) => {
+                      const isActiveFilter =
+                        availableCitiesForConsole.length === 1 ||
+                        isSameCity(selectedCityFilter, c.city);
+                      return (
+                        <button
+                          key={c.city}
+                          type="button"
+                          onClick={() => {
+                            if (availableCitiesForConsole.length <= 1) return;
+                            playMicroSound('ui_tap');
+                            setSelectedCityFilter((prev) =>
+                              isSameCity(prev, c.city) ? 'all' : c.city
+                            );
+                            setFeaturedIndex(0);
+                          }}
+                          title={
+                            availableCitiesForConsole.length > 1
+                              ? `Filtrar prestadores en ${c.city}`
+                              : `Ciudad activa: ${c.city}`
+                          }
+                          className={`px-2.5 py-1 rounded-xl text-[10.5px] font-black border flex items-center gap-1 transition-all ${
+                            availableCitiesForConsole.length > 1 ? 'cursor-pointer' : 'cursor-default'
+                          } ${
+                            isActiveFilter
+                              ? 'bg-[#B7F36B] border-[#B7F36B] text-[#101114]'
+                              : 'bg-[#202329] border-white/15 text-white hover:border-[#FFF19A]/50'
+                          }`}
+                        >
+                          <MapPin className="w-3 h-3 shrink-0" />
+                          <span>{c.city}</span>
+                          <span className="font-mono opacity-80">({c.count})</span>
+                          {c.isMyCity && (
+                            <span
+                              className={`text-[8.5px] uppercase px-1 py-0.2 rounded ${
+                                isActiveFilter
+                                  ? 'bg-[#101114]/15 text-[#101114]'
+                                  : 'bg-[#B7F36B]/20 text-[#B7F36B]'
+                              }`}
+                            >
+                              Tu ciudad
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               {/* Listado completo de prestadores del vehículo seleccionado con Datos y Confort (Rol Pasajero) / Barra rápida (Viajante / Prestador) */}
               {consoleMatchingTaxis.length > 0 &&
                 (isPasajeroViewer ? (
@@ -4645,6 +4813,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                             ? 'Moto Taxi / Delivery'
                             : 'Moto Taxi'
                           : 'Auto Taxi'}{' '}
+                        {selectedCityFilter !== 'all' ? `en ${selectedCityFilter} ` : ''}
                         ({consoleMatchingTaxis.length})
                       </span>
                       <span className="text-[#9299A5] font-semibold">
@@ -4711,7 +4880,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                             }`}
                           >
                             <div className="flex items-center justify-between gap-2">
-                              <div className="flex items-center gap-2 min-w-0">
+                              <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
                                 <span
                                   className={`w-2.5 h-2.5 rounded-full shrink-0 ${
                                     itemBusy ? 'bg-[#FFF19A]' : itemPaused ? 'bg-[#9299A5]' : 'bg-[#B7F36B]'
@@ -4719,6 +4888,16 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                                 />
                                 <span className="font-black text-xs text-white truncate">
                                   {item.driverName}
+                                </span>
+                                <span
+                                  className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9.5px] font-black shrink-0 border ${
+                                    item.isSameCityAsPassenger
+                                      ? 'bg-[#B7F36B]/15 border-[#B7F36B]/55 text-[#B7F36B]'
+                                      : 'bg-[#FFF19A]/12 border-[#FFF19A]/40 text-[#FFF19A]'
+                                  }`}
+                                >
+                                  <MapPin className="w-2.5 h-2.5 shrink-0" />
+                                  <span>{item.resolvedCiudad}</span>
                                 </span>
                                 {normType === 'moto' && (
                                   <span
@@ -5083,9 +5262,23 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                         </span>
                       </div>
 
-                      <div className="flex items-center gap-1 text-[10.5px] text-white min-w-0">
-                        <MapPin className="w-3 h-3 text-[#FFF19A] shrink-0" />
-                        <span className="truncate">{activeDriverFeatured.zone}</span>
+                      <div className="flex items-center gap-1.5 text-[10.5px] text-white min-w-0 flex-wrap">
+                        <span
+                          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-black text-[10px] border shrink-0 ${
+                            activeDriverFeatured.isSameCityAsPassenger
+                              ? 'bg-[#B7F36B]/15 border-[#B7F36B]/50 text-[#B7F36B]'
+                              : 'bg-[#FFF19A]/15 border-[#FFF19A]/45 text-[#FFF19A]'
+                          }`}
+                        >
+                          <MapPin className="w-3 h-3 shrink-0" />
+                          <span>Ciudad: {activeDriverFeatured.ciudad}</span>
+                        </span>
+                        {activeDriverFeatured.zone &&
+                          !isSameCity(activeDriverFeatured.zone, activeDriverFeatured.ciudad) && (
+                            <span className="truncate text-[#9299A5] text-[10px]">
+                              · {activeDriverFeatured.zone}
+                            </span>
+                          )}
                       </div>
 
                       {/* Confort y Capacidad */}
@@ -5370,12 +5563,13 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                         </span>
                       ) : isDeliveryServiceSelected && activeDriverFeatured ? (
                         <span className="text-[#B7F36B] font-semibold">
-                          🛵 Servicio Delivery con <strong className="text-white">{activeDriverFeatured.driverName}</strong> · Coordiná directo por WhatsApp (no usa proceso de viaje)
+                          🛵 Servicio Delivery con <strong className="text-white">{activeDriverFeatured.driverName}</strong> · 📍 {activeDriverFeatured.ciudad} · Coordiná directo por WhatsApp (no usa proceso de viaje)
                         </span>
                       ) : activeDriverFeatured ? (
                         <>
                           Prestador elegido:{' '}
-                          <strong className="text-white">{activeDriverFeatured.driverName}</strong> (
+                          <strong className="text-white">{activeDriverFeatured.driverName}</strong> ·{' '}
+                          <strong className="text-[#FFF19A]">📍 {activeDriverFeatured.ciudad}</strong> (
                           {consoleVehicleType === 'moto' ? 'Moto Taxi' : 'Auto Taxi'})
                         </>
                       ) : (
@@ -5522,9 +5716,14 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                   </div>
                   <div className="font-black text-white flex items-center justify-between gap-2">
                     <span className="truncate">{activeDriverFeatured.driverName}</span>
-                    <span className="font-mono text-[10.5px] text-[#FFF19A] shrink-0">
-                      {activeDriverFeatured.plateNumber}
-                    </span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="px-1.5 py-0.5 rounded bg-[#B7F36B]/15 border border-[#B7F36B]/45 text-[#B7F36B] text-[10px] font-black">
+                        📍 {activeDriverFeatured.ciudad}
+                      </span>
+                      <span className="font-mono text-[10.5px] text-[#FFF19A]">
+                        {activeDriverFeatured.plateNumber}
+                      </span>
+                    </div>
                   </div>
                   <div className="text-[10.5px] text-[#9299A5] truncate">
                     {activeDriverFeatured.vehicleModel}

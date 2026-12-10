@@ -3339,6 +3339,7 @@ export async function solicitarHabilitacionChofer(data: {
   vehicleModel: string;
   whatsapp: string;
   sosTelefono?: string;
+  ciudad?: string;
   zone: string;
   horas: number;
   comprobanteUrl?: string;
@@ -3455,6 +3456,7 @@ export async function solicitarHabilitacionChofer(data: {
 
   const cleanDni = normalizeDni(data.dni);
   const cleanSosTelefono = normalizeSosPhone(data.sosTelefono);
+  const cleanCiudad = (data.ciudad || '').trim().slice(0, 80);
   const newHab: HabilitacionChofer = {
     id: localId,
     driverId: effectiveDriverId,
@@ -3467,7 +3469,8 @@ export async function solicitarHabilitacionChofer(data: {
     ...(cleanPoliza ? { numeroPoliza: cleanPoliza } : {}),
     whatsapp: formattedWhatsapp,
     ...(cleanSosTelefono ? { sosTelefono: cleanSosTelefono } : {}),
-    zone: (data.zone || '').trim() || 'Zárate ↔ Campana',
+    ...(cleanCiudad ? { ciudad: cleanCiudad } : {}),
+    zone: (data.zone || '').trim() || cleanCiudad || 'Zárate ↔ Campana',
     horas: data.horas || 12,
     estado: 'pendiente',
     activadoConClaveAdmin: false,
@@ -3674,7 +3677,8 @@ export async function habilitarChoferConClaveAdmin(
       patente: docData.patente || '',
       whatsapp: docData.whatsapp,
       ...(normalizeSosPhone(docData.sosTelefono) ? { sosTelefono: normalizeSosPhone(docData.sosTelefono) } : {}),
-      zone: docData.zone || 'Zárate ↔ Campana',
+      ...(docData.ciudad ? { ciudad: String(docData.ciudad).trim() } : {}),
+      zone: docData.zone || docData.ciudad || 'Zárate ↔ Campana',
       activationCode,
       hoursPaid: hours,
       startsAt: now,
@@ -3726,6 +3730,7 @@ export async function activarHabilitacionInmediataChofer(params: {
   numeroPoliza?: string;
   whatsapp: string;
   sosTelefono?: string;
+  ciudad?: string;
   zone: string;
   horas: number;
   activationCode?: string;
@@ -3836,7 +3841,10 @@ export async function activarHabilitacionInmediataChofer(params: {
             : {}),
           whatsapp: resolvedWhatsapp,
           ...(resolvedSosTelefono ? { sosTelefono: resolvedSosTelefono } : {}),
-          zone: baseData.zone || params.zone || 'Zárate ↔ Campana',
+          ...((baseData.ciudad || params.ciudad)
+            ? { ciudad: String(baseData.ciudad || params.ciudad).trim() }
+            : {}),
+          zone: baseData.zone || params.zone || baseData.ciudad || params.ciudad || 'Zárate ↔ Campana',
           comprobanteUrl: baseData.comprobanteUrl || params.comprobanteUrl || '',
           comprobanteFileName:
             baseData.comprobanteFileName || params.comprobanteFileName || 'comprobante_transferencia.jpg',
@@ -3878,7 +3886,10 @@ export async function activarHabilitacionInmediataChofer(params: {
     patente: (baseData.patente || params.patente || '').trim().toUpperCase(),
     whatsapp: resolvedWhatsapp,
     ...(resolvedSosTelefono ? { sosTelefono: resolvedSosTelefono } : {}),
-    zone: baseData.zone || params.zone || 'Zárate ↔ Campana',
+    ...((baseData.ciudad || params.ciudad)
+      ? { ciudad: String(baseData.ciudad || params.ciudad).trim() }
+      : {}),
+    zone: baseData.zone || params.zone || baseData.ciudad || params.ciudad || 'Zárate ↔ Campana',
     horas: hours,
     estado: 'activo',
     activadoConClaveAdmin: false,
@@ -3911,6 +3922,7 @@ export async function activarHabilitacionInmediataChofer(params: {
     patente: resolvedHab.patente || '',
     whatsapp: resolvedWhatsapp,
     ...(resolvedSosTelefono ? { sosTelefono: resolvedSosTelefono } : {}),
+    ...(resolvedHab.ciudad ? { ciudad: resolvedHab.ciudad } : {}),
     zone: resolvedHab.zone,
     activationCode,
     hoursPaid: hours,

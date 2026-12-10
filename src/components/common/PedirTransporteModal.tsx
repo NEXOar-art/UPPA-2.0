@@ -13,6 +13,7 @@ import {
 } from '../../utils/sharedRideMatcher';
 import { isValidDni, normalizeDni } from '../../utils/dniPrivacy';
 import { isWithinTacticalGpsMargin } from '../../utils/geolocation';
+import { resolveServiceCity } from '../../utils/cityResolver';
 import { captureMostPreciseGpsReading } from '../../utils/busSpeedEstimator';
 import {
   X,
@@ -121,6 +122,16 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
     () => liveAvailableProviders.filter((t) => t.vehicleType === 'moto' && Boolean(t.bolsoDelivery)).length,
     [liveAvailableProviders]
   );
+  const liveActiveCitiesLabel = useMemo(() => {
+    const cities = Array.from(
+      new Set(
+        liveAvailableProviders.map((t) =>
+          resolveServiceCity({ ciudad: t.ciudad, zone: t.zone, lat: t.lat, lng: t.lng })
+        )
+      )
+    );
+    return cities.join(', ');
+  }, [liveAvailableProviders]);
 
   const canEnableSharedRide = tipoVehiculo === 'auto' && liveAllActiveAutoCount > 0;
 
@@ -396,6 +407,7 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
                     {liveMotoDeliveryCount > 0
                       ? ` · ${liveMotoDeliveryCount} Moto Delivery (solo WhatsApp en Taxis & Motos)`
                       : ''}
+                    {liveActiveCitiesLabel ? ` · 📍 ${liveActiveCitiesLabel}` : ''}
                   </span>
                 </span>
                 <span className="px-2 py-0.5 rounded-md bg-[#101114] text-[#FFF19A] font-black text-[9.5px] shrink-0">

@@ -964,6 +964,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                             +{hab.whatsapp}
                           </a>
                         </div>
+                        {hab.ciudad && (
+                          <div className="flex justify-between">
+                            <span className="text-[#9299A5]">Ciudad:</span>
+                            <span className="font-bold text-[#FFF19A]">{hab.ciudad}</span>
+                          </div>
+                        )}
                         <div className="flex justify-between">
                           <span className="text-[#9299A5]">Zona:</span>
                           <span className="text-white">{hab.zone}</span>
@@ -1375,6 +1381,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                           <span className="text-[#9299A5]">WhatsApp:</span>
                           <span className="font-mono text-white">+{hab.whatsapp}</span>
                         </div>
+                        {hab.ciudad && (
+                          <div className="flex justify-between">
+                            <span className="text-[#9299A5]">Ciudad:</span>
+                            <span className="font-bold text-[#FFF19A]">{hab.ciudad}</span>
+                          </div>
+                        )}
                         <div className="flex justify-between">
                           <span className="text-[#9299A5]">Zona:</span>
                           <span className="text-white">{hab.zone}</span>
