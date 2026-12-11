@@ -5860,7 +5860,7 @@ export default function App() {
             <div
               className={`absolute left-0 right-0 z-30 pointer-events-none ${
                 isAdBannerEnabled
-                  ? 'bottom-[252px] sm:bottom-[276px] lg:bottom-[292px]'
+                  ? 'bottom-[244px] sm:bottom-[272px] lg:bottom-[288px]'
                   : 'bottom-[132px] lg:bottom-[80px]'
               }`}
             >
@@ -6087,7 +6087,7 @@ export default function App() {
         <div
           className={`fixed right-3 sm:right-5 max-w-[calc(100vw-24px)] sm:max-w-sm z-[46] uppa-blur-sheet ${
             isAdBannerEnabled
-              ? 'bottom-[256px] sm:bottom-[280px] lg:bottom-[296px]'
+              ? 'bottom-[248px] sm:bottom-[276px] lg:bottom-[292px]'
               : activeTab === 'map'
               ? 'bottom-36 lg:bottom-24'
               : 'bottom-24 sm:bottom-28'
@@ -6144,14 +6144,23 @@ export default function App() {
             : 'shrink-0 z-40 flex flex-col'
         }
       >
-        {/* Footer Advertising Banner (habilitado/deshabilitado exclusivamente desde el botón Publicidad del panel inferior) */}
-        {isAdBannerEnabled && (
+        {/* Footer Advertising Banner (sin barra inferior gris; íconos de acción flotando sobre la imagen) */}
+        {isAdBannerEnabled ? (
           <div className="pointer-events-auto">
-            <AdBanner ads={ads} />
+            <AdBanner
+              ads={ads}
+              onHideAds={() => {
+                setIsAdBannerEnabled(false);
+                try {
+                  localStorage.setItem('uppa_ad_banner_enabled', 'false');
+                } catch {}
+                showToast('Publicidad deshabilitada · Menú de navegación restaurado');
+              }}
+              onOpenAuspicio={() => setIsContactAdOpen(true)}
+            />
           </div>
-        )}
-
-        {/* Barra de Navegación Inferior — Al activar Publicidad oculta los demás botones y deja Publicidad + Auspicio */}
+        ) : (
+        /* Barra de Navegación Inferior — Fija cuando la publicidad está desactivada */
         <nav
           className={`pointer-events-auto shrink-0 px-1.5 sm:px-3 py-1.5 sm:py-2 safe-area-pb transition-colors duration-300 ${
             activeTab === 'map'
@@ -6159,46 +6168,7 @@ export default function App() {
               : 'uppa-frosted-bar border-t border-white/15'
           }`}
         >
-        {isAdBannerEnabled ? (
-          <div className="max-w-xl mx-auto grid grid-cols-2 gap-2 items-center">
-            <button
-              type="button"
-              onClick={() => {
-                playMicroSound('ui_tap');
-                setIsAdBannerEnabled(false);
-                try {
-                  localStorage.setItem('uppa_ad_banner_enabled', 'false');
-                } catch {}
-                showToast('Publicidad deshabilitada · Menú de navegación restaurado');
-              }}
-              aria-pressed={true}
-              data-tooltip="Deshabilitar publicidad y volver a los botones de navegación"
-              aria-label="Deshabilitar publicidad y volver al menú"
-              className="min-w-0 min-h-[44px] sm:min-h-[46px] px-3 py-1.5 rounded-2xl border border-[#FFF19A]/55 bg-[#FFF19A]/15 hover:bg-[#FFF19A]/25 hover:border-[#FFF19A] text-[#FFF19A] backdrop-blur-md flex items-center justify-center gap-2 text-center transition-all cursor-pointer active:scale-95 uppa-micro-lift shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]"
-            >
-              <EyeOff className="w-4 h-4 shrink-0" />
-              <span className="text-xs sm:text-sm font-black leading-tight whitespace-nowrap shrink-0">
-                Ocultar Publicidad
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                playMicroSound('ad_spark');
-                setIsContactAdOpen(true);
-              }}
-              data-tooltip="Auspicio - Pedir incluir un negocio en el banner publicitario de UPPA"
-              aria-label="Agregar auspicio comercial"
-              className="min-w-0 min-h-[44px] sm:min-h-[46px] px-3 py-1.5 rounded-2xl border border-[#FFF19A] bg-gradient-to-r from-[#FFF19A] via-[#fff5b8] to-[#B7F36B] text-[#101114] shadow-[0_0_16px_rgba(255,241,154,0.32)] hover:brightness-105 flex items-center justify-center gap-2 text-center transition-all cursor-pointer active:scale-95 uppa-micro-lift"
-            >
-              <Megaphone className="w-4 h-4 shrink-0" />
-              <span className="text-xs sm:text-sm font-black leading-tight whitespace-nowrap shrink-0">
-                Agregar Auspicio
-              </span>
-            </button>
-          </div>
-        ) : (() => {
+        {(() => {
           const btnMapa = (
             <button
               type="button"
@@ -6612,6 +6582,7 @@ export default function App() {
           );
         })()}
         </nav>
+        )}
       </div>
 
       {/* Location Modal */}

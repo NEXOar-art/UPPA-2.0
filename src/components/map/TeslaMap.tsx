@@ -4577,7 +4577,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
         className={`absolute left-3 z-[44] flex flex-col gap-1.5 transition-all duration-200 ${
           hasTranslucentBottomDock
             ? hasAdBannerOffset
-              ? 'bottom-[254px] sm:bottom-[278px] lg:bottom-[294px]'
+              ? 'bottom-[246px] sm:bottom-[274px] lg:bottom-[290px]'
               : 'bottom-[134px] lg:bottom-[82px]'
             : 'bottom-3'
         } ${

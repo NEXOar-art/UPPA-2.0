@@ -1,11 +1,13 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Megaphone } from 'lucide-react';
+import { EyeOff, Megaphone } from 'lucide-react';
 import { AdListing } from '../../types';
 import { playMicroSound } from '../../utils/soundEffects';
 
 interface AdBannerProps {
   ads: AdListing[];
+  onHideAds: () => void;
+  onOpenAuspicio: () => void;
 }
 
 const SLIDE_DURATION_MS = 5200;
@@ -23,7 +25,11 @@ const resolvePrimaryActionUrl = (ad: AdListing): string => {
   return isSafeExternalUrl(ad.whatsappUrl);
 };
 
-export const AdBanner: React.FC<AdBannerProps> = ({ ads }) => {
+export const AdBanner: React.FC<AdBannerProps> = ({
+  ads,
+  onHideAds,
+  onOpenAuspicio,
+}) => {
   const activeAds = useMemo(() => ads.filter((a) => a.isActive), [ads]);
   const [activeIndex, setActiveIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
@@ -93,7 +99,7 @@ export const AdBanner: React.FC<AdBannerProps> = ({ ads }) => {
           {/* Capa 2: Imagen publicitaria protagonista a todo esplendor con movimiento continuo */}
           <div className="relative z-10 w-full h-full flex items-start justify-center overflow-hidden">
             {orientation === 'portrait' ? (
-              <div className="w-full sm:w-[460px] md:w-[520px] lg:w-[560px] h-full overflow-hidden sm:[mask-image:linear-gradient(90deg,transparent,black_6%,black_94%,transparent)]">
+              <div className="w-full sm:w-[480px] md:w-[540px] lg:w-[580px] h-full overflow-hidden sm:[mask-image:linear-gradient(90deg,transparent,black_6%,black_94%,transparent)]">
                 <img
                   src={preferredSrc}
                   alt={`Publicidad ${currentAd.businessName}`}
@@ -137,7 +143,7 @@ export const AdBanner: React.FC<AdBannerProps> = ({ ads }) => {
       aria-label="Publicidad destacada"
       onMouseEnter={() => setIsPaused(true)}
       onMouseLeave={() => setIsPaused(false)}
-      className="w-full h-[188px] sm:h-[212px] lg:h-[228px] relative overflow-hidden bg-[#101114] border-t-2 border-[#FFF19A]/45 z-20 select-none shadow-[0_-10px_28px_rgba(0,0,0,0.65)]"
+      className="w-full h-[236px] sm:h-[264px] lg:h-[280px] relative overflow-hidden bg-[#101114] border-t-2 border-[#FFF19A]/45 z-20 select-none shadow-[0_-10px_28px_rgba(0,0,0,0.65)]"
     >
       {/* Barra superior ultra fina de progreso automático del carrusel (sin flechas ni textos) */}
       {activeAds.length > 1 && (
@@ -163,7 +169,7 @@ export const AdBanner: React.FC<AdBannerProps> = ({ ads }) => {
           animate={{ opacity: 1, x: '0%', scale: 1 }}
           exit={{ opacity: 0, x: '-6%', scale: 0.985 }}
           transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
-          className="absolute inset-0 w-full h-full"
+          className="absolute inset-0 w-full h-full z-10"
         >
           {hasActionLink ? (
             <a
@@ -182,6 +188,41 @@ export const AdBanner: React.FC<AdBannerProps> = ({ ads }) => {
           )}
         </motion.div>
       </AnimatePresence>
+
+      {/* Íconos flotantes compactos (solo icono, sin contenedor gris ni texto) sobre la esquina inferior derecha */}
+      <div className="absolute bottom-2.5 right-2.5 sm:bottom-3 sm:right-3 z-30 flex items-center gap-1.5">
+        <button
+          type="button"
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            playMicroSound('ad_spark');
+            onOpenAuspicio();
+          }}
+          title="Agregar auspicio comercial"
+          aria-label="Agregar auspicio comercial"
+          data-tooltip="Agregar auspicio comercial"
+          className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#FFF19A] to-[#B7F36B] text-[#101114] border border-white/75 shadow-[0_4px_14px_rgba(0,0,0,0.55)] hover:brightness-105 active:scale-95 transition-all flex items-center justify-center cursor-pointer"
+        >
+          <Megaphone className="w-4 h-4 shrink-0" />
+        </button>
+
+        <button
+          type="button"
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            playMicroSound('ui_tap');
+            onHideAds();
+          }}
+          title="Ocultar publicidad y volver al menú"
+          aria-label="Ocultar publicidad y volver al menú"
+          data-tooltip="Ocultar publicidad y volver al menú"
+          className="w-10 h-10 rounded-xl bg-[#101114]/75 hover:bg-[#101114]/95 text-[#FFF19A] border border-[#FFF19A]/60 hover:border-[#FFF19A] backdrop-blur-md shadow-[0_4px_14px_rgba(0,0,0,0.55)] active:scale-95 transition-all flex items-center justify-center cursor-pointer"
+        >
+          <EyeOff className="w-4 h-4 shrink-0" />
+        </button>
+      </div>
     </section>
   );
 };
