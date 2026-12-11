@@ -89,13 +89,8 @@ export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> =
     const handleVisibility = (e: Event) => {
       const custom = e as CustomEvent<{ visible: boolean }>;
       const visible = Boolean(custom.detail?.visible);
-      if (visible) {
-        if (!isDismissedByCloseRef.current) {
-          setIsVisible(true);
-        }
-      } else {
-        setIsVisible(false);
-        setIsAiDetailsOpen(false);
+      if (visible && !isDismissedByCloseRef.current) {
+        setIsVisible(true);
       }
     };
 

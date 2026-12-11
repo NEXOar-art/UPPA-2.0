@@ -672,9 +672,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
     } catch {}
   };
 
-  // Auto-hide cards logic: hidden by default so the map is clean; appears for 5 seconds on touch/click
-  const [areCardsVisible, setAreCardsVisible] = useState(false);
-  const [isLinea228Visible, setIsLinea228Visible] = useState(false);
+  // Tarjetas de trayecto/parada visibles al activarse y botones rápidos del mapa siempre accesibles
+  const [areCardsVisible, setAreCardsVisible] = useState(true);
   const [isHoveringCards, setIsHoveringCards] = useState(false);
   const hideTimerRef = useRef<NodeJS.Timeout | null>(null);
 
@@ -759,19 +758,13 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
         resetHideTimerRef.current();
       }
     };
-    const handleLinea228Visibility = (e: Event) => {
-      const custom = e as CustomEvent<{ visible?: boolean }>;
-      setIsLinea228Visible(Boolean(custom.detail?.visible));
-    };
     window.addEventListener('uppa-map-show-controls', handleShowControls);
     window.addEventListener('uppa-map-hide-controls', handleHideControls);
     window.addEventListener('uppa-map-hover-controls', handleHoverControls);
-    window.addEventListener('uppa-linea228-visibility', handleLinea228Visibility);
     return () => {
       window.removeEventListener('uppa-map-show-controls', handleShowControls);
       window.removeEventListener('uppa-map-hide-controls', handleHideControls);
       window.removeEventListener('uppa-map-hover-controls', handleHoverControls);
-      window.removeEventListener('uppa-linea228-visibility', handleLinea228Visibility);
     };
   }, []);
 
@@ -4572,19 +4565,9 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
         </div>
       )}
 
-      {/* Botones Pequeños Fijos en la Parte Inferior Izquierda del Mapa (sin texto; desaparecen al activarse Línea 228) */}
+      {/* Botones Fijos del Mapa en Esquina Superior Derecha: GPS, Enfocar Recorrido y Reportar/Filtros (siempre accesibles junto a info de líneas) */}
       <div
-        className={`absolute left-3 z-[44] flex flex-col gap-1.5 transition-all duration-200 ${
-          hasTranslucentBottomDock
-            ? hasAdBannerOffset
-              ? 'bottom-[246px] sm:bottom-[274px] lg:bottom-[290px]'
-              : 'bottom-[134px] lg:bottom-[82px]'
-            : 'bottom-3'
-        } ${
-          isLinea228Visible
-            ? 'opacity-0 scale-90 pointer-events-none'
-            : 'opacity-100 scale-100 pointer-events-auto'
-        }`}
+        className="absolute top-3 right-3 z-[44] flex flex-col gap-1.5 opacity-100 pointer-events-auto transition-all duration-200"
       >
         <button
           type="button"

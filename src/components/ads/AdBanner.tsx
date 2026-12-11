@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { motion } from 'motion/react';
 import { EyeOff, Megaphone } from 'lucide-react';
 import { AdListing } from '../../types';
@@ -11,6 +11,7 @@ interface AdBannerProps {
 }
 
 const SLIDE_DURATION_MS = 5400;
+const BG_VIDEO_SRC = '/assets/aistudio/VIDEO_FONDO_2510a5f3.mp4';
 
 const isSafeExternalUrl = (raw?: string): string => {
   if (!raw || typeof raw !== 'string') return '#';
@@ -35,6 +36,15 @@ export const AdBanner: React.FC<AdBannerProps> = ({
   const [isPaused, setIsPaused] = useState(false);
   const [failedSrcs, setFailedSrcs] = useState<Record<string, boolean>>({});
   const [orientations, setOrientations] = useState<Record<string, 'portrait' | 'landscape'>>({});
+  const bgVideoRef = useRef<HTMLVideoElement | null>(null);
+
+  useEffect(() => {
+    const video = bgVideoRef.current;
+    if (!video) return;
+    video.muted = true;
+    video.defaultMuted = true;
+    video.play().catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (activeAds.length <= 1 || isPaused) return;
@@ -77,8 +87,7 @@ export const AdBanner: React.FC<AdBannerProps> = ({
     );
   };
 
-  const centerBgSrc = resolvePreferredSrc(centerAd);
-  const carouselOffsets = total === 1 ? [0] : [-2, -1, 0, 1, 2];
+  const carouselOffsets = total === 1 ? [0] : [-1, 0, 1, 2];
 
   return (
     <section
@@ -87,22 +96,27 @@ export const AdBanner: React.FC<AdBannerProps> = ({
       onMouseLeave={() => setIsPaused(false)}
       className="w-full h-[236px] sm:h-[264px] lg:h-[280px] relative overflow-hidden bg-[#101114] border-t-2 border-[#FFF19A]/45 z-20 select-none shadow-[0_-10px_28px_rgba(0,0,0,0.65)]"
     >
-      {/* Capa ambiental de fondo con efecto de alejamiento suave sincronizado con la publicidad central */}
-      {centerBgSrc && (
-        <div
-          key={`bg-${centerAd.id}-${step}`}
-          aria-hidden="true"
-          className="absolute inset-0 pointer-events-none overflow-hidden"
-        >
-          <img
-            src={centerBgSrc}
-            alt=""
-            referrerPolicy="no-referrer"
-            className="w-full h-full object-cover blur-2xl brightness-[0.45] saturate-125 uppa-ad-backdrop-drift"
-          />
-          <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,transparent_25%,rgba(16,17,20,0.68)_100%)]" />
-        </div>
-      )}
+      {/* Video decorativo de fondo en loop infinito continuo detrás de todo el carrusel */}
+      <div
+        aria-hidden="true"
+        className="absolute inset-0 z-0 overflow-hidden pointer-events-none select-none"
+      >
+        <video
+          ref={bgVideoRef}
+          src={BG_VIDEO_SRC}
+          autoPlay
+          loop
+          muted
+          playsInline
+          preload="auto"
+          onEnded={(e) => {
+            e.currentTarget.currentTime = 0;
+            e.currentTarget.play().catch(() => {});
+          }}
+          className="w-full h-full object-cover object-center"
+        />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#101114]/45 via-[#101114]/15 to-[#101114]/30" />
+      </div>
 
       {/* Barra superior ultra fina de progreso automático del carrusel (sin flechas ni textos) */}
       {total > 1 && (
@@ -121,8 +135,8 @@ export const AdBanner: React.FC<AdBannerProps> = ({
         </div>
       )}
 
-      {/* Carrusel animado 3D sin flechas con vista completa de contexto por alejamiento */}
-      <div className="relative z-10 w-full h-full flex items-center justify-center overflow-hidden [perspective:1200px]">
+      {/* Carrusel animado edge-to-edge sobre el video de fondo */}
+      <div className="relative z-10 w-full h-full overflow-hidden">
         {carouselOffsets.map((offset) => {
           const virtualIndex = step + offset;
           const ad = activeAds[modIndex(virtualIndex)];
@@ -130,60 +144,52 @@ export const AdBanner: React.FC<AdBannerProps> = ({
           const actionUrl = resolvePrimaryActionUrl(ad);
           const hasLink = actionUrl !== '#';
           const isCenter = offset === 0;
-          const isNeighbor = Math.abs(offset) === 1;
           const orientation = orientations[ad.id] || 'portrait';
 
           const targetX =
             offset === 0
               ? '0%'
               : offset === 1
-              ? '108%'
+              ? '100%'
               : offset === -1
-              ? '-108%'
-              : offset > 1
-              ? '215%'
-              : '-215%';
-          const targetScale = isCenter ? 1 : isNeighbor ? 0.82 : 0.68;
-          const targetOpacity = isCenter ? 1 : isNeighbor ? 0.62 : 0;
-          const targetRotateY =
-            offset === 0 ? 0 : offset > 0 ? -12 : 12;
-          const zIndex = isCenter ? 25 : isNeighbor ? 15 : 5;
+              ? '-100%'
+              : '200%';
+          const zIndex = isCenter ? 20 : Math.abs(offset) === 1 ? 15 : 5;
 
           const cardInner = (
-            <div
-              className={`relative w-full h-full rounded-xl sm:rounded-2xl overflow-hidden bg-[#101114]/90 border transition-shadow duration-500 ${
-                isCenter
-                  ? 'border-[#FFF19A]/70 shadow-[0_14px_38px_rgba(0,0,0,0.8),0_0_24px_rgba(255,241,154,0.18)]'
-                  : 'border-white/20 shadow-[0_8px_22px_rgba(0,0,0,0.65)]'
-              }`}
-            >
+            <div className="relative w-full h-full overflow-hidden bg-transparent">
               {imgSrc ? (
                 <>
-                  <img
-                    src={imgSrc}
-                    alt={`Publicidad ${ad.businessName}`}
-                    referrerPolicy="no-referrer"
-                    onLoad={(e) => handleImageLoad(ad, e)}
-                    onError={() => handleImageError(ad)}
-                    className={`w-full h-full object-contain block select-none ${
-                      isCenter
-                        ? orientation === 'portrait'
-                          ? 'uppa-ad-kenburns-portrait'
-                          : 'uppa-ad-kenburns-landscape'
-                        : ''
-                    }`}
-                  />
+                  {/* Imagen protagonista centrada ocupando todo el alto con efecto de alejamiento sobre el video */}
+                  <div className="relative z-10 w-full h-full flex items-center justify-center overflow-hidden">
+                    <img
+                      src={imgSrc}
+                      alt={`Publicidad ${ad.businessName}`}
+                      referrerPolicy="no-referrer"
+                      onLoad={(e) => handleImageLoad(ad, e)}
+                      onError={() => handleImageError(ad)}
+                      className={`w-full h-full object-contain block select-none drop-shadow-[0_14px_34px_rgba(0,0,0,0.88)] ${
+                        isCenter
+                          ? orientation === 'portrait'
+                            ? 'uppa-ad-kenburns-portrait'
+                            : 'uppa-ad-kenburns-landscape'
+                          : ''
+                      }`}
+                    />
+                  </div>
+
+                  {/* Destello lumínico sutil de lado a lado */}
                   {isCenter && (
                     <span
                       aria-hidden="true"
-                      className="uppa-ad-sheen-sweep pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/15 to-transparent skew-x-[-18deg] z-10"
+                      className="uppa-ad-sheen-sweep pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/15 to-transparent skew-x-[-18deg] z-20"
                     />
                   )}
                 </>
               ) : (
-                <div className="w-full h-full bg-gradient-to-br from-[#202329] via-[#17191e] to-[#101114] flex flex-col items-center justify-center gap-2 text-[#FFF19A] p-3 text-center">
-                  <Megaphone className="w-7 h-7" />
-                  <span className="text-xs font-black tracking-tight text-white">
+                <div className="w-full h-full bg-[#101114]/65 backdrop-blur-sm flex flex-col items-center justify-center gap-2 text-[#FFF19A] p-4 text-center">
+                  <Megaphone className="w-8 h-8" />
+                  <span className="text-sm font-black tracking-tight text-white">
                     {ad.businessName}
                   </span>
                 </div>
@@ -195,19 +201,14 @@ export const AdBanner: React.FC<AdBannerProps> = ({
             <motion.div
               key={`slide-${virtualIndex}-${ad.id}`}
               initial={false}
-              animate={{
-                x: targetX,
-                scale: targetScale,
-                opacity: targetOpacity,
-                rotateY: targetRotateY,
-              }}
+              animate={{ x: targetX }}
               transition={{
-                duration: 0.82,
+                duration: 0.78,
                 ease: [0.22, 1, 0.36, 1],
               }}
               style={{ zIndex }}
-              className={`absolute h-[214px] sm:h-[240px] lg:h-[256px] w-[156px] sm:w-[176px] lg:w-[190px] ${
-                Math.abs(offset) > 1 ? 'pointer-events-none' : ''
+              className={`absolute inset-0 w-full h-full ${
+                offset > 1 ? 'pointer-events-none' : ''
               }`}
             >
               {hasLink ? (
@@ -218,7 +219,7 @@ export const AdBanner: React.FC<AdBannerProps> = ({
                   onClick={() => playMicroSound('ad_spark')}
                   aria-label={`Abrir ${ad.businessName}`}
                   title={`Ir a ${ad.businessName}`}
-                  className="block w-full h-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FFF19A] rounded-xl sm:rounded-2xl"
+                  className="block w-full h-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#FFF19A]"
                 >
                   {cardInner}
                 </a>
@@ -230,8 +231,8 @@ export const AdBanner: React.FC<AdBannerProps> = ({
         })}
       </div>
 
-      {/* Íconos flotantes compactos (solo icono, sin contenedor gris ni texto) sobre la esquina inferior derecha */}
-      <div className="absolute bottom-2.5 right-2.5 sm:bottom-3 sm:right-3 z-30 flex items-center gap-1.5">
+      {/* Íconos flotantes mini (solo icono, sin contenedor gris ni texto) sobre la esquina inferior derecha */}
+      <div className="absolute bottom-2 right-2 sm:bottom-2.5 sm:right-2.5 z-30 flex items-center gap-1">
         <button
           type="button"
           onClick={(e) => {
@@ -243,9 +244,9 @@ export const AdBanner: React.FC<AdBannerProps> = ({
           title="Agregar auspicio comercial"
           aria-label="Agregar auspicio comercial"
           data-tooltip="Agregar auspicio comercial"
-          className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#FFF19A] to-[#B7F36B] text-[#101114] border border-white/75 shadow-[0_4px_14px_rgba(0,0,0,0.55)] hover:brightness-105 active:scale-95 transition-all flex items-center justify-center cursor-pointer"
+          className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-gradient-to-br from-[#FFF19A]/95 to-[#B7F36B]/95 text-[#101114] border border-white/70 shadow-[0_2px_10px_rgba(0,0,0,0.5)] hover:brightness-105 active:scale-95 transition-all flex items-center justify-center cursor-pointer"
         >
-          <Megaphone className="w-4 h-4 shrink-0" />
+          <Megaphone className="w-3.5 h-3.5 shrink-0" />
         </button>
 
         <button
@@ -259,9 +260,9 @@ export const AdBanner: React.FC<AdBannerProps> = ({
           title="Ocultar publicidad y volver al menú"
           aria-label="Ocultar publicidad y volver al menú"
           data-tooltip="Ocultar publicidad y volver al menú"
-          className="w-10 h-10 rounded-xl bg-[#101114]/75 hover:bg-[#101114]/95 text-[#FFF19A] border border-[#FFF19A]/60 hover:border-[#FFF19A] backdrop-blur-md shadow-[0_4px_14px_rgba(0,0,0,0.55)] active:scale-95 transition-all flex items-center justify-center cursor-pointer"
+          className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-[#101114]/70 hover:bg-[#101114]/90 text-[#FFF19A] border border-[#FFF19A]/55 hover:border-[#FFF19A] backdrop-blur-md shadow-[0_2px_10px_rgba(0,0,0,0.5)] active:scale-95 transition-all flex items-center justify-center cursor-pointer"
         >
-          <EyeOff className="w-4 h-4 shrink-0" />
+          <EyeOff className="w-3.5 h-3.5 shrink-0" />
         </button>
       </div>
     </section>
