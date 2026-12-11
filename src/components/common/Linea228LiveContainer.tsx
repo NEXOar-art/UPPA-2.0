@@ -124,9 +124,20 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
   }, [isVisible]);
 
   useEffect(() => {
+    window.dispatchEvent(
+      new CustomEvent('uppa-live-card-expanded', {
+        detail: { expanded: isVisible && isAiDetailsOpen },
+      })
+    );
+  }, [isVisible, isAiDetailsOpen]);
+
+  useEffect(() => {
     return () => {
       window.dispatchEvent(
         new CustomEvent('uppa-linea228-visibility', { detail: { visible: false } })
+      );
+      window.dispatchEvent(
+        new CustomEvent('uppa-live-card-expanded', { detail: { expanded: false } })
       );
     };
   }, []);

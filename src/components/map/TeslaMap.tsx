@@ -675,6 +675,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
   // Tarjetas de trayecto/parada visibles al activarse y botones rápidos del mapa siempre accesibles
   const [areCardsVisible, setAreCardsVisible] = useState(true);
   const [isHoveringCards, setIsHoveringCards] = useState(false);
+  const [isLiveCardExpanded, setIsLiveCardExpanded] = useState(false);
   const hideTimerRef = useRef<NodeJS.Timeout | null>(null);
 
   const isHoveringCardsRef = useRef(false);
@@ -758,13 +759,19 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
         resetHideTimerRef.current();
       }
     };
+    const handleLiveCardExpanded = (e: Event) => {
+      const custom = e as CustomEvent<{ expanded?: boolean }>;
+      setIsLiveCardExpanded(Boolean(custom.detail?.expanded));
+    };
     window.addEventListener('uppa-map-show-controls', handleShowControls);
     window.addEventListener('uppa-map-hide-controls', handleHideControls);
     window.addEventListener('uppa-map-hover-controls', handleHoverControls);
+    window.addEventListener('uppa-live-card-expanded', handleLiveCardExpanded);
     return () => {
       window.removeEventListener('uppa-map-show-controls', handleShowControls);
       window.removeEventListener('uppa-map-hide-controls', handleHideControls);
       window.removeEventListener('uppa-map-hover-controls', handleHoverControls);
+      window.removeEventListener('uppa-live-card-expanded', handleLiveCardExpanded);
     };
   }, []);
 
@@ -4565,9 +4572,14 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
         </div>
       )}
 
-      {/* Botones Fijos del Mapa en Esquina Superior Derecha: GPS, Enfocar Recorrido y Reportar/Filtros (siempre accesibles junto a info de líneas) */}
+      {/* Botones Fijos del Mapa en Esquina Superior Derecha: se ocultan automáticamente al desplegarse la tarjeta informativa */}
       <div
-        className="absolute top-3 right-3 z-[44] flex flex-col gap-1.5 opacity-100 pointer-events-auto transition-all duration-200"
+        aria-hidden={isLiveCardExpanded}
+        className={`absolute top-3 right-3 z-[44] flex flex-col gap-1.5 transition-all duration-200 ${
+          isLiveCardExpanded
+            ? 'opacity-0 scale-90 pointer-events-none'
+            : 'opacity-100 scale-100 pointer-events-auto'
+        }`}
       >
         <button
           type="button"
