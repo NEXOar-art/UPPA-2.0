@@ -608,9 +608,9 @@ export default function App() {
   );
   const [isAdBannerEnabled, setIsAdBannerEnabled] = useState<boolean>(() => {
     try {
-      return localStorage.getItem('uppa_ad_banner_enabled') !== 'false';
+      return localStorage.getItem('uppa_ad_banner_enabled') === 'true';
     } catch {
-      return true;
+      return false;
     }
   });
 
@@ -5860,7 +5860,7 @@ export default function App() {
             <div
               className={`absolute left-0 right-0 z-30 pointer-events-none ${
                 isAdBannerEnabled
-                  ? 'bottom-[180px] lg:bottom-[128px]'
+                  ? 'bottom-[252px] sm:bottom-[276px] lg:bottom-[292px]'
                   : 'bottom-[132px] lg:bottom-[80px]'
               }`}
             >
@@ -6086,7 +6086,11 @@ export default function App() {
       {activeTab !== 'chat' && activeTab !== 'taxi' && latestCommunityMessage && latestCommunityMessage.id !== dismissedChatMsgId && (
         <div
           className={`fixed right-3 sm:right-5 max-w-[calc(100vw-24px)] sm:max-w-sm z-[46] uppa-blur-sheet ${
-            activeTab === 'map' ? 'bottom-36 lg:bottom-24' : 'bottom-24 sm:bottom-28'
+            isAdBannerEnabled
+              ? 'bottom-[256px] sm:bottom-[280px] lg:bottom-[296px]'
+              : activeTab === 'map'
+              ? 'bottom-36 lg:bottom-24'
+              : 'bottom-24 sm:bottom-28'
           }`}
         >
           <div className="p-2.5 rounded-2xl uppa-glass-ios border-2 border-[#FFF19A]/50 flex items-center justify-between gap-2.5 text-xs">
@@ -6143,11 +6147,11 @@ export default function App() {
         {/* Footer Advertising Banner (habilitado/deshabilitado exclusivamente desde el botón Publicidad del panel inferior) */}
         {isAdBannerEnabled && (
           <div className="pointer-events-auto">
-            <AdBanner ads={ads} onOpenContactModal={() => setIsContactAdOpen(true)} />
+            <AdBanner ads={ads} />
           </div>
         )}
 
-        {/* Barra de Navegación Inferior — Fija permanentemente (botón circular SOS centrado simétricamente) */}
+        {/* Barra de Navegación Inferior — Al activar Publicidad oculta los demás botones y deja Publicidad + Auspicio */}
         <nav
           className={`pointer-events-auto shrink-0 px-1.5 sm:px-3 py-1.5 sm:py-2 safe-area-pb transition-colors duration-300 ${
             activeTab === 'map'
@@ -6155,7 +6159,46 @@ export default function App() {
               : 'uppa-frosted-bar border-t border-white/15'
           }`}
         >
-        {(() => {
+        {isAdBannerEnabled ? (
+          <div className="max-w-xl mx-auto grid grid-cols-2 gap-2 items-center">
+            <button
+              type="button"
+              onClick={() => {
+                playMicroSound('ui_tap');
+                setIsAdBannerEnabled(false);
+                try {
+                  localStorage.setItem('uppa_ad_banner_enabled', 'false');
+                } catch {}
+                showToast('Publicidad deshabilitada · Menú de navegación restaurado');
+              }}
+              aria-pressed={true}
+              data-tooltip="Deshabilitar publicidad y volver a los botones de navegación"
+              aria-label="Deshabilitar publicidad y volver al menú"
+              className="min-w-0 min-h-[44px] sm:min-h-[46px] px-3 py-1.5 rounded-2xl border border-[#FFF19A]/55 bg-[#FFF19A]/15 hover:bg-[#FFF19A]/25 hover:border-[#FFF19A] text-[#FFF19A] backdrop-blur-md flex items-center justify-center gap-2 text-center transition-all cursor-pointer active:scale-95 uppa-micro-lift shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]"
+            >
+              <EyeOff className="w-4 h-4 shrink-0" />
+              <span className="text-xs sm:text-sm font-black leading-tight whitespace-nowrap shrink-0">
+                Ocultar Publicidad
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                playMicroSound('ad_spark');
+                setIsContactAdOpen(true);
+              }}
+              data-tooltip="Auspicio - Pedir incluir un negocio en el banner publicitario de UPPA"
+              aria-label="Agregar auspicio comercial"
+              className="min-w-0 min-h-[44px] sm:min-h-[46px] px-3 py-1.5 rounded-2xl border border-[#FFF19A] bg-gradient-to-r from-[#FFF19A] via-[#fff5b8] to-[#B7F36B] text-[#101114] shadow-[0_0_16px_rgba(255,241,154,0.32)] hover:brightness-105 flex items-center justify-center gap-2 text-center transition-all cursor-pointer active:scale-95 uppa-micro-lift"
+            >
+              <Megaphone className="w-4 h-4 shrink-0" />
+              <span className="text-xs sm:text-sm font-black leading-tight whitespace-nowrap shrink-0">
+                Agregar Auspicio
+              </span>
+            </button>
+          </div>
+        ) : (() => {
           const btnMapa = (
             <button
               type="button"
@@ -6502,21 +6545,25 @@ export default function App() {
               data-tooltip={
                 isAdBannerEnabled
                   ? 'Deshabilitar banner publicitario para ver mejor el mapa'
-                  : 'Habilitar banner publicitario'
+                  : 'Activar publicidad destacada y opciones de auspicio'
               }
               aria-label={isAdBannerEnabled ? 'Ocultar publicidad' : 'Mostrar publicidad'}
               className={`min-w-0 min-h-[52px] sm:min-h-[56px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 uppa-micro-lift ${
                 isAdBannerEnabled
                   ? 'bg-[#FFF19A]/15 backdrop-blur-md border-[#FFF19A]/55 text-[#FFF19A] hover:border-[#FFF19A] shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
-                  : 'bg-white/[0.05] backdrop-blur-md border-white/15 text-[#9299A5] hover:border-[#FFF19A]/50 hover:text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
+                  : 'bg-[#FFF19A]/[0.06] backdrop-blur-md text-[#FFF19A]/85 hover:text-[#FFF19A] uppa-publicidad-sutil-glow'
               }`}
             >
               {isAdBannerEnabled ? (
                 <Megaphone className="w-5 h-5 shrink-0" />
               ) : (
-                <EyeOff className="w-5 h-5 shrink-0" />
+                <EyeOff className="w-5 h-5 shrink-0 text-[#FFF19A]/80 drop-shadow-[0_0_6px_rgba(255,241,154,0.3)]" />
               )}
-              <span className="text-[10.5px] sm:text-xs font-black leading-tight whitespace-nowrap shrink-0">
+              <span
+                className={`text-[10.5px] sm:text-xs font-black leading-tight whitespace-nowrap shrink-0 ${
+                  !isAdBannerEnabled ? 'uppa-publicidad-texto-luminico' : ''
+                }`}
+              >
                 Publicidad
               </span>
             </button>

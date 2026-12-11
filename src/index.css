@@ -1116,6 +1116,131 @@ button:not(:disabled):active,
   animation: uppa-validar-codigo-urgente-blink 0.95s ease-in-out infinite;
 }
 
+@keyframes uppa-publicidad-sutil-glow {
+  0%, 100% {
+    border-color: rgba(255, 241, 154, 0.34);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.12),
+      0 0 8px 0 rgba(255, 241, 154, 0.10);
+  }
+  50% {
+    border-color: rgba(255, 241, 154, 0.62);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.22),
+      0 0 14px 1px rgba(255, 241, 154, 0.24);
+  }
+}
+
+@keyframes uppa-publicidad-texto-luminico {
+  0%, 100% {
+    color: rgba(255, 241, 154, 0.78);
+    text-shadow: 0 0 4px rgba(255, 241, 154, 0.18);
+  }
+  50% {
+    color: #FFF7BD;
+    text-shadow:
+      0 0 8px rgba(255, 241, 154, 0.55),
+      0 0 16px rgba(183, 243, 107, 0.20);
+  }
+}
+
+.uppa-publicidad-sutil-glow {
+  animation: uppa-publicidad-sutil-glow 3.2s ease-in-out infinite;
+}
+
+.uppa-publicidad-texto-luminico {
+  animation: uppa-publicidad-texto-luminico 3.2s ease-in-out infinite;
+}
+
+@keyframes uppa-ad-kenburns-portrait {
+  0% {
+    transform: translate3d(0, 0%, 0) scale(1);
+  }
+  16% {
+    transform: translate3d(0, 0%, 0) scale(1.02);
+  }
+  84% {
+    transform: translate3d(0, -48%, 0) scale(1.06);
+  }
+  100% {
+    transform: translate3d(0, -50%, 0) scale(1.065);
+  }
+}
+
+@keyframes uppa-ad-kenburns-landscape {
+  0% {
+    transform: translate3d(-1.5%, 0, 0) scale(1.03);
+  }
+  50% {
+    transform: translate3d(1.5%, -1%, 0) scale(1.09);
+  }
+  100% {
+    transform: translate3d(0%, 0, 0) scale(1.05);
+  }
+}
+
+@keyframes uppa-ad-backdrop-drift {
+  0% {
+    transform: scale(1.16) translate3d(-1.5%, 0%, 0);
+  }
+  50% {
+    transform: scale(1.24) translate3d(1.5%, -2%, 0);
+  }
+  100% {
+    transform: scale(1.16) translate3d(-1.5%, 0%, 0);
+  }
+}
+
+@keyframes uppa-ad-sheen-sweep {
+  0% {
+    transform: translate3d(-160%, 0, 0) skewX(-18deg);
+  }
+  38% {
+    transform: translate3d(420%, 0, 0) skewX(-18deg);
+  }
+  100% {
+    transform: translate3d(420%, 0, 0) skewX(-18deg);
+  }
+}
+
+@keyframes uppa-ad-progress-fill {
+  from {
+    transform: scaleX(0);
+    transform-origin: left center;
+  }
+  to {
+    transform: scaleX(1);
+    transform-origin: left center;
+  }
+}
+
+.uppa-ad-kenburns-portrait {
+  animation: uppa-ad-kenburns-portrait 5.2s cubic-bezier(0.35, 0, 0.25, 1) forwards;
+  will-change: transform;
+}
+
+.uppa-ad-kenburns-landscape {
+  animation: uppa-ad-kenburns-landscape 5.2s ease-in-out forwards;
+  will-change: transform;
+}
+
+.uppa-ad-backdrop-drift {
+  animation: uppa-ad-backdrop-drift 9s ease-in-out infinite;
+  will-change: transform;
+}
+
+.uppa-ad-sheen-sweep {
+  animation: uppa-ad-sheen-sweep 5.2s ease-in-out infinite;
+  will-change: transform;
+}
+
+.uppa-ad-progress-fill {
+  animation-name: uppa-ad-progress-fill;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+  will-change: transform;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .uppa-vehicle-approach-track,
   .uppa-road-scroll,
@@ -1136,6 +1261,13 @@ button:not(:disabled):active,
   .uppa-viajante-testigo-green,
   .uppa-dni-identidades-titilando,
   .uppa-validar-codigo-urgente-titilando,
+  .uppa-publicidad-sutil-glow,
+  .uppa-publicidad-texto-luminico,
+  .uppa-ad-kenburns-portrait,
+  .uppa-ad-kenburns-landscape,
+  .uppa-ad-backdrop-drift,
+  .uppa-ad-sheen-sweep,
+  .uppa-ad-progress-fill,
   .uppa-blur-motion,
   .uppa-blur-pop,
   .uppa-blur-sheet,

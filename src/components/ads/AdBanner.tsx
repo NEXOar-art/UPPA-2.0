@@ -1,27 +1,14 @@
-import React, { useState, useEffect, useRef, useMemo, lazy, Suspense } from 'react';
-import gsap from 'gsap';
-import { motion } from 'motion/react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { Megaphone } from 'lucide-react';
 import { AdListing } from '../../types';
-import { LottieMicroIcon } from '../common/LottieMicroIcon';
 import { playMicroSound } from '../../utils/soundEffects';
-import {
-  Globe,
-  MessageCircle,
-  Megaphone,
-  Maximize2,
-} from 'lucide-react';
-
-const AdBanner3DStage = lazy(() =>
-  import('./AdBanner3DStage').then((m) => ({ default: m.AdBanner3DStage }))
-);
-const AdFlyerCarouselModal = lazy(() =>
-  import('./AdFlyerCarouselModal').then((m) => ({ default: m.AdFlyerCarouselModal }))
-);
 
 interface AdBannerProps {
   ads: AdListing[];
-  onOpenContactModal: () => void;
 }
+
+const SLIDE_DURATION_MS = 5200;
 
 const isSafeExternalUrl = (raw?: string): string => {
   if (!raw || typeof raw !== 'string') return '#';
@@ -30,275 +17,171 @@ const isSafeExternalUrl = (raw?: string): string => {
   return '#';
 };
 
-export const AdBanner: React.FC<AdBannerProps> = ({ ads, onOpenContactModal }) => {
-  const [isCompact, setIsCompact] = useState(false);
-  const [isHovered, setIsHovered] = useState(false);
-  const [isTrackHovered, setIsTrackHovered] = useState(false);
-  const [selectedFlyerAdId, setSelectedFlyerAdId] = useState<string | null>(null);
-  const [pointer, setPointer] = useState({ x: 0, y: 0 });
+const resolvePrimaryActionUrl = (ad: AdListing): string => {
+  const safeWeb = isSafeExternalUrl(ad.linkUrl);
+  if (safeWeb !== '#') return safeWeb;
+  return isSafeExternalUrl(ad.whatsappUrl);
+};
 
-  const containerRef = useRef<HTMLDivElement>(null);
-  const trackRef = useRef<HTMLDivElement>(null);
-  const marqueeTweenRef = useRef<gsap.core.Tween | null>(null);
-
-  // Auto-achicar el botón de auspicio después de 5 segundos para despejar la pantalla
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setIsCompact(true);
-    }, 5000);
-    return () => clearTimeout(timer);
-  }, []);
-
+export const AdBanner: React.FC<AdBannerProps> = ({ ads }) => {
   const activeAds = useMemo(() => ads.filter((a) => a.isActive), [ads]);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [isPaused, setIsPaused] = useState(false);
+  const [failedSrcs, setFailedSrcs] = useState<Record<string, boolean>>({});
+  const [orientations, setOrientations] = useState<Record<string, 'portrait' | 'landscape'>>({});
 
-  // GSAP: Marquee continuo + destellos persuasivos + entrada coreografiada
   useEffect(() => {
-    if (activeAds.length === 0 || !trackRef.current || !containerRef.current) {
-      return;
+    if (activeAds.length === 0) return;
+    if (activeIndex >= activeAds.length) {
+      setActiveIndex(0);
     }
+  }, [activeAds.length, activeIndex]);
 
-    const ctx = gsap.context(() => {
-      marqueeTweenRef.current = gsap.to(trackRef.current, {
-        xPercent: -50,
-        duration: 28,
-        ease: 'none',
-        repeat: -1,
-      });
-      marqueeTweenRef.current.timeScale(
-        isTrackHovered || Boolean(selectedFlyerAdId) ? 0 : 0.5
-      );
-
-      gsap.fromTo(
-        '.uppa-ad-card',
-        { opacity: 0, y: 8 },
-        {
-          opacity: 1,
-          y: 0,
-          duration: 0.45,
-          stagger: 0.05,
-          ease: 'power3.out',
-          clearProps: 'transform',
-        }
-      );
-
-      gsap.fromTo(
-        '.uppa-ad-sheen',
-        { xPercent: -140 },
-        {
-          xPercent: 240,
-          duration: 1.45,
-          stagger: { each: 0.85, repeat: -1, repeatDelay: 2.2 },
-          ease: 'power2.inOut',
-        }
-      );
-    }, containerRef);
-
-    return () => {
-      marqueeTweenRef.current = null;
-      ctx.revert();
-    };
-  }, [activeAds.length]);
-
-  // Suavizar pausa/reanudación GSAP cuando el usuario pasa el cursor o ve el carrusel de flyers
   useEffect(() => {
-    if (!marqueeTweenRef.current) return;
-    gsap.to(marqueeTweenRef.current, {
-      timeScale: isTrackHovered || Boolean(selectedFlyerAdId) ? 0 : 0.5,
-      duration: 0.4,
-      ease: 'power2.out',
-    });
-  }, [isTrackHovered, selectedFlyerAdId]);
-
-  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (selectedFlyerAdId) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    if (!rect.width || !rect.height) return;
-    const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-    const ny = -(((e.clientY - rect.top) / rect.height) * 2 - 1);
-    setPointer({ x: nx, y: ny });
-  };
+    if (activeAds.length <= 1 || isPaused) return;
+    const timer = window.setInterval(() => {
+      setActiveIndex((prev) => (prev + 1) % activeAds.length);
+    }, SLIDE_DURATION_MS);
+    return () => window.clearInterval(timer);
+  }, [activeAds.length, isPaused]);
 
   if (activeAds.length === 0) return null;
 
-  // Duplicado exacto x2 + x2 para recorrido GSAP -50% sin saltos
-  const halfCycle = [...activeAds, ...activeAds];
-  const marqueeItems = [...halfCycle, ...halfCycle];
+  const currentAd = activeAds[activeIndex % activeAds.length] || activeAds[0];
+  const primaryActionUrl = resolvePrimaryActionUrl(currentAd);
+  const hasActionLink = primaryActionUrl !== '#';
+  const preferredSrc =
+    !failedSrcs[currentAd.id + ':flyer'] && currentAd.flyerUrl
+      ? currentAd.flyerUrl
+      : !failedSrcs[currentAd.id + ':image'] && currentAd.imageUrl
+      ? currentAd.imageUrl
+      : '';
+
+  const orientation = orientations[currentAd.id] || 'portrait';
+
+  const handleImageError = () => {
+    if (!failedSrcs[currentAd.id + ':flyer'] && currentAd.flyerUrl) {
+      setFailedSrcs((prev) => ({ ...prev, [currentAd.id + ':flyer']: true }));
+    } else if (!failedSrcs[currentAd.id + ':image'] && currentAd.imageUrl) {
+      setFailedSrcs((prev) => ({ ...prev, [currentAd.id + ':image']: true }));
+    }
+  };
+
+  const handleImageLoad = (e: React.SyntheticEvent<HTMLImageElement>) => {
+    const { naturalWidth, naturalHeight } = e.currentTarget;
+    if (!naturalWidth || !naturalHeight) return;
+    const detected: 'portrait' | 'landscape' =
+      naturalHeight > naturalWidth * 1.05 ? 'portrait' : 'landscape';
+    setOrientations((prev) =>
+      prev[currentAd.id] === detected ? prev : { ...prev, [currentAd.id]: detected }
+    );
+  };
+
+  const slideVisual = (
+    <div className="relative w-full h-full overflow-hidden bg-[#101114]">
+      {preferredSrc ? (
+        <>
+          {/* Capa 1: Fondo ambiental animado edge-to-edge con la misma paleta de la imagen */}
+          <img
+            src={preferredSrc}
+            alt=""
+            aria-hidden="true"
+            referrerPolicy="no-referrer"
+            className="absolute inset-0 w-full h-full object-cover blur-xl brightness-[0.52] saturate-125 uppa-ad-backdrop-drift pointer-events-none select-none"
+          />
+
+          {/* Capa 2: Imagen publicitaria protagonista a todo esplendor con movimiento continuo */}
+          <div className="relative z-10 w-full h-full flex items-start justify-center overflow-hidden">
+            {orientation === 'portrait' ? (
+              <div className="w-full sm:w-[460px] md:w-[520px] lg:w-[560px] h-full overflow-hidden sm:[mask-image:linear-gradient(90deg,transparent,black_6%,black_94%,transparent)]">
+                <img
+                  src={preferredSrc}
+                  alt={`Publicidad ${currentAd.businessName}`}
+                  referrerPolicy="no-referrer"
+                  onLoad={handleImageLoad}
+                  onError={handleImageError}
+                  className="w-full h-auto min-h-full block select-none uppa-ad-kenburns-portrait"
+                />
+              </div>
+            ) : (
+              <img
+                src={preferredSrc}
+                alt={`Publicidad ${currentAd.businessName}`}
+                referrerPolicy="no-referrer"
+                onLoad={handleImageLoad}
+                onError={handleImageError}
+                className="w-full h-full object-cover object-center block select-none uppa-ad-kenburns-landscape"
+              />
+            )}
+          </div>
+
+          {/* Capa 3: Destello lumínico sutil de atracción visual */}
+          <span
+            aria-hidden="true"
+            className="uppa-ad-sheen-sweep pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/15 to-transparent skew-x-[-18deg] z-20"
+          />
+        </>
+      ) : (
+        <div className="w-full h-full bg-gradient-to-br from-[#202329] via-[#17191e] to-[#101114] flex flex-col items-center justify-center gap-2 text-[#FFF19A]">
+          <Megaphone className="w-8 h-8" />
+          <span className="text-sm font-black tracking-tight text-white">
+            {currentAd.businessName}
+          </span>
+        </div>
+      )}
+    </div>
+  );
 
   return (
-    <>
-    <div
-      ref={containerRef}
-      onPointerMove={handlePointerMove}
-      onMouseEnter={() => setIsTrackHovered(true)}
-      onMouseLeave={() => {
-        setIsTrackHovered(false);
-        setPointer({ x: 0, y: 0 });
-      }}
-      onTouchStart={() => setIsTrackHovered(true)}
-      onTouchEnd={() => setIsTrackHovered(false)}
-      className="w-full bg-[#101114] border-t-2 border-[#FFF19A]/25 relative overflow-hidden z-20 transition-all select-none"
-      title="Auspicios locales en vivo: pasá el cursor para pausar y hacé clic en la miniatura para ver los flyers en carrusel"
+    <section
+      aria-label="Publicidad destacada"
+      onMouseEnter={() => setIsPaused(true)}
+      onMouseLeave={() => setIsPaused(false)}
+      className="w-full h-[188px] sm:h-[212px] lg:h-[228px] relative overflow-hidden bg-[#101114] border-t-2 border-[#FFF19A]/45 z-20 select-none shadow-[0_-10px_28px_rgba(0,0,0,0.65)]"
     >
-      {/* Fondo 3D interactivo (Three.js + React Three Fiber, carga diferida) detrás de las tarjetas */}
-      <Suspense fallback={null}>
-        <AdBanner3DStage
-          isHovered={isTrackHovered}
-          pointerX={pointer.x}
-          pointerY={pointer.y}
-        />
-      </Suspense>
-
-      {/* Línea superior luminosa sutil */}
-      <div className="absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-[#FFF19A]/65 to-transparent z-10 pointer-events-none" />
-
-      <div className="relative z-10 flex items-center h-12 sm:h-13 px-2 sm:px-3 gap-2">
-        {/* Left Sticky Persuasive Auspicio Pill */}
-        <div className="flex items-center shrink-0 z-10 bg-[#101114]/95 pr-2 border-r border-white/15">
-          <motion.button
-            type="button"
-            whileHover={{ scale: 1.04 }}
-            whileTap={{ scale: 0.94 }}
-            onClick={() => {
-              playMicroSound('ad_spark');
-              onOpenContactModal();
+      {/* Barra superior ultra fina de progreso automático del carrusel (sin flechas ni textos) */}
+      {activeAds.length > 1 && (
+        <div
+          aria-hidden="true"
+          className="absolute inset-x-0 top-0 h-[2px] bg-white/10 z-30 pointer-events-none overflow-hidden"
+        >
+          <div
+            key={`progress-${currentAd.id}-${activeIndex}`}
+            className="h-full bg-gradient-to-r from-[#FFF19A] to-[#B7F36B] uppa-ad-progress-fill"
+            style={{
+              animationDuration: `${SLIDE_DURATION_MS}ms`,
+              animationPlayState: isPaused ? 'paused' : 'running',
             }}
-            onMouseEnter={() => setIsHovered(true)}
-            onMouseLeave={() => setIsHovered(false)}
-            className={`h-8 rounded-xl bg-gradient-to-r from-[#FFF19A] via-[#fff5b8] to-[#B7F36B] text-[#101114] border border-[#FFF19A] shadow-[0_0_12px_rgba(255,241,154,0.3)] text-[10px] font-black uppercase tracking-tight flex items-center transition-all duration-300 ease-in-out cursor-pointer shrink-0 group ${
-              isCompact && !isHovered ? 'w-8 px-0 justify-center' : 'px-2.5 gap-1'
-            }`}
-            title="Auspicio - Pedir incluir un negocio en el banner publicitario de UPPA"
-          >
-            <Megaphone className="w-3.5 h-3.5 text-[#101114] shrink-0" />
-            <span
-              className={`transition-all duration-300 ease-in-out overflow-hidden whitespace-nowrap ${
-                isCompact && !isHovered ? 'max-w-0 opacity-0 -ml-1 pointer-events-none' : 'max-w-xs opacity-100 ml-0.5'
-              }`}
+          />
+        </div>
+      )}
+
+      <AnimatePresence mode="sync" initial={false}>
+        <motion.div
+          key={`${currentAd.id}-${activeIndex}`}
+          initial={{ opacity: 0, x: '6%', scale: 1.015 }}
+          animate={{ opacity: 1, x: '0%', scale: 1 }}
+          exit={{ opacity: 0, x: '-6%', scale: 0.985 }}
+          transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
+          className="absolute inset-0 w-full h-full"
+        >
+          {hasActionLink ? (
+            <a
+              href={primaryActionUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => playMicroSound('ad_spark')}
+              aria-label={`Abrir ${currentAd.businessName}`}
+              title={`Ir a ${currentAd.businessName}`}
+              className="block w-full h-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#FFF19A]"
             >
-              Auspicio
-            </span>
-          </motion.button>
-        </div>
-
-        {/* Infinite GSAP Marquee Track */}
-        <div className="flex-1 overflow-hidden relative">
-          <div ref={trackRef} className="flex items-center gap-0 w-max will-change-transform">
-            {marqueeItems.map((ad, idx) => {
-              const safeWebUrl = isSafeExternalUrl(ad.linkUrl);
-              const safeWaUrl = isSafeExternalUrl(ad.whatsappUrl);
-              return (
-                <motion.div
-                  key={`${ad.id}-${idx}`}
-                  whileHover={{ y: -1, scale: 1.015 }}
-                  transition={{ type: 'spring', stiffness: 420, damping: 26 }}
-                  onMouseEnter={() => playMicroSound('ad_spark')}
-                  className="uppa-ad-card relative overflow-hidden flex items-center gap-2.5 px-3 py-1 rounded-none bg-[#202329]/92 hover:bg-[#272B33] hover:border-[#FFF19A]/75 border-y border-r border-white/15 first:border-l transition-colors shrink-0 group"
-                >
-                  {/* Haz luminoso persuasivo animado con GSAP */}
-                  <span
-                    aria-hidden="true"
-                    className="uppa-ad-sheen pointer-events-none absolute inset-y-0 left-0 w-16 bg-gradient-to-r from-transparent via-[#FFF19A]/20 to-transparent skew-x-[-20deg]"
-                  />
-
-                  <motion.button
-                    type="button"
-                    whileHover={{ scale: 1.04 }}
-                    whileTap={{ scale: 0.96 }}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      playMicroSound('ad_spark');
-                      setSelectedFlyerAdId(ad.id);
-                    }}
-                    className="relative w-[72px] h-9 rounded-none overflow-hidden shrink-0 border border-[#FFF19A]/55 hover:border-[#FFF19A] hover:shadow-[0_0_12px_rgba(255,241,154,0.45)] cursor-pointer transition-all group/thumb touch-manipulation z-10"
-                    title={`Ver flyer completo de ${ad.businessName}`}
-                    aria-label={`Ver flyer completo de ${ad.businessName}`}
-                  >
-                    <img
-                      src={ad.flyerUrl || ad.imageUrl || 'https://images.unsplash.com/photo-1513104890138-7c749659a591?auto=format&fit=crop&w=300&q=80'}
-                      alt={`Flyer ${ad.businessName}`}
-                      loading="lazy"
-                      decoding="async"
-                      className="w-full h-full object-cover object-center group-hover/thumb:scale-105 transition-transform duration-300"
-                    />
-                    <span className="absolute bottom-0 right-0 w-3.5 h-3.5 bg-[#FFF19A] text-[#101114] flex items-center justify-center group-hover/thumb:bg-white transition-colors">
-                      <Maximize2 className="w-2.5 h-2.5" />
-                    </span>
-                  </motion.button>
-
-                  <a
-                    href={safeWebUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={() => playMicroSound('ad_spark')}
-                    className="flex items-center gap-2 min-w-0 relative z-10"
-                    title={`Ingresar a ${ad.businessName}`}
-                  >
-                    <div className="flex flex-col text-left">
-                      <div className="flex items-center gap-1.5">
-                        <strong className="text-white font-black text-xs group-hover:text-[#FFF19A] transition-colors truncate">
-                          {ad.businessName}
-                        </strong>
-                        {ad.discountBadge && (
-                          <span className="text-[9.5px] font-mono font-black text-[#101114] bg-gradient-to-r from-[#FFF19A] to-[#B7F36B] px-1.5 py-0.2 rounded-none shrink-0 flex items-center gap-1 shadow-[0_0_8px_rgba(255,241,154,0.35)]">
-                            <LottieMicroIcon variant="spark" className="w-3.5 h-3.5" />
-                            <span>{ad.discountBadge}</span>
-                          </span>
-                        )}
-                      </div>
-                      <span className="text-[10.5px] text-[#9299A5] group-hover:text-white/90 transition-colors truncate max-w-[180px] sm:max-w-[260px]">
-                        {ad.title}
-                      </span>
-                    </div>
-                  </a>
-
-                  <div className="flex items-center gap-1 ml-0.5 shrink-0 relative z-10">
-                    <motion.a
-                      whileHover={{ scale: 1.1 }}
-                      whileTap={{ scale: 0.92 }}
-                      href={safeWebUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={() => playMicroSound('ad_spark')}
-                      className="w-7 h-7 rounded-none bg-[#101114] hover:bg-[#FFF19A] border border-white/25 hover:border-[#FFF19A] text-[#FFF19A] hover:text-[#101114] flex items-center justify-center transition-all cursor-pointer"
-                      title={`Web de ${ad.businessName}`}
-                      aria-label={`Web de ${ad.businessName}`}
-                    >
-                      <Globe className="w-3.5 h-3.5" />
-                    </motion.a>
-
-                    {safeWaUrl !== '#' && (
-                      <motion.a
-                        whileHover={{ scale: 1.1 }}
-                        whileTap={{ scale: 0.92 }}
-                        href={safeWaUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={() => playMicroSound('ad_spark')}
-                        className="w-7 h-7 rounded-none bg-[#B7F36B] hover:bg-[#c5f784] border border-[#B7F36B] hover:border-white text-[#101114] flex items-center justify-center shadow-[0_0_8px_rgba(183,243,107,0.3)] transition-all cursor-pointer"
-                        title={`WhatsApp ${ad.businessName}`}
-                        aria-label={`WhatsApp ${ad.businessName}`}
-                      >
-                        <MessageCircle className="w-3.5 h-3.5" />
-                      </motion.a>
-                    )}
-                  </div>
-                </motion.div>
-              );
-            })}
-          </div>
-        </div>
-      </div>
-    </div>
-
-    {selectedFlyerAdId && (
-      <Suspense fallback={null}>
-        <AdFlyerCarouselModal
-          ads={activeAds}
-          initialAdId={selectedFlyerAdId}
-          onClose={() => setSelectedFlyerAdId(null)}
-        />
-      </Suspense>
-    )}
-    </>
+              {slideVisual}
+            </a>
+          ) : (
+            <div className="w-full h-full">{slideVisual}</div>
+          )}
+        </motion.div>
+      </AnimatePresence>
+    </section>
   );
 };

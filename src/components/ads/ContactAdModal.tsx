@@ -157,7 +157,7 @@ export const ContactAdModal: React.FC<ContactAdModalProps> = ({
             <div className="bg-[#101114] border border-[#FFF19A]/30 p-3 rounded-xl flex items-start gap-2.5">
               <Sparkles className="w-4 h-4 text-[#FFF19A] shrink-0 mt-0.5" />
               <p className="text-[11.5px] text-[#9299A5] leading-relaxed">
-                Mostrá tu comercio en el banner inferior con imagen destacada y botones de enlace directo a tu web y WhatsApp.
+                Mostrá tu comercio en el carrusel automático a imagen completa y con acceso directo a tu web o WhatsApp al tocar la imagen.
               </p>
             </div>
 
