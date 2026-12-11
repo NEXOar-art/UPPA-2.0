@@ -7,8 +7,13 @@ import {
   CloudLightning,
   CloudRain,
   CloudSun,
+  Droplets,
+  Eye,
+  Gauge,
   Moon,
   Sun,
+  Thermometer,
+  Wind,
 } from 'lucide-react';
 import { GpsWeatherData, WeatherConditionKey } from '../../types';
 
@@ -17,7 +22,10 @@ interface WeatherDynamicBadgeProps {
   tooltipPlacement?: 'top' | 'bottom';
   tooltipAlign?: 'left' | 'center' | 'right';
   variant?: 'header' | 'banner';
+  showExtendedMetrics?: boolean;
 }
+
+type WeatherMetricKey = 'temp' | 'rain' | 'wind' | 'humidity' | 'visibility' | 'pressure';
 
 function getTempColorClass(tempC: number): string {
   if (tempC >= 31) return 'text-amber-300';
@@ -38,7 +46,7 @@ const DynamicConditionIcon: React.FC<{
           animate={{ rotate: [0, 12, 0], scale: [1, 1.07, 1] }}
           transition={{ duration: 4.2, repeat: Infinity, ease: 'easeInOut' }}
         >
-          <Sun className="w-4 h-4 drop-shadow-[0_0_6px_rgba(255,241,154,0.55)]" />
+          <Sun className="w-3.5 h-3.5 sm:w-4 sm:h-4 drop-shadow-[0_0_6px_rgba(255,241,154,0.55)]" />
         </motion.span>
       );
     case 'night_clear':
@@ -48,7 +56,7 @@ const DynamicConditionIcon: React.FC<{
           animate={{ rotate: [-6, 6, -6], opacity: [0.88, 1, 0.88] }}
           transition={{ duration: 4.5, repeat: Infinity, ease: 'easeInOut' }}
         >
-          <Moon className="w-4 h-4 drop-shadow-[0_0_5px_rgba(147,197,253,0.45)]" />
+          <Moon className="w-3.5 h-3.5 sm:w-4 sm:h-4 drop-shadow-[0_0_5px_rgba(147,197,253,0.45)]" />
         </motion.span>
       );
     case 'partly_cloudy':
@@ -58,7 +66,7 @@ const DynamicConditionIcon: React.FC<{
           animate={{ x: [-1, 1.5, -1], y: [0, -1, 0] }}
           transition={{ duration: 3.6, repeat: Infinity, ease: 'easeInOut' }}
         >
-          <CloudSun className="w-4 h-4 drop-shadow-[0_0_5px_rgba(255,241,154,0.35)]" />
+          <CloudSun className="w-3.5 h-3.5 sm:w-4 sm:h-4 drop-shadow-[0_0_5px_rgba(255,241,154,0.35)]" />
         </motion.span>
       );
     case 'cloudy':
@@ -68,7 +76,7 @@ const DynamicConditionIcon: React.FC<{
           animate={{ x: [-1.5, 1.5, -1.5] }}
           transition={{ duration: 4, repeat: Infinity, ease: 'easeInOut' }}
         >
-          <Cloud className="w-4 h-4" />
+          <Cloud className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
         </motion.span>
       );
     case 'fog':
@@ -78,7 +86,7 @@ const DynamicConditionIcon: React.FC<{
           animate={{ opacity: [0.65, 1, 0.65] }}
           transition={{ duration: 3.2, repeat: Infinity, ease: 'easeInOut' }}
         >
-          <CloudFog className="w-4 h-4" />
+          <CloudFog className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
         </motion.span>
       );
     case 'drizzle':
@@ -88,7 +96,7 @@ const DynamicConditionIcon: React.FC<{
           animate={{ y: [0, 1.2, 0], opacity: [0.85, 1, 0.85] }}
           transition={{ duration: 1.8, repeat: Infinity, ease: 'easeInOut' }}
         >
-          <CloudDrizzle className="w-4 h-4 drop-shadow-[0_0_6px_rgba(56,189,248,0.5)]" />
+          <CloudDrizzle className="w-3.5 h-3.5 sm:w-4 sm:h-4 drop-shadow-[0_0_6px_rgba(56,189,248,0.5)]" />
         </motion.span>
       );
     case 'rain':
@@ -100,7 +108,7 @@ const DynamicConditionIcon: React.FC<{
           animate={{ y: [0, 1.6, 0], scale: [1, 1.08, 1] }}
           transition={{ duration: 1.35, repeat: Infinity, ease: 'easeInOut' }}
         >
-          <CloudRain className="w-4 h-4 drop-shadow-[0_0_7px_rgba(56,189,248,0.65)]" />
+          <CloudRain className="w-3.5 h-3.5 sm:w-4 sm:h-4 drop-shadow-[0_0_7px_rgba(56,189,248,0.65)]" />
         </motion.span>
       );
     case 'storm':
@@ -110,11 +118,11 @@ const DynamicConditionIcon: React.FC<{
           animate={{ scale: [1, 1.1, 1], opacity: [0.82, 1, 0.82] }}
           transition={{ duration: 1.1, repeat: Infinity, ease: 'easeInOut' }}
         >
-          <CloudLightning className="w-4 h-4 drop-shadow-[0_0_8px_rgba(251,191,36,0.7)]" />
+          <CloudLightning className="w-3.5 h-3.5 sm:w-4 sm:h-4 drop-shadow-[0_0_8px_rgba(251,191,36,0.7)]" />
         </motion.span>
       );
     default:
-      return <CloudSun className="w-4 h-4 text-[#FFF19A]" />;
+      return <CloudSun className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#FFF19A]" />;
   }
 };
 
@@ -123,9 +131,10 @@ export const WeatherDynamicBadge: React.FC<WeatherDynamicBadgeProps> = ({
   tooltipPlacement = 'bottom',
   tooltipAlign = 'right',
   variant = 'header',
+  showExtendedMetrics = false,
 }) => {
-  const [hoveredPart, setHoveredPart] = useState<'temp' | 'rain' | null>(null);
-  const [pinnedPart, setPinnedPart] = useState<'temp' | 'rain' | null>(null);
+  const [hoveredPart, setHoveredPart] = useState<WeatherMetricKey | null>(null);
+  const [pinnedPart, setPinnedPart] = useState<WeatherMetricKey | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -154,6 +163,32 @@ export const WeatherDynamicBadge: React.FC<WeatherDynamicBadgeProps> = ({
       ? ' · Posible lluvia próxima'
       : ''
   }`;
+  const windValueText =
+    typeof weather.windSpeedKmh === 'number' ? `${weather.windSpeedKmh} km/h` : '—';
+  const humidityValueText =
+    typeof weather.humidityPercent === 'number' ? `${weather.humidityPercent}%` : '—';
+  const visibilityValueText =
+    typeof weather.visibilityKm === 'number'
+      ? weather.visibilityKm >= 10
+        ? `${Math.round(weather.visibilityKm)} km`
+        : `${weather.visibilityKm} km`
+      : '—';
+  const pressureValueText =
+    typeof weather.pressureHpa === 'number' ? `${weather.pressureHpa} hPa` : '—';
+
+  const windHoverText = `Velocidad del viento: ${windValueText}`;
+  const humidityHoverText = `Humedad relativa: ${humidityValueText}`;
+  const visibilityHoverText =
+    typeof weather.visibilityKm === 'number'
+      ? `Visibilidad: ${weather.visibilityKm} km (${
+          weather.visibilityKm >= 10
+            ? 'Óptima'
+            : weather.visibilityKm >= 4
+            ? 'Moderada'
+            : 'Reducida'
+        })`
+      : 'Visibilidad: Sin dato disponible';
+  const pressureHoverText = `Presión atmosférica: ${pressureValueText}`;
 
   const tooltipPositionClass =
     tooltipPlacement === 'top' ? 'bottom-full mb-2' : 'top-full mt-2';
@@ -163,6 +198,157 @@ export const WeatherDynamicBadge: React.FC<WeatherDynamicBadgeProps> = ({
       : tooltipAlign === 'center'
       ? 'left-1/2 -translate-x-1/2'
       : 'right-0';
+
+  if (showExtendedMetrics) {
+    const metricTiles: Array<{
+      key: WeatherMetricKey;
+      label: string;
+      hoverText: string;
+      value: string;
+      valueClass: string;
+      tooltipAlignForTile: string;
+      tooltipTitle: string;
+      tooltipBody: string;
+      icon: React.ReactNode;
+    }> = [
+      {
+        key: 'temp',
+        label: 'Temp.',
+        hoverText: tempHoverText,
+        value: `${weather.temperatureC}°C`,
+        valueClass: getTempColorClass(weather.temperatureC),
+        tooltipAlignForTile: 'left-0',
+        tooltipTitle: `Temperatura actual: ${weather.temperatureC}°C`,
+        tooltipBody: `Sensación térmica: ${weather.apparentTemperatureC}°C · ${
+          weather.source === 'gps' ? 'GPS del móvil' : 'Zona del recorrido'
+        }`,
+        icon: <Thermometer className={`w-3.5 h-3.5 shrink-0 ${getTempColorClass(weather.temperatureC)}`} />,
+      },
+      {
+        key: 'rain',
+        label: 'Lluvia',
+        hoverText: rainHoverText,
+        value: `${weather.rainProbability}%`,
+        valueClass: weather.isHighRainRisk ? 'text-sky-300' : 'text-sky-200',
+        tooltipAlignForTile: 'left-0',
+        tooltipTitle: `Probabilidad de lluvia: ${weather.rainProbability}%`,
+        tooltipBody: `${weather.conditionLabel}${
+          weather.precipitationMm > 0 ? ` (${weather.precipitationMm} mm)` : ''
+        }`,
+        icon: (
+          <DynamicConditionIcon
+            conditionKey={weather.conditionKey}
+            isHighRainRisk={weather.isHighRainRisk}
+          />
+        ),
+      },
+      {
+        key: 'wind',
+        label: 'Viento',
+        hoverText: windHoverText,
+        value: windValueText,
+        valueClass: 'text-cyan-200',
+        tooltipAlignForTile: 'left-1/2 -translate-x-1/2',
+        tooltipTitle: `Velocidad del viento: ${windValueText}`,
+        tooltipBody: 'Viento medido a 10 m de altura sobre el corredor actual.',
+        icon: <Wind className="w-3.5 h-3.5 shrink-0 text-cyan-300" />,
+      },
+      {
+        key: 'humidity',
+        label: 'Humedad',
+        hoverText: humidityHoverText,
+        value: humidityValueText,
+        valueClass: 'text-sky-200',
+        tooltipAlignForTile: 'left-1/2 -translate-x-1/2',
+        tooltipTitle: `Humedad relativa: ${humidityValueText}`,
+        tooltipBody: 'Nivel de humedad ambiente en tu ubicación o corredor.',
+        icon: <Droplets className="w-3.5 h-3.5 shrink-0 text-sky-300" />,
+      },
+      {
+        key: 'visibility',
+        label: 'Visib.',
+        hoverText: visibilityHoverText,
+        value: visibilityValueText,
+        valueClass:
+          typeof weather.visibilityKm === 'number' && weather.visibilityKm < 4
+            ? 'text-amber-300'
+            : 'text-[#B7F36B]',
+        tooltipAlignForTile: 'right-0',
+        tooltipTitle: visibilityHoverText,
+        tooltipBody: 'Alcance visual estimado para circulación en ruta y calle.',
+        icon: (
+          <Eye
+            className={`w-3.5 h-3.5 shrink-0 ${
+              typeof weather.visibilityKm === 'number' && weather.visibilityKm < 4
+                ? 'text-amber-300'
+                : 'text-[#B7F36B]'
+            }`}
+          />
+        ),
+      },
+      {
+        key: 'pressure',
+        label: 'Presión',
+        hoverText: pressureHoverText,
+        value: pressureValueText,
+        valueClass: 'text-amber-200',
+        tooltipAlignForTile: 'right-0',
+        tooltipTitle: `Presión atmosférica: ${pressureValueText}`,
+        tooltipBody: 'Presión barométrica a nivel del mar en tiempo real.',
+        icon: <Gauge className="w-3.5 h-3.5 shrink-0 text-amber-300" />,
+      },
+    ];
+
+    return (
+      <div
+        ref={containerRef}
+        className="grid grid-cols-6 gap-1 w-full px-1.5 py-1 rounded-xl bg-[#101114]/80 border border-white/12"
+      >
+        {metricTiles.map((tile) => (
+          <div
+            key={tile.key}
+            className="relative min-w-0"
+            onMouseEnter={() => setHoveredPart(tile.key)}
+            onMouseLeave={() => setHoveredPart((prev) => (prev === tile.key ? null : prev))}
+          >
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setPinnedPart((prev) => (prev === tile.key ? null : tile.key));
+              }}
+              onFocus={() => setHoveredPart(tile.key)}
+              onBlur={() => setHoveredPart((prev) => (prev === tile.key ? null : prev))}
+              title={tile.hoverText}
+              aria-label={tile.hoverText}
+              className="w-full py-1 px-0.5 rounded-lg hover:bg-white/10 active:scale-95 transition-all cursor-pointer flex flex-col items-center justify-center gap-0.5"
+            >
+              <span className="h-4 flex items-center justify-center">{tile.icon}</span>
+              <span
+                className={`font-mono font-black text-[8.5px] sm:text-[9.5px] tabular-nums leading-none whitespace-nowrap ${tile.valueClass}`}
+              >
+                {tile.value}
+              </span>
+            </button>
+
+            {activePart === tile.key && (
+              <div
+                role="tooltip"
+                className={`absolute ${tooltipPositionClass} ${tile.tooltipAlignForTile} z-[90] w-48 px-2.5 py-2 rounded-xl bg-[#101114]/95 backdrop-blur-xl border border-[#FFF19A]/45 shadow-[0_10px_28px_rgba(0,0,0,0.85)] text-left pointer-events-none uppa-blur-pop`}
+              >
+                <p className="text-[11px] font-black text-[#FFF19A] tabular-nums leading-tight">
+                  {tile.tooltipTitle}
+                </p>
+                <p className="text-[10px] text-white/85 mt-0.5 leading-snug">
+                  {tile.tooltipBody}
+                </p>
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    );
+  }
 
   const wrapperClass =
     variant === 'banner'

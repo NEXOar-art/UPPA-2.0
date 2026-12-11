@@ -5852,7 +5852,7 @@ export default function App() {
 
             {/* Contenedor flotante encima del banner: Estaciones de Trenes (Línea Mitre) o Línea 228 según recorrido activo */}
             <div
-              className={`absolute left-0 right-0 z-30 pointer-events-none ${
+              className={`absolute top-12 sm:top-14 left-0 right-0 z-30 pointer-events-none flex flex-col justify-end ${
                 isAdBannerEnabled
                   ? 'bottom-[244px] sm:bottom-[272px] lg:bottom-[288px]'
                   : 'bottom-[132px] lg:bottom-[80px]'

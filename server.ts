@@ -232,7 +232,7 @@ async function createApp() {
       return;
     }
 
-    const cacheKey = `${lat.toFixed(2)},${lng.toFixed(2)}`;
+    const cacheKey = `v2:${lat.toFixed(2)},${lng.toFixed(2)}`;
     const cached = weatherResponseCache.get(cacheKey);
     if (cached && cached.expiresAt > Date.now()) {
       res.json({ ok: true, data: cached.payload, cached: true });
@@ -243,8 +243,11 @@ async function createApp() {
       const url = new URL('https://api.open-meteo.com/v1/forecast');
       url.searchParams.set('latitude', lat.toFixed(4));
       url.searchParams.set('longitude', lng.toFixed(4));
-      url.searchParams.set('current', 'temperature_2m,apparent_temperature,is_day,precipitation,rain,weather_code');
-      url.searchParams.set('hourly', 'precipitation_probability,precipitation,weather_code');
+      url.searchParams.set(
+        'current',
+        'temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,pressure_msl,visibility,is_day,precipitation,rain,weather_code'
+      );
+      url.searchParams.set('hourly', 'precipitation_probability,precipitation,weather_code,visibility');
       url.searchParams.set('forecast_hours', '4');
       url.searchParams.set('timezone', 'auto');
 
@@ -278,6 +281,20 @@ async function createApp() {
 
       const temperatureC = Math.round(Number(current.temperature_2m ?? 20));
       const apparentTemperatureC = Math.round(Number(current.apparent_temperature ?? temperatureC));
+      const windSpeedRaw = Number(current.wind_speed_10m);
+      const windSpeedKmh = Number.isFinite(windSpeedRaw) ? Math.max(0, Math.round(windSpeedRaw)) : undefined;
+      const humidityRaw = Number(current.relative_humidity_2m);
+      const humidityPercent = Number.isFinite(humidityRaw)
+        ? Math.max(0, Math.min(100, Math.round(humidityRaw)))
+        : undefined;
+      const pressureRaw = Number(current.pressure_msl);
+      const pressureHpa = Number.isFinite(pressureRaw) ? Math.round(pressureRaw) : undefined;
+      const visMetersRaw = Number.isFinite(Number(current.visibility))
+        ? Number(current.visibility)
+        : Number(raw?.hourly?.visibility?.[0]);
+      const visibilityKm = Number.isFinite(visMetersRaw)
+        ? Math.max(0.1, Number((visMetersRaw / 1000).toFixed(1)))
+        : undefined;
       const isDay = Number(current.is_day ?? 1) === 1;
       const weatherCode = Number(current.weather_code ?? 0);
       const precipitationMm = Math.max(
@@ -297,6 +314,10 @@ async function createApp() {
         temperatureC,
         apparentTemperatureC,
         rainProbability,
+        windSpeedKmh,
+        humidityPercent,
+        visibilityKm,
+        pressureHpa,
         isRaining: classified.isRaining,
         willRainSoon: classified.willRainSoon,
         isHighRainRisk: classified.isHighRainRisk,

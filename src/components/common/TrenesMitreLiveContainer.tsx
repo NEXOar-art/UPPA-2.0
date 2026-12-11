@@ -382,9 +382,9 @@ export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> =
             if (!isAiDetailsOpen) setContainerHovering(false);
           }}
           onPointerDown={() => setContainerHovering(true)}
-          className="w-full max-w-xl mx-auto px-2 sm:px-4 pointer-events-auto"
+          className="w-full max-w-xl mx-auto px-2 sm:px-4 pointer-events-auto max-h-full flex flex-col"
         >
-          <div className="uppa-glass-ios rounded-2xl border-2 border-sky-400/55 shadow-[0_10px_28px_rgba(0,0,0,0.78)] p-2 sm:p-2.5 space-y-1.5">
+          <div className="uppa-glass-ios rounded-2xl border-2 border-sky-400/55 shadow-[0_10px_28px_rgba(0,0,0,0.78)] p-2 sm:p-2.5 space-y-1.5 max-h-full flex flex-col">
             {/* Cabecera compacta de Estaciones de Trenes · Ubicación del usuario + próximo tren */}
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
@@ -469,7 +469,7 @@ export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> =
             </div>
 
             {/* Banner IA en vivo: Tren circulando ahora, llegada a tu estación, N° de tren, combinación a Retiro */}
-            <div className={`rounded-xl border transition-colors ${trainLiveIntel.borderToneClass}`}>
+            <div className={`rounded-xl border transition-colors flex flex-col min-h-0 ${trainLiveIntel.borderToneClass}`}>
               <button
                 type="button"
                 onClick={() => {
@@ -520,9 +520,9 @@ export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> =
                     animate={{ opacity: 1, height: 'auto' }}
                     exit={{ opacity: 0, height: 0 }}
                     transition={{ duration: 0.16 }}
-                    className="overflow-hidden border-t border-white/10"
+                    className="overflow-hidden border-t border-white/10 flex flex-col min-h-0"
                   >
-                    <div className="px-2 py-2 space-y-2 bg-[#101114]/90 rounded-b-xl max-h-72 overflow-y-auto pr-1">
+                    <div className="px-2 py-2 space-y-2 bg-[#101114]/90 rounded-b-xl max-h-[36dvh] sm:max-h-[44dvh] overflow-y-auto overscroll-contain pr-1">
                       {/* 0. Información oficial ("i") extraída de Trenes Argentinos (argentina.gob.ar) */}
                       {trainLiveIntel.officialNotice?.hasNotice && (
                         <div

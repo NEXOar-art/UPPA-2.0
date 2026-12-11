@@ -515,6 +515,10 @@ export interface GpsWeatherData {
   temperatureC: number;
   apparentTemperatureC: number;
   rainProbability: number;
+  windSpeedKmh?: number;
+  humidityPercent?: number;
+  visibilityKm?: number;
+  pressureHpa?: number;
   isRaining: boolean;
   willRainSoon: boolean;
   isHighRainRisk: boolean;

@@ -737,10 +737,10 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
             if (!isAiDetailsOpen) setContainerHovering(false);
           }}
           onPointerDown={() => setContainerHovering(true)}
-          className="w-full max-w-xl mx-auto px-2 sm:px-4 pointer-events-auto"
+          className="w-full max-w-xl mx-auto px-2 sm:px-4 pointer-events-auto max-h-full flex flex-col"
         >
           <div
-            className={`uppa-glass-ios rounded-2xl border-2 ${corridorMeta.accentBorder} shadow-[0_10px_28px_rgba(0,0,0,0.78)] p-2 sm:p-2.5 space-y-1.5`}
+            className={`uppa-glass-ios rounded-2xl border-2 ${corridorMeta.accentBorder} shadow-[0_10px_28px_rgba(0,0,0,0.78)] p-2 sm:p-2.5 space-y-1.5 max-h-full flex flex-col`}
           >
             {/* Cabecera compacta con icono del colectivo + resumen en vivo del recorrido */}
             <div className="flex items-center justify-between gap-2">
@@ -798,12 +798,6 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0">
-                <WeatherDynamicBadge
-                  weather={weather}
-                  tooltipPlacement="top"
-                  tooltipAlign="right"
-                  variant="banner"
-                />
                 <button
                   type="button"
                   onClick={(e) => {
@@ -824,6 +818,17 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
               </div>
             </div>
 
+            {/* Panel de iconos meteorológicos: Temperatura, Lluvia, Viento, Humedad %, Visibilidad y Presión atmosférica */}
+            {weather && (
+              <WeatherDynamicBadge
+                weather={weather}
+                tooltipPlacement="top"
+                tooltipAlign="center"
+                variant="banner"
+                showExtendedMetrics
+              />
+            )}
+
             {/* Día, Fecha y Hora en vivo de una sola mirada */}
             <div
               className="flex items-center justify-between gap-2 px-2.5 py-1 rounded-xl bg-[#101114]/75 border border-white/10 text-[10px] sm:text-[10.5px] tabular-nums"
@@ -842,7 +847,7 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
             </div>
 
             {/* Bloque IA compacto: Análisis de sentimiento del chat + Transporte Alternativo + Viaje Compartido */}
-            <div className={`rounded-xl border transition-colors ${corridorAiMetrics.borderToneClass}`}>
+            <div className={`rounded-xl border transition-colors flex flex-col min-h-0 ${corridorAiMetrics.borderToneClass}`}>
               <button
                 type="button"
                 onClick={() => {
@@ -916,40 +921,42 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
                     animate={{ opacity: 1, height: 'auto' }}
                     exit={{ opacity: 0, height: 0 }}
                     transition={{ duration: 0.16 }}
-                    className="overflow-hidden border-t border-white/10"
+                    className="overflow-hidden border-t border-white/10 flex flex-col min-h-0"
                   >
-                    <AiMobilitySafetyDetails
-                      corridorTitle={corridorMeta.corridorTitle}
-                      report={corridorAiMetrics.liveChat}
-                      geminiInsight={geminiInsight}
-                      geminiLoading={geminiLoading}
-                      geminiError={geminiError}
-                      onRequestSharedAlternative={
-                        onRequestSharedAlternative
-                          ? () => {
-                              playMicroSound('ui_tap');
-                              onRequestSharedAlternative();
-                            }
-                          : undefined
-                      }
-                      onOpenTaxis={
-                        onOpenTaxis
-                          ? () => {
-                              playMicroSound('ui_tap');
-                              onOpenTaxis();
-                            }
-                          : undefined
-                      }
-                      onOpenChat={() => {
-                        playMicroSound('ui_tap');
-                        onOpenChat();
-                      }}
-                      onClose={() => {
-                        setIsAiDetailsOpen(false);
-                        setContainerHovering(false);
-                      }}
-                      showChatButton
-                    />
+                    <div className="overflow-y-auto overscroll-contain max-h-[34dvh] sm:max-h-[42dvh]">
+                      <AiMobilitySafetyDetails
+                        corridorTitle={corridorMeta.corridorTitle}
+                        report={corridorAiMetrics.liveChat}
+                        geminiInsight={geminiInsight}
+                        geminiLoading={geminiLoading}
+                        geminiError={geminiError}
+                        onRequestSharedAlternative={
+                          onRequestSharedAlternative
+                            ? () => {
+                                playMicroSound('ui_tap');
+                                onRequestSharedAlternative();
+                              }
+                            : undefined
+                        }
+                        onOpenTaxis={
+                          onOpenTaxis
+                            ? () => {
+                                playMicroSound('ui_tap');
+                                onOpenTaxis();
+                              }
+                            : undefined
+                        }
+                        onOpenChat={() => {
+                          playMicroSound('ui_tap');
+                          onOpenChat();
+                        }}
+                        onClose={() => {
+                          setIsAiDetailsOpen(false);
+                          setContainerHovering(false);
+                        }}
+                        showChatButton
+                      />
+                    </div>
                   </motion.div>
                 )}
               </AnimatePresence>
