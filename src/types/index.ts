@@ -342,6 +342,10 @@ export interface SolicitudTransporteFirestore {
   viajanteSosTelefono?: string | null;
   matchedViajeProgramadoId?: string | null;
   matchedViajeProgramadoScore?: number | null;
+  // Campos para Viaje Compartido entre dos Viajantes y Viajes Laborales
+  esEntreViajantes?: boolean;
+  viajeLaboral?: boolean;
+  empresaDestino?: string | null;
 }
 
 export interface ViajeProgramadoFirestore {
@@ -361,10 +365,29 @@ export interface ViajeProgramadoFirestore {
   hora: string; // HH:mm
   diaSemana: string; // Lunes..Domingo
   publicadoSegundoPlano: boolean;
+  viajeCompartido?: boolean;
+  viajeLaboral?: boolean;
+  empresaDestino?: string | null;
   estado: 'activo' | 'emparejado' | 'cancelado' | 'completado';
   solicitudVinculadaId?: string | null;
   pasajeroVinculadoNombre?: string | null;
   notas?: string;
+  // Propuesta mutua entre dos usuarios con rol Viajante antes de publicar automáticamente en Auto Taxi
+  propuestaViajanteId?: string | null;
+  propuestaViajanteNombre?: string | null;
+  propuestaViajanteDni?: string | null;
+  propuestaViajanteTelefono?: string | null;
+  propuestaViajanteSosTelefono?: string | null;
+  propuestaViajanteOrigen?: string | null;
+  propuestaViajanteDestino?: string | null;
+  propuestaViajanteCoords?: { lat: number; lng: number } | null;
+  propuestaViajanteVpId?: string | null;
+  propuestaViajeLaboral?: boolean;
+  propuestaEmpresaDestino?: string | null;
+  propuestaEstado?: 'pendiente' | 'aceptada' | null;
+  propuestaScore?: number | null;
+  propuestaDistanciaDestinoKm?: number | null;
+  propuestaCreadaEn?: number | null;
   creadoEn: any;
   actualizadoEn?: any;
 }

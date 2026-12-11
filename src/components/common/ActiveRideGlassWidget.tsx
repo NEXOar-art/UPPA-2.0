@@ -163,10 +163,14 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
   ]);
 
   const isSharedRide = Boolean(solicitud.viajeCompartido);
+  const isEntreViajantes = Boolean(solicitud.esEntreViajantes);
   const isSharedRideWithViajante = Boolean(solicitud.viajeCompartido && solicitud.viajanteId);
   const isViajanteBoarded = Boolean(solicitud.viajanteSubioVehiculo);
   const isPassengerBoarded = Boolean(solicitud.pasajeroSubioVehiculo);
   const activeSteps = isSharedRideWithViajante ? SHARED_PROGRESS_STEPS : PROGRESS_STEPS;
+
+  const titularLabel = isEntreViajantes ? 'Viajante 1' : 'Pasajero';
+  const companionLabel = isEntreViajantes ? 'Viajante 2' : 'Viajante';
 
   const isTripInTransit =
     Boolean(solicitud.codigoValidado) &&
@@ -282,10 +286,10 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
         tone: 'yellow' as const,
         title: isDriverViewer
           ? codeWasSent
-            ? '⚡ ¡Pasajero envió el código! Validalo ya'
-            : 'Pedile el código al pasajero'
+            ? `⚡ ¡${titularLabel} envió el código! Validalo ya`
+            : `Pedile el código a ${titularLabel}`
           : isViajanteViewer
-          ? 'Pasajero y chofer validando código'
+          ? `${titularLabel} y chofer validando código`
           : codeWasSent
           ? 'Código enviado · Chofer validando'
           : 'Enviá o mostrá tu código al chofer',
@@ -309,7 +313,7 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
           ? `Chofer buscando a ${solicitud.nombrePasajero}`
           : '¡Tocá SUBIR AL VEHICULO!',
         detail: isDriverViewer
-          ? 'Cuando suba el pasajero confirmará en su pantalla.'
+          ? `Cuando suba ${solicitud.nombrePasajero} confirmará en su pantalla.`
           : isViajanteViewer
           ? 'Luego el chofer irá a tu punto de espera.'
           : isSharedRideWithViajante
@@ -323,11 +327,11 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
         title: isViajanteViewer
           ? '¡Tu turno! Tocá SUBIR AL VEHICULO'
           : isDriverViewer
-          ? `Ir a buscar a ${solicitud.viajanteNombre || 'Viajante'}`
-          : `Pasajero arriba · Yendo por ${solicitud.viajanteNombre || 'Viajante'}`,
+          ? `Ir a buscar a ${solicitud.viajanteNombre || companionLabel}`
+          : `${solicitud.nombrePasajero} arriba · Yendo por ${solicitud.viajanteNombre || companionLabel}`,
         detail: isViajanteViewer
           ? 'Confirmá tu subida para viajar rumbo a destino.'
-          : 'El viaje sigue en curso apenas suba el viajante.',
+          : 'El viaje sigue en curso apenas suba el otro participante.',
       };
     }
     return {
@@ -410,11 +414,20 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
           <div className="min-w-0">
             <div className="text-[10px] font-black uppercase tracking-wider text-[#9299A5] leading-none flex items-center gap-1.5 flex-wrap">
               <span>
-                {isSharedRide ? 'Viaje Compartido' : 'Tu Viaje'}
+                {isEntreViajantes
+                  ? 'Viaje Compartido · Viajantes'
+                  : isSharedRide
+                  ? 'Viaje Compartido'
+                  : 'Tu Viaje'}
               </span>
               {isSharedRideWithViajante && solicitud.estado !== 'completado' && (
                 <span className="px-1.5 py-0.2 rounded bg-sky-400/20 border border-sky-300/60 text-sky-300 text-[9px] font-black">
                   PROGRAMADO
+                </span>
+              )}
+              {solicitud.viajeLaboral && solicitud.empresaDestino && (
+                <span className="px-1.5 py-0.2 rounded bg-amber-400/20 border border-amber-300/60 text-amber-200 text-[9px] font-black">
+                  LABORAL · {solicitud.empresaDestino}
                 </span>
               )}
               {solicitud.estado !== 'completado' && (
@@ -521,8 +534,8 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
         >
           <div className="flex items-center justify-between gap-1.5">
             <span className="text-[10px] font-black uppercase tracking-wider text-[#FFF19A] flex items-center gap-1">
-              <span>🧑</span>
-              <span>Pasajero</span>
+              <span>{isEntreViajantes ? '👥' : '🧑'}</span>
+              <span>{titularLabel}</span>
             </span>
             <span
               className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase shrink-0 ${
@@ -563,7 +576,7 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
             <div className="flex items-center justify-between gap-1.5">
               <span className="text-[10px] font-black uppercase tracking-wider text-sky-300 flex items-center gap-1">
                 <span>👥</span>
-                <span>Viajante</span>
+                <span>{companionLabel}</span>
               </span>
               <span
                 className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase shrink-0 ${
@@ -941,7 +954,7 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
             <div className="mt-1.5 grid grid-cols-1 sm:grid-cols-3 gap-1.5 text-[10.5px] uppa-blur-pop">
               {dniFlags.showPasajeroDni && solicitud.pasajeroDni && (
                 <div className="px-2 py-1 rounded-lg bg-[#101114]/80 border border-white/10">
-                  <span className="text-[9px] text-[#9299A5] block">Pasajero</span>
+                  <span className="text-[9px] text-[#9299A5] block">{titularLabel}</span>
                   <span className="font-mono font-black text-white">
                     DNI {formatDniDisplay(solicitud.pasajeroDni)}
                   </span>
@@ -957,7 +970,7 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
               )}
               {dniFlags.showViajanteDni && solicitud.viajanteDni && (
                 <div className="px-2 py-1 rounded-lg bg-[#101114]/80 border border-sky-400/35">
-                  <span className="text-[9px] text-sky-300 block">Viajante</span>
+                  <span className="text-[9px] text-sky-300 block">{companionLabel}</span>
                   <span className="font-mono font-black text-white">
                     DNI {formatDniDisplay(solicitud.viajanteDni)}
                   </span>

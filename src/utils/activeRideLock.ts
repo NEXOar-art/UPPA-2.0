@@ -168,6 +168,18 @@ export function getActiveRideRoleLock(params: {
     const hasStartedWithDriver =
       passengerRide.estado === 'aceptado' || passengerRide.estado === 'en_camino';
 
+    if (passengerRide.esEntreViajantes) {
+      return {
+        isLocked: true,
+        roleInRide: 'viajante',
+        roleLabel: 'Viajante',
+        solicitud: passengerRide,
+        isSharedRide: true,
+        message:
+          'Estás involucrado en un Viaje Compartido entre Viajantes activo. No podés cambiar de rol hasta que finalice el proceso del viaje.',
+      };
+    }
+
     return {
       isLocked: true,
       roleInRide: 'pasajero',

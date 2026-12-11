@@ -27,6 +27,9 @@ import {
   crearViajeProgramado,
   cancelarViajeProgramado,
   vincularViajeCompartido,
+  proponerViajeEntreViajantes,
+  rechazarPropuestaViajeEntreViajantes,
+  aceptarYPublicarViajeEntreViajantes,
   registrarViajanteSubioVehiculo,
   registrarPasajeroSubioVehiculo,
   isViajeProgramadoExpired,
@@ -55,8 +58,10 @@ import {
 import { ActiveRideGlassWidget } from '../common/ActiveRideGlassWidget';
 import {
   computeSharedRideMatch,
+  computeViajanteToViajanteMatch,
   analyzeOptimalPickupOrder,
   evaluateViajanteScheduledCompatibility,
+  inferCoordsFromLocationText,
   getSpanishDayOfWeek,
   getTodayIsoDate,
   getCurrentHHmm,
@@ -103,6 +108,7 @@ import {
   Volume2,
   VolumeX,
   Power,
+  Building2,
 } from 'lucide-react';
 import { PoliticasTransporteModal } from './PoliticasTransporteModal';
 import { CalificarChoferModal } from './CalificarChoferModal';
@@ -243,15 +249,26 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
   const [vpPhone, setVpPhone] = useState<string>(currentUserPhone || '');
   const [vpSosPhone, setVpSosPhone] = useState<string>('');
   const [vpNotas, setVpNotas] = useState<string>('');
+  const [vpViajeCompartido, setVpViajeCompartido] = useState<boolean>(true);
+  const [vpViajeLaboral, setVpViajeLaboral] = useState<boolean>(false);
+  const [vpEmpresaDestino, setVpEmpresaDestino] = useState<string>('');
   const [vpPublicarSegundoPlano, setVpPublicarSegundoPlano] = useState<boolean>(true);
   const [isSavingViajeProg, setIsSavingViajeProg] = useState<boolean>(false);
   const [linkingSolicitudId, setLinkingSolicitudId] = useState<string | null>(null);
+  const [proposingVpId, setProposingVpId] = useState<string | null>(null);
+  const [acceptingProposalVpId, setAcceptingProposalVpId] = useState<string | null>(null);
   const [boardingSolicitudId, setBoardingSolicitudId] = useState<string | null>(null);
   const [passengerBoardingSolicitudId, setPassengerBoardingSolicitudId] = useState<string | null>(null);
   const [viajanteOrigenOverride, setViajanteOrigenOverride] = useState<Record<string, string>>({});
   const [viajanteLinkNombreMap, setViajanteLinkNombreMap] = useState<Record<string, string>>({});
   const [viajanteLinkDniMap, setViajanteLinkDniMap] = useState<Record<string, string>>({});
   const [viajanteLinkSosMap, setViajanteLinkSosMap] = useState<Record<string, string>>({});
+  const [peerLinkNombreMap, setPeerLinkNombreMap] = useState<Record<string, string>>({});
+  const [peerLinkDniMap, setPeerLinkDniMap] = useState<Record<string, string>>({});
+  const [peerLinkOrigenMap, setPeerLinkOrigenMap] = useState<Record<string, string>>({});
+  const [peerLinkSosMap, setPeerLinkSosMap] = useState<Record<string, string>>({});
+  const [peerLinkAceptaMap, setPeerLinkAceptaMap] = useState<Record<string, boolean>>({});
+  const [proposalAceptaPoliticasMap, setProposalAceptaPoliticasMap] = useState<Record<string, boolean>>({});
   const [vpAceptaPoliticas, setVpAceptaPoliticas] = useState<boolean>(false);
   const [viajanteLinkAceptaMap, setViajanteLinkAceptaMap] = useState<Record<string, boolean>>({});
   const [isMyDriverCardOpen, setIsMyDriverCardOpen] = useState<boolean>(false);
@@ -665,11 +682,15 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
       }
       if (sol.estado === 'pendiente') {
         if (isSolicitudExpired(sol, nowTimestamp)) return false;
-        // El Viajante SOLO puede ver pedidos de Auto Taxi donde el pasajero optó por Viaje Compartido y hay Auto Taxi activo
+        // El Viajante SOLO puede ver pedidos de Auto Taxi donde el pasajero/viajante optó por Viaje Compartido y hay Auto Taxi activo
         if (isViajanteLogueado) {
+          if (sol.esEntreViajantes && (doesSolicitudBelongToMeAsPassenger(sol) || doesSolicitudBelongToMeAsViajante(sol))) {
+            return true;
+          }
           return (
             Boolean(sol.viajeCompartido) &&
             sol.tipoVehiculoRequerido === 'auto' &&
+            !sol.esEntreViajantes &&
             activeAutoCountForShare > 0
           );
         }
@@ -680,7 +701,9 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
           return Boolean(
             sol.viajeCompartido &&
               (doesSolicitudBelongToMeAsViajante(sol) ||
+                (Boolean(sol.esEntreViajantes) && doesSolicitudBelongToMeAsPassenger(sol)) ||
                 (!sol.viajanteId &&
+                  !sol.esEntreViajantes &&
                   sol.tipoVehiculoRequerido === 'auto' &&
                   activeAutoCountForShare > 0))
           );
@@ -710,6 +733,15 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
       ) || null
     );
   }, [isPrestadorLogueado, visibleSolicitudes, currentUserId, currentUserName]);
+
+  const loggedDriverVehicleType: 'auto' | 'moto' = useMemo(() => {
+    if (currentUserRole === 'chofer_moto') return 'moto';
+    if (currentUserRole === 'chofer_auto') return 'auto';
+    if (myActiveDriverCards.length > 0) {
+      return normalizeVehicleType(myActiveDriverCards[0].vehicleType);
+    }
+    return 'auto';
+  }, [currentUserRole, myActiveDriverCards]);
 
   // Disponibilidad real del chofer logueado (DESOCUPADO / OCUPADO / EN PAUSA)
   const loggedDriverDisponibilidad = useMemo<DriverDisponibilidadEstado>(() => {
@@ -747,10 +779,26 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
   const isLoggedDriverEnPausa = loggedDriverDisponibilidad === 'en_pausa';
 
   // Solicitudes pendientes: SOLO visibles para choferes habilitados disponibles (DESOCUPADO y EN LÍNEA)
+  // El Viaje Compartido (incluyendo Viajante <-> Viajante) es EXCLUSIVO para Auto Taxi, NUNCA Moto Taxi.
   const driverPendingSolicitudes = useMemo(() => {
     if (!isPrestadorLogueado || isLoggedDriverOcupado || isLoggedDriverEnPausa) return [];
-    return visibleSolicitudes.filter((sol) => sol.estado === 'pendiente');
-  }, [isPrestadorLogueado, isLoggedDriverOcupado, isLoggedDriverEnPausa, visibleSolicitudes]);
+    return visibleSolicitudes.filter((sol) => {
+      if (sol.estado !== 'pendiente') return false;
+      if (
+        loggedDriverVehicleType === 'moto' &&
+        (sol.viajeCompartido || sol.esEntreViajantes || sol.tipoVehiculoRequerido === 'auto')
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [
+    isPrestadorLogueado,
+    isLoggedDriverOcupado,
+    isLoggedDriverEnPausa,
+    visibleSolicitudes,
+    loggedDriverVehicleType,
+  ]);
 
   // Solicitudes propias del pasajero
   const myPassengerSolicitudes = useMemo(() => {
@@ -914,19 +962,141 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
     currentUserName,
   ]);
 
-  // Viajes compartidos ya vinculados por este Viajante
+  // Viajes compartidos ya vinculados por este Viajante (como co-viajante B)
   const myLinkedSharedRides = useMemo(() => {
     if (!isViajanteLogueado) return [];
     return visibleSolicitudes.filter(
-      (sol) => Boolean(sol.viajeCompartido) && doesSolicitudBelongToMeAsViajante(sol)
+      (sol) =>
+        Boolean(sol.viajeCompartido) &&
+        doesSolicitudBelongToMeAsViajante(sol) &&
+        !(sol.esEntreViajantes && doesSolicitudBelongToMeAsPassenger(sol))
     );
   }, [isViajanteLogueado, visibleSolicitudes, currentUserId, currentUserName]);
+
+  // Viajes compartidos Viajante <-> Viajante donde el usuario actual es el Viajante titular (pasajeroId)
+  const myViajanteTitularSolicitudes = useMemo(() => {
+    if (!isViajanteLogueado) return [];
+    return visibleSolicitudes.filter(
+      (sol) =>
+        Boolean(sol.viajeCompartido) &&
+        Boolean(sol.esEntreViajantes) &&
+        doesSolicitudBelongToMeAsPassenger(sol)
+    );
+  }, [isViajanteLogueado, visibleSolicitudes, currentUserId, currentUserName]);
+
+  // Propuestas entrantes de otros Viajantes pendientes de aceptación mutua
+  const incomingViajanteProposals = useMemo(() => {
+    if (!isViajanteLogueado) return [];
+    return myViajesProgramados.filter(
+      (vp) =>
+        vp.estado === 'activo' &&
+        vp.propuestaEstado === 'pendiente' &&
+        Boolean(vp.propuestaViajanteNombre)
+    );
+  }, [isViajanteLogueado, myViajesProgramados]);
+
+  // Viajes programados activos de OTROS Viajantes compatibles por destino GPS / empresa laboral
+  const peerViajanteCompatibles = useMemo(() => {
+    if (!isViajanteLogueado) return [];
+    const cleanMyName = (currentUserName || '').trim().toLowerCase();
+    const myActiveVps = myViajesProgramados.filter(
+      (v) => v.estado === 'activo' && v.viajeCompartido !== false
+    );
+
+    const formSyntheticVp: ViajeProgramadoFirestore | null =
+      vpViajeCompartido && vpDestino.trim().length >= 3
+        ? {
+            id: 'form-preview-vp',
+            viajanteId: currentUserId || 'usr-preview',
+            viajanteNombre: vpNombre.trim() || currentUserName || 'Viajante',
+            origen: vpOrigen.trim() || userLocation?.address || 'Campana Centro',
+            destino: vpDestino.trim(),
+            origenCoords: userLocation
+              ? { lat: userLocation.lat, lng: userLocation.lng }
+              : inferCoordsFromLocationText(vpOrigen),
+            destinoCoords: inferCoordsFromLocationText(vpDestino),
+            fecha: vpFecha,
+            hora: vpHora,
+            diaSemana: getSpanishDayOfWeek(vpFecha),
+            publicadoSegundoPlano: true,
+            viajeCompartido: true,
+            viajeLaboral: vpViajeLaboral || Boolean(vpEmpresaDestino.trim()),
+            empresaDestino: vpEmpresaDestino.trim() || null,
+            estado: 'activo',
+            creadoEn: nowTimestamp,
+          }
+        : null;
+
+    const myRefs = [...myActiveVps, ...(formSyntheticVp ? [formSyntheticVp] : [])];
+    if (myRefs.length === 0) return [];
+
+    return viajesProgramados
+      .filter((peer) => {
+        if (peer.estado !== 'activo') return false;
+        if (peer.viajeCompartido === false || peer.publicadoSegundoPlano === false) return false;
+        if (isViajeProgramadoExpired(peer, nowTimestamp)) return false;
+        if (currentUserId && peer.viajanteId === currentUserId) return false;
+        if (cleanMyName && peer.viajanteNombre.trim().toLowerCase() === cleanMyName) return false;
+        if (myViajesProgramados.some((m) => m.id === peer.id)) return false;
+        if (
+          peer.propuestaEstado === 'pendiente' &&
+          peer.propuestaViajanteId &&
+          peer.propuestaViajanteId === currentUserId
+        ) {
+          return true;
+        }
+        return !peer.propuestaEstado;
+      })
+      .map((peer) => {
+        let bestRef: {
+          myVp: ViajeProgramadoFirestore;
+          match: ReturnType<typeof computeViajanteToViajanteMatch>;
+        } | null = null;
+        for (const refVp of myRefs) {
+          const match = computeViajanteToViajanteMatch(refVp, peer);
+          if (!bestRef || match.score > bestRef.match.score) {
+            bestRef = { myVp: refVp, match };
+          }
+        }
+        return {
+          peer,
+          bestRef,
+        };
+      })
+      .filter(({ bestRef }) => {
+        if (!bestRef) return false;
+        const { match } = bestRef;
+        return (
+          match.score >= 42 ||
+          (match.distanciaEntreDestinosKm !== null && match.distanciaEntreDestinosKm <= 3.0) ||
+          match.mismaEmpresa
+        );
+      })
+      .sort((a, b) => (b.bestRef?.match.score || 0) - (a.bestRef?.match.score || 0));
+  }, [
+    isViajanteLogueado,
+    viajesProgramados,
+    myViajesProgramados,
+    nowTimestamp,
+    currentUserId,
+    currentUserName,
+    vpViajeCompartido,
+    vpDestino,
+    vpOrigen,
+    vpNombre,
+    vpFecha,
+    vpHora,
+    vpViajeLaboral,
+    vpEmpresaDestino,
+    userLocation,
+  ]);
 
   // Evaluación del Indicador Testigo de Compatibilidad para Viajes Programados
   const viajanteCompatInfo = useMemo(() => {
     if (!isViajanteLogueado) {
       return evaluateViajanteScheduledCompatibility({
         myViajesProgramados: [],
+        allViajesProgramados: [],
         solicitudes: [],
         myLinkedSharedRides: [],
         hasActiveAutoProviders: false,
@@ -934,16 +1104,26 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
     }
     return evaluateViajanteScheduledCompatibility({
       myViajesProgramados,
+      allViajesProgramados: viajesProgramados.filter(
+        (v) => !isViajeProgramadoExpired(v, nowTimestamp)
+      ),
+      currentUserId,
+      currentUserName,
       solicitudes: visibleSolicitudes,
-      myLinkedSharedRides,
+      myLinkedSharedRides: [...myLinkedSharedRides, ...myViajanteTitularSolicitudes],
       hasActiveAutoProviders: activeAutoCountForShare > 0,
       minScore: 30,
     });
   }, [
     isViajanteLogueado,
     myViajesProgramados,
+    viajesProgramados,
+    nowTimestamp,
+    currentUserId,
+    currentUserName,
     visibleSolicitudes,
     myLinkedSharedRides,
+    myViajanteTitularSolicitudes,
     activeAutoCountForShare,
   ]);
 
@@ -970,16 +1150,29 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
     prevHasPassengerRideRef.current = hasRide;
   }, [isPrestadorRole, isViajanteLogueado, myPassengerSolicitudes.length]);
 
-  // Alarma sonora cada 60s (duración 5s) para "SUBIR AL VEHICULO" (Pasajero tras validar código y Viajante al asignarse chofer)
+  // Alarma sonora cada 60s (duración 5s) para "SUBIR AL VEHICULO" (Pasajero o Viajante titular tras validar código, y Co-Viajante al asignarse chofer)
   const shouldRingPassengerBoardingAlarm = useMemo(() => {
-    if (isPrestadorRole || isViajanteLogueado) return false;
+    if (isPrestadorRole) return false;
+    if (isViajanteLogueado) {
+      return myViajanteTitularSolicitudes.some(
+        (sol) =>
+          (sol.estado === 'aceptado' || sol.estado === 'en_camino') &&
+          Boolean(sol.codigoValidado) &&
+          !sol.pasajeroSubioVehiculo
+      );
+    }
     return myPassengerSolicitudes.some(
       (sol) =>
         (sol.estado === 'aceptado' || sol.estado === 'en_camino') &&
         Boolean(sol.codigoValidado) &&
         !sol.pasajeroSubioVehiculo
     );
-  }, [isPrestadorRole, isViajanteLogueado, myPassengerSolicitudes]);
+  }, [
+    isPrestadorRole,
+    isViajanteLogueado,
+    myPassengerSolicitudes,
+    myViajanteTitularSolicitudes,
+  ]);
 
   const shouldRingViajanteBoardingAlarm = useMemo(() => {
     if (!isViajanteLogueado) return false;
@@ -1002,14 +1195,23 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
     };
   }, [shouldRingPassengerBoardingAlarm, shouldRingViajanteBoardingAlarm]);
 
-  // Viajes completados elegibles para calificar (del pasajero, últimas 3 horas, uno por cada viaje finalizado)
+  // Viajes completados elegibles para calificar (del pasajero o Viajante en Viaje Compartido, últimas 3 horas)
   const eligibleCompletedRides = useMemo(() => {
-    if (isPrestadorRole || isViajanteLogueado) return [];
+    if (isPrestadorRole) return [];
     const cutoff = nowTimestamp - RANKING_WINDOW_MS;
     return solicitudes
       .filter((s) => {
         if (s.estado !== 'completado') return false;
-        if (!doesSolicitudBelongToMeAsPassenger(s)) return false;
+        if (isViajanteLogueado) {
+          if (!s.esEntreViajantes && !doesSolicitudBelongToMeAsViajante(s)) {
+            return false;
+          }
+          if (!doesSolicitudBelongToMeAsPassenger(s) && !doesSolicitudBelongToMeAsViajante(s)) {
+            return false;
+          }
+        } else if (!doesSolicitudBelongToMeAsPassenger(s)) {
+          return false;
+        }
         if (ratedSolicitudIds.includes(s.id)) return false;
         const ts = Number(s.fechaCompletado || s.fechaAceptado || s.fechaSolicitud || 0);
         return !ts || ts >= cutoff;
@@ -1019,7 +1221,15 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
           Number(b.fechaCompletado || b.fechaAceptado || 0) -
           Number(a.fechaCompletado || a.fechaAceptado || 0)
       );
-  }, [isPrestadorRole, isViajanteLogueado, solicitudes, ratedSolicitudIds, nowTimestamp, currentUserId, currentUserName]);
+  }, [
+    isPrestadorRole,
+    isViajanteLogueado,
+    solicitudes,
+    ratedSolicitudIds,
+    nowTimestamp,
+    currentUserId,
+    currentUserName,
+  ]);
 
   const formatRemainingTime = (endsAt: number) => {
     const diff = endsAt - Date.now();
@@ -1634,18 +1844,23 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
         origenCoords: resolvedViajanteCoords,
         fecha: vpFecha,
         hora: vpHora,
-        publicadoSegundoPlano: vpPublicarSegundoPlano,
+        publicadoSegundoPlano: vpViajeCompartido && vpPublicarSegundoPlano,
+        viajeCompartido: vpViajeCompartido,
+        viajeLaboral: vpViajeLaboral || Boolean(vpEmpresaDestino.trim()),
+        empresaDestino: vpEmpresaDestino.trim() || undefined,
         notas: vpNotas.trim(),
       });
       setVpDestino('');
       setVpNotas('');
       setVpSosPhone('');
+      setVpViajeLaboral(false);
+      setVpEmpresaDestino('');
       setVpAceptaPoliticas(false);
       setIsScheduleFormOpen(false);
       playMicroSound('payment_done');
       setRideSuccessNotice(
-        vpPublicarSegundoPlano
-          ? '¡Viaje programado guardado y publicado en 2° plano! Se emparejará automáticamente ante coincidencias.'
+        vpViajeCompartido
+          ? '¡Viaje programado guardado con Viaje Compartido activo! Se detectará compatibilidad por destino GPS con otros Viajantes y Pasajeros.'
           : 'Viaje programado guardado en tu agenda privada.'
       );
       setTimeout(() => setRideSuccessNotice(null), 5500);
@@ -1653,6 +1868,133 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
       showActionError('Error al guardar viaje programado: ' + (err.message || 'Intentá nuevamente'));
     } finally {
       setIsSavingViajeProg(false);
+    }
+  };
+
+  const handleProposePeerViaje = async (
+    peerVp: ViajeProgramadoFirestore,
+    myMatchingVp: ViajeProgramadoFirestore | null,
+    matchScore: number,
+    distDestKm: number | null
+  ) => {
+    if (!isViajanteLogueado || proposingVpId) return;
+    const resolvedNombre = (
+      peerLinkNombreMap[peerVp.id] ??
+      myMatchingVp?.viajanteNombre ??
+      vpNombre ??
+      currentUserName
+    ).trim();
+    const resolvedDni = normalizeDni(
+      peerLinkDniMap[peerVp.id] ??
+        myMatchingVp?.viajanteDni ??
+        vpDni ??
+        myViajesProgramados.find((v) => Boolean(v.viajanteDni))?.viajanteDni
+    );
+    const resolvedOrigin = (
+      peerLinkOrigenMap[peerVp.id] ??
+      myMatchingVp?.direccionEspera ??
+      myMatchingVp?.origen ??
+      vpOrigen ??
+      userLocation?.address ??
+      'Campana Centro'
+    ).trim();
+    const resolvedSos = (
+      peerLinkSosMap[peerVp.id] ??
+      myMatchingVp?.viajanteSosTelefono ??
+      vpSosPhone
+    ).trim();
+
+    if (resolvedNombre.length < 2) {
+      showActionError('Ingresá tu nombre completo para proponer el Viaje Compartido.');
+      return;
+    }
+    if (!isValidDni(resolvedDni)) {
+      showActionError('Ingresá tu DNI válido (7 a 9 dígitos). Será privado hasta que ambos acepten.');
+      return;
+    }
+    if (resolvedOrigin.length < 3) {
+      showActionError('Indicá dónde esperás el Auto Taxi.');
+      return;
+    }
+    if (!peerLinkAceptaMap[peerVp.id]) {
+      showActionError('Debés aceptar obligatoriamente la Política & Descargo para enviar la propuesta.');
+      return;
+    }
+
+    setProposingVpId(peerVp.id);
+    try {
+      await proponerViajeEntreViajantes({
+        targetViajeProgramadoId: peerVp.id,
+        proponenteId: currentUserId,
+        proponenteNombre: resolvedNombre,
+        proponenteDni: resolvedDni,
+        proponenteTelefono: vpPhone.trim() || currentUserPhone || '',
+        proponenteSosTelefono: resolvedSos || undefined,
+        proponenteOrigen: resolvedOrigin,
+        proponenteDestino: myMatchingVp?.destino || vpDestino.trim() || peerVp.destino,
+        proponenteCoords: userLocation
+          ? { lat: userLocation.lat, lng: userLocation.lng }
+          : myMatchingVp?.origenCoords || inferCoordsFromLocationText(resolvedOrigin),
+        proponenteDestCoords:
+          myMatchingVp?.destinoCoords || inferCoordsFromLocationText(vpDestino || peerVp.destino),
+        proponenteVpId:
+          myMatchingVp && myMatchingVp.id !== 'form-preview-vp' ? myMatchingVp.id : null,
+        proponenteViajeLaboral: Boolean(
+          myMatchingVp?.viajeLaboral || vpViajeLaboral || vpEmpresaDestino.trim()
+        ),
+        proponenteEmpresaDestino:
+          myMatchingVp?.empresaDestino || vpEmpresaDestino.trim() || null,
+        matchScore,
+        distanciaDestinoKm: distDestKm,
+      });
+      setPeerLinkAceptaMap((prev) => ({ ...prev, [peerVp.id]: false }));
+      playMicroSound('ride_accepted');
+      setRideSuccessNotice(
+        `¡Propuesta enviada a ${peerVp.viajanteNombre}! Cuando acepte, el viaje se publicará automáticamente solo para Auto Taxi.`
+      );
+      setTimeout(() => setRideSuccessNotice(null), 6500);
+    } catch (err: any) {
+      showActionError('Error al proponer Viaje Compartido: ' + (err.message || ''));
+    } finally {
+      setProposingVpId(null);
+    }
+  };
+
+  const handleAcceptPeerProposal = async (vp: ViajeProgramadoFirestore) => {
+    if (!isViajanteLogueado || acceptingProposalVpId) return;
+    if (!proposalAceptaPoliticasMap[vp.id]) {
+      showActionError('Debés aceptar obligatoriamente la Política & Descargo para publicar el Auto Taxi.');
+      return;
+    }
+    if (activeAutoCountForShare === 0) {
+      showActionError(
+        'Se requiere al menos 1 prestador de Auto Taxi activo para publicar el Viaje Compartido (Moto Taxi no habilitado).'
+      );
+      return;
+    }
+    setAcceptingProposalVpId(vp.id);
+    try {
+      await aceptarYPublicarViajeEntreViajantes({ viajeId: vp.id });
+      setProposalAceptaPoliticasMap((prev) => ({ ...prev, [vp.id]: false }));
+      playMicroSound('payment_done');
+      setRideSuccessNotice(
+        '🚕 ¡Acuerdo confirmado! El Viaje Compartido quedó publicado automáticamente solo para prestadores con Auto Taxi.'
+      );
+      setTimeout(() => setRideSuccessNotice(null), 6500);
+    } catch (err: any) {
+      showActionError('Error al publicar viaje compartido: ' + (err.message || ''));
+    } finally {
+      setAcceptingProposalVpId(null);
+    }
+  };
+
+  const handleRejectPeerProposal = async (vpId: string) => {
+    try {
+      await rechazarPropuestaViajeEntreViajantes(vpId);
+      setRideSuccessNotice('Propuesta descartada. Tu viaje sigue buscando compatibilidad.');
+      setTimeout(() => setRideSuccessNotice(null), 4000);
+    } catch (err: any) {
+      showActionError('No se pudo rechazar la propuesta: ' + (err.message || ''));
     }
   };
 
@@ -1768,7 +2110,13 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
   };
 
   const handlePassengerBoardVehicle = async (sol: SolicitudTransporteFirestore) => {
-    if (isPrestadorRole || isViajanteLogueado || passengerBoardingSolicitudId) return;
+    const isTitularViajante =
+      isViajanteLogueado &&
+      Boolean(sol.esEntreViajantes) &&
+      doesSolicitudBelongToMeAsPassenger(sol);
+    if (isPrestadorRole || (isViajanteLogueado && !isTitularViajante) || passengerBoardingSolicitudId) {
+      return;
+    }
     stopBoardingReminderAlarm();
     setPassengerBoardingSolicitudId(sol.id);
     try {
@@ -1813,6 +2161,16 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
     }
 
     const target = solicitudes.find((s) => s.id === solId);
+    if (
+      target &&
+      loggedDriverVehicleType === 'moto' &&
+      (target.viajeCompartido || target.esEntreViajantes || target.tipoVehiculoRequerido === 'auto')
+    ) {
+      showActionError(
+        'Este Viaje Compartido está habilitado exclusivamente para prestadores con Auto Taxi (no Moto).'
+      );
+      return;
+    }
     if (target && isSolicitudExpired(target, Date.now())) {
       showActionError('Esta solicitud expiró tras 12 minutos sin chofer asignado.');
       return;
@@ -2565,10 +2923,14 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                         </div>
                         <div className="min-w-0">
                           <div className="text-[10px] font-black uppercase tracking-wider text-[#B7F36B]">
-                            Viaje Aceptado · Pasajero Asignado
+                            {sol.esEntreViajantes
+                              ? 'Viaje Compartido · Viajante ↔ Viajante (Auto)'
+                              : 'Viaje Aceptado · Pasajero Asignado'}
                           </div>
                           <h3 className="text-sm sm:text-base font-black text-white truncate">
-                            {sol.nombrePasajero}
+                            {sol.esEntreViajantes
+                              ? `${sol.nombrePasajero}${sol.viajanteNombre ? ` + ${sol.viajanteNombre}` : ''}`
+                              : sol.nombrePasajero}
                           </h3>
                         </div>
                       </div>
@@ -2579,7 +2941,16 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                             className="px-2.5 py-1 rounded-lg text-[10.5px] font-black uppercase bg-sky-300 text-[#101114] shrink-0"
                             title="Proceso compartido en estado Programado hasta finalizar el viaje"
                           >
-                            Programado
+                            {sol.esEntreViajantes ? 'Viajante ↔ Viajante' : 'Programado'}
+                          </span>
+                        )}
+                        {sol.viajeLaboral && sol.empresaDestino && (
+                          <span
+                            className="px-2.5 py-1 rounded-lg text-[10.5px] font-black uppercase bg-amber-300 text-[#101114] shrink-0 flex items-center gap-1"
+                            title="Viaje laboral hacia empresa de destino"
+                          >
+                            <Building2 className="w-3 h-3 shrink-0" />
+                            <span>{sol.empresaDestino}</span>
                           </span>
                         )}
                         <span
@@ -2615,7 +2986,11 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                           <span className="w-5 h-5 rounded-full bg-[#B7F36B] text-[#101114] text-[10px] font-black flex items-center justify-center shrink-0">
                             1
                           </span>
-                          <span>Pasajero asignado: {sol.nombrePasajero}</span>
+                          <span>
+                            {sol.esEntreViajantes
+                              ? `Viajante 1: ${sol.nombrePasajero}`
+                              : `Pasajero asignado: ${sol.nombrePasajero}`}
+                          </span>
                         </span>
                         <span className="px-2 py-0.5 rounded-md bg-[#B7F36B]/15 text-[#B7F36B] text-[10px] font-black uppercase">
                           Conectados
@@ -2630,11 +3005,13 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                             )}`}
                             target="_blank"
                             rel="noopener noreferrer"
-                            title={`Abrir WhatsApp con el pasajero +${cleanPhone}`}
+                            title={`Abrir WhatsApp con ${sol.nombrePasajero} +${cleanPhone}`}
                             className="flex-1 min-w-[180px] min-h-[42px] py-2 px-3 rounded-xl uppa-cta-green font-black text-xs flex items-center justify-center gap-2 cursor-pointer"
                           >
                             <MessageCircle className="w-4 h-4 shrink-0" />
-                            <span>WhatsApp Pasajero</span>
+                            <span>
+                              {sol.esEntreViajantes ? `WhatsApp ${sol.nombrePasajero}` : 'WhatsApp Pasajero'}
+                            </span>
                           </a>
                         ) : (
                           <p className="text-[11px] text-[#FFF19A] leading-snug">
@@ -2860,8 +3237,17 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                         {/* Paso 4: Finalizar viaje y pasar a disponible */}
                         {(() => {
                           const isBlockedBySharedBoarding = Boolean(
-                            sol.viajeCompartido && sol.viajanteId && !sol.viajanteSubioVehiculo
+                            sol.viajeCompartido &&
+                              sol.viajanteId &&
+                              (!sol.viajanteSubioVehiculo ||
+                                (sol.esEntreViajantes && !sol.pasajeroSubioVehiculo))
                           );
+                          const blockingBoardingLabel =
+                            sol.esEntreViajantes && !sol.pasajeroSubioVehiculo && !sol.viajanteSubioVehiculo
+                              ? 'Esperando que suban ambos Viajantes'
+                              : sol.esEntreViajantes && !sol.pasajeroSubioVehiculo
+                              ? `Esperando que suba ${sol.nombrePasajero}`
+                              : `Esperando que suba ${sol.viajanteNombre || 'Viajante'}`;
                           return (
                             <div
                               className={`p-3.5 rounded-2xl border-2 space-y-2 ${
@@ -2885,7 +3271,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                                   </span>
                                   <span>
                                     {isBlockedBySharedBoarding
-                                      ? `Esperando que suba ${sol.viajanteNombre || 'Viajante'}`
+                                      ? blockingBoardingLabel
                                       : `Al llegar a ${sol.destino}`}
                                   </span>
                                 </span>
@@ -2898,14 +3284,14 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                                 className="w-full min-h-[48px] py-2.5 px-4 rounded-2xl uppa-cta-green disabled:opacity-45 disabled:cursor-not-allowed font-black text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer"
                                 title={
                                   isBlockedBySharedBoarding
-                                    ? 'Esperando que el Viajante presione SUBIR AL VEHICULO para avanzar y finalizar'
+                                    ? 'Esperando que ambos participantes presionen SUBIR AL VEHICULO para avanzar y finalizar'
                                     : 'Finalizar este viaje: pasás automáticamente a estado DISPONIBLE en toda la app'
                                 }
                               >
                                 <Flag className="w-4 h-4 shrink-0" />
                                 <span>
                                   {isBlockedBySharedBoarding
-                                    ? 'PROGRAMADO · ESPERANDO SUBIDA DEL VIAJANTE'
+                                    ? 'PROGRAMADO · ESPERANDO SUBIDA'
                                     : 'FINALIZAR VIAJE (Auto DISPONIBLE)'}
                                 </span>
                               </button>
@@ -2973,6 +3359,18 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                             </div>
 
                             <div className="text-[11px] space-y-1">
+                              {sol.esEntreViajantes && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-sky-400/20 border border-sky-300/50 text-sky-200 text-[10px] font-black uppercase">
+                                  <Users className="w-3 h-3" />
+                                  <span>Viajante ↔ Viajante · Solo Auto</span>
+                                </span>
+                              )}
+                              {sol.viajeLaboral && sol.empresaDestino && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-400/20 border border-amber-300/50 text-amber-200 text-[10px] font-black uppercase ml-1">
+                                  <Building2 className="w-3 h-3" />
+                                  <span>Laboral: {sol.empresaDestino}</span>
+                                </span>
+                              )}
                               <p className="truncate text-[#FFF19A] font-semibold">
                                 🔒 DNI, GPS y WhatsApp visibles solo al aceptar
                               </p>
@@ -2981,7 +3379,9 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                                 <p className="text-[#B7F36B] font-bold flex items-center gap-1 pt-0.5">
                                   <Users className="w-3.5 h-3.5 shrink-0" />
                                   <span>
-                                    {sol.viajanteId
+                                    {sol.esEntreViajantes
+                                      ? `${sol.nombrePasajero} + ${sol.viajanteNombre} (Auto Taxi)`
+                                      : sol.viajanteId
                                       ? `Viaje Compartido con ${sol.viajanteNombre}`
                                       : 'Abierto a Viaje Compartido'}
                                   </span>
@@ -3099,11 +3499,11 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                       </div>
                     </div>
                     <span className="px-2.5 py-1 rounded-lg bg-[#101114] border border-[#B7F36B]/50 text-[#B7F36B] text-[10.5px] font-black">
-                      {viajeCompartidoDisponibles.length} disponibles
+                      {viajeCompartidoDisponibles.length + peerViajanteCompatibles.length + incomingViajanteProposals.length} disponibles
                     </span>
                   </div>
                   <p className="text-[11.5px] text-[#9299A5] leading-relaxed">
-                    Ves únicamente pedidos publicados como <strong className="text-white">Viaje Compartido</strong> para repartir gastos del vehículo.
+                    Activá <strong className="text-white">Viaje Compartido</strong> para unirte por destino GPS con otro <strong className="text-sky-300">Viajante</strong> o <strong className="text-white">Pasajero</strong>. Al confirmar todos, se publica automáticamente solo para <strong className="text-[#B7F36B]">Auto Taxi</strong>.
                   </p>
 
                   {/* Indicador Testigo Visual con Alarma y Color para Viajes Programados */}
@@ -3153,7 +3553,12 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                               }`}
                             >
                               {viajanteCompatInfo.mode === 'compatible'
-                                ? `Testigo · ¡Compatibilidad ${viajanteCompatInfo.bestCompatible?.score || ''}%!`
+                                ? `Testigo · ¡Compatibilidad ${
+                                    viajanteCompatInfo.bestIncomingProposal?.propuestaScore ||
+                                    viajanteCompatInfo.bestCompatible?.score ||
+                                    viajanteCompatInfo.bestPeerCompatible?.match.score ||
+                                    ''
+                                  }%!`
                                 : viajanteCompatInfo.mode === 'emparejado'
                                 ? 'Testigo Verde · Viaje Emparejado'
                                 : 'Testigo Activo · Monitoreando'}
@@ -3166,7 +3571,20 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                             )}
                           </div>
                           <p className="text-[11px] text-white font-semibold mt-1 leading-snug">
-                            {viajanteCompatInfo.mode === 'compatible' && viajanteCompatInfo.bestCompatible ? (
+                            {viajanteCompatInfo.mode === 'compatible' && viajanteCompatInfo.bestIncomingProposal ? (
+                              <>
+                                El Viajante{' '}
+                                <strong className="text-amber-300">
+                                  {viajanteCompatInfo.bestIncomingProposal.propuestaViajanteNombre}
+                                </strong>{' '}
+                                propone compartir Auto Taxi hacia{' '}
+                                <strong className="text-[#B7F36B]">
+                                  {viajanteCompatInfo.bestIncomingProposal.propuestaViajanteDestino ||
+                                    viajanteCompatInfo.bestIncomingProposal.destino}
+                                </strong>
+                                . Confirmá abajo para publicarlo automáticamente.
+                              </>
+                            ) : viajanteCompatInfo.mode === 'compatible' && viajanteCompatInfo.bestCompatible ? (
                               <>
                                 <strong className="text-amber-300">
                                   {viajanteCompatInfo.bestCompatible.sol.nombrePasajero}
@@ -3177,18 +3595,36 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                                 </strong>{' '}
                                 (coincide con tu viaje de las {viajanteCompatInfo.bestCompatible.vp.hora} hs).
                               </>
+                            ) : viajanteCompatInfo.mode === 'compatible' && viajanteCompatInfo.bestPeerCompatible ? (
+                              <>
+                                Viajante{' '}
+                                <strong className="text-amber-300">
+                                  {viajanteCompatInfo.bestPeerCompatible.peerVp.viajanteNombre}
+                                </strong>{' '}
+                                compatible por destino GPS:{' '}
+                                <strong className="text-[#B7F36B]">
+                                  {viajanteCompatInfo.bestPeerCompatible.peerVp.destino}
+                                </strong>
+                                {viajanteCompatInfo.bestPeerCompatible.peerVp.empresaDestino
+                                  ? ` (${viajanteCompatInfo.bestPeerCompatible.peerVp.empresaDestino})`
+                                  : ''}
+                                .
+                              </>
                             ) : viajanteCompatInfo.mode === 'emparejado' ? (
                               <>
                                 Tu viaje programado ya está vinculado y aceptado en Viaje Compartido con{' '}
                                 <strong className="text-[#B7F36B]">
-                                  {viajanteCompatInfo.emparejadoTrips[0]?.sol?.nombrePasajero ||
-                                    viajanteCompatInfo.emparejadoTrips[0]?.vp.pasajeroVinculadoNombre ||
-                                    'tu pasajero'}
+                                  {viajanteCompatInfo.emparejadoTrips[0]?.sol?.esEntreViajantes
+                                    ? viajanteCompatInfo.emparejadoTrips[0]?.sol?.viajanteNombre ||
+                                      viajanteCompatInfo.emparejadoTrips[0]?.sol?.nombrePasajero
+                                    : viajanteCompatInfo.emparejadoTrips[0]?.sol?.nombrePasajero ||
+                                      viajanteCompatInfo.emparejadoTrips[0]?.vp.pasajeroVinculadoNombre ||
+                                      'tu acompañante'}
                                 </strong>
                                 .
                               </>
                             ) : (
-                              'El testigo cambiará de color y sonará la alarma apenas un pasajero acepte un Viaje Compartido compatible con tu programación.'
+                              'El testigo cambiará de color y sonará la alarma apenas un Viajante o Pasajero sea compatible por GPS con tu programación.'
                             )}
                           </p>
                         </div>
@@ -3242,6 +3678,410 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                   )}
                 </div>
 
+                {/* 0B. Propuestas Mutuas de Otros Viajantes (Pendientes de Aceptación para Publicar en Auto Taxi) */}
+                {incomingViajanteProposals.length > 0 && (
+                  <div className="space-y-3">
+                    {incomingViajanteProposals.map((vp) => {
+                      const distLabel =
+                        typeof vp.propuestaDistanciaDestinoKm === 'number'
+                          ? vp.propuestaDistanciaDestinoKm < 1
+                            ? `${Math.max(50, Math.round(vp.propuestaDistanciaDestinoKm * 1000))} m`
+                            : `${vp.propuestaDistanciaDestinoKm} km`
+                          : null;
+                      const empresaProp = vp.propuestaEmpresaDestino || vp.empresaDestino;
+                      return (
+                        <div
+                          key={`prop-${vp.id}`}
+                          className="p-4 rounded-3xl uppa-frosted-card border-2 border-amber-400 shadow-[0_14px_34px_rgba(0,0,0,0.6),0_0_24px_rgba(245,158,11,0.22)] space-y-3 uppa-blur-pop"
+                        >
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <span className="text-xs font-black text-amber-300 uppercase tracking-wider flex items-center gap-1.5">
+                              <BellRing className="w-4 h-4 animate-bounce" />
+                              <span>Propuesta de Viaje Compartido (Viajante ↔ Viajante)</span>
+                            </span>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              {vp.propuestaScore && (
+                                <span className="px-2 py-0.5 rounded-lg bg-[#B7F36B] text-[#101114] text-[10px] font-black">
+                                  {vp.propuestaScore}% Compatibilidad
+                                </span>
+                              )}
+                              <span className="px-2 py-0.5 rounded-lg bg-sky-400/20 border border-sky-300/60 text-sky-200 text-[10px] font-black uppercase">
+                                Solo Auto Taxi
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="p-3 rounded-2xl bg-[#101114]/90 border border-white/15 space-y-1.5 text-xs">
+                            <div className="flex items-center justify-between gap-2 flex-wrap">
+                              <span className="font-black text-white">
+                                🤝 {vp.propuestaViajanteNombre} quiere compartir Auto Taxi con vos
+                              </span>
+                              <span className="text-[10.5px] font-bold text-[#FFF19A]">
+                                {vp.diaSemana} {vp.fecha} · {vp.hora} hs
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-white/85">
+                              📍 Espera en: <strong>{vp.propuestaViajanteOrigen || 'Zona compatible'}</strong>
+                            </p>
+                            <p className="text-[11px] text-[#B7F36B] font-bold">
+                              🏁 Su destino: {vp.propuestaViajanteDestino || vp.destino}
+                              {distLabel ? ` (a ${distLabel} por GPS de tu destino)` : ''}
+                            </p>
+                            {empresaProp && (
+                              <p className="text-[11px] text-amber-200 font-bold flex items-center gap-1.5">
+                                <Building2 className="w-3.5 h-3.5 shrink-0" />
+                                <span>Viaje Laboral · Empresa: {empresaProp}</span>
+                              </p>
+                            )}
+                            <p className="text-[10.5px] text-[#9299A5] pt-0.5 flex items-center gap-1.5">
+                              <Lock className="w-3 h-3 text-[#FFF19A] shrink-0" />
+                              <span>
+                                Al confirmar ambos, se publica automáticamente solo para prestadores con Auto Taxi (nunca Moto) con código secreto y todos los pasos del viaje.
+                              </span>
+                            </p>
+                          </div>
+
+                          {activeAutoCountForShare === 0 && (
+                            <div className="p-2.5 rounded-xl bg-amber-500/15 border border-amber-400/50 text-[11px] text-amber-200 font-semibold">
+                              ⚠️ Se requiere al menos 1 prestador con Auto Taxi activo para publicar automáticamente el viaje.
+                            </div>
+                          )}
+
+                          <div
+                            className={`p-2.5 rounded-xl border transition-all ${
+                              proposalAceptaPoliticasMap[vp.id]
+                                ? 'bg-[#101114] border-[#FFF19A]'
+                                : 'bg-[#101114] border-white/15 hover:border-[#FFF19A]/40'
+                            }`}
+                          >
+                            <label className="flex items-start gap-2 cursor-pointer select-none">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(proposalAceptaPoliticasMap[vp.id])}
+                                onChange={(e) =>
+                                  setProposalAceptaPoliticasMap((prev) => ({
+                                    ...prev,
+                                    [vp.id]: e.target.checked,
+                                  }))
+                                }
+                                className="mt-0.5 w-4 h-4 accent-[#FFF19A] cursor-pointer"
+                              />
+                              <span className="text-[11px] text-white leading-snug">
+                                Acepto obligatoriamente la{' '}
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    setIsPoliticasOpen(true);
+                                  }}
+                                  className="font-bold text-[#FFF19A] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                                >
+                                  <ShieldAlert className="w-3 h-3 text-[#FFF19A]" />
+                                  <span>Política &amp; Descargo</span>
+                                </button>{' '}
+                                para publicar el Viaje Compartido.
+                              </span>
+                            </label>
+                          </div>
+
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              disabled={
+                                acceptingProposalVpId === vp.id ||
+                                !proposalAceptaPoliticasMap[vp.id] ||
+                                activeAutoCountForShare === 0
+                              }
+                              onClick={() => handleAcceptPeerProposal(vp)}
+                              className="flex-1 min-w-[200px] min-h-[42px] py-2 px-3 rounded-xl uppa-cta-green font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                            >
+                              <Car className="w-4 h-4 shrink-0" />
+                              <span>
+                                {acceptingProposalVpId === vp.id
+                                  ? 'Publicando Auto Taxi...'
+                                  : 'Aceptar y Publicar Auto Taxi'}
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={acceptingProposalVpId === vp.id}
+                              onClick={() => handleRejectPeerProposal(vp.id)}
+                              className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#101114] border border-white/20 hover:border-rose-400 text-rose-300 font-bold text-xs cursor-pointer"
+                            >
+                              Rechazar
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* 0C. Viajes Compartidos Viajante <-> Viajante (Titular con Código de Viaje y Subida) */}
+                {myViajanteTitularSolicitudes.length > 0 && (
+                  <div className="space-y-3">
+                    {myViajanteTitularSolicitudes.map((sol) => {
+                      const remainingSec = getSolicitudRemainingSeconds(sol, nowTimestamp);
+                      const mins = Math.floor(remainingSec / 60);
+                      const secs = remainingSec % 60;
+                      const formattedTimer = `${mins}:${secs.toString().padStart(2, '0')}`;
+                      const matchedDriverObj =
+                        taxis.find(
+                          (t) =>
+                            (sol.choferId && (t.userId === sol.choferId || t.id === sol.choferId)) ||
+                            (sol.choferNombre &&
+                              t.driverName.trim().toLowerCase() === sol.choferNombre.trim().toLowerCase())
+                        ) || null;
+                      const cleanViajPhone = (sol.viajanteTelefono || '').replace(/\D/g, '');
+                      const fullViajPhone = cleanViajPhone.startsWith('54')
+                        ? cleanViajPhone
+                        : `549${cleanViajPhone}`;
+
+                      return (
+                        <div
+                          key={`titular-${sol.id}`}
+                          className="p-4 rounded-3xl uppa-frosted-card border-2 border-[#B7F36B]/75 shadow-[0_14px_34px_rgba(0,0,0,0.6),0_0_24px_rgba(183,243,107,0.14)] space-y-3 uppa-blur-motion"
+                        >
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <span className="text-xs font-black text-[#B7F36B] uppercase tracking-wider flex items-center gap-1.5">
+                              <Sparkles className="w-4 h-4 animate-pulse" />
+                              <span>Viaje Compartido · Viajante ↔ Viajante</span>
+                            </span>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              {sol.viajeLaboral && sol.empresaDestino && (
+                                <span className="px-2 py-0.5 rounded-lg bg-amber-300 text-[#101114] text-[10px] font-black uppercase flex items-center gap-1">
+                                  <Building2 className="w-3 h-3" />
+                                  <span>{sol.empresaDestino}</span>
+                                </span>
+                              )}
+                              <span className="px-2 py-0.5 rounded-lg bg-sky-300 text-[#101114] text-[10px] font-black uppercase">
+                                Solo Auto Taxi
+                              </span>
+                              <span className="px-2.5 py-0.5 rounded-lg bg-[#B7F36B] text-[#101114] text-[10px] font-black uppercase">
+                                {sol.estado === 'pendiente'
+                                  ? `Buscando Auto (${formattedTimer})`
+                                  : `Chofer: ${sol.choferNombre || 'Asignado'}`}
+                              </span>
+                            </div>
+                          </div>
+
+                          <ActiveRideGlassWidget
+                            solicitud={sol}
+                            matchedDriver={matchedDriverObj}
+                            userLocation={userLocation}
+                            isViajanteViewer={false}
+                            nowTimestamp={nowTimestamp}
+                            compact={true}
+                          />
+
+                          <div className="space-y-2 text-xs">
+                            {/* Paso 1: Equipo conectado + WhatsApp */}
+                            <div className="p-3 rounded-2xl bg-[#101114]/85 border border-[#B7F36B]/45 space-y-2">
+                              <div className="flex items-center justify-between gap-2 flex-wrap">
+                                <span className="font-black text-[#B7F36B] flex items-center gap-2">
+                                  <span className="w-5 h-5 rounded-full bg-[#B7F36B] text-[#101114] text-[10px] font-black flex items-center justify-center shrink-0">
+                                    1
+                                  </span>
+                                  <span>
+                                    Compartís Auto Taxi con {sol.viajanteNombre || 'otro Viajante'}
+                                  </span>
+                                </span>
+                                <span className="text-[10px] font-bold text-[#FFF19A]">
+                                  Destino: {sol.destino}
+                                </span>
+                              </div>
+                              {cleanViajPhone.length >= 6 && (
+                                <a
+                                  href={`https://wa.me/${fullViajPhone}?text=${encodeURIComponent(
+                                    `Hola ${sol.viajanteNombre}! Soy ${sol.nombrePasajero} de UPPA. Ya quedó publicado nuestro Viaje Compartido en Auto Taxi hacia ${sol.destino}.`
+                                  )}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="w-full min-h-[40px] py-2 px-3 rounded-xl uppa-cta-green font-black text-xs flex items-center justify-center gap-2"
+                                >
+                                  <MessageCircle className="w-4 h-4" />
+                                  <span>WhatsApp {sol.viajanteNombre}</span>
+                                </a>
+                              )}
+                            </div>
+
+                            {/* Paso 2: Código Secreto al Chofer */}
+                            {sol.estado === 'aceptado' || sol.estado === 'en_camino' ? (
+                              <>
+                                {!sol.codigoValidado ? (
+                                  <div className="p-3.5 rounded-2xl bg-[#101114] border-2 border-[#FFF19A] shadow-[0_0_20px_rgba(255,241,154,0.16)] space-y-2.5">
+                                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                                      <span className="text-xs font-black text-[#FFF19A] flex items-center gap-2">
+                                        <span className="w-5 h-5 rounded-full bg-[#FFF19A] text-[#101114] text-[10px] font-black flex items-center justify-center shrink-0">
+                                          2
+                                        </span>
+                                        <span>Enviá este Código al Chofer</span>
+                                      </span>
+                                      <span
+                                        className={`px-2 py-0.5 rounded text-[9.5px] font-black uppercase ${
+                                          sol.codigoEnviadoPasajero
+                                            ? 'bg-[#B7F36B] text-[#101114]'
+                                            : 'bg-[#FFF19A] text-[#101114]'
+                                        }`}
+                                      >
+                                        {sol.codigoEnviadoPasajero ? 'Código enviado ✓' : 'Solo vos lo ves'}
+                                      </span>
+                                    </div>
+
+                                    <div className="flex items-center gap-3">
+                                      <div className="px-3.5 py-1.5 rounded-xl bg-[#202329] border-2 border-[#FFF19A] font-mono text-xl font-black tracking-widest text-[#FFF19A] select-all shrink-0">
+                                        {sol.codigoSeguridad || '----'}
+                                      </div>
+                                      <p className="text-[11px] text-white/85 leading-snug">
+                                        Pasáselo a <strong className="text-[#B7F36B]">{sol.choferNombre || 'tu chofer'}</strong> para arrancar el viaje al instante.
+                                      </p>
+                                    </div>
+
+                                    <div className="flex flex-wrap gap-2">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          playMicroSound('ui_tap');
+                                          void enviarCodigoSeguridadAlChofer(sol.id);
+                                          setRideSuccessNotice('🔐 Aviso enviado al chofer. Apenas lo valide comienza el viaje al instante.');
+                                          setTimeout(() => setRideSuccessNotice(null), 4000);
+                                        }}
+                                        className={`flex-1 min-w-[160px] min-h-[42px] py-2 px-3 rounded-xl font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
+                                          sol.codigoEnviadoPasajero
+                                            ? 'bg-[#B7F36B]/20 border border-[#B7F36B] text-[#B7F36B]'
+                                            : 'bg-[#FFF19A] hover:bg-[#fff6b8] text-[#101114]'
+                                        }`}
+                                      >
+                                        <Zap className="w-4 h-4 shrink-0" />
+                                        <span>
+                                          {sol.codigoEnviadoPasajero ? 'Enviado al chofer ✓' : 'Enviar Código en UPPA'}
+                                        </span>
+                                      </button>
+
+                                      {sol.choferTelefono && (
+                                        <a
+                                          href={`https://wa.me/${sol.choferTelefono.replace(/\D/g, '')}?text=${encodeURIComponent(
+                                            `Hola ${sol.choferNombre || 'Chofer'}! Soy ${sol.nombrePasajero}. Mi código de viaje de UPPA es: ${sol.codigoSeguridad}`
+                                          )}`}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          onClick={() => {
+                                            void enviarCodigoSeguridadAlChofer(sol.id);
+                                          }}
+                                          className="flex-1 min-w-[180px] min-h-[42px] py-2 px-3 rounded-xl uppa-cta-green font-black text-xs flex items-center justify-center gap-1.5"
+                                        >
+                                          <MessageCircle className="w-4 h-4" />
+                                          <span>Enviar ({sol.codigoSeguridad}) por WhatsApp</span>
+                                        </a>
+                                      )}
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <div className="px-3 py-2 rounded-xl bg-[#B7F36B]/12 border border-[#B7F36B]/45 text-[#B7F36B] text-xs font-black flex items-center justify-between gap-2">
+                                    <span className="flex items-center gap-2">
+                                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                                      <span>Paso 2 · Código {sol.codigoSeguridad} verificado</span>
+                                    </span>
+                                    <span className="text-[10px] uppercase">Listo</span>
+                                  </div>
+                                )}
+
+                                {/* Paso 3: Subir al Vehículo (Viajante 1) */}
+                                {!sol.codigoValidado ? (
+                                  <div className="px-3 py-2.5 rounded-2xl bg-[#101114]/45 border border-white/10 text-[11px] text-[#9299A5] flex items-center gap-2 opacity-65">
+                                    <span className="w-5 h-5 rounded-full bg-white/10 text-[#9299A5] text-[10px] font-black flex items-center justify-center shrink-0">
+                                      3
+                                    </span>
+                                    <span>Cuando valide el código tocás SUBIR AL VEHICULO.</span>
+                                  </div>
+                                ) : sol.pasajeroSubioVehiculo ? (
+                                  <div className="p-3 rounded-2xl bg-[#B7F36B]/15 border-2 border-[#B7F36B] text-[#B7F36B] text-xs font-black flex items-center justify-between gap-2 flex-wrap">
+                                    <span className="flex items-center gap-2">
+                                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                                      <span>
+                                        Paso 3 ·{' '}
+                                        {sol.viajanteId && !sol.viajanteSubioVehiculo
+                                          ? `Ya subiste · Chofer yendo por ${sol.viajanteNombre || 'Viajante 2'}`
+                                          : `Ya subiste · Viajando hacia ${sol.destino}`}
+                                      </span>
+                                    </span>
+                                    <span className="px-2 py-0.5 rounded bg-[#B7F36B] text-[#101114] text-[10px] uppercase">
+                                      A bordo
+                                    </span>
+                                  </div>
+                                ) : (
+                                  <div className="p-3.5 rounded-2xl bg-[#101114] border-2 border-[#B7F36B] shadow-[0_0_22px_rgba(183,243,107,0.18)] space-y-2.5">
+                                    <div className="flex items-center gap-2 text-xs font-black text-[#B7F36B]">
+                                      <span className="w-5 h-5 rounded-full bg-[#B7F36B] text-[#101114] text-[10px] font-black flex items-center justify-center shrink-0">
+                                        3
+                                      </span>
+                                      <span>¿Ya subiste al vehículo?</span>
+                                    </div>
+                                    <p className="text-[11px] text-white/85 leading-snug">
+                                      Tocá el botón al subir para guiar al chofer hacia{' '}
+                                      <strong className="text-white">{sol.viajanteNombre || 'tu compañero'}</strong>:
+                                    </p>
+                                    <button
+                                      type="button"
+                                      disabled={passengerBoardingSolicitudId === sol.id}
+                                      onClick={() => handlePassengerBoardVehicle(sol)}
+                                      className={`w-full min-h-[46px] py-2.5 px-4 rounded-2xl uppa-cta-green font-black text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer transition-all duration-200 hover:brightness-110 hover:-translate-y-0.5 disabled:opacity-50 ${
+                                        passengerBoardingSolicitudId === sol.id ? '' : 'uppa-subir-vehiculo-titilando'
+                                      }`}
+                                    >
+                                      <Car className="w-4 h-4 shrink-0" />
+                                      <span>
+                                        {passengerBoardingSolicitudId === sol.id
+                                          ? 'Confirmando subida...'
+                                          : 'SUBIR AL VEHICULO'}
+                                      </span>
+                                    </button>
+                                  </div>
+                                )}
+
+                                {/* Paso 4 */}
+                                <div
+                                  className={`px-3 py-2 rounded-2xl border text-[11px] flex items-center gap-2 ${
+                                    sol.pasajeroSubioVehiculo && sol.viajanteSubioVehiculo
+                                      ? 'bg-[#B7F36B]/10 border-[#B7F36B]/45 text-white font-bold'
+                                      : 'bg-[#101114]/45 border-white/10 text-[#9299A5] opacity-65'
+                                  }`}
+                                >
+                                  <span
+                                    className={`w-5 h-5 rounded-full text-[10px] font-black flex items-center justify-center shrink-0 ${
+                                      sol.pasajeroSubioVehiculo && sol.viajanteSubioVehiculo
+                                        ? 'bg-[#B7F36B] text-[#101114]'
+                                        : 'bg-white/10 text-[#9299A5]'
+                                    }`}
+                                  >
+                                    4
+                                  </span>
+                                  <span>
+                                    Llegada a <strong className="text-[#FFF19A]">{sol.destino}</strong> · El chofer cierra el viaje al llegar.
+                                  </span>
+                                </div>
+                              </>
+                            ) : (
+                              <div className="p-3 rounded-2xl bg-[#101114] border-2 border-[#FFF19A]/70 text-xs space-y-1">
+                                <div className="font-black text-[#FFF19A] flex items-center gap-2">
+                                  <span className="w-5 h-5 rounded-full bg-[#FFF19A] text-[#101114] text-[10px] font-black flex items-center justify-center shrink-0">
+                                    2
+                                  </span>
+                                  <span>Publicado automáticamente · Esperando Auto Taxi</span>
+                                </div>
+                                <p className="text-[11px] text-white/75 pl-7">
+                                  Apenas acepte un chofer de Auto Taxi se muestra tu Código Secreto para iniciar el viaje.
+                                </p>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
                 {/* 1. Viajes Compartidos Vinculados + Análisis Inteligente de Recogida */}
                 {myLinkedSharedRides.length > 0 && (
                   <div className="space-y-3">
@@ -3266,11 +4106,21 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                           <div className="flex items-center justify-between gap-2 flex-wrap">
                             <span className="text-xs font-black text-[#B7F36B] uppercase tracking-wider flex items-center gap-1.5">
                               <Sparkles className="w-4 h-4 animate-pulse" />
-                              <span>Viaje Compartido Vinculado</span>
+                              <span>
+                                {sol.esEntreViajantes
+                                  ? 'Viaje Compartido · Viajante ↔ Viajante'
+                                  : 'Viaje Compartido Vinculado'}
+                              </span>
                             </span>
                             <div className="flex items-center gap-1.5 flex-wrap">
+                              {sol.viajeLaboral && sol.empresaDestino && (
+                                <span className="px-2 py-0.5 rounded-lg bg-amber-300 text-[#101114] text-[10px] font-black uppercase flex items-center gap-1">
+                                  <Building2 className="w-3 h-3" />
+                                  <span>{sol.empresaDestino}</span>
+                                </span>
+                              )}
                               <span className="px-2 py-0.5 rounded-lg bg-sky-300 text-[#101114] text-[10px] font-black uppercase">
-                                Programado
+                                {sol.esEntreViajantes ? 'Solo Auto Taxi' : 'Programado'}
                               </span>
                               <span className="px-2.5 py-0.5 rounded-lg bg-[#B7F36B] text-[#101114] text-[10px] font-black uppercase">
                                 {sol.estado === 'pendiente'
@@ -3564,10 +4414,151 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                             required
                             value={vpDestino}
                             onChange={(e) => setVpDestino(e.target.value)}
-                            placeholder="Ej: Zárate Terminal, Escobar, Luján..."
+                            placeholder="Ej: Centro de Campana, Plaza Eduardo Costa..."
                             className="w-full min-h-[40px] px-3 rounded-xl bg-[#101114] border border-white/15 text-xs text-white placeholder-[#9299A5] focus:outline-none focus:border-[#FFF19A]"
                           />
                         </div>
+                      </div>
+
+                      {/* Opción deslizable: Viaje Compartido por GPS entre Viajantes (Solo Auto Taxi) */}
+                      <div
+                        className={`p-3 rounded-xl border-2 transition-all space-y-2 ${
+                          vpViajeCompartido
+                            ? 'bg-[#B7F36B]/10 border-[#B7F36B] shadow-[0_0_16px_rgba(183,243,107,0.16)]'
+                            : 'bg-[#101114] border-white/15 hover:border-[#B7F36B]/40'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={vpViajeCompartido}
+                          onClick={() => setVpViajeCompartido((prev) => !prev)}
+                          className="w-full flex items-center justify-between gap-3 text-left cursor-pointer"
+                        >
+                          <div className="flex items-start gap-2.5 min-w-0">
+                            <div
+                              className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+                                vpViajeCompartido
+                                  ? 'bg-[#B7F36B] text-[#101114]'
+                                  : 'bg-[#202329] text-[#9299A5]'
+                              }`}
+                            >
+                              <Users className="w-4 h-4" />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="text-xs font-black text-white">Viaje Compartido</span>
+                                <span
+                                  className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase ${
+                                    vpViajeCompartido
+                                      ? 'bg-[#B7F36B] text-[#101114]'
+                                      : 'bg-[#202329] text-[#9299A5]'
+                                  }`}
+                                >
+                                  {vpViajeCompartido ? 'Activado · Solo Auto Taxi' : 'Desactivado'}
+                                </span>
+                              </div>
+                              <p className="text-[10.5px] text-[#9299A5] leading-snug mt-0.5">
+                                {vpViajeCompartido
+                                  ? 'Busca compatibilidad por destino GPS con otro Viajante (ej. Centro de Campana ↔ Plaza Eduardo Costa). Si ambos aceptan, se publica automáticamente solo para Auto Taxi.'
+                                  : 'Deslizá para activar el cruce inteligente por destino GPS con otros Viajantes y ahorrar en el viaje.'}
+                              </p>
+                            </div>
+                          </div>
+                          <div
+                            className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 flex items-center ${
+                              vpViajeCompartido
+                                ? 'bg-[#B7F36B] justify-end'
+                                : 'bg-[#202329] border border-white/20 justify-start'
+                            }`}
+                          >
+                            <span className="w-5 h-5 rounded-full bg-[#101114] shadow" />
+                          </div>
+                        </button>
+
+                        {vpViajeCompartido && peerViajanteCompatibles.length > 0 && (
+                          <div className="p-2 rounded-lg bg-[#101114]/90 border border-[#B7F36B]/55 flex items-start gap-2 text-[10.5px]">
+                            <Sparkles className="w-3.5 h-3.5 text-[#B7F36B] shrink-0 mt-0.5 animate-pulse" />
+                            <div className="min-w-0">
+                              <span className="font-black text-[#B7F36B] block">
+                                ¡Destino GPS compatible con {peerViajanteCompatibles[0].peer.viajanteNombre} (
+                                {peerViajanteCompatibles[0].bestRef?.match.score || 85}%)!
+                              </span>
+                              <span className="text-white/80">
+                                Va hacia {peerViajanteCompatibles[0].peer.destino} · Podés proponer compartir abajo en &quot;Viajantes Compatibles por Destino GPS&quot;.
+                              </span>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Campo opcional: Viajes Laborales + Empresa de Destino */}
+                      <div
+                        className={`p-3 rounded-xl border transition-all space-y-2 ${
+                          vpViajeLaboral || vpEmpresaDestino.trim()
+                            ? 'bg-amber-400/10 border-amber-300/65'
+                            : 'bg-[#101114] border-white/15'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={vpViajeLaboral}
+                          onClick={() => setVpViajeLaboral((prev) => !prev)}
+                          className="w-full flex items-center justify-between gap-3 text-left cursor-pointer"
+                        >
+                          <div className="flex items-start gap-2.5 min-w-0">
+                            <div
+                              className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+                                vpViajeLaboral || vpEmpresaDestino.trim()
+                                  ? 'bg-amber-300 text-[#101114]'
+                                  : 'bg-[#202329] text-amber-200/80'
+                              }`}
+                            >
+                              <Building2 className="w-4 h-4" />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="text-xs font-black text-white">Viajes Laborales</span>
+                                <span className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase bg-amber-300/20 border border-amber-300/40 text-amber-200">
+                                  Opcional
+                                </span>
+                              </div>
+                              <p className="text-[10.5px] text-[#9299A5] leading-snug mt-0.5">
+                                Indicá la empresa donde trabajás o vas para unirte con compañeros que viajan al mismo lugar y ahorrar tarifa.
+                              </p>
+                            </div>
+                          </div>
+                          <div
+                            className={`w-10 h-5 rounded-full p-0.5 transition-colors shrink-0 flex items-center ${
+                              vpViajeLaboral || vpEmpresaDestino.trim()
+                                ? 'bg-amber-300 justify-end'
+                                : 'bg-[#202329] border border-white/20 justify-start'
+                            }`}
+                          >
+                            <span className="w-4 h-4 rounded-full bg-[#101114]" />
+                          </div>
+                        </button>
+
+                        {(vpViajeLaboral || vpEmpresaDestino.trim().length > 0) && (
+                          <div className="pt-1">
+                            <label className="block text-[10.5px] font-bold text-amber-200 mb-1">
+                              Empresa de destino (Opcional)
+                            </label>
+                            <input
+                              type="text"
+                              value={vpEmpresaDestino}
+                              onChange={(e) => {
+                                setVpEmpresaDestino(e.target.value);
+                                if (e.target.value.trim() && !vpViajeLaboral) {
+                                  setVpViajeLaboral(true);
+                                }
+                              }}
+                              placeholder="Ej: Tenaris Siderca, Axion Energy, Toyota, Parque Industrial..."
+                              className="w-full min-h-[38px] px-3 rounded-xl bg-[#202329] border border-amber-300/45 text-xs text-white placeholder-[#9299A5] focus:outline-none focus:border-amber-300"
+                            />
+                          </div>
+                        )}
                       </div>
                       </div>
 
@@ -3628,7 +4619,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                           className="w-4 h-4 accent-[#B7F36B] cursor-pointer"
                         />
                         <span className="text-white font-semibold">
-                          Publicar en segundo plano para emparejamiento automático por similitud con pasajeros
+                          Publicar en segundo plano para emparejamiento automático por destino GPS con Viajantes y Pasajeros
                         </span>
                       </label>
 
@@ -3752,6 +4743,17 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                                       : 'Privado'}
                                   </span>
                                 </span>
+                                {vp.viajeCompartido !== false && (
+                                  <span className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase bg-[#B7F36B]/15 border border-[#B7F36B]/45 text-[#B7F36B]">
+                                    Viaje Compartido
+                                  </span>
+                                )}
+                                {vp.viajeLaboral && vp.empresaDestino && (
+                                  <span className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase bg-amber-300/20 border border-amber-300/45 text-amber-200 inline-flex items-center gap-1">
+                                    <Building2 className="w-2.5 h-2.5" />
+                                    <span>{vp.empresaDestino}</span>
+                                  </span>
+                                )}
                                 <span
                                   className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-bold ${
                                     remSec <= 180
@@ -3766,7 +4768,19 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                               <p className="text-[11px] text-white truncate">
                                 📍 {vp.direccionEspera || vp.origen} ➔ {vp.destino}
                               </p>
-                              {vpTestigo.status === 'compatible' && vpTestigo.pasajeroNombre && (
+                              {vpTestigo.status === 'compatible' && vpTestigo.hasIncomingProposal && vpTestigo.peerViajanteNombre && (
+                                <p className="text-[10.5px] font-bold text-amber-300 truncate">
+                                  🤝 Propuesta de {vpTestigo.peerViajanteNombre} para Auto Taxi ➔{' '}
+                                  {vpTestigo.peerDestino || vp.destino}
+                                </p>
+                              )}
+                              {vpTestigo.status === 'compatible' && !vpTestigo.hasIncomingProposal && vpTestigo.peerViajanteNombre && (
+                                <p className="text-[10.5px] font-bold text-amber-300 truncate">
+                                  📍 Viajante {vpTestigo.peerViajanteNombre} compatible por GPS ➔{' '}
+                                  {vpTestigo.peerDestino}
+                                </p>
+                              )}
+                              {vpTestigo.status === 'compatible' && !vpTestigo.peerViajanteNombre && vpTestigo.pasajeroNombre && (
                                 <p className="text-[10.5px] font-bold text-amber-300 truncate">
                                   🔔 Pasajero {vpTestigo.pasajeroNombre} aceptó Viaje Compartido ➔{' '}
                                   {vpTestigo.pasajeroDestino}
@@ -3789,6 +4803,274 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* 2C. Compatibilidad GPS entre Viajantes (Viaje Compartido Solo Auto Taxi) */}
+                {peerViajanteCompatibles.length > 0 && (
+                  <div className="p-4 rounded-3xl uppa-frosted-card border-2 border-sky-400/55 space-y-3 uppa-blur-motion">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="text-xs sm:text-sm font-black text-white flex items-center gap-2">
+                        <Users className="w-4 h-4 text-sky-300" />
+                        <span>Viajantes Compatibles por Destino GPS ({peerViajanteCompatibles.length})</span>
+                      </span>
+                      <span className="px-2 py-0.5 rounded-lg bg-sky-400/20 border border-sky-300/50 text-sky-200 text-[10px] font-black uppercase">
+                        Auto Taxi Exclusivo
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {peerViajanteCompatibles.map(({ peer, bestRef }) => {
+                        const matchScore = bestRef?.match.score || 75;
+                        const distDestKm = bestRef?.match.distanciaEntreDestinosKm ?? null;
+                        const distDestText =
+                          distDestKm !== null
+                            ? distDestKm < 1
+                              ? `${Math.max(50, Math.round(distDestKm * 1000))} m por GPS`
+                              : `${distDestKm} km por GPS`
+                            : 'Destino compatible';
+                        const isPendingMine =
+                          peer.propuestaEstado === 'pendiente' &&
+                          Boolean(currentUserId && peer.propuestaViajanteId === currentUserId);
+                        const myRefVp =
+                          bestRef?.myVp && bestRef.myVp.id !== 'form-preview-vp' ? bestRef.myVp : null;
+                        const resolvedPeerNombre = (
+                          peerLinkNombreMap[peer.id] ??
+                          myRefVp?.viajanteNombre ??
+                          vpNombre
+                        ).trim();
+                        const resolvedPeerDni = normalizeDni(
+                          peerLinkDniMap[peer.id] ??
+                            myRefVp?.viajanteDni ??
+                            vpDni ??
+                            myViajesProgramados.find((v) => Boolean(v.viajanteDni))?.viajanteDni
+                        );
+                        const resolvedPeerOrigin = (
+                          peerLinkOrigenMap[peer.id] ??
+                          myRefVp?.direccionEspera ??
+                          vpOrigen ??
+                          userLocation?.address ??
+                          ''
+                        ).trim();
+                        const canPropose =
+                          !isPendingMine &&
+                          proposingVpId !== peer.id &&
+                          Boolean(peerLinkAceptaMap[peer.id]) &&
+                          resolvedPeerNombre.length >= 2 &&
+                          isValidDni(resolvedPeerDni) &&
+                          resolvedPeerOrigin.length >= 3;
+
+                        return (
+                          <div
+                            key={`peer-${peer.id}`}
+                            className="p-3.5 rounded-2xl bg-[#101114] border-2 border-sky-400/65 shadow-[0_0_20px_rgba(56,189,248,0.14)] space-y-2.5 flex flex-col justify-between"
+                          >
+                            <div className="space-y-2">
+                              <div className="flex items-center justify-between gap-2 flex-wrap">
+                                <span className="font-black text-white text-xs flex items-center gap-1.5">
+                                  <Users className="w-4 h-4 text-sky-300" />
+                                  <span>{peer.viajanteNombre}</span>
+                                </span>
+                                <span className="px-2 py-0.5 rounded-md bg-[#B7F36B] text-[#101114] font-black text-[10px] flex items-center gap-1">
+                                  <Sparkles className="w-3 h-3" />
+                                  <span>{matchScore}% Coincidencia</span>
+                                </span>
+                              </div>
+
+                              <div className="text-[11px] space-y-1">
+                                <p className="text-white">
+                                  📍 Espera en: <strong>{peer.direccionEspera || peer.origen}</strong>
+                                </p>
+                                <p className="text-[#FFF19A] font-bold">
+                                  🏁 Destino: {peer.destino}{' '}
+                                  <span className="text-sky-300 font-normal">({distDestText})</span>
+                                </p>
+                                <p className="text-[10.5px] text-[#9299A5]">
+                                  🕒 {peer.diaSemana} {peer.fecha} · {peer.hora} hs
+                                </p>
+                                {peer.viajeLaboral && peer.empresaDestino && (
+                                  <p className="text-[11px] text-amber-200 font-bold flex items-center gap-1">
+                                    <Building2 className="w-3.5 h-3.5 shrink-0" />
+                                    <span>Viaje Laboral: {peer.empresaDestino}</span>
+                                  </p>
+                                )}
+                              </div>
+
+                              {bestRef && (
+                                <div className="p-2 rounded-xl bg-sky-500/10 border border-sky-400/35 text-[10.5px] text-sky-200">
+                                  {bestRef.match.razones.join(' · ')}
+                                </div>
+                              )}
+
+                              <div className="p-2 rounded-xl bg-[#202329]/80 border border-white/10 text-[10.5px] text-[#9299A5] flex items-center gap-1.5">
+                                <Lock className="w-3 h-3 text-[#FFF19A] shrink-0" />
+                                <span>
+                                  DNI oculto hasta acuerdo mutuo. Al confirmar ambos se publica automáticamente solo para Auto Taxi.
+                                </span>
+                              </div>
+
+                              {!isPendingMine && (
+                                <>
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                                    <div>
+                                      <label className="block text-[10px] font-bold text-[#9299A5] mb-1">
+                                        Tu Nombre *
+                                      </label>
+                                      <input
+                                        type="text"
+                                        value={
+                                          peerLinkNombreMap[peer.id] ??
+                                          myRefVp?.viajanteNombre ??
+                                          vpNombre
+                                        }
+                                        onChange={(e) =>
+                                          setPeerLinkNombreMap((prev) => ({
+                                            ...prev,
+                                            [peer.id]: e.target.value,
+                                          }))
+                                        }
+                                        placeholder="Nombre completo"
+                                        className="w-full min-h-[34px] px-2.5 rounded-lg bg-[#202329] border border-white/15 text-[11px] text-white focus:outline-none focus:border-sky-300"
+                                      />
+                                    </div>
+                                    <div>
+                                      <label className="block text-[10px] font-bold text-[#9299A5] mb-1">
+                                        Tu DNI *
+                                      </label>
+                                      <input
+                                        type="text"
+                                        inputMode="numeric"
+                                        maxLength={10}
+                                        value={
+                                          peerLinkDniMap[peer.id] ??
+                                          myRefVp?.viajanteDni ??
+                                          vpDni
+                                        }
+                                        onChange={(e) =>
+                                          setPeerLinkDniMap((prev) => ({
+                                            ...prev,
+                                            [peer.id]: normalizeDni(e.target.value),
+                                          }))
+                                        }
+                                        placeholder="Ej: 39123456"
+                                        className="w-full min-h-[34px] px-2.5 rounded-lg bg-[#202329] border border-white/15 text-[11px] text-white font-mono focus:outline-none focus:border-sky-300"
+                                      />
+                                    </div>
+                                  </div>
+
+                                  <div>
+                                    <label className="block text-[10px] font-bold text-[#9299A5] mb-1">
+                                      Dirección donde esperás el Auto Taxi *
+                                    </label>
+                                    <input
+                                      type="text"
+                                      value={
+                                        peerLinkOrigenMap[peer.id] ??
+                                        myRefVp?.direccionEspera ??
+                                        vpOrigen ??
+                                        userLocation?.address ??
+                                        ''
+                                      }
+                                      onChange={(e) =>
+                                        setPeerLinkOrigenMap((prev) => ({
+                                          ...prev,
+                                          [peer.id]: e.target.value,
+                                        }))
+                                      }
+                                      placeholder="Ej: Av. Rocca 450, Campana"
+                                      className="w-full min-h-[34px] px-2.5 rounded-lg bg-[#202329] border border-white/15 text-[11px] text-white focus:outline-none focus:border-sky-300"
+                                    />
+                                  </div>
+
+                                  <div>
+                                    <label className="block text-[10px] font-bold text-[#9299A5] mb-1">
+                                      Número SOS de Emergencia (Opcional)
+                                    </label>
+                                    <input
+                                      type="tel"
+                                      value={
+                                        peerLinkSosMap[peer.id] ??
+                                        myRefVp?.viajanteSosTelefono ??
+                                        vpSosPhone
+                                      }
+                                      onChange={(e) =>
+                                        setPeerLinkSosMap((prev) => ({
+                                          ...prev,
+                                          [peer.id]: e.target.value,
+                                        }))
+                                      }
+                                      placeholder="Ej: 3489 654321"
+                                      className="w-full min-h-[34px] px-2.5 rounded-lg bg-[#202329] border border-red-500/35 text-[11px] text-white font-mono placeholder-[#9299A5] focus:outline-none focus:border-red-400"
+                                    />
+                                  </div>
+
+                                  <div
+                                    className={`p-2.5 rounded-xl border transition-all ${
+                                      peerLinkAceptaMap[peer.id]
+                                        ? 'bg-[#202329] border-[#FFF19A]'
+                                        : 'bg-[#202329] border-white/15 hover:border-[#FFF19A]/40'
+                                    }`}
+                                  >
+                                    <label className="flex items-start gap-2 cursor-pointer select-none">
+                                      <input
+                                        type="checkbox"
+                                        checked={Boolean(peerLinkAceptaMap[peer.id])}
+                                        onChange={(e) =>
+                                          setPeerLinkAceptaMap((prev) => ({
+                                            ...prev,
+                                            [peer.id]: e.target.checked,
+                                          }))
+                                        }
+                                        className="mt-0.5 w-4 h-4 accent-[#FFF19A] cursor-pointer"
+                                      />
+                                      <span className="text-[11px] text-white leading-snug">
+                                        Acepto obligatoriamente la{' '}
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.preventDefault();
+                                            e.stopPropagation();
+                                            setIsPoliticasOpen(true);
+                                          }}
+                                          className="font-bold text-[#FFF19A] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                                        >
+                                          <ShieldAlert className="w-3 h-3 text-[#FFF19A]" />
+                                          <span>Política &amp; Descargo</span>
+                                        </button>{' '}
+                                        para este viaje compartido.
+                                      </span>
+                                    </label>
+                                  </div>
+                                </>
+                              )}
+                            </div>
+
+                            {isPendingMine ? (
+                              <div className="w-full min-h-[42px] py-2 px-3 rounded-xl bg-amber-400/20 border border-amber-300/60 text-amber-200 font-black text-xs flex items-center justify-center gap-1.5">
+                                <Clock className="w-4 h-4 animate-spin" />
+                                <span>Propuesta enviada · Esperando que {peer.viajanteNombre} confirme</span>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={!canPropose}
+                                onClick={() =>
+                                  handleProposePeerViaje(peer, myRefVp, matchScore, distDestKm)
+                                }
+                                className="w-full min-h-[42px] py-2 px-3 rounded-xl uppa-cta-green font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                              >
+                                <Car className="w-4 h-4" />
+                                <span>
+                                  {proposingVpId === peer.id
+                                    ? 'Enviando propuesta...'
+                                    : 'Acordar Viaje Compartido (Solo Auto)'}
+                                </span>
+                              </button>
+                            )}
                           </div>
                         );
                       })}

@@ -1178,10 +1178,13 @@ export default function App() {
         if (
           blockingRide.viajeCompartido &&
           blockingRide.viajanteId &&
-          !blockingRide.viajanteSubioVehiculo
+          (!blockingRide.viajanteSubioVehiculo ||
+            (blockingRide.esEntreViajantes && !blockingRide.pasajeroSubioVehiculo))
         ) {
           showToast(
-            'Viaje Compartido Programado: esperá a que el Viajante presione "SUBIR AL VEHICULO" para avanzar y finalizar.'
+            blockingRide.esEntreViajantes
+              ? 'Viaje Compartido Programado: esperá a que ambos Viajantes presionen "SUBIR AL VEHICULO" para avanzar y finalizar.'
+              : 'Viaje Compartido Programado: esperá a que el Viajante presione "SUBIR AL VEHICULO" para avanzar y finalizar.'
           );
           setActiveTab('taxi');
           return;
@@ -3316,7 +3319,7 @@ export default function App() {
   ]);
 
   const myLiveActiveSolicitud = useMemo(() => {
-    if (isDriverUser || isViajanteProfile) return null;
+    if (isDriverUser) return null;
     const getTs = (s: SolicitudTransporteFirestore) => {
       if (typeof s.fechaAceptado === 'number') return s.fechaAceptado;
       if (typeof s.fechaSolicitud === 'number') return s.fechaSolicitud;
@@ -3328,10 +3331,13 @@ export default function App() {
         return false;
       }
       if (isSolicitudExpired(sol, requestNowTick)) return false;
-      // Tarjeta de viaje activo exclusiva para el pasajero que creó el viaje
+      // Tarjeta de viaje activo para el pasajero creador o Viajante 1 titular en Viaje Compartido entre Viajantes
       const isMyPassengerRide =
         (currentUser.id && sol.pasajeroId === currentUser.id) ||
         (currentUser.uid && sol.pasajeroId === currentUser.uid);
+      if (isViajanteProfile) {
+        return Boolean(sol.esEntreViajantes && isMyPassengerRide);
+      }
       return Boolean(isMyPassengerRide);
     });
     if (relevant.length === 0) return null;
@@ -3402,11 +3408,15 @@ export default function App() {
             return false;
           }
           if (!sol.viajeCompartido || isSolicitudExpired(sol, requestNowTick)) return false;
-          const matchId = Boolean(sol.viajanteId && myIds.has(sol.viajanteId));
-          const matchName = Boolean(
-            myCleanName && sol.viajanteNombre?.trim().toLowerCase() === myCleanName
+          const matchViajante =
+            Boolean(sol.viajanteId && myIds.has(sol.viajanteId)) ||
+            Boolean(myCleanName && sol.viajanteNombre?.trim().toLowerCase() === myCleanName);
+          const matchTitular = Boolean(
+            sol.esEntreViajantes &&
+              ((sol.pasajeroId && myIds.has(sol.pasajeroId)) ||
+                (myCleanName && sol.nombrePasajero?.trim().toLowerCase() === myCleanName))
           );
-          return matchId || matchName;
+          return matchViajante || matchTitular;
         })
         .sort(
           (a, b) =>
@@ -3416,8 +3426,16 @@ export default function App() {
 
       if (linkedShared.length > 0) {
         const latestSol = linkedShared[0];
-        if (!normalizeSosPhone(latestSol.viajanteSosTelefono)) return null;
-        return buildSosWhatsAppUrl(latestSol.viajanteSosTelefono, {
+        const isTitularInSol = Boolean(
+          latestSol.esEntreViajantes &&
+            ((latestSol.pasajeroId && myIds.has(latestSol.pasajeroId)) ||
+              (myCleanName && latestSol.nombrePasajero?.trim().toLowerCase() === myCleanName))
+        );
+        const sosNumber = isTitularInSol
+          ? latestSol.pasajeroSosTelefono || latestSol.viajanteSosTelefono
+          : latestSol.viajanteSosTelefono;
+        if (!normalizeSosPhone(sosNumber)) return null;
+        return buildSosWhatsAppUrl(sosNumber, {
           userName,
           roleLabel: 'Viajante',
           userLocation,
@@ -3494,11 +3512,33 @@ export default function App() {
   ]);
 
   // Solicitudes pendientes activas para alarma global en todas las secciones para prestadores disponibles
+  // El Viaje Compartido y Viajante <-> Viajante son EXCLUSIVOS de Auto Taxi (nunca Moto Taxi)
   const activePendingTransportRequests = useMemo(() => {
-    return solicitudesList.filter(
-      (sol) => sol.estado === 'pendiente' && !isSolicitudExpired(sol, requestNowTick)
-    );
-  }, [solicitudesList, requestNowTick]);
+    const resolvedVehicleType =
+      userHabilitacionRecord?.vehicleType ||
+      driverSession?.vehicleType ||
+      currentUser.tipoVehiculo ||
+      (currentUser.rol === 'chofer_moto' ? 'moto' : 'auto');
+    return solicitudesList.filter((sol) => {
+      if (sol.estado !== 'pendiente' || isSolicitudExpired(sol, requestNowTick)) return false;
+      if (
+        isDriverUser &&
+        resolvedVehicleType === 'moto' &&
+        (sol.viajeCompartido || sol.esEntreViajantes || sol.tipoVehiculoRequerido === 'auto')
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [
+    solicitudesList,
+    requestNowTick,
+    isDriverUser,
+    userHabilitacionRecord?.vehicleType,
+    driverSession?.vehicleType,
+    currentUser.tipoVehiculo,
+    currentUser.rol,
+  ]);
 
   // Cuando el prestador está OCUPADO o realizando un viaje activo, no puede recibir alertas de nuevos pedidos hasta finalizar el viaje
   const isDriverBlockedForNewRequests =
@@ -3622,9 +3662,16 @@ export default function App() {
 
     return activeSolicitudesForViajanteAlert.filter((sol) => {
       if (!sol.viajeCompartido) return false;
-      const matchId = Boolean(sol.viajanteId && myIds.has(sol.viajanteId));
-      const matchName = Boolean(myCleanName && sol.viajanteNombre?.trim().toLowerCase() === myCleanName);
-      return matchId || matchName;
+      const matchViajId = Boolean(sol.viajanteId && myIds.has(sol.viajanteId));
+      const matchViajName = Boolean(
+        myCleanName && sol.viajanteNombre?.trim().toLowerCase() === myCleanName
+      );
+      const matchTitular = Boolean(
+        sol.esEntreViajantes &&
+          ((sol.pasajeroId && myIds.has(sol.pasajeroId)) ||
+            (myCleanName && sol.nombrePasajero?.trim().toLowerCase() === myCleanName))
+      );
+      return matchViajId || matchViajName || matchTitular;
     });
   }, [
     isViajanteProfile,
@@ -3636,11 +3683,15 @@ export default function App() {
   ]);
 
   const isViajanteAwaitingBoarding = useMemo(() => {
-    return myViajanteSharedRidesForAlert.some(
-      (sol) =>
-        (sol.estado === 'aceptado' || sol.estado === 'en_camino') && !sol.viajanteSubioVehiculo
-    );
-  }, [myViajanteSharedRidesForAlert]);
+    const myIds = new Set([currentUser.id, currentUser.uid].filter(Boolean) as string[]);
+    return myViajanteSharedRidesForAlert.some((sol) => {
+      if (sol.estado !== 'aceptado' && sol.estado !== 'en_camino') return false;
+      if (sol.esEntreViajantes && sol.pasajeroId && myIds.has(sol.pasajeroId)) {
+        return Boolean(sol.codigoValidado) && !sol.pasajeroSubioVehiculo;
+      }
+      return !sol.viajanteSubioVehiculo;
+    });
+  }, [myViajanteSharedRidesForAlert, currentUser.id, currentUser.uid]);
 
   const activeAutoProvidersCount = useMemo(() => {
     return marketplaceTaxis.filter(
@@ -3654,6 +3705,11 @@ export default function App() {
   const viajanteCompatInfo = useMemo(() => {
     return evaluateViajanteScheduledCompatibility({
       myViajesProgramados: myViajesProgramadosForAlert,
+      allViajesProgramados: viajesProgramadosList.filter(
+        (v) => !isViajeProgramadoExpired(v, requestNowTick)
+      ),
+      currentUserId: currentUser.id || currentUser.uid || '',
+      currentUserName: currentUser.name || currentUser.nombre || '',
       solicitudes: activeSolicitudesForViajanteAlert,
       myLinkedSharedRides: myViajanteSharedRidesForAlert,
       hasActiveAutoProviders: activeAutoProvidersCount > 0,
@@ -3661,6 +3717,12 @@ export default function App() {
     });
   }, [
     myViajesProgramadosForAlert,
+    viajesProgramadosList,
+    requestNowTick,
+    currentUser.id,
+    currentUser.uid,
+    currentUser.name,
+    currentUser.nombre,
     activeSolicitudesForViajanteAlert,
     myViajanteSharedRidesForAlert,
     activeAutoProvidersCount,
@@ -3726,18 +3788,17 @@ export default function App() {
     }
   }, [myLiveActiveSolicitud?.id]);
 
-  // Viaje finalizado del pasajero pendiente de calificación (últimas 3 horas, uno por cada viaje finalizado)
+  // Viaje finalizado del pasajero (o Viajante en Viaje Compartido) pendiente de calificación (últimas 3 horas)
   const unratedCompletedPassengerRide = useMemo(() => {
     if (
       isDriverUser ||
-      isViajanteProfile ||
       currentUser.role === 'admin' ||
       currentUser.rol === 'administrador'
     ) {
       return null;
     }
     const cutoff = requestNowTick - 3 * 60 * 60 * 1000;
-    const cleanUser = (currentUser.name || '').trim().toLowerCase();
+    const cleanUser = (currentUser.name || currentUser.nombre || '').trim().toLowerCase();
     const candidates = solicitudesList
       .filter((sol) => {
         if (sol.estado !== 'completado') return false;
@@ -3746,9 +3807,23 @@ export default function App() {
         const matchId =
           (currentUser.id && currentUser.id !== 'usr-anon' && sol.pasajeroId === currentUser.id) ||
           (currentUser.uid && sol.pasajeroId === currentUser.uid);
+        const matchViajanteId = Boolean(
+          (currentUser.id && currentUser.id !== 'usr-anon' && sol.viajanteId === currentUser.id) ||
+            (currentUser.uid && sol.viajanteId === currentUser.uid)
+        );
         const cleanPass = (sol.nombrePasajero || '').trim().toLowerCase();
+        const cleanViaj = (sol.viajanteNombre || '').trim().toLowerCase();
         const matchName = Boolean(cleanUser && cleanPass && cleanPass === cleanUser);
-        if (!matchedTracked && !matchId && !matchName) return false;
+        const matchViajName = Boolean(cleanUser && cleanViaj && cleanViaj === cleanUser);
+
+        if (isViajanteProfile) {
+          if (!sol.viajeCompartido) return false;
+          if (!matchViajanteId && !matchViajName && !(sol.esEntreViajantes && (matchId || matchName || matchedTracked))) {
+            return false;
+          }
+        } else if (!matchedTracked && !matchId && !matchName) {
+          return false;
+        }
         const ts = Number(sol.fechaCompletado || sol.fechaAceptado || sol.fechaSolicitud || 0);
         return !ts || ts >= cutoff;
       })
@@ -3766,6 +3841,7 @@ export default function App() {
     currentUser.id,
     currentUser.uid,
     currentUser.name,
+    currentUser.nombre,
     solicitudesList,
     ratedSolicitudIds,
     requestNowTick,
@@ -5360,7 +5436,11 @@ export default function App() {
         (viajanteCompatInfo.mode === 'compatible' || viajanteCompatInfo.mode === 'emparejado') &&
         (() => {
           const isCompat = viajanteCompatInfo.mode === 'compatible';
+          const bestProp = viajanteCompatInfo.bestIncomingProposal;
           const best = viajanteCompatInfo.bestCompatible;
+          const bestPeer = viajanteCompatInfo.bestPeerCompatible;
+          const topScore =
+            bestProp?.propuestaScore || best?.score || bestPeer?.match.score || '';
           const emp = viajanteCompatInfo.emparejadoTrips[0];
           const soundActive = isViajanteMatchAlarmRinging && !isViajanteMatchAlarmMuted;
 
@@ -5408,7 +5488,7 @@ export default function App() {
                       }`}
                     >
                       {isCompat
-                        ? `Testigo Viajante · ¡Compatibilidad ${best?.score || ''}%!`
+                        ? `Testigo Viajante · ¡Compatibilidad ${topScore}%!`
                         : 'Testigo Viajante · Viaje Compartido Emparejado'}
                     </span>
                     {isCompat && soundActive && (
@@ -5419,21 +5499,34 @@ export default function App() {
                     )}
                   </div>
                   <p className="text-[10.5px] text-white/90 truncate leading-tight mt-0.5">
-                    {isCompat && best ? (
+                    {isCompat && bestProp ? (
+                      <>
+                        Viajante <strong className="text-[#FFF19A]">{bestProp.propuestaViajanteNombre}</strong> propone Auto Taxi ➔{' '}
+                        <strong className="text-[#B7F36B]">{bestProp.propuestaViajanteDestino || bestProp.destino}</strong>
+                      </>
+                    ) : isCompat && best ? (
                       <>
                         Pasajero <strong className="text-[#FFF19A]">{best.sol.nombrePasajero}</strong> aceptó compartido:{' '}
                         {best.sol.origen} ➔ <strong className="text-[#B7F36B]">{best.sol.destino}</strong>
+                      </>
+                    ) : isCompat && bestPeer ? (
+                      <>
+                        Viajante <strong className="text-[#FFF19A]">{bestPeer.peerVp.viajanteNombre}</strong> compatible por GPS ➔{' '}
+                        <strong className="text-[#B7F36B]">{bestPeer.peerVp.destino}</strong>
+                        {bestPeer.peerVp.empresaDestino ? ` (${bestPeer.peerVp.empresaDestino})` : ''}
                       </>
                     ) : emp ? (
                       <>
                         Compartido con{' '}
                         <strong className="text-[#FFF19A]">
-                          {emp.sol?.nombrePasajero || emp.vp.pasajeroVinculadoNombre || 'Pasajero'}
+                          {emp.sol?.esEntreViajantes
+                            ? emp.sol.viajanteNombre || emp.sol.nombrePasajero
+                            : emp.sol?.nombrePasajero || emp.vp.pasajeroVinculadoNombre || 'Acompañante'}
                         </strong>{' '}
                         ({emp.vp.origen} ➔ {emp.vp.destino})
                       </>
                     ) : (
-                      'Tu viaje programado está emparejado con un pasajero.'
+                      'Tu viaje programado está emparejado en Viaje Compartido.'
                     )}
                   </p>
                 </div>
@@ -6341,7 +6434,12 @@ export default function App() {
                 isViajanteLockedOut
                   ? activeRideRoleLock.message
                   : viajanteLedMode === 'compatible'
-                  ? `Testigo Viajante: ¡Compatibilidad ${viajanteCompatInfo.bestCompatible?.score || ''}% en tu viaje programado!`
+                  ? `Testigo Viajante: ¡Compatibilidad ${
+                      viajanteCompatInfo.bestIncomingProposal?.propuestaScore ||
+                      viajanteCompatInfo.bestCompatible?.score ||
+                      viajanteCompatInfo.bestPeerCompatible?.match.score ||
+                      ''
+                    }% en tu viaje programado!`
                   : viajanteLedMode === 'emparejado'
                   ? 'Testigo Viajante: Viaje Compartido Emparejado'
                   : viajanteLedMode === 'waiting'

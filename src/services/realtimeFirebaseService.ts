@@ -51,7 +51,10 @@ import {
 } from '../utils/eventExpiration';
 import {
   analyzeOptimalPickupOrder,
+  computeViajanteToViajanteMatch,
   getSpanishDayOfWeek,
+  inferCoordsFromLocationText,
+  resolveCoordsFromLocationText,
 } from '../utils/sharedRideMatcher';
 import { normalizeSosPhone } from '../utils/sosWhatsapp';
 
@@ -1858,15 +1861,34 @@ export async function crearSolicitudTransporte(data: {
   viajeCompartidoHora?: string;
   matchedViajeProgramadoId?: string | null;
   matchedViajeProgramadoScore?: number | null;
+  esEntreViajantes?: boolean;
+  viajeLaboral?: boolean;
+  empresaDestino?: string | null;
+  viajanteId?: string | null;
+  viajanteNombre?: string | null;
+  viajanteDni?: string | null;
+  viajanteTelefono?: string | null;
+  viajanteSosTelefono?: string | null;
+  viajanteOrigen?: string | null;
+  viajanteDestino?: string | null;
+  viajanteCoords?: { lat: number; lng: number } | null;
+  viajeProgramadoId?: string | null;
+  ordenRecogidaSugerido?: 'pasajero_primero' | 'viajante_primero' | null;
+  razonOrdenRecogida?: string | null;
+  ahorroEstimadoKm?: number | null;
 }): Promise<SolicitudTransporteFirestore> {
   const localId = `sol-${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
   const now = Date.now();
   const expiresAt = now + SOLICITUD_TIMEOUT_MS; // 12 minutos
   const cleanPasajeroDni = normalizeDni(data.pasajeroDni);
   const cleanPasajeroSos = normalizeSosPhone(data.pasajeroSosTelefono);
+  const cleanViajanteDni = normalizeDni(data.viajanteDni);
+  const cleanViajanteSos = normalizeSosPhone(data.viajanteSosTelefono);
 
   const allowViajeCompartido =
     data.tipoVehiculoRequerido === 'auto' && Boolean(data.viajeCompartido);
+  const isPreLinkedViajante = allowViajeCompartido && Boolean(data.viajanteId);
+  const cleanEmpresaDestino = (data.empresaDestino || '').trim() || null;
 
   const nuevaSolicitud: SolicitudTransporteFirestore = {
     id: localId,
@@ -1892,19 +1914,22 @@ export async function crearSolicitudTransporte(data: {
     viajeCompartido: allowViajeCompartido,
     viajeCompartidoFecha: data.viajeCompartidoFecha || '',
     viajeCompartidoHora: data.viajeCompartidoHora || '',
-    viajanteId: null,
-    viajanteNombre: null,
-    viajanteDni: null,
-    viajanteTelefono: null,
-    viajanteSosTelefono: null,
-    viajanteOrigen: null,
-    viajanteDestino: null,
-    viajanteCoords: null,
-    viajanteLinkedAt: null,
-    viajeProgramadoId: null,
-    ordenRecogidaSugerido: null,
-    razonOrdenRecogida: null,
-    ahorroEstimadoKm: null,
+    esEntreViajantes: allowViajeCompartido && Boolean(data.esEntreViajantes),
+    viajeLaboral: Boolean(data.viajeLaboral || cleanEmpresaDestino),
+    empresaDestino: cleanEmpresaDestino,
+    viajanteId: isPreLinkedViajante ? data.viajanteId || null : null,
+    viajanteNombre: isPreLinkedViajante ? data.viajanteNombre || null : null,
+    viajanteDni: isPreLinkedViajante ? cleanViajanteDni || null : null,
+    viajanteTelefono: isPreLinkedViajante ? data.viajanteTelefono || '' : null,
+    viajanteSosTelefono: isPreLinkedViajante ? cleanViajanteSos || null : null,
+    viajanteOrigen: isPreLinkedViajante ? data.viajanteOrigen || null : null,
+    viajanteDestino: isPreLinkedViajante ? data.viajanteDestino || null : null,
+    viajanteCoords: isPreLinkedViajante ? data.viajanteCoords || null : null,
+    viajanteLinkedAt: isPreLinkedViajante ? now : null,
+    viajeProgramadoId: isPreLinkedViajante ? data.viajeProgramadoId || null : null,
+    ordenRecogidaSugerido: isPreLinkedViajante ? data.ordenRecogidaSugerido || null : null,
+    razonOrdenRecogida: isPreLinkedViajante ? data.razonOrdenRecogida || null : null,
+    ahorroEstimadoKm: isPreLinkedViajante ? data.ahorroEstimadoKm ?? null : null,
     viajanteSubioVehiculo: false,
     viajanteSubioVehiculoEn: null,
     matchedViajeProgramadoId: allowViajeCompartido ? data.matchedViajeProgramadoId || null : null,
@@ -4954,6 +4979,9 @@ export async function crearViajeProgramado(data: {
   hora: string;
   diaSemana?: string;
   publicadoSegundoPlano?: boolean;
+  viajeCompartido?: boolean;
+  viajeLaboral?: boolean;
+  empresaDestino?: string;
   notas?: string;
 }): Promise<ViajeProgramadoFirestore> {
   const localId = `vp-${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
@@ -4962,8 +4990,18 @@ export async function crearViajeProgramado(data: {
   const cleanViajanteDni = normalizeDni(data.viajanteDni);
   const cleanViajanteSos = normalizeSosPhone(data.viajanteSosTelefono);
   const resolvedWaitingAddress = (data.direccionEspera || data.origen || '').trim();
+  const cleanEmpresaDestino = (data.empresaDestino || '').trim() || null;
+  const allowViajeCompartido = data.viajeCompartido !== false;
 
-  const authUid = await ensureFirebaseAuthSession().catch(() => null);
+  const [authUid, resolvedDestCoords] = await Promise.all([
+    ensureFirebaseAuthSession().catch(() => null),
+    data.destinoCoords
+      ? Promise.resolve(data.destinoCoords)
+      : resolveCoordsFromLocationText(data.destino).catch(() => inferCoordsFromLocationText(data.destino)),
+  ]);
+
+  const resolvedOrigCoords =
+    data.origenCoords || inferCoordsFromLocationText(resolvedWaitingAddress) || null;
 
   const nuevoViaje: ViajeProgramadoFirestore = {
     id: localId,
@@ -4976,16 +5014,22 @@ export async function crearViajeProgramado(data: {
     direccionEspera: resolvedWaitingAddress,
     origen: resolvedWaitingAddress,
     destino: data.destino.trim(),
-    origenCoords: data.origenCoords || null,
-    destinoCoords: data.destinoCoords || null,
+    origenCoords: resolvedOrigCoords,
+    destinoCoords: resolvedDestCoords || null,
     fecha: data.fecha.trim(),
     hora: data.hora.trim(),
     diaSemana,
-    publicadoSegundoPlano: data.publicadoSegundoPlano !== false,
+    publicadoSegundoPlano: allowViajeCompartido && data.publicadoSegundoPlano !== false,
+    viajeCompartido: allowViajeCompartido,
+    viajeLaboral: Boolean(data.viajeLaboral || cleanEmpresaDestino),
+    empresaDestino: cleanEmpresaDestino,
     estado: 'activo',
     solicitudVinculadaId: null,
     pasajeroVinculadoNombre: null,
     notas: data.notas?.trim() || '',
+    propuestaViajanteId: null,
+    propuestaViajanteNombre: null,
+    propuestaEstado: null,
     creadoEn: now,
     actualizadoEn: now,
   };
@@ -5247,6 +5291,315 @@ export async function vincularViajeCompartido(params: {
   );
 
   return { ...targetSol, ...solPatch };
+}
+
+function broadcastViajeProgramadoPatch(
+  viajeId: string,
+  patch: Partial<ViajeProgramadoFirestore>
+): void {
+  try {
+    const prevVp = getCached<ViajeProgramadoFirestore[]>('viajes_programados', []);
+    setCached(
+      'viajes_programados',
+      prevVp.map((v) => (v.id === viajeId ? { ...v, ...patch } : v))
+    );
+  } catch {}
+
+  try {
+    viajesProgramadosBroadcastChannel?.postMessage({
+      type: 'UPDATE_VIAJE_PROGRAMADO',
+      viajeId,
+      patch,
+    });
+  } catch {}
+
+  if (typeof window !== 'undefined') {
+    try {
+      window.dispatchEvent(
+        new CustomEvent('uppa-viajes-programados-local-sync', {
+          detail: { viajeId, patch },
+        })
+      );
+    } catch {}
+  }
+}
+
+/**
+ * Paso 1 del acuerdo mutuo Viajante ↔ Viajante:
+ * Un usuario con rol "Viajante" propone compartir Auto Taxi a otro "Viajante" con destino GPS compatible.
+ */
+export async function proponerViajeEntreViajantes(params: {
+  targetViajeProgramadoId: string;
+  proponenteId: string;
+  proponenteNombre: string;
+  proponenteDni?: string;
+  proponenteTelefono?: string;
+  proponenteSosTelefono?: string;
+  proponenteOrigen: string;
+  proponenteDestino: string;
+  proponenteCoords?: { lat: number; lng: number } | null;
+  proponenteDestCoords?: { lat: number; lng: number } | null;
+  proponenteVpId?: string | null;
+  proponenteViajeLaboral?: boolean;
+  proponenteEmpresaDestino?: string | null;
+  matchScore?: number;
+  distanciaDestinoKm?: number | null;
+}): Promise<ViajeProgramadoFirestore | null> {
+  if (!params.targetViajeProgramadoId) return null;
+  const cachedVp = getCached<ViajeProgramadoFirestore[]>('viajes_programados', []);
+  let targetVp = cachedVp.find((v) => v.id === params.targetViajeProgramadoId) || null;
+
+  try {
+    const snap = await getDoc(doc(db, COL_VIAJES_PROGRAMADOS, params.targetViajeProgramadoId));
+    if (snap.exists()) {
+      targetVp = { id: snap.id, ...(snap.data() as Omit<ViajeProgramadoFirestore, 'id'>) };
+    }
+  } catch {}
+
+  if (!targetVp) {
+    throw new Error('No se encontró el viaje programado del otro Viajante.');
+  }
+  if (targetVp.viajeCompartido === false || targetVp.estado !== 'activo') {
+    throw new Error('Este viaje ya no está disponible para Viaje Compartido.');
+  }
+  if (
+    targetVp.propuestaEstado === 'pendiente' &&
+    targetVp.propuestaViajanteId &&
+    targetVp.propuestaViajanteId !== params.proponenteId
+  ) {
+    throw new Error('Este Viajante ya recibió otra propuesta de viaje compartido pendiente.');
+  }
+
+  const now = Date.now();
+  const cleanDni = normalizeDni(params.proponenteDni);
+  const cleanSos = normalizeSosPhone(params.proponenteSosTelefono);
+  const resolvedCoords =
+    params.proponenteCoords || inferCoordsFromLocationText(params.proponenteOrigen) || null;
+
+  const syntheticProponenteVp: ViajeProgramadoFirestore = {
+    id: params.proponenteVpId || 'vp-proponente',
+    viajanteId: params.proponenteId,
+    viajanteNombre: params.proponenteNombre,
+    origen: params.proponenteOrigen,
+    destino: params.proponenteDestino,
+    origenCoords: resolvedCoords,
+    destinoCoords:
+      params.proponenteDestCoords || inferCoordsFromLocationText(params.proponenteDestino),
+    fecha: targetVp.fecha,
+    hora: targetVp.hora,
+    diaSemana: targetVp.diaSemana,
+    publicadoSegundoPlano: true,
+    viajeCompartido: true,
+    viajeLaboral: Boolean(params.proponenteViajeLaboral || params.proponenteEmpresaDestino),
+    empresaDestino: params.proponenteEmpresaDestino || null,
+    estado: 'activo',
+    creadoEn: now,
+  };
+  const matchInfo = computeViajanteToViajanteMatch(targetVp, syntheticProponenteVp);
+
+  const patch: Partial<ViajeProgramadoFirestore> = {
+    propuestaViajanteId: params.proponenteId,
+    propuestaViajanteNombre: params.proponenteNombre.trim(),
+    ...(cleanDni ? { propuestaViajanteDni: cleanDni } : {}),
+    propuestaViajanteTelefono: params.proponenteTelefono || '',
+    propuestaViajanteSosTelefono: cleanSos || null,
+    propuestaViajanteOrigen: params.proponenteOrigen.trim(),
+    propuestaViajanteDestino: params.proponenteDestino.trim(),
+    propuestaViajanteCoords: resolvedCoords,
+    propuestaViajanteVpId: params.proponenteVpId || null,
+    propuestaViajeLaboral: Boolean(
+      params.proponenteViajeLaboral || params.proponenteEmpresaDestino
+    ),
+    propuestaEmpresaDestino: (params.proponenteEmpresaDestino || '').trim() || null,
+    propuestaEstado: 'pendiente',
+    propuestaScore: params.matchScore ?? matchInfo.score,
+    propuestaDistanciaDestinoKm:
+      params.distanciaDestinoKm ?? matchInfo.distanciaEntreDestinosKm ?? null,
+    propuestaCreadaEn: now,
+    actualizadoEn: now,
+  };
+
+  broadcastViajeProgramadoPatch(targetVp.id, patch);
+
+  try {
+    await ensureFirebaseAuthSession();
+    await updateDoc(doc(db, COL_VIAJES_PROGRAMADOS, targetVp.id), patch);
+    notifyFirestoreSyncHealthy(`${COL_VIAJES_PROGRAMADOS}/${targetVp.id}`);
+  } catch (err) {
+    console.warn('Firestore proponerViajeEntreViajantes notice:', err);
+    reportFirestorePermissionIssue(err, OperationType.UPDATE, `${COL_VIAJES_PROGRAMADOS}/${targetVp.id}`);
+  }
+
+  triggerInAppPushNotification(
+    '🤝 Propuesta de Viaje Compartido (Viajante)',
+    `${params.proponenteNombre} quiere compartir Auto Taxi hacia ${targetVp.destino}. Aceptá la propuesta para publicar automáticamente.`,
+    'transporte',
+    { viajeId: targetVp.id, proponenteId: params.proponenteId }
+  );
+
+  return { ...targetVp, ...patch };
+}
+
+/**
+ * Rechaza o cancela una propuesta pendiente entre Viajantes.
+ */
+export async function rechazarPropuestaViajeEntreViajantes(viajeId: string): Promise<void> {
+  if (!viajeId) return;
+  const now = Date.now();
+  const patch: Partial<ViajeProgramadoFirestore> = {
+    propuestaViajanteId: null,
+    propuestaViajanteNombre: null,
+    propuestaViajanteDni: null,
+    propuestaViajanteTelefono: null,
+    propuestaViajanteSosTelefono: null,
+    propuestaViajanteOrigen: null,
+    propuestaViajanteDestino: null,
+    propuestaViajanteCoords: null,
+    propuestaViajanteVpId: null,
+    propuestaViajeLaboral: false,
+    propuestaEmpresaDestino: null,
+    propuestaEstado: null,
+    propuestaScore: null,
+    propuestaDistanciaDestinoKm: null,
+    propuestaCreadaEn: null,
+    actualizadoEn: now,
+  };
+
+  broadcastViajeProgramadoPatch(viajeId, patch);
+
+  try {
+    await ensureFirebaseAuthSession();
+    await updateDoc(doc(db, COL_VIAJES_PROGRAMADOS, viajeId), patch);
+    notifyFirestoreSyncHealthy(`${COL_VIAJES_PROGRAMADOS}/${viajeId}`);
+  } catch (err) {
+    console.warn('Firestore rechazarPropuestaViajeEntreViajantes notice:', err);
+    reportFirestorePermissionIssue(err, OperationType.UPDATE, `${COL_VIAJES_PROGRAMADOS}/${viajeId}`);
+  }
+}
+
+/**
+ * Paso 2 del acuerdo mutuo Viajante ↔ Viajante:
+ * Cuando ambos Viajantes están de acuerdo, publica AUTOMÁTICAMENTE la solicitud
+ * exclusiva para prestadores de Auto Taxi (NUNCA Moto Taxi) con el mismo flujo completo de estadios.
+ */
+export async function aceptarYPublicarViajeEntreViajantes(params: {
+  viajeId: string;
+}): Promise<{ solicitud: SolicitudTransporteFirestore; viaje: ViajeProgramadoFirestore }> {
+  const cachedVp = getCached<ViajeProgramadoFirestore[]>('viajes_programados', []);
+  let vpA = cachedVp.find((v) => v.id === params.viajeId) || null;
+
+  try {
+    const snap = await getDoc(doc(db, COL_VIAJES_PROGRAMADOS, params.viajeId));
+    if (snap.exists()) {
+      vpA = { id: snap.id, ...(snap.data() as Omit<ViajeProgramadoFirestore, 'id'>) };
+    }
+  } catch {}
+
+  if (!vpA) {
+    throw new Error('No se encontró el viaje programado.');
+  }
+  if (vpA.propuestaEstado !== 'pendiente' || !vpA.propuestaViajanteId || !vpA.propuestaViajanteNombre) {
+    throw new Error('No hay una propuesta pendiente válida de otro Viajante.');
+  }
+
+  const origCoordsA = vpA.origenCoords || inferCoordsFromLocationText(vpA.origen) || undefined;
+  const destCoordsA = vpA.destinoCoords || inferCoordsFromLocationText(vpA.destino) || undefined;
+  const origCoordsB =
+    vpA.propuestaViajanteCoords ||
+    inferCoordsFromLocationText(vpA.propuestaViajanteOrigen || '') ||
+    null;
+
+  const analysis = analyzeOptimalPickupOrder({
+    pasajeroNombre: vpA.viajanteNombre,
+    pasajeroOrigen: vpA.direccionEspera || vpA.origen,
+    pasajeroCoords: origCoordsA || null,
+    viajanteNombre: vpA.propuestaViajanteNombre,
+    viajanteOrigen: vpA.propuestaViajanteOrigen || vpA.origen,
+    viajanteCoords: origCoordsB,
+    destino: vpA.destino,
+    destinoCoords: destCoordsA || null,
+  });
+
+  const combinedEmpresa =
+    (vpA.empresaDestino || vpA.propuestaEmpresaDestino || '').trim() || null;
+  const isViajeLaboral = Boolean(
+    vpA.viajeLaboral || vpA.propuestaViajeLaboral || combinedEmpresa
+  );
+
+  // Publicación AUTOMÁTICA exclusiva para Auto Taxi (tipoVehiculoRequerido: 'auto')
+  const createdSolicitud = await crearSolicitudTransporte({
+    pasajeroId: vpA.viajanteId,
+    nombrePasajero: vpA.viajanteNombre,
+    pasajeroDni: vpA.viajanteDni,
+    telefonoPasajero: vpA.viajanteTelefono || '',
+    pasajeroSosTelefono: vpA.viajanteSosTelefono || undefined,
+    origen: vpA.direccionEspera || vpA.origen,
+    destino: vpA.destino,
+    origenCoords: origCoordsA,
+    destinoCoords: destCoordsA,
+    tipoVehiculoRequerido: 'auto',
+    viajeCompartido: true,
+    viajeCompartidoFecha: vpA.fecha,
+    viajeCompartidoHora: vpA.hora,
+    esEntreViajantes: true,
+    viajeLaboral: isViajeLaboral,
+    empresaDestino: combinedEmpresa,
+    viajanteId: vpA.propuestaViajanteId,
+    viajanteNombre: vpA.propuestaViajanteNombre,
+    viajanteDni: vpA.propuestaViajanteDni || undefined,
+    viajanteTelefono: vpA.propuestaViajanteTelefono || '',
+    viajanteSosTelefono: vpA.propuestaViajanteSosTelefono || undefined,
+    viajanteOrigen: vpA.propuestaViajanteOrigen || vpA.origen,
+    viajanteDestino: vpA.propuestaViajanteDestino || vpA.destino,
+    viajanteCoords: origCoordsB,
+    viajeProgramadoId: vpA.id,
+    ordenRecogidaSugerido: analysis.ordenSugerido,
+    razonOrdenRecogida: analysis.razon,
+    ahorroEstimadoKm: analysis.ahorroEstimadoKm,
+  });
+
+  const now = Date.now();
+  const patchA: Partial<ViajeProgramadoFirestore> = {
+    estado: 'emparejado',
+    propuestaEstado: 'aceptada',
+    solicitudVinculadaId: createdSolicitud.id,
+    pasajeroVinculadoNombre: vpA.propuestaViajanteNombre,
+    actualizadoEn: now,
+  };
+  broadcastViajeProgramadoPatch(vpA.id, patchA);
+
+  try {
+    await ensureFirebaseAuthSession();
+    await updateDoc(doc(db, COL_VIAJES_PROGRAMADOS, vpA.id), patchA);
+  } catch (err) {
+    console.warn('Firestore aceptarYPublicarViajeEntreViajantes vpA notice:', err);
+  }
+
+  // Si el Viajante B también tenía un viaje programado agendado, marcarlo como emparejado con la misma solicitud
+  if (vpA.propuestaViajanteVpId) {
+    const patchB: Partial<ViajeProgramadoFirestore> = {
+      estado: 'emparejado',
+      solicitudVinculadaId: createdSolicitud.id,
+      pasajeroVinculadoNombre: vpA.viajanteNombre,
+      actualizadoEn: now,
+    };
+    broadcastViajeProgramadoPatch(vpA.propuestaViajanteVpId, patchB);
+    try {
+      await updateDoc(doc(db, COL_VIAJES_PROGRAMADOS, vpA.propuestaViajanteVpId), patchB);
+    } catch {}
+  }
+
+  triggerInAppPushNotification(
+    '🚕 ¡Auto Taxi Publicado (Viajante ↔ Viajante)!',
+    `${vpA.viajanteNombre} y ${vpA.propuestaViajanteNombre} acordaron Viaje Compartido rumbo a ${vpA.destino}. Solo visible para prestadores Auto Taxi.`,
+    'transporte',
+    { solicitudId: createdSolicitud.id, esEntreViajantes: true }
+  );
+
+  return {
+    solicitud: createdSolicitud,
+    viaje: { ...vpA, ...patchA },
+  };
 }
 
 /**
