@@ -41,6 +41,7 @@ import {
   Clock,
   PhoneCall,
   MapPin,
+  Info,
 } from 'lucide-react';
 
 interface PublishTaxiModalProps {
@@ -210,6 +211,7 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
   const [codeSuccessMsg, setCodeSuccessMsg] = useState<string | null>(null);
   const [aceptaPoliticas, setAceptaPoliticas] = useState(false);
   const [isPoliticasOpen, setIsPoliticasOpen] = useState(false);
+  const [isStepInfoOpen, setIsStepInfoOpen] = useState(false);
   const scrollBodyRef = useRef<HTMLDivElement | null>(null);
   const [nowTs, setNowTs] = useState<number>(() => Date.now());
 
@@ -228,6 +230,7 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
 
   useEffect(() => {
     if (isOpen) {
+      setIsStepInfoOpen(false);
       setNowTs(Date.now());
       setFormStep('form');
       setProofPreviewUrl(null);
@@ -580,61 +583,87 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
         {/* Minimalist Top Bar */}
         <div className="flex items-center justify-between pb-3 border-b border-white/10 shrink-0 gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-[#101114] border-2 border-[#B7F36B]/50 flex items-center justify-center text-[#B7F36B] shrink-0">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#101114] border-2 border-[#B7F36B]/50 flex items-center justify-center text-[#B7F36B] shrink-0">
               {vehicleType === 'moto' ? <Bike className="w-5 h-5" /> : <Car className="w-5 h-5" />}
             </div>
             <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-sm sm:text-base font-black text-white font-display leading-tight truncate tracking-tight">
-                  Habilitación de Chofer
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => setIsPoliticasOpen(true)}
-                  title="Ver Política y Descargo de Responsabilidad"
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-black text-[#FFF19A] bg-[#101114] border border-[#FFF19A]/50 cursor-pointer hover:border-[#FFF19A]"
-                >
-                  <ShieldAlert className="w-3 h-3" />
-                  <span>Políticas &amp; Descargo</span>
-                </button>
-              </div>
-              <p className="text-[11px] text-[#9299A5]">
+              <h2 className="text-sm sm:text-base font-black text-white font-display leading-tight truncate tracking-tight">
+                Habilitación de Chofer
+              </h2>
+              <p className="text-[11px] text-[#9299A5] truncate">
                 Registro verificado de prestador UPPA
               </p>
             </div>
           </div>
 
-          <button
-            type="button"
-            disabled={isActivatingOnClose}
-            onClick={formStep === 'submitted' ? handleEntendidoAndEnable : onClose}
-            title="Cerrar ventana de habilitación de chofer"
-            aria-label="Cerrar"
-            className="w-11 h-11 rounded-xl bg-[#101114] hover:bg-[#101114]/80 border border-white/15 text-[#9299A5] hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0 disabled:opacity-50"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setIsStepInfoOpen((prev) => !prev)}
+              aria-label="Información de Habilitación de Chofer"
+              aria-expanded={isStepInfoOpen}
+              title="PASO 1 · CARGAR DATOS PERSONALES Y VEHÍCULO — Completá tus datos y luego se habilitarán el Alias, CVU y resumen para adjuntar tu comprobante"
+              className={`w-8 h-8 rounded-lg border flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+                isStepInfoOpen
+                  ? 'bg-[#FFF19A] border-[#FFF19A] text-[#101114]'
+                  : 'bg-[#101114] border-[#FFF19A]/50 hover:border-[#FFF19A] text-[#FFF19A]'
+              }`}
+            >
+              <Info className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsPoliticasOpen(true)}
+              aria-label="Políticas & Descargo"
+              title="Ver Política y Descargo de Responsabilidad"
+              className="w-8 h-8 rounded-lg bg-[#101114] border border-[#FFF19A]/50 hover:border-[#FFF19A] text-[#FFF19A] flex items-center justify-center transition-colors cursor-pointer shrink-0"
+            >
+              <ShieldAlert className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              disabled={isActivatingOnClose}
+              onClick={formStep === 'submitted' ? handleEntendidoAndEnable : onClose}
+              title="Cerrar ventana de habilitación de chofer"
+              aria-label="Cerrar"
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#101114] hover:bg-[#101114]/80 border border-white/15 text-[#9299A5] hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0 disabled:opacity-50"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
-        {/* Título dinámico según paso */}
-        {!isBlockedFromNewPayment && formStep === 'form' && (
-          <div className="py-2.5 px-3 rounded-xl bg-[#101114] border-2 border-[#FFF19A]/40 text-center my-3 shrink-0 space-y-0.5">
-            <h3 className="text-xs sm:text-sm font-black text-[#FFF19A] tracking-wider uppercase font-display flex items-center justify-center gap-2">
-              <Sparkles className="w-4 h-4 text-[#FFF19A]" />
+        {/* Detalle desplegable del icono de información */}
+        {isStepInfoOpen && (
+          <div className="mt-2.5 py-2.5 px-3 rounded-xl bg-[#101114] border border-[#FFF19A]/45 text-center space-y-0.5 shrink-0 animate-in fade-in duration-150 relative">
+            <button
+              type="button"
+              onClick={() => setIsStepInfoOpen(false)}
+              aria-label="Cerrar información"
+              className="absolute top-2 right-2 w-6 h-6 rounded-md bg-white/5 hover:bg-white/10 text-[#9299A5] hover:text-white flex items-center justify-center cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+            <h3 className="text-[11px] sm:text-xs font-black text-[#FFF19A] tracking-wider uppercase font-display flex items-center justify-center gap-1.5 pr-6">
+              <Sparkles className="w-3.5 h-3.5 text-[#FFF19A] shrink-0" />
               <span>PASO 1 · CARGAR DATOS PERSONALES Y VEHÍCULO</span>
             </h3>
-            <p className="text-[10.5px] text-[#9299A5]">
+            <p className="text-[10.5px] text-[#9299A5] leading-snug">
               Completá tus datos y luego se habilitarán el Alias, CVU y resumen para adjuntar tu comprobante
             </p>
           </div>
         )}
+
+        {/* Título dinámico del Paso 2 */}
         {!isBlockedFromNewPayment && formStep === 'review-payment' && (
           <div className="py-2.5 px-3 rounded-xl bg-[#101114] border-2 border-[#B7F36B]/55 text-center my-3 shrink-0 space-y-0.5">
             <h3 className="text-xs sm:text-sm font-black text-[#B7F36B] tracking-wider uppercase font-display flex items-center justify-center gap-2">
               <ShieldCheck className="w-4 h-4 text-[#B7F36B]" />
               <span>PASO 2 · TRANSFERIR, VERIFICAR DATOS Y ENVIAR</span>
             </h3>
-            <p className="text-[10.5px] text-[#9299A5]">
+            <p className="text-[10px] text-[#9299A5]">
               Revisá todo lo que vas a mandar, realizá la transferencia y adjuntá el comprobante
             </p>
           </div>
@@ -642,21 +671,21 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
 
         {/* Error / Success message */}
         {errorMsg && (
-          <div className="mb-3 p-3 rounded-xl bg-rose-500/15 border-2 border-rose-400/50 text-rose-200 text-xs flex items-center gap-2 shrink-0">
+          <div className="mt-3 mb-1 p-3 rounded-xl bg-rose-500/15 border-2 border-rose-400/50 text-rose-200 text-xs flex items-center gap-2 shrink-0">
             <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
             <span>{errorMsg}</span>
           </div>
         )}
 
         {codeSuccessMsg && (
-          <div className="mb-3 p-3 rounded-xl bg-[#B7F36B]/15 border-2 border-[#B7F36B]/50 text-[#B7F36B] text-xs flex items-center gap-2 shrink-0">
+          <div className="mt-3 mb-1 p-3 rounded-xl bg-[#B7F36B]/15 border-2 border-[#B7F36B]/50 text-[#B7F36B] text-xs flex items-center gap-2 shrink-0">
             <CheckCircle2 className="w-4 h-4 shrink-0" />
             <span>{codeSuccessMsg}</span>
           </div>
         )}
 
         {/* Scrollable Form Content */}
-        <div ref={scrollBodyRef} className="flex-1 min-h-0 overflow-y-auto overscroll-contain pr-1">
+        <div ref={scrollBodyRef} className="flex-1 min-h-0 overflow-y-auto overscroll-contain pr-1 pt-3">
           {isBlockedFromNewPayment ? (
             <div className="py-5 space-y-4 text-center animate-in fade-in duration-200">
               <div className="w-14 h-14 rounded-2xl bg-[#FFF19A]/15 border-2 border-[#FFF19A] text-[#FFF19A] mx-auto flex items-center justify-center">
