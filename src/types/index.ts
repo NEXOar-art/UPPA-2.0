@@ -267,6 +267,7 @@ export interface TaxiListing {
   endsAt: number;
   status: 'active' | 'expired' | 'pending';
   rating: number;
+  ratingCount?: number;
   completedRides: number;
   avatarUrl?: string;
   activationCode?: string;
@@ -303,7 +304,8 @@ export interface SolicitudTransporteFirestore {
   choferTelefono?: string | null;
   choferSosTelefono?: string | null;
   codigoSeguridad?: string; // Código alfanumérico generado al aceptar, visible solo para el pasajero
-  codigoEnviadoPasajero?: boolean; // True cuando el pasajero presiona Enviar Código al chofer
+  codigoEnviadoPasajero?: boolean; // True cuando un participante envía el código al chofer
+  codigoEnviadoPor?: string | null; // Nombre de quien envió el código (Pasajero o Viajante)
   codigoEnviadoEn?: number;
   codigoValidado?: boolean; // True cuando el chofer ingresa el código correcto al subir al vehículo
   codigoValidadoEn?: number;
@@ -398,6 +400,8 @@ export interface CalificacionChoferFirestore {
   driverName: string;
   pasajeroId: string;
   pasajeroNombre: string;
+  rolCalificador?: 'pasajero' | 'viajante' | string;
+  solicitudId?: string;
   puntuacion: 1 | 2 | 3 | 4 | 5; // 1 = Malo, 2 = Insuficiente, 3 = Regular, 4 = Bueno, 5 = Muy Bueno
   comentario?: string;
   timestamp: number;

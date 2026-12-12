@@ -160,7 +160,8 @@ import {
   isRealCommunityReport,
   enviarMensajeChat,
   getMessageTimestampMs,
-  subscribeToRankingChoferes,
+  subscribeToCalificacionesChofer,
+  computeDriverAverageRating,
   subscribeToConnectedUsersPresence,
   DriverDisponibilidadEstado,
 } from './services/realtimeFirebaseService';
@@ -1450,7 +1451,7 @@ export default function App() {
       return [];
     }
   });
-  const [rankingChoferesList, setRankingChoferesList] = useState<CalificacionChoferFirestore[]>([]);
+  const [allCalificacionesList, setAllCalificacionesList] = useState<CalificacionChoferFirestore[]>([]);
   const [dismissedRateBannerId, setDismissedRateBannerId] = useState<string | null>(null);
   const [mapCalificarTarget, setMapCalificarTarget] = useState<{
     driverId: string;
@@ -1471,8 +1472,8 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const unsub = subscribeToRankingChoferes((list) => {
-      setRankingChoferesList(list);
+    const unsub = subscribeToCalificacionesChofer((list) => {
+      setAllCalificacionesList(list);
     });
     return () => unsub();
   }, []);
@@ -1569,7 +1570,7 @@ export default function App() {
       const cleanName = (driverName || '').trim().toLowerCase();
       const myCleanName = (currentUser.name || '').trim().toLowerCase();
 
-      return rankingChoferesList.some((cal) => {
+      return allCalificacionesList.some((cal) => {
         const isFromMe =
           (currentUser.id && currentUser.id !== 'usr-anon' && cal.pasajeroId === currentUser.id) ||
           (currentUser.uid && cal.pasajeroId === currentUser.uid) ||
@@ -1582,7 +1583,7 @@ export default function App() {
         return matchId || matchName;
       });
     },
-    [ratedDriverKeys, rankingChoferesList, currentUser.id, currentUser.uid, currentUser.name]
+    [ratedDriverKeys, allCalificacionesList, currentUser.id, currentUser.uid, currentUser.name]
   );
 
   const markSolicitudAsRated = (solId: string, driverId?: string | null, driverName?: string | null) => {
@@ -1884,18 +1885,25 @@ export default function App() {
     }
   }, [isHeaderMenuOpen, isProfileDropdownOpen]);
 
-  // Limpieza periódica de eventos push en pantalla solo cuando hay eventos activos
+  // Limpieza exacta de eventos push en pantalla usando un único timeout al próximo vencimiento
   useEffect(() => {
     if (screenPushEvents.length === 0) return;
-    const cleaner = setInterval(() => {
-      const now = Date.now();
+    const now = Date.now();
+    let nextExpiry = Infinity;
+    for (const ev of screenPushEvents) {
+      const exp = ev.exposureExpiresAt || 0;
+      if (exp < nextExpiry) nextExpiry = exp;
+    }
+    const delayMs = Math.max(40, nextExpiry - now + 20);
+    const cleaner = setTimeout(() => {
+      const currentNow = Date.now();
       setScreenPushEvents((prev) => {
-        const filtered = prev.filter((ev) => (ev.exposureExpiresAt || 0) > now);
+        const filtered = prev.filter((ev) => (ev.exposureExpiresAt || 0) > currentNow);
         return filtered.length === prev.length ? prev : filtered;
       });
-    }, 250);
-    return () => clearInterval(cleaner);
-  }, [screenPushEvents.length > 0]);
+    }, Math.min(delayMs, 30000));
+    return () => clearTimeout(cleaner);
+  }, [screenPushEvents]);
 
   // Subscribe to real-time Firestore reports and push notifications
   useEffect(() => {
@@ -2197,9 +2205,13 @@ export default function App() {
     } catch {}
 
     playMicroSound('ride_accepted');
+    const sharedParticipantsLabel =
+      assignedPendingCode.viajeCompartido && assignedPendingCode.viajanteNombre
+        ? `${assignedPendingCode.nombrePasajero} + ${assignedPendingCode.viajanteNombre}`
+        : assignedPendingCode.nombrePasajero;
     setDriverCodePopup({
       solicitudId: solId,
-      pasajeroNombre: assignedPendingCode.nombrePasajero,
+      pasajeroNombre: sharedParticipantsLabel,
       origen: assignedPendingCode.origen,
       destino: assignedPendingCode.destino,
       solicitud: assignedPendingCode,
@@ -2322,17 +2334,21 @@ export default function App() {
     return () => clearTimeout(hideChatTimer);
   }, [latestCommunityMessage?.id, dismissedChatMsgId, activeTab]);
 
-  const sentiment = computeLineSentiment(
-    communityChatList.map((m) => ({
-      id: m.id,
-      channel: 'general',
-      userId: m.usuarioId,
-      userName: m.nombreUsuario,
-      content: m.texto,
-      timestamp: '',
-      sentiment: 'neutral',
-    })),
-    events
+  const sentiment = useMemo(
+    () =>
+      computeLineSentiment(
+        communityChatList.map((m) => ({
+          id: m.id,
+          channel: 'general',
+          userId: m.usuarioId,
+          userName: m.nombreUsuario,
+          content: m.texto,
+          timestamp: '',
+          sentiment: 'neutral',
+        })),
+        events
+      ),
+    [communityChatList, events]
   );
 
   // Simulated live buses movement (solo mientras el mapa está visible para ahorrar CPU en otras pestañas)
@@ -3141,6 +3157,12 @@ export default function App() {
           hab.isOnline
         );
 
+        const avgStats = computeDriverAverageRating(allCalificacionesList, {
+          id: hab.id,
+          driverId: hab.driverId,
+          driverName: hab.driverName,
+        });
+
         result.push({
           id: hab.id,
           userId: hab.driverId || hab.id,
@@ -3160,7 +3182,8 @@ export default function App() {
           startsAt: hab.startsAt || now,
           endsAt: hab.endsAt || now + 12 * 3600 * 1000,
           status: 'active',
-          rating: typeof hab.rating === 'number' ? hab.rating : 0,
+          rating: avgStats.count > 0 ? avgStats.average : typeof hab.rating === 'number' ? hab.rating : 0,
+          ratingCount: avgStats.count,
           completedRides: (hab as any).completedRides || (hab as any).viajesRealizados || 0,
           indiceSeguridad: hab.indiceSeguridad,
           activationCode: hab.activationCode,
@@ -3195,6 +3218,12 @@ export default function App() {
           driverSession.driverName || currentUser.name,
           driverSession.driverId || currentUser.id
         );
+        const sessionAvgStats = computeDriverAverageRating(allCalificacionesList, {
+          id: driverSession.driverId,
+          driverId: driverSession.driverId,
+          userId: currentUser.id,
+          driverName: driverSession.driverName || currentUser.name,
+        });
         result.push({
           id: driverSession.driverId || `session-${currentUser.id}`,
           userId: driverSession.driverId || currentUser.id,
@@ -3214,7 +3243,13 @@ export default function App() {
           startsAt: driverSession.startsAt || now,
           endsAt: driverSession.endsAt,
           status: 'active',
-          rating: typeof (driverSession as any).rating === 'number' ? (driverSession as any).rating : 0,
+          rating:
+            sessionAvgStats.count > 0
+              ? sessionAvgStats.average
+              : typeof (driverSession as any).rating === 'number'
+              ? (driverSession as any).rating
+              : 0,
+          ratingCount: sessionAvgStats.count,
           completedRides: (driverSession as any).completedRides || 0,
           indiceSeguridad: (driverSession as any).indiceSeguridad,
           activationCode: driverSession.activationCode,
@@ -3232,7 +3267,7 @@ export default function App() {
 
     // Solo se devuelven los prestadores de servicio 100% reales habilitados por el Administrador
     return result;
-  }, [habilitacionesList, driverSession, currentUser, userLocation, driversDisponibilidadMap, solicitudesList]);
+  }, [habilitacionesList, driverSession, currentUser, userLocation, driversDisponibilidadMap, solicitudesList, allCalificacionesList]);
 
   // Viaje activo asignado al prestador logueado y sincronización total de su estado OCUPADO / DISPONIBLE / EN PAUSA
   const myDriverActiveRide = useMemo(() => {
@@ -3329,17 +3364,29 @@ export default function App() {
       if (typeof s.fechaSolicitud?.seconds === 'number') return s.fechaSolicitud.seconds * 1000;
       return 0;
     };
+    const rawCleanName = (currentUser.name || currentUser.nombre || '').trim().toLowerCase();
+    const myCleanName =
+      rawCleanName && rawCleanName !== 'pasajero' && rawCleanName !== 'comunidad uppa'
+        ? rawCleanName
+        : '';
     const relevant = solicitudesList.filter((sol) => {
       if (sol.estado === 'cancelado' || sol.estado === 'expirada' || sol.estado === 'anulado' || sol.estado === 'completado') {
         return false;
       }
       if (isSolicitudExpired(sol, requestNowTick)) return false;
-      // Tarjeta de viaje activo para el pasajero creador o Viajante 1 titular en Viaje Compartido entre Viajantes
+      // Tarjeta de viaje activo para el pasajero creador o cualquiera de los Viajantes participantes en Viaje Compartido
       const isMyPassengerRide =
         (currentUser.id && sol.pasajeroId === currentUser.id) ||
-        (currentUser.uid && sol.pasajeroId === currentUser.uid);
+        (currentUser.uid && sol.pasajeroId === currentUser.uid) ||
+        Boolean(sol.esEntreViajantes && myCleanName && sol.nombrePasajero?.trim().toLowerCase() === myCleanName);
+      const isMyLinkedViajanteRide = Boolean(
+        sol.viajeCompartido &&
+          ((currentUser.id && sol.viajanteId === currentUser.id) ||
+            (currentUser.uid && sol.viajanteId === currentUser.uid) ||
+            (myCleanName && sol.viajanteNombre?.trim().toLowerCase() === myCleanName))
+      );
       if (isViajanteProfile) {
-        return Boolean(sol.esEntreViajantes && isMyPassengerRide);
+        return Boolean((sol.esEntreViajantes && isMyPassengerRide) || isMyLinkedViajanteRide);
       }
       return Boolean(isMyPassengerRide);
     });
@@ -3356,7 +3403,7 @@ export default function App() {
       return getTs(b) - getTs(a);
     });
     return sorted[0] || null;
-  }, [solicitudesList, currentUser.id, currentUser.uid, isDriverUser, isViajanteProfile, requestNowTick]);
+  }, [solicitudesList, currentUser.id, currentUser.uid, currentUser.name, currentUser.nombre, isDriverUser, isViajanteProfile, requestNowTick]);
 
   // Botón rojo SOS del panel inferior: habilitado si Pasajero, Viajante o Prestador de Servicio cargó un WhatsApp SOS
   const activeSosWhatsAppUrl = useMemo(() => {
@@ -3689,8 +3736,9 @@ export default function App() {
     const myIds = new Set([currentUser.id, currentUser.uid].filter(Boolean) as string[]);
     return myViajanteSharedRidesForAlert.some((sol) => {
       if (sol.estado !== 'aceptado' && sol.estado !== 'en_camino') return false;
+      if (!sol.codigoValidado) return false;
       if (sol.esEntreViajantes && sol.pasajeroId && myIds.has(sol.pasajeroId)) {
-        return Boolean(sol.codigoValidado) && !sol.pasajeroSubioVehiculo;
+        return !sol.pasajeroSubioVehiculo;
       }
       return !sol.viajanteSubioVehiculo;
     });
@@ -4158,28 +4206,55 @@ export default function App() {
         : null,
   };
 
+  const lastGpsPushSnapshotRef = useRef<{
+    driverSig: string;
+    driverAt: number;
+    pasajeroSig: string;
+    pasajeroAt: number;
+  }>({
+    driverSig: '',
+    driverAt: 0,
+    pasajeroSig: '',
+    pasajeroAt: 0,
+  });
+
   useEffect(() => {
     const pushLiveGpsSync = () => {
       const ctx = gpsBroadcastContextRef.current;
       const loc = ctx.userLocation;
       if (!loc || loc.isSimulated) return;
+      const now = Date.now();
+      const latRounded = loc.lat.toFixed(4);
+      const lngRounded = loc.lng.toFixed(4);
 
       if (ctx.isPrestandoServicioTaxi && ctx.isDriverOnline && ctx.driverIdentifiers.length > 0) {
-        actualizarUbicacionChoferGps(ctx.driverIdentifiers, {
-          lat: loc.lat,
-          lng: loc.lng,
-          speed: loc.speed,
-          heading: loc.heading,
-          accuracy: loc.accuracy,
-          zone: loc.address,
-        });
+        const driverSig = `${ctx.driverIdentifiers[0]}:${latRounded},${lngRounded}:${loc.address || ''}`;
+        const prev = lastGpsPushSnapshotRef.current;
+        if (driverSig !== prev.driverSig || now - prev.driverAt >= 15000) {
+          lastGpsPushSnapshotRef.current.driverSig = driverSig;
+          lastGpsPushSnapshotRef.current.driverAt = now;
+          actualizarUbicacionChoferGps(ctx.driverIdentifiers, {
+            lat: loc.lat,
+            lng: loc.lng,
+            speed: loc.speed,
+            heading: loc.heading,
+            accuracy: loc.accuracy,
+            zone: loc.address,
+          });
+        }
       }
 
       if (ctx.activeSolicitudId) {
-        actualizarUbicacionPasajeroSolicitud(ctx.activeSolicitudId, {
-          lat: loc.lat,
-          lng: loc.lng,
-        });
+        const pasajeroSig = `${ctx.activeSolicitudId}:${latRounded},${lngRounded}`;
+        const prev = lastGpsPushSnapshotRef.current;
+        if (pasajeroSig !== prev.pasajeroSig || now - prev.pasajeroAt >= 15000) {
+          lastGpsPushSnapshotRef.current.pasajeroSig = pasajeroSig;
+          lastGpsPushSnapshotRef.current.pasajeroAt = now;
+          actualizarUbicacionPasajeroSolicitud(ctx.activeSolicitudId, {
+            lat: loc.lat,
+            lng: loc.lng,
+          });
+        }
       }
     };
 
@@ -4376,21 +4451,32 @@ export default function App() {
     return (
       <>
         <GlobalHoverTooltip />
-        <LoginPage
-          onLogin={(user) => {
-            setIsAdminPinUnlocked(false);
-            try {
-              sessionStorage.removeItem('uppa_admin_unlocked');
-              localStorage.setItem('uppa_session_user', JSON.stringify(user));
-            } catch {}
-            setCurrentUser(user);
-            setIsLoggedIn(true);
-            showToast(`¡Bienvenido a UPPA, ${user.name}!`);
-          }}
-          onExploreGuest={() => {
-            showToast('La autenticación es obligatoria para acceder a las funcionalidades');
-          }}
-        />
+        <Suspense
+          fallback={
+            <div className="min-h-screen w-full bg-[#101114] flex flex-col items-center justify-center text-white font-sans">
+              <div className="w-12 h-12 rounded-2xl bg-[#FFF19A] border-2 border-[#101114] flex items-center justify-center font-black text-[#101114] text-xl">
+                U
+              </div>
+              <p className="mt-3 text-xs font-bold text-[#9299A5]">Cargando acceso UPPA...</p>
+            </div>
+          }
+        >
+          <LoginPage
+            onLogin={(user) => {
+              setIsAdminPinUnlocked(false);
+              try {
+                sessionStorage.removeItem('uppa_admin_unlocked');
+                localStorage.setItem('uppa_session_user', JSON.stringify(user));
+              } catch {}
+              setCurrentUser(user);
+              setIsLoggedIn(true);
+              showToast(`¡Bienvenido a UPPA, ${user.name}!`);
+            }}
+            onExploreGuest={() => {
+              showToast('La autenticación es obligatoria para acceder a las funcionalidades');
+            }}
+          />
+        </Suspense>
       </>
     );
   }
@@ -4414,10 +4500,13 @@ export default function App() {
                 </div>
                 <div className="min-w-0">
                   <p className="text-xs sm:text-[13px] font-black text-[#FFF19A] leading-snug tracking-wide">
-                    CODIGO PARA TAXIS &amp; MOTOS FACILITADO POR EL PASAJERO
+                    {driverCodePopup.solicitud.viajeCompartido
+                      ? 'CODIGO DE VIAJE COMPARTIDO FACILITADO POR VIAJANTE'
+                      : 'CODIGO PARA TAXIS & MOTOS FACILITADO POR EL PASAJERO'}
                   </p>
                   <p className="text-[11px] text-white/90 mt-0.5 truncate">
-                    Pasajero: <strong className="text-[#B7F36B]">{driverCodePopup.pasajeroNombre}</strong>
+                    {driverCodePopup.solicitud.viajeCompartido ? 'Viajantes:' : 'Pasajero:'}{' '}
+                    <strong className="text-[#B7F36B]">{driverCodePopup.pasajeroNombre}</strong>
                   </p>
                   <p className="text-[10px] text-[#9299A5] truncate">
                     {driverCodePopup.origen} ➔ {driverCodePopup.destino}
@@ -4478,6 +4567,7 @@ export default function App() {
               handleDeactivatePassengerCodeBlink(passengerPendingCodeSolicitud.id);
               setActiveTab('taxi');
             }}
+            senderName={currentUser.nombre || currentUser.name}
           />
         )}
 
@@ -6020,6 +6110,15 @@ export default function App() {
                     matchedDriver={matchedLiveDriver}
                     userLocation={userLocation}
                     isDriverViewer={false}
+                    isViajanteViewer={Boolean(
+                      isViajanteProfile &&
+                        myLiveActiveSolicitud.viajanteId &&
+                        !(
+                          (currentUser.id && myLiveActiveSolicitud.pasajeroId === currentUser.id) ||
+                          (currentUser.uid && myLiveActiveSolicitud.pasajeroId === currentUser.uid)
+                        )
+                    )}
+                    currentUserName={currentUser.nombre || currentUser.name}
                     onLocateOnMap={() => {
                       if (matchedLiveDriver) {
                         setActiveTrackingTaxi(matchedLiveDriver);
@@ -7160,6 +7259,7 @@ export default function App() {
             driverName={mapCalificarTarget.driverName}
             pasajeroId={currentUser.id}
             pasajeroNombre={currentUser.name}
+            rolCalificador={isViajanteProfile ? 'viajante' : 'pasajero'}
             solicitudId={mapCalificarTarget.solicitudId}
             origen={mapCalificarTarget.origen}
             destino={mapCalificarTarget.destino}

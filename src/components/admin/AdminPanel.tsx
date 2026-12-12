@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, lazy, Suspense } from 'react';
 import {
   MapEvent,
   AdListing,
@@ -37,8 +37,12 @@ import {
   DriverDisponibilidadEstado,
 } from '../../services/realtimeFirebaseService';
 import { getTimerState } from '../../services/driverActivationService';
-import { UppaDatabaseViewer } from './UppaDatabaseViewer';
-import { AdminRealtimeCharts } from './AdminRealtimeCharts';
+const UppaDatabaseViewer = lazy(() =>
+  import('./UppaDatabaseViewer').then((m) => ({ default: m.UppaDatabaseViewer }))
+);
+const AdminRealtimeCharts = lazy(() =>
+  import('./AdminRealtimeCharts').then((m) => ({ default: m.AdminRealtimeCharts }))
+);
 import {
   Shield,
   KeyRound,
@@ -164,12 +168,20 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [broadcastTitle, setBroadcastTitle] = useState('');
   const [broadcastDesc, setBroadcastDesc] = useState('');
 
-  // Live Timer ticker
+  // Live Timer ticker (1s solo cuando el panel está desbloqueado y en pestañas con contadores activos)
   const [nowTick, setNowTick] = useState(Date.now());
   useEffect(() => {
-    const timer = setInterval(() => setNowTick(Date.now()), 1000);
+    if (!isAdminUnlocked) return;
+    const needsFastTick = activeTab === 'choferes' || activeTab === 'solicitudes';
+    const intervalMs = needsFastTick ? 1000 : 15000;
+    setNowTick(Date.now());
+    const timer = setInterval(() => {
+      if (typeof document === 'undefined' || document.visibilityState !== 'hidden') {
+        setNowTick(Date.now());
+      }
+    }, intervalMs);
     return () => clearInterval(timer);
-  }, []);
+  }, [isAdminUnlocked, activeTab]);
 
   const showErrorBanner = (msg: string) => {
     setActionErrorMessage(msg);
@@ -1664,7 +1676,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       {/* TAB 2.5: BASE DE DATOS */}
       {activeTab === 'database' && (
         <div className="bg-[#202329] border-2 border-white/15 rounded-2xl p-4 shadow-[4px_4px_0px_#000000]">
-          <UppaDatabaseViewer isEmbedded={true} currentUserRole="admin" />
+          <Suspense fallback={<div className="p-6 text-center text-xs text-[#9299A5]">Cargando base de datos...</div>}>
+            <UppaDatabaseViewer isEmbedded={true} currentUserRole="admin" />
+          </Suspense>
         </div>
       )}
 
@@ -2053,14 +2067,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
       {/* TAB: GRÁFICOS RECHARTS */}
       {activeTab === 'graficos' && (
-        <AdminRealtimeCharts
-          reportes={reportes}
-          habilitaciones={habilitaciones}
-          usuarios={usuarios}
-          events={events}
-          taxis={taxis}
-          solicitudes={solicitudes}
-        />
+        <Suspense fallback={<div className="p-6 text-center text-xs text-[#9299A5]">Cargando gráficos en vivo...</div>}>
+          <AdminRealtimeCharts
+            reportes={reportes}
+            habilitaciones={habilitaciones}
+            usuarios={usuarios}
+            events={events}
+            taxis={taxis}
+            solicitudes={solicitudes}
+          />
+        </Suspense>
       )}
 
       {/* TAB 7: TRANSMITIR ALERTA GENERAL */}

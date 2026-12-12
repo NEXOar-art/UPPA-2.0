@@ -22,6 +22,7 @@ interface PassengerCodeAlertPopupProps {
   onDeactivateBlink: () => void;
   onDismiss: () => void;
   onGoToTaxiTab?: () => void;
+  senderName?: string;
 }
 
 export const PassengerCodeAlertPopup: React.FC<PassengerCodeAlertPopupProps> = ({
@@ -31,6 +32,7 @@ export const PassengerCodeAlertPopup: React.FC<PassengerCodeAlertPopupProps> = (
   onDeactivateBlink,
   onDismiss,
   onGoToTaxiTab,
+  senderName,
 }) => {
   const [copied, setCopied] = useState(false);
 
@@ -168,7 +170,10 @@ export const PassengerCodeAlertPopup: React.FC<PassengerCodeAlertPopupProps> = (
               onClick={(e) => {
                 e.stopPropagation();
                 onDeactivateBlink();
-                void enviarCodigoSeguridadAlChofer(solicitud.id);
+                void enviarCodigoSeguridadAlChofer(
+                  solicitud.id,
+                  senderName || solicitud.nombrePasajero
+                );
               }}
               title="Notificar al instante en la app que enviaste el código"
               className={`min-h-[34px] px-2.5 py-1 rounded-lg border text-[10.5px] font-black flex items-center gap-1 cursor-pointer transition-all ${
@@ -184,14 +189,19 @@ export const PassengerCodeAlertPopup: React.FC<PassengerCodeAlertPopupProps> = (
             {fullPhone ? (
               <a
                 href={`https://wa.me/${fullPhone}?text=${encodeURIComponent(
-                  `Hola ${driverName}! Soy ${solicitud.nombrePasajero}. Te envío mi código de viaje en UPPA: ${code}`
+                  `Hola ${driverName}! Soy ${senderName || solicitud.nombrePasajero}${
+                    solicitud.viajeCompartido ? ' (Viaje Compartido en UPPA)' : ''
+                  }. Te envío el código para validar y continuar el viaje: ${code}`
                 )}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={(e) => {
                   e.stopPropagation();
                   onDeactivateBlink();
-                  void enviarCodigoSeguridadAlChofer(solicitud.id);
+                  void enviarCodigoSeguridadAlChofer(
+                    solicitud.id,
+                    senderName || solicitud.nombrePasajero
+                  );
                 }}
                 title="Enviar código por WhatsApp"
                 className="min-h-[34px] px-2.5 py-1 rounded-lg uppa-cta-green font-black text-[10.5px] flex items-center gap-1 cursor-pointer"

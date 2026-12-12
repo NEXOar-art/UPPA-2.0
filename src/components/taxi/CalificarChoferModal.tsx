@@ -10,6 +10,7 @@ interface CalificarChoferModalProps {
   driverName: string;
   pasajeroId: string;
   pasajeroNombre: string;
+  rolCalificador?: 'pasajero' | 'viajante' | string;
   solicitudId?: string;
   origen?: string;
   destino?: string;
@@ -23,6 +24,7 @@ export const CalificarChoferModal: React.FC<CalificarChoferModalProps> = ({
   driverName,
   pasajeroId,
   pasajeroNombre,
+  rolCalificador,
   solicitudId,
   origen,
   destino,
@@ -56,11 +58,13 @@ export const CalificarChoferModal: React.FC<CalificarChoferModalProps> = ({
         driverName,
         pasajeroId: pasajeroId || `usr-${Date.now()}`,
         pasajeroNombre: pasajeroNombre || 'Pasajero Comunidad',
+        rolCalificador,
+        solicitudId,
         puntuacion: selectedRating,
         comentario,
       });
 
-      setSuccessNotice('¡Calificación guardada! Ya forma parte del ranking en vivo de las últimas 3 horas.');
+      setSuccessNotice('¡Calificación guardada! Ya suma al promedio del prestador y al ranking en vivo.');
       if (onSuccess) onSuccess(cal);
 
       setTimeout(() => {
@@ -130,7 +134,7 @@ export const CalificarChoferModal: React.FC<CalificarChoferModalProps> = ({
             Escala oficial de 1 a 5:
           </span>
           <p className="text-[#9299A5] text-[11px]">
-            <strong className="text-white">1 es Malo</strong> y <strong className="text-[#B7F36B]">5 es Muy Bueno</strong>. Tu voto aparecerá en el ranking en vivo de las últimas 3 horas.
+            <strong className="text-white">1 es Malo</strong> y <strong className="text-[#B7F36B]">5 es Muy Bueno</strong>. Tu voto suma al promedio visible del prestador y al ranking en vivo.
           </p>
         </div>
 

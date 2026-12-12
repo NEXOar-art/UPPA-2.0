@@ -109,7 +109,25 @@ interface WeatherCacheEntry {
 }
 
 const WEATHER_CACHE_TTL_MS = 5 * 60 * 1000;
+const WEATHER_CACHE_MAX_ENTRIES = 200;
 const weatherResponseCache = new Map<string, WeatherCacheEntry>();
+
+function storeWeatherCacheEntry(key: string, entry: WeatherCacheEntry) {
+  const now = Date.now();
+  if (weatherResponseCache.size >= WEATHER_CACHE_MAX_ENTRIES) {
+    for (const [k, v] of weatherResponseCache.entries()) {
+      if (v.expiresAt <= now) {
+        weatherResponseCache.delete(k);
+      }
+    }
+    while (weatherResponseCache.size >= WEATHER_CACHE_MAX_ENTRIES) {
+      const oldestKey = weatherResponseCache.keys().next().value;
+      if (!oldestKey) break;
+      weatherResponseCache.delete(oldestKey);
+    }
+  }
+  weatherResponseCache.set(key, entry);
+}
 
 function classifyWmoWeather(
   weatherCode: number,
@@ -216,6 +234,14 @@ async function createApp() {
   const app = express();
   app.use(express.json({ limit: '1mb' }));
 
+  app.use('/api', (_req: Request, res: Response, next) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+    res.setHeader('Surrogate-Control', 'no-store');
+    next();
+  });
+
   app.get('/api/weather', async (req: Request, res: Response) => {
     const lat = Number(req.query.lat);
     const lng = Number(req.query.lng);
@@ -253,11 +279,15 @@ async function createApp() {
 
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 5000);
-      const upstream = await fetch(url.toString(), {
-        signal: controller.signal,
-        headers: { Accept: 'application/json' },
-      });
-      clearTimeout(timeout);
+      let upstream: globalThis.Response;
+      try {
+        upstream = await fetch(url.toString(), {
+          signal: controller.signal,
+          headers: { Accept: 'application/json' },
+        });
+      } finally {
+        clearTimeout(timeout);
+      }
 
       if (!upstream.ok) {
         res.status(502).json({ ok: false, message: 'No se pudo consultar el servicio climático.' });
@@ -331,7 +361,7 @@ async function createApp() {
         fetchedAt: Date.now(),
       };
 
-      weatherResponseCache.set(cacheKey, {
+      storeWeatherCacheEntry(cacheKey, {
         expiresAt: Date.now() + WEATHER_CACHE_TTL_MS,
         payload,
       });
@@ -442,6 +472,7 @@ async function createApp() {
       const divTagScanner = /<\/?div\b[^>]*>/gi;
       divTagScanner.lastIndex = startTagEnd;
 
+      let foundClose = false;
       let tagMatch: RegExpExecArray | null;
       while ((tagMatch = divTagScanner.exec(html)) !== null) {
         if (tagMatch[0].toLowerCase().startsWith('</div')) {
@@ -452,15 +483,14 @@ async function createApp() {
               innerHtml: html.slice(startTagEnd, tagMatch.index),
             });
             cursor = tagMatch.index + tagMatch[0].length;
+            foundClose = true;
             break;
           }
         } else {
           depth += 1;
         }
       }
-      if (cursor > match.index) {
-        globalRegex.lastIndex = cursor;
-      }
+      globalRegex.lastIndex = foundClose ? cursor : startTagEnd;
     }
     return results;
   }
@@ -641,16 +671,20 @@ async function createApp() {
     try {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 7500);
-      const upstream = await fetch(MITRE_OFFICIAL_URL, {
-        signal: controller.signal,
-        headers: {
-          Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-          'Accept-Language': 'es-AR,es;q=0.9',
-          'User-Agent':
-            'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-        },
-      });
-      clearTimeout(timeout);
+      let upstream: globalThis.Response;
+      try {
+        upstream = await fetch(MITRE_OFFICIAL_URL, {
+          signal: controller.signal,
+          headers: {
+            Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+            'Accept-Language': 'es-AR,es;q=0.9',
+            'User-Agent':
+              'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+          },
+        });
+      } finally {
+        clearTimeout(timeout);
+      }
 
       if (!upstream.ok) {
         throw new Error(`HTTP ${upstream.status} al consultar Trenes Argentinos.`);
@@ -855,14 +889,6 @@ async function createApp() {
         message: err?.message || 'Error al analizar los mensajes del chat con Gemini.',
       });
     }
-  });
-
-  app.use('/api', (_req: Request, res: Response, next) => {
-    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
-    res.setHeader('Pragma', 'no-cache');
-    res.setHeader('Expires', '0');
-    res.setHeader('Surrogate-Control', 'no-store');
-    next();
   });
 
   app.get('/api/version', (_req: Request, res: Response) => {

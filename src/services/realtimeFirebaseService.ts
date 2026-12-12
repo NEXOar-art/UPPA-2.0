@@ -103,23 +103,136 @@ function getCached<T>(key: string, fallback: T): T {
   }
 }
 
+function trimCacheArrayIfNeeded(key: string, data: any): any {
+  if (!Array.isArray(data)) return data;
+  if (key === 'habilitaciones') {
+    return data.map((item: any) =>
+      item?.estado === 'pendiente'
+        ? item
+        : { ...item, comprobanteUrl: item?.comprobanteUrl ? '' : undefined }
+    );
+  }
+  if (key.startsWith('chat_') && data.length > 120) {
+    return data.slice(-120);
+  }
+  if (key === 'solicitudes' && data.length > 75) {
+    return data.slice(0, 75);
+  }
+  if (key === 'reportes' && data.length > 100) {
+    return data.slice(0, 100);
+  }
+  if (key === 'viajes_programados' && data.length > 45) {
+    return data.slice(0, 45);
+  }
+  if (key === 'calificaciones_chofer' && data.length > 50) {
+    return data.slice(0, 50);
+  }
+  return data;
+}
+
 function setCached<T>(key: string, data: T) {
+  const prepared = trimCacheArrayIfNeeded(key, data);
   try {
-    localStorage.setItem(`${STORAGE_PREFIX}${key}`, JSON.stringify(data));
+    localStorage.setItem(`${STORAGE_PREFIX}${key}`, JSON.stringify(prepared));
   } catch (e) {
-    if (key === 'habilitaciones' && Array.isArray(data)) {
+    if (Array.isArray(prepared)) {
       try {
-        const compacted = data.map((item: any) =>
-          item?.estado === 'pendiente'
-            ? item
-            : { ...item, comprobanteUrl: item?.comprobanteUrl ? '' : undefined }
-        );
+        const compacted =
+          key === 'habilitaciones'
+            ? prepared.map((item: any) => ({ ...item, comprobanteUrl: undefined }))
+            : prepared.slice(0, 25);
         localStorage.setItem(`${STORAGE_PREFIX}${key}`, JSON.stringify(compacted));
         return;
       } catch {}
     }
-    console.warn('LocalStorage cache write error:', e);
+    console.warn('LocalStorage cache write notice:', e);
   }
+}
+
+interface SharedChannelEntry<T> {
+  hasValue: boolean;
+  latestValue: T | undefined;
+  callbacks: Set<(value: T) => void>;
+  errorCallbacks: Set<(err: any) => void>;
+  stopUpstream: (() => void) | null;
+}
+
+const sharedSubscriptionHub = new Map<string, SharedChannelEntry<any>>();
+
+/**
+ * Multiplexa suscripciones concurrentes al mismo canal Firestore / localStorage para evitar
+ * múltiples listeners onSnapshot idénticos cuando App, TaxiMarketplace, AdminPanel o modales
+ * observan simultáneamente la misma colección.
+ */
+function subscribeShared<T>(
+  channelKey: string,
+  startUpstream: (emit: (value: T) => void, emitError: (err: any) => void) => () => void,
+  callback: (value: T) => void,
+  onError?: (err: any) => void,
+  initialValue?: T
+): () => void {
+  let entry = sharedSubscriptionHub.get(channelKey) as SharedChannelEntry<T> | undefined;
+  if (!entry) {
+    entry = {
+      hasValue: initialValue !== undefined,
+      latestValue: initialValue,
+      callbacks: new Set(),
+      errorCallbacks: new Set(),
+      stopUpstream: null,
+    };
+    sharedSubscriptionHub.set(channelKey, entry);
+  }
+
+  entry.callbacks.add(callback);
+  if (onError) entry.errorCallbacks.add(onError);
+
+  if (entry.hasValue) {
+    try {
+      callback(entry.latestValue as T);
+    } catch (e) {
+      console.warn(`Error delivering initial shared snapshot (${channelKey}):`, e);
+    }
+  }
+
+  if (!entry.stopUpstream) {
+    const activeEntry = entry;
+    activeEntry.stopUpstream = startUpstream(
+      (nextVal: T) => {
+        activeEntry.hasValue = true;
+        activeEntry.latestValue = nextVal;
+        activeEntry.callbacks.forEach((cb) => {
+          try {
+            cb(nextVal);
+          } catch (e) {
+            console.warn(`Error in shared subscription callback (${channelKey}):`, e);
+          }
+        });
+      },
+      (err: any) => {
+        activeEntry.errorCallbacks.forEach((errCb) => {
+          try {
+            errCb(err);
+          } catch {}
+        });
+      }
+    );
+  }
+
+  return () => {
+    const current = sharedSubscriptionHub.get(channelKey) as SharedChannelEntry<T> | undefined;
+    if (!current) return;
+    current.callbacks.delete(callback);
+    if (onError) current.errorCallbacks.delete(onError);
+    if (current.callbacks.size === 0) {
+      if (current.stopUpstream) {
+        try {
+          current.stopUpstream();
+        } catch {}
+        current.stopUpstream = null;
+      }
+      sharedSubscriptionHub.delete(channelKey);
+    }
+  };
 }
 
 /**
@@ -332,28 +445,36 @@ export function subscribeToUsuarios(
   callback: (usuarios: UsuarioFirestore[]) => void,
   onError?: (error: any) => void
 ) {
-  const colRef = collection(db, COL_USUARIOS);
-  return subscribeWithAuthResync(
-    () =>
-      onSnapshot(
-        colRef,
-        (snapshot) => {
-          notifyFirestoreSyncHealthy(COL_USUARIOS);
-          const list: UsuarioFirestore[] = snapshot.docs.map((d) => ({
-            uid: d.id,
-            ...(d.data() as Omit<UsuarioFirestore, 'uid'>),
-          }));
-          setCached('usuarios', list);
-          callback(list);
-        },
-        (err) => {
-          console.warn('Firestore usuarios subscription offline/error:', err);
-          reportFirestorePermissionIssue(err, OperationType.LIST, COL_USUARIOS);
-          if (onError) onError(err);
-          callback(getCached<UsuarioFirestore[]>('usuarios', []));
-        }
-      ),
-    COL_USUARIOS
+  return subscribeShared<UsuarioFirestore[]>(
+    'col_usuarios',
+    (emit, emitError) => {
+      const colRef = collection(db, COL_USUARIOS);
+      return subscribeWithAuthResync(
+        () =>
+          onSnapshot(
+            colRef,
+            (snapshot) => {
+              notifyFirestoreSyncHealthy(COL_USUARIOS);
+              const list: UsuarioFirestore[] = snapshot.docs.map((d) => ({
+                uid: d.id,
+                ...(d.data() as Omit<UsuarioFirestore, 'uid'>),
+              }));
+              setCached('usuarios', list);
+              emit(list);
+            },
+            (err) => {
+              console.warn('Firestore usuarios subscription offline/error:', err);
+              reportFirestorePermissionIssue(err, OperationType.LIST, COL_USUARIOS);
+              emitError(err);
+              emit(getCached<UsuarioFirestore[]>('usuarios', []));
+            }
+          ),
+        COL_USUARIOS
+      );
+    },
+    callback,
+    onError,
+    getCached<UsuarioFirestore[]>('usuarios', [])
   );
 }
 
@@ -675,105 +796,119 @@ export function subscribeToReportes(
   callback: (reportes: ReporteFirestore[]) => void,
   onError?: (error: any) => void
 ) {
-  const colRef = collection(db, COL_REPORTES);
-  const q = query(colRef, orderBy('creadoEn', 'desc'));
+  const cachedRealOnly = getCached<ReporteFirestore[]>('reportes', []).filter(
+    (item) => isRealCommunityReport(item) && !isReporteExpired(item)
+  );
 
-  return subscribeWithAuthResync(
-    () =>
-      onSnapshot(
-        q,
-        (snapshot) => {
-          notifyFirestoreSyncHealthy(COL_REPORTES);
-          const nowMs = Date.now();
-          const realReports: ReporteFirestore[] = [];
-          const recentBusPoints: BusLocationActivityPoint[] = [];
+  return subscribeShared<ReporteFirestore[]>(
+    'col_reportes',
+    (emit, emitError) => {
+      const colRef = collection(db, COL_REPORTES);
+      const q = query(colRef, orderBy('creadoEn', 'desc'));
 
-          snapshot.docs.forEach((d) => {
-            const data = {
-              id: d.id,
-              ...(d.data() as Omit<ReporteFirestore, 'id'>),
-            };
-            if (isRealCommunityReport(data)) {
-              const createdMs = resolveReporteCreatedMs(data);
-              if (
-                data.tipo === 'ubicacion_colectivo' &&
-                createdMs > 0 &&
-                nowMs - createdMs <= BUS_ACTIVITY_WINDOW_MS
-              ) {
-                const isZL = data.ruta === 'zarate-lujan' || data.sentido === 'hacia_lujan';
-                const isZE = data.ruta === 'zarate-escobar' || data.sentido === 'hacia_escobar';
-                const is194 = data.ruta === 'linea-194' || data.sentido === 'hacia_once';
-                const is204 = data.ruta === 'linea-204' || data.sentido === 'hacia_escobar_204';
-                const dir: BusDirection =
-                  data.sentido === 'hacia_lujan'
-                    ? 'hacia_lujan'
-                    : data.sentido === 'hacia_escobar'
-                    ? 'hacia_escobar'
-                    : data.sentido === 'hacia_once'
-                    ? 'hacia_once'
-                    : data.sentido === 'hacia_escobar_204'
-                    ? 'hacia_escobar_204'
-                    : data.sentido === 'hacia_zarate' ||
-                      (data.sentido !== 'hacia_malvinas' && data.ruta === 'campana-zarate')
-                    ? 'hacia_zarate'
-                    : isZL
-                    ? 'hacia_lujan'
-                    : isZE
-                    ? 'hacia_escobar'
-                    : is194
-                    ? 'hacia_once'
-                    : is204
-                    ? 'hacia_escobar_204'
-                    : 'hacia_malvinas';
-                recentBusPoints.push({
-                  id: data.id,
-                  direction: dir,
-                  corridor: isZL
-                    ? 'zarate-lujan'
-                    : isZE
-                    ? 'zarate-escobar'
-                    : is194
-                    ? 'linea-194'
-                    : is204
-                    ? 'linea-204'
-                    : 'zarate-campana',
-                  createdAtMs: createdMs,
-                });
+      return subscribeWithAuthResync(
+        () =>
+          onSnapshot(
+            q,
+            (snapshot) => {
+              notifyFirestoreSyncHealthy(COL_REPORTES);
+              const nowMs = Date.now();
+              const realReports: ReporteFirestore[] = [];
+              const recentBusPoints: BusLocationActivityPoint[] = [];
+
+              snapshot.docs.forEach((d) => {
+                const data = {
+                  id: d.id,
+                  ...(d.data() as Omit<ReporteFirestore, 'id'>),
+                };
+                if (isRealCommunityReport(data)) {
+                  const createdMs = resolveReporteCreatedMs(data);
+                  if (
+                    data.tipo === 'ubicacion_colectivo' &&
+                    createdMs > 0 &&
+                    nowMs - createdMs <= BUS_ACTIVITY_WINDOW_MS
+                  ) {
+                    const isZL = data.ruta === 'zarate-lujan' || data.sentido === 'hacia_lujan';
+                    const isZE = data.ruta === 'zarate-escobar' || data.sentido === 'hacia_escobar';
+                    const is194 = data.ruta === 'linea-194' || data.sentido === 'hacia_once';
+                    const is204 = data.ruta === 'linea-204' || data.sentido === 'hacia_escobar_204';
+                    const dir: BusDirection =
+                      data.sentido === 'hacia_lujan'
+                        ? 'hacia_lujan'
+                        : data.sentido === 'hacia_escobar'
+                        ? 'hacia_escobar'
+                        : data.sentido === 'hacia_once'
+                        ? 'hacia_once'
+                        : data.sentido === 'hacia_escobar_204'
+                        ? 'hacia_escobar_204'
+                        : data.sentido === 'hacia_zarate' ||
+                          (data.sentido !== 'hacia_malvinas' && data.ruta === 'campana-zarate')
+                        ? 'hacia_zarate'
+                        : isZL
+                        ? 'hacia_lujan'
+                        : isZE
+                        ? 'hacia_escobar'
+                        : is194
+                        ? 'hacia_once'
+                        : is204
+                        ? 'hacia_escobar_204'
+                        : 'hacia_malvinas';
+                    recentBusPoints.push({
+                      id: data.id,
+                      direction: dir,
+                      corridor: isZL
+                        ? 'zarate-lujan'
+                        : isZE
+                        ? 'zarate-escobar'
+                        : is194
+                        ? 'linea-194'
+                        : is204
+                        ? 'linea-204'
+                        : 'zarate-campana',
+                      createdAtMs: createdMs,
+                    });
+                  }
+
+                  if (!isReporteExpired(data)) {
+                    realReports.push(data);
+                  }
+                } else {
+                  const currentAuthUid = auth.currentUser?.uid;
+                  if (
+                    currentAuthUid &&
+                    (data.usuarioId === currentAuthUid || (d.data() as any)?.authUid === currentAuthUid)
+                  ) {
+                    try {
+                      deleteDoc(doc(db, COL_REPORTES, d.id)).catch(() => {});
+                    } catch {}
+                  }
+                }
+              });
+
+              if (recentBusPoints.length > 0) {
+                mergeBusActivityPoints(recentBusPoints);
               }
 
-              if (!isReporteExpired(data)) {
-                realReports.push(data);
-              }
-            } else {
-              // Solo intentar limpiar documentos simulados si pertenecen al usuario actual autenticado
-              const currentAuthUid = auth.currentUser?.uid;
-              if (currentAuthUid && (data.usuarioId === currentAuthUid || (d.data() as any)?.authUid === currentAuthUid)) {
-                try {
-                  deleteDoc(doc(db, COL_REPORTES, d.id)).catch(() => {});
-                } catch {}
-              }
+              setCached('reportes', realReports);
+              emit(realReports);
+            },
+            (err) => {
+              console.warn('Firestore reportes onSnapshot error/offline fallback:', err);
+              reportFirestorePermissionIssue(err, OperationType.LIST, COL_REPORTES);
+              emitError(err);
+              const cached = getCached<ReporteFirestore[]>('reportes', []);
+              const realOnly = (cached || []).filter(
+                (item) => isRealCommunityReport(item) && !isReporteExpired(item)
+              );
+              emit(realOnly);
             }
-          });
-
-          if (recentBusPoints.length > 0) {
-            mergeBusActivityPoints(recentBusPoints);
-          }
-
-          setCached('reportes', realReports);
-          callback(realReports);
-        },
-        (err) => {
-          console.warn('Firestore reportes onSnapshot error/offline fallback:', err);
-          reportFirestorePermissionIssue(err, OperationType.LIST, COL_REPORTES);
-          if (onError) onError(err);
-          const cached = getCached<ReporteFirestore[]>('reportes', []);
-          const realOnly = (cached || []).filter(
-            (item) => isRealCommunityReport(item) && !isReporteExpired(item)
-          );
-          callback(realOnly);
-        }
-      ),
-    COL_REPORTES
+          ),
+        COL_REPORTES
+      );
+    },
+    callback,
+    onError,
+    cachedRealOnly
   );
 }
 
@@ -1173,190 +1308,192 @@ export function subscribeToChat(
   onError?: (error: any) => void
 ) {
   const safeSala = salaId || 'todos';
-  const subcolRef = collection(db, COL_SALAS_CHAT, safeSala, COL_MENSAJES);
-  const q = query(subcolRef, orderBy('enviadoEn', 'asc'), limitToLast(250));
-
-  let currentMessages: MensajeChatFirestore[] = [];
-
-  // Helper para filtrar y emitir mensajes comunitarios activos y estrictamente reales
-  const emitActiveMessages = (msgs: MensajeChatFirestore[]) => {
-    const seen = new Set<string>();
-    const valid: MensajeChatFirestore[] = [];
-
-    for (const m of msgs) {
-      if (!m || !m.id) continue;
-      if (!isRealChatMessage(m)) continue;
-      if (!seen.has(m.id) && isChatMessageValid(m.enviadoEn)) {
-        seen.add(m.id);
-        valid.push({
-          ...m,
-          enviadoEn: getMessageTimestampMs(m.enviadoEn),
-          reacciones: m.reacciones || {},
-        });
-      }
-    }
-
-    // Ordenar cronológicamente
-    valid.sort((a, b) => getMessageTimestampMs(a.enviadoEn) - getMessageTimestampMs(b.enviadoEn));
-
-    currentMessages = valid;
-    setCached(`chat_${safeSala}`, valid);
-    if (safeSala === 'todos') {
-      setCached('chat_todos', valid);
-    }
-    callback(valid);
-  };
-
-  // Escuchar eventos en tiempo real entre pestañas y ventanas
-  const handleBroadcast = (event: MessageEvent) => {
-    if (event.data?.type === 'NEW_CHAT_MESSAGE') {
-      const incoming = event.data.message as MensajeChatFirestore;
-      const matchesSala =
-        safeSala === 'todos' ||
-        !incoming?.salaId ||
-        incoming.salaId === safeSala ||
-        (incoming.salaId === 'todos' && incoming.texto?.startsWith('🚨 [ALERTA OFICIAL UPPA]'));
-      if (incoming && matchesSala && isRealChatMessage(incoming) && isChatMessageValid(incoming.enviadoEn)) {
-        const merged = [...currentMessages.filter((m) => m.id !== incoming.id), incoming];
-        emitActiveMessages(merged);
-      }
-    } else if (event.data?.type === 'DELETE_CHAT_MESSAGE') {
-      const deletedId = event.data.messageId;
-      emitActiveMessages(currentMessages.filter((m) => m.id !== deletedId));
-    } else if (event.data?.type === 'REACT_CHAT_MESSAGE') {
-      const { mensajeId, emoji } = event.data;
-      emitActiveMessages(
-        currentMessages.map((m) => {
-          if (m.id !== mensajeId) return m;
-          const currentReactions = { ...(m.reacciones || {}) };
-          currentReactions[emoji] = (currentReactions[emoji] || 0) + 1;
-          return { ...m, reacciones: currentReactions };
-        })
-      );
-    }
-  };
-
-  if (chatBroadcastChannel) {
-    chatBroadcastChannel.addEventListener('message', handleBroadcast);
-  }
-
-  // Cargar estado inicial desde caché local únicamente con mensajes reales (sin simulación)
   const rawCache = getCached<MensajeChatFirestore[]>(`chat_${safeSala}`, []);
-  const initialCache = (rawCache || []).filter((m) => isRealChatMessage(m) && isChatMessageValid(m.enviadoEn));
+  const initialCache = (rawCache || [])
+    .filter((m) => isRealChatMessage(m) && isChatMessageValid(m.enviadoEn))
+    .sort((a, b) => getMessageTimestampMs(a.enviadoEn) - getMessageTimestampMs(b.enviadoEn));
   if (rawCache && rawCache.length !== initialCache.length) {
     setCached(`chat_${safeSala}`, initialCache);
   }
-  emitActiveMessages(initialCache);
 
-  // 1 y 2. Suscripciones a Firestore envueltas con resincronización automática tras Auth
-  const unsubFirestoreSynced = subscribeWithAuthResync(() => {
-    const unsubRoom = onSnapshot(
-      q,
-      (snapshot) => {
-        notifyFirestoreSyncHealthy(`${COL_SALAS_CHAT}/${safeSala}/${COL_MENSAJES}`);
-        const remoteList: MensajeChatFirestore[] = snapshot.docs
-          .map((d) => {
-            const dData = d.data();
-            return {
-              id: d.id,
-              salaId: dData.salaId || safeSala,
-              usuarioId: dData.usuarioId || 'usr',
-              authUid: dData.authUid,
-              nombreUsuario: dData.nombreUsuario || 'Vecino UPPA',
-              texto: dData.texto || '',
-              rol: dData.rol || 'pasajero',
-              avatarUrl: dData.avatarUrl,
-              enviadoEn: getMessageTimestampMs(dData.enviadoEn || dData.timestampMs),
-              replyTo: dData.replyTo,
-              reportado: dData.reportado,
-              reacciones: dData.reacciones || {},
-            };
-          })
-          .filter((m) => isRealChatMessage(m));
+  return subscribeShared<MensajeChatFirestore[]>(
+    `col_chat_${safeSala}`,
+    (emit, emitError) => {
+      const subcolRef = collection(db, COL_SALAS_CHAT, safeSala, COL_MENSAJES);
+      const q = query(subcolRef, orderBy('enviadoEn', 'asc'), limitToLast(250));
+      let currentMessages: MensajeChatFirestore[] = initialCache;
 
-        // Fusionar mensajes de Firestore con locales sin perder nada
-        const mergedMap = new Map<string, MensajeChatFirestore>();
-        for (const m of currentMessages) {
-          if (isRealChatMessage(m) && isChatMessageValid(m.enviadoEn)) {
-            mergedMap.set(m.id, m);
-          }
-        }
-        for (const m of remoteList) {
-          if (isRealChatMessage(m) && isChatMessageValid(m.enviadoEn)) {
-            mergedMap.set(m.id, m);
+      const emitActiveMessages = (msgs: MensajeChatFirestore[]) => {
+        const seen = new Set<string>();
+        const valid: MensajeChatFirestore[] = [];
+
+        for (const m of msgs) {
+          if (!m || !m.id) continue;
+          if (!isRealChatMessage(m)) continue;
+          if (!seen.has(m.id) && isChatMessageValid(m.enviadoEn)) {
+            seen.add(m.id);
+            valid.push({
+              ...m,
+              enviadoEn: getMessageTimestampMs(m.enviadoEn),
+              reacciones: m.reacciones || {},
+            });
           }
         }
 
-        emitActiveMessages(Array.from(mergedMap.values()));
-      },
-      (err) => {
-        console.warn(`Firestore chat sala ${safeSala} onSnapshot notice:`, err);
-        reportFirestorePermissionIssue(err, OperationType.LIST, `${COL_SALAS_CHAT}/${safeSala}/${COL_MENSAJES}`);
-        if (onError) onError(err);
-        emitActiveMessages(getCached<MensajeChatFirestore[]>(`chat_${safeSala}`, currentMessages));
+        valid.sort((a, b) => getMessageTimestampMs(a.enviadoEn) - getMessageTimestampMs(b.enviadoEn));
+
+        currentMessages = valid;
+        setCached(`chat_${safeSala}`, valid);
+        if (safeSala === 'todos') {
+          setCached('chat_todos', valid);
+        }
+        emit(valid);
+      };
+
+      const handleBroadcast = (event: MessageEvent) => {
+        if (event.data?.type === 'NEW_CHAT_MESSAGE') {
+          const incoming = event.data.message as MensajeChatFirestore;
+          const matchesSala =
+            safeSala === 'todos' ||
+            !incoming?.salaId ||
+            incoming.salaId === safeSala ||
+            (incoming.salaId === 'todos' && incoming.texto?.startsWith('🚨 [ALERTA OFICIAL UPPA]'));
+          if (incoming && matchesSala && isRealChatMessage(incoming) && isChatMessageValid(incoming.enviadoEn)) {
+            const merged = [...currentMessages.filter((m) => m.id !== incoming.id), incoming];
+            emitActiveMessages(merged);
+          }
+        } else if (event.data?.type === 'DELETE_CHAT_MESSAGE') {
+          const deletedId = event.data.messageId;
+          emitActiveMessages(currentMessages.filter((m) => m.id !== deletedId));
+        } else if (event.data?.type === 'REACT_CHAT_MESSAGE') {
+          const { mensajeId, emoji } = event.data;
+          emitActiveMessages(
+            currentMessages.map((m) => {
+              if (m.id !== mensajeId) return m;
+              const currentReactions = { ...(m.reacciones || {}) };
+              currentReactions[emoji] = (currentReactions[emoji] || 0) + 1;
+              return { ...m, reacciones: currentReactions };
+            })
+          );
+        }
+      };
+
+      if (chatBroadcastChannel) {
+        chatBroadcastChannel.addEventListener('message', handleBroadcast);
       }
-    );
 
-    let unsubGlobal = () => {};
-    if (safeSala === 'todos') {
-      try {
-        const globalColRef = collection(db, COL_MENSAJES_GLOBAL);
-        const qGlobal = query(globalColRef, orderBy('enviadoEn', 'asc'), limitToLast(250));
-        unsubGlobal = onSnapshot(
-          qGlobal,
-          (snap) => {
-            notifyFirestoreSyncHealthy(COL_MENSAJES_GLOBAL);
-            const list: MensajeChatFirestore[] = snap.docs
+      const unsubFirestoreSynced = subscribeWithAuthResync(() => {
+        const unsubRoom = onSnapshot(
+          q,
+          (snapshot) => {
+            notifyFirestoreSyncHealthy(`${COL_SALAS_CHAT}/${safeSala}/${COL_MENSAJES}`);
+            const remoteList: MensajeChatFirestore[] = snapshot.docs
               .map((d) => {
-                const data = d.data();
+                const dData = d.data();
                 return {
                   id: d.id,
-                  salaId: data.salaId || 'todos',
-                  usuarioId: data.usuarioId || 'usr',
-                  authUid: data.authUid,
-                  nombreUsuario: data.nombreUsuario || 'Vecino UPPA',
-                  texto: data.texto || '',
-                  rol: data.rol || 'pasajero',
-                  avatarUrl: data.avatarUrl,
-                  enviadoEn: getMessageTimestampMs(data.enviadoEn || data.timestampMs),
-                  replyTo: data.replyTo,
-                  reportado: data.reportado,
-                  reacciones: data.reacciones || {},
+                  salaId: dData.salaId || safeSala,
+                  usuarioId: dData.usuarioId || 'usr',
+                  authUid: dData.authUid,
+                  nombreUsuario: dData.nombreUsuario || 'Vecino UPPA',
+                  texto: dData.texto || '',
+                  rol: dData.rol || 'pasajero',
+                  avatarUrl: dData.avatarUrl,
+                  enviadoEn: getMessageTimestampMs(dData.enviadoEn || dData.timestampMs),
+                  replyTo: dData.replyTo,
+                  reportado: dData.reportado,
+                  reacciones: dData.reacciones || {},
                 };
               })
               .filter((m) => isRealChatMessage(m));
+
             const mergedMap = new Map<string, MensajeChatFirestore>();
             for (const m of currentMessages) {
-              if (isRealChatMessage(m) && isChatMessageValid(m.enviadoEn)) mergedMap.set(m.id, m);
+              if (isRealChatMessage(m) && isChatMessageValid(m.enviadoEn)) {
+                mergedMap.set(m.id, m);
+              }
             }
-            for (const m of list) {
-              if (isRealChatMessage(m) && isChatMessageValid(m.enviadoEn)) mergedMap.set(m.id, m);
+            for (const m of remoteList) {
+              if (isRealChatMessage(m) && isChatMessageValid(m.enviadoEn)) {
+                mergedMap.set(m.id, m);
+              }
             }
+
             emitActiveMessages(Array.from(mergedMap.values()));
           },
-          (globalErr) => {
-            console.warn(`Firestore ${COL_MENSAJES_GLOBAL} onSnapshot notice:`, globalErr);
-            reportFirestorePermissionIssue(globalErr, OperationType.LIST, COL_MENSAJES_GLOBAL);
-            if (onError) onError(globalErr);
+          (err) => {
+            console.warn(`Firestore chat sala ${safeSala} onSnapshot notice:`, err);
+            reportFirestorePermissionIssue(err, OperationType.LIST, `${COL_SALAS_CHAT}/${safeSala}/${COL_MENSAJES}`);
+            emitError(err);
+            emitActiveMessages(getCached<MensajeChatFirestore[]>(`chat_${safeSala}`, currentMessages));
           }
         );
-      } catch (e) {
-        reportFirestorePermissionIssue(e, OperationType.LIST, COL_MENSAJES_GLOBAL);
-      }
-    }
 
-    return () => {
-      unsubRoom();
-      unsubGlobal();
-    };
-  }, `${COL_SALAS_CHAT}/${safeSala}/${COL_MENSAJES}`);
+        let unsubGlobal = () => {};
+        if (safeSala === 'todos') {
+          try {
+            const globalColRef = collection(db, COL_MENSAJES_GLOBAL);
+            const qGlobal = query(globalColRef, orderBy('enviadoEn', 'asc'), limitToLast(250));
+            unsubGlobal = onSnapshot(
+              qGlobal,
+              (snap) => {
+                notifyFirestoreSyncHealthy(COL_MENSAJES_GLOBAL);
+                const list: MensajeChatFirestore[] = snap.docs
+                  .map((d) => {
+                    const data = d.data();
+                    return {
+                      id: d.id,
+                      salaId: data.salaId || 'todos',
+                      usuarioId: data.usuarioId || 'usr',
+                      authUid: data.authUid,
+                      nombreUsuario: data.nombreUsuario || 'Vecino UPPA',
+                      texto: data.texto || '',
+                      rol: data.rol || 'pasajero',
+                      avatarUrl: data.avatarUrl,
+                      enviadoEn: getMessageTimestampMs(data.enviadoEn || data.timestampMs),
+                      replyTo: data.replyTo,
+                      reportado: data.reportado,
+                      reacciones: data.reacciones || {},
+                    };
+                  })
+                  .filter((m) => isRealChatMessage(m));
+                const mergedMap = new Map<string, MensajeChatFirestore>();
+                for (const m of currentMessages) {
+                  if (isRealChatMessage(m) && isChatMessageValid(m.enviadoEn)) mergedMap.set(m.id, m);
+                }
+                for (const m of list) {
+                  if (isRealChatMessage(m) && isChatMessageValid(m.enviadoEn)) mergedMap.set(m.id, m);
+                }
+                emitActiveMessages(Array.from(mergedMap.values()));
+              },
+              (globalErr) => {
+                console.warn(`Firestore ${COL_MENSAJES_GLOBAL} onSnapshot notice:`, globalErr);
+                reportFirestorePermissionIssue(globalErr, OperationType.LIST, COL_MENSAJES_GLOBAL);
+                emitError(globalErr);
+              }
+            );
+          } catch (e) {
+            reportFirestorePermissionIssue(e, OperationType.LIST, COL_MENSAJES_GLOBAL);
+          }
+        }
 
-  return () => {
-    if (chatBroadcastChannel) {
-      chatBroadcastChannel.removeEventListener('message', handleBroadcast);
-    }
-    unsubFirestoreSynced();
-  };
+        return () => {
+          unsubRoom();
+          unsubGlobal();
+        };
+      }, `${COL_SALAS_CHAT}/${safeSala}/${COL_MENSAJES}`);
+
+      return () => {
+        if (chatBroadcastChannel) {
+          chatBroadcastChannel.removeEventListener('message', handleBroadcast);
+        }
+        unsubFirestoreSynced();
+      };
+    },
+    callback,
+    onError,
+    initialCache
+  );
 }
 
 export async function enviarMensajeChat(
@@ -1755,92 +1892,102 @@ export function subscribeToSolicitudesTransporte(
   callback: (solicitudes: SolicitudTransporteFirestore[]) => void,
   onError?: (error: any) => void
 ) {
-  let currentSolicitudes: SolicitudTransporteFirestore[] = getCached<SolicitudTransporteFirestore[]>(
+  const initialSolicitudes = getCached<SolicitudTransporteFirestore[]>(
     'solicitudes',
     MOCK_INITIAL_SOLICITUDES
   );
 
-  callback(currentSolicitudes);
+  return subscribeShared<SolicitudTransporteFirestore[]>(
+    'col_solicitudes',
+    (emit, emitError) => {
+      let currentSolicitudes: SolicitudTransporteFirestore[] = initialSolicitudes;
 
-  const handleBroadcast = (event: MessageEvent) => {
-    if (event.data?.type === 'NEW_SOLICITUD') {
-      const sol = event.data.solicitud as SolicitudTransporteFirestore;
-      if (sol) {
-        currentSolicitudes = [sol, ...currentSolicitudes.filter((s) => s.id !== sol.id)];
-        setCached('solicitudes', currentSolicitudes);
-        callback(currentSolicitudes);
-      }
-    } else if (event.data?.type === 'UPDATE_SOLICITUD') {
-      const { solicitudId, patch } = event.data;
-      currentSolicitudes = currentSolicitudes.map((s) => (s.id === solicitudId ? { ...s, ...patch } : s));
-      setCached('solicitudes', currentSolicitudes);
-      callback(currentSolicitudes);
-    }
-  };
-
-  if (solicitudesBroadcastChannel) {
-    solicitudesBroadcastChannel.addEventListener('message', handleBroadcast);
-  }
-
-  const handleLocalWindowSync = (event: Event) => {
-    const custom = event as CustomEvent<{
-      solicitud?: SolicitudTransporteFirestore;
-      solicitudId?: string;
-      patch?: Partial<SolicitudTransporteFirestore>;
-    }>;
-    if (custom.detail?.solicitud) {
-      const incoming = custom.detail.solicitud;
-      currentSolicitudes = [incoming, ...currentSolicitudes.filter((s) => s.id !== incoming.id)];
-      setCached('solicitudes', currentSolicitudes);
-      callback(currentSolicitudes);
-    } else if (custom.detail?.solicitudId && custom.detail.patch) {
-      currentSolicitudes = currentSolicitudes.map((s) =>
-        s.id === custom.detail.solicitudId ? { ...s, ...custom.detail.patch } : s
-      );
-      setCached('solicitudes', currentSolicitudes);
-      callback(currentSolicitudes);
-    }
-  };
-  if (typeof window !== 'undefined') {
-    window.addEventListener('uppa-solicitudes-local-sync', handleLocalWindowSync);
-  }
-
-  const colRef = collection(db, COL_SOLICITUDES);
-  const q = query(colRef, orderBy('fechaSolicitud', 'desc'));
-
-  const unsubFirestore = subscribeWithAuthResync(
-    () =>
-      onSnapshot(
-        q,
-        (snapshot) => {
-          notifyFirestoreSyncHealthy(COL_SOLICITUDES);
-          const list: SolicitudTransporteFirestore[] = snapshot.docs.map((d) => ({
-            id: d.id,
-            ...(d.data() as Omit<SolicitudTransporteFirestore, 'id'>),
-          }));
-          currentSolicitudes = list;
-          setCached('solicitudes', list);
-          callback(list);
-        },
-        (err) => {
-          console.warn('Firestore solicitudes onSnapshot error/offline fallback:', err);
-          reportFirestorePermissionIssue(err, OperationType.LIST, COL_SOLICITUDES);
-          if (onError) onError(err);
-          callback(getCached<SolicitudTransporteFirestore[]>('solicitudes', currentSolicitudes));
+      const handleBroadcast = (event: MessageEvent) => {
+        if (event.data?.type === 'NEW_SOLICITUD') {
+          const sol = event.data.solicitud as SolicitudTransporteFirestore;
+          if (sol) {
+            currentSolicitudes = [sol, ...currentSolicitudes.filter((s) => s.id !== sol.id)];
+            setCached('solicitudes', currentSolicitudes);
+            emit(currentSolicitudes);
+          }
+        } else if (event.data?.type === 'UPDATE_SOLICITUD') {
+          const { solicitudId, patch } = event.data;
+          currentSolicitudes = currentSolicitudes.map((s) =>
+            s.id === solicitudId ? { ...s, ...patch } : s
+          );
+          setCached('solicitudes', currentSolicitudes);
+          emit(currentSolicitudes);
         }
-      ),
-    COL_SOLICITUDES
-  );
+      };
 
-  return () => {
-    if (solicitudesBroadcastChannel) {
-      solicitudesBroadcastChannel.removeEventListener('message', handleBroadcast);
-    }
-    if (typeof window !== 'undefined') {
-      window.removeEventListener('uppa-solicitudes-local-sync', handleLocalWindowSync);
-    }
-    unsubFirestore();
-  };
+      if (solicitudesBroadcastChannel) {
+        solicitudesBroadcastChannel.addEventListener('message', handleBroadcast);
+      }
+
+      const handleLocalWindowSync = (event: Event) => {
+        const custom = event as CustomEvent<{
+          solicitud?: SolicitudTransporteFirestore;
+          solicitudId?: string;
+          patch?: Partial<SolicitudTransporteFirestore>;
+        }>;
+        if (custom.detail?.solicitud) {
+          const incoming = custom.detail.solicitud;
+          currentSolicitudes = [incoming, ...currentSolicitudes.filter((s) => s.id !== incoming.id)];
+          setCached('solicitudes', currentSolicitudes);
+          emit(currentSolicitudes);
+        } else if (custom.detail?.solicitudId && custom.detail.patch) {
+          currentSolicitudes = currentSolicitudes.map((s) =>
+            s.id === custom.detail.solicitudId ? { ...s, ...custom.detail.patch } : s
+          );
+          setCached('solicitudes', currentSolicitudes);
+          emit(currentSolicitudes);
+        }
+      };
+      if (typeof window !== 'undefined') {
+        window.addEventListener('uppa-solicitudes-local-sync', handleLocalWindowSync);
+      }
+
+      const colRef = collection(db, COL_SOLICITUDES);
+      const q = query(colRef, orderBy('fechaSolicitud', 'desc'));
+
+      const unsubFirestore = subscribeWithAuthResync(
+        () =>
+          onSnapshot(
+            q,
+            (snapshot) => {
+              notifyFirestoreSyncHealthy(COL_SOLICITUDES);
+              const list: SolicitudTransporteFirestore[] = snapshot.docs.map((d) => ({
+                id: d.id,
+                ...(d.data() as Omit<SolicitudTransporteFirestore, 'id'>),
+              }));
+              currentSolicitudes = list;
+              setCached('solicitudes', list);
+              emit(list);
+            },
+            (err) => {
+              console.warn('Firestore solicitudes onSnapshot error/offline fallback:', err);
+              reportFirestorePermissionIssue(err, OperationType.LIST, COL_SOLICITUDES);
+              emitError(err);
+              emit(getCached<SolicitudTransporteFirestore[]>('solicitudes', currentSolicitudes));
+            }
+          ),
+        COL_SOLICITUDES
+      );
+
+      return () => {
+        if (solicitudesBroadcastChannel) {
+          solicitudesBroadcastChannel.removeEventListener('message', handleBroadcast);
+        }
+        if (typeof window !== 'undefined') {
+          window.removeEventListener('uppa-solicitudes-local-sync', handleLocalWindowSync);
+        }
+        unsubFirestore();
+      };
+    },
+    callback,
+    onError,
+    initialSolicitudes
+  );
 }
 
 export async function crearSolicitudTransporte(data: {
@@ -2190,6 +2337,10 @@ export async function activarGpsHaciaPasajero(solicitudId: string): Promise<void
   if (!solicitudId) return;
   const now = Date.now();
   const cached = getCached<SolicitudTransporteFirestore[]>('solicitudes', MOCK_INITIAL_SOLICITUDES);
+  const existing = cached.find((s) => s.id === solicitudId);
+  if (existing && !existing.codigoValidado) {
+    return;
+  }
   const patch: Partial<SolicitudTransporteFirestore> = {
     gpsActivadoChofer: true,
     gpsActivadoEn: now,
@@ -2298,13 +2449,18 @@ export async function actualizarUbicacionPasajeroSolicitud(
  * Registra al instante que el pasajero envió el código al prestador (por WhatsApp o en la app),
  * notificando al prestador sin esperar demoras de red.
  */
-export async function enviarCodigoSeguridadAlChofer(solicitudId: string): Promise<void> {
+export async function enviarCodigoSeguridadAlChofer(
+  solicitudId: string,
+  senderName?: string
+): Promise<void> {
   if (!solicitudId) return;
   const now = Date.now();
   const cached = getCached<SolicitudTransporteFirestore[]>('solicitudes', MOCK_INITIAL_SOLICITUDES);
   const existing = cached.find((s) => s.id === solicitudId);
+  const cleanSender = senderName?.trim() || null;
   const patch: Partial<SolicitudTransporteFirestore> = {
     codigoEnviadoPasajero: true,
+    ...(cleanSender ? { codigoEnviadoPor: cleanSender } : {}),
     codigoEnviadoEn: now,
     actualizadoEn: now,
   };
@@ -2332,9 +2488,10 @@ export async function enviarCodigoSeguridadAlChofer(solicitudId: string): Promis
     } catch {}
   }
 
+  const senderLabel = cleanSender || existing?.nombrePasajero || 'El usuario';
   triggerInAppPushNotification(
-    '🔐 Código Enviado por el Pasajero',
-    `${existing?.nombrePasajero || 'El pasajero'} envió su código de viaje. Validalo para arrancar al instante.`,
+    existing?.viajeCompartido ? '🔐 Código Enviado por Viajante' : '🔐 Código Enviado por el Pasajero',
+    `${senderLabel} envió su código de viaje. Validalo para continuar con el proceso del viaje al instante.`,
     'transporte',
     { solicitudId, choferId: existing?.choferId }
   );
@@ -3284,74 +3441,65 @@ export function subscribeToHabilitacionesChofer(
   callback: (habilitaciones: HabilitacionChofer[]) => void,
   onError?: (error: any) => void
 ) {
-  // 1. Invocar inmediatamente con la caché local filtrada (sin solicitudes simuladas)
   const initialList = getCached<HabilitacionChofer[]>('habilitaciones', MOCK_INITIAL_HABILITACIONES)
     .filter((h) => h.id !== 'hab-2' && h.driverId !== 'drv-carlos');
-  callback(initialList);
 
-  // 2. Registrar en la lista de observadores activos
-  habilitacionesListeners.add(callback);
+  return subscribeShared<HabilitacionChofer[]>(
+    'col_habilitaciones',
+    (emit, emitError) => {
+      const forwardList = (list: HabilitacionChofer[]) => {
+        emit(list);
+      };
+      habilitacionesListeners.add(forwardList);
 
-  // 3. Escuchar evento custom de ventana
-  const windowHandler = (ev: Event) => {
-    const custom = ev as CustomEvent<HabilitacionChofer[]>;
-    if (custom.detail && Array.isArray(custom.detail)) {
-      callback(custom.detail);
-    }
-  };
-  if (typeof window !== 'undefined') {
-    window.addEventListener('uppa_habilitaciones_change', windowHandler);
-  }
+      const colRef = collection(db, COL_HABILITACIONES);
+      const unsubFirestore = subscribeWithAuthResync(
+        () =>
+          onSnapshot(
+            colRef,
+            (snapshot) => {
+              notifyFirestoreSyncHealthy(COL_HABILITACIONES);
+              const firestoreList: HabilitacionChofer[] = snapshot.docs
+                .map((d) => normalizeHabilitacionDoc(d.id, d.data()))
+                .filter((h) => h.id !== 'hab-2' && h.driverId !== 'drv-carlos');
 
-  // 4. Suscripción en tiempo real a Firestore (sin orderBy obligatorio para no excluir documentos sin createdAt)
-  const colRef = collection(db, COL_HABILITACIONES);
+              const currentCache = getCached<HabilitacionChofer[]>('habilitaciones', []).filter(
+                (h) => h.id !== 'hab-2' && h.driverId !== 'drv-carlos'
+              );
+              const firestoreIds = new Set(firestoreList.map((h) => h.id));
+              const nowMs = Date.now();
+              const recentUnsynced = currentCache.filter((h) => {
+                if (firestoreIds.has(h.id)) return false;
+                const age = nowMs - Number(h.createdAt || h.startsAt || 0);
+                return age >= 0 && age < 25_000;
+              });
+              const merged = [...firestoreList, ...recentUnsynced].sort(
+                (a, b) => Number(b.createdAt || b.startsAt || 0) - Number(a.createdAt || a.startsAt || 0)
+              );
 
-  const unsubFirestore = subscribeWithAuthResync(
-    () =>
-      onSnapshot(
-        colRef,
-        (snapshot) => {
-          notifyFirestoreSyncHealthy(COL_HABILITACIONES);
-          const firestoreList: HabilitacionChofer[] = snapshot.docs
-            .map((d) => normalizeHabilitacionDoc(d.id, d.data()))
-            .filter((h) => h.id !== 'hab-2' && h.driverId !== 'drv-carlos');
+              setCached('habilitaciones', merged);
+              syncDisponibilidadMapFromHabilitaciones(firestoreList);
+              notifyHabilitacionesListeners(merged);
+            },
+            (err) => {
+              console.warn('Firestore habilitaciones onSnapshot offline fallback:', err);
+              reportFirestorePermissionIssue(err, OperationType.LIST, COL_HABILITACIONES);
+              emitError(err);
+              emit(obtenerHabilitacionesActuales());
+            }
+          ),
+        COL_HABILITACIONES
+      );
 
-          // Fusionar únicamente altas locales recientes (< 25s) para no resucitar fichas eliminadas en Firestore
-          const currentCache = getCached<HabilitacionChofer[]>('habilitaciones', []).filter(
-            (h) => h.id !== 'hab-2' && h.driverId !== 'drv-carlos'
-          );
-          const firestoreIds = new Set(firestoreList.map((h) => h.id));
-          const nowMs = Date.now();
-          const recentUnsynced = currentCache.filter((h) => {
-            if (firestoreIds.has(h.id)) return false;
-            const age = nowMs - Number(h.createdAt || h.startsAt || 0);
-            return age >= 0 && age < 25_000;
-          });
-          const merged = [...firestoreList, ...recentUnsynced].sort(
-            (a, b) => (Number(b.createdAt || b.startsAt || 0)) - (Number(a.createdAt || a.startsAt || 0))
-          );
-
-          setCached('habilitaciones', merged);
-          syncDisponibilidadMapFromHabilitaciones(firestoreList);
-          notifyHabilitacionesListeners(merged);
-        },
-        (err) => {
-          console.warn('Firestore habilitaciones onSnapshot offline fallback:', err);
-          reportFirestorePermissionIssue(err, OperationType.LIST, COL_HABILITACIONES);
-          if (onError) onError(err);
-          callback(obtenerHabilitacionesActuales());
-        }
-      ),
-    COL_HABILITACIONES
+      return () => {
+        habilitacionesListeners.delete(forwardList);
+        unsubFirestore();
+      };
+    },
+    callback,
+    onError,
+    initialList
   );
-
-  return () => {
-    habilitacionesListeners.delete(callback);
-    if (typeof window !== 'undefined') {
-      window.removeEventListener('uppa_habilitaciones_change', windowHandler);
-    }
-    unsubFirestore();
-  };
 }
 
 export const HABILITACION_PENDIENTE_TIMEOUT_MS = 25 * 60 * 1000; // Referencia histórica de espera
@@ -4405,6 +4553,8 @@ export async function calificarChofer(data: {
   driverName: string;
   pasajeroId: string;
   pasajeroNombre: string;
+  rolCalificador?: 'pasajero' | 'viajante' | string;
+  solicitudId?: string;
   puntuacion: 1 | 2 | 3 | 4 | 5;
   comentario?: string;
 }): Promise<CalificacionChoferFirestore> {
@@ -4416,6 +4566,8 @@ export async function calificarChofer(data: {
     driverName: data.driverName,
     pasajeroId: data.pasajeroId,
     pasajeroNombre: data.pasajeroNombre,
+    ...(data.rolCalificador ? { rolCalificador: data.rolCalificador } : {}),
+    ...(data.solicitudId ? { solicitudId: data.solicitudId } : {}),
     puntuacion: data.puntuacion,
     comentario: data.comentario?.trim() || '',
     timestamp: now,
@@ -4428,8 +4580,13 @@ export async function calificarChofer(data: {
     setCached('calificaciones_chofer', [calificacion, ...cached.filter((c) => c.id !== id)]);
   } catch {}
 
-  // Broadcast cross-tab
+  // Broadcast local & cross-tab
   try {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent('uppa_calificaciones_local_update', { detail: { calificacion } })
+      );
+    }
     ratingsBroadcastChannel?.postMessage({
       type: 'NEW_CALIFICACION',
       calificacion,
@@ -4453,9 +4610,10 @@ export async function calificarChofer(data: {
 
   // Notificar
   const calInfo = getCalificacionInfo(data.puntuacion);
+  const rolLabel = data.rolCalificador === 'viajante' ? 'Viajante' : 'Pasajero';
   triggerInAppPushNotification(
     `⭐ Nueva Calificación a ${data.driverName}`,
-    `Calificado como "${calInfo.label}" (${data.puntuacion}/5) por ${data.pasajeroNombre}.`,
+    `Calificado como "${calInfo.label}" (${data.puntuacion}/5) por ${data.pasajeroNombre} (${rolLabel}).`,
     'transporte',
     { calificacion }
   );
@@ -4463,81 +4621,169 @@ export async function calificarChofer(data: {
   return calificacion;
 }
 
-export function subscribeToRankingChoferes(
-  callback: (ranking: CalificacionChoferFirestore[]) => void,
+export function computeDriverAverageRating(
+  calificaciones: CalificacionChoferFirestore[],
+  identifiers: {
+    id?: string | null;
+    userId?: string | null;
+    driverId?: string | null;
+    driverName?: string | null;
+  }
+): { average: number; count: number } {
+  if (!calificaciones || calificaciones.length === 0) {
+    return { average: 0, count: 0 };
+  }
+
+  const candidateIds = new Set<string>();
+  [identifiers.id, identifiers.userId, identifiers.driverId].forEach((raw) => {
+    const clean = (raw || '').trim();
+    if (clean && clean !== 'chofer' && clean !== 'prestador uppa') {
+      candidateIds.add(clean);
+    }
+  });
+  const cleanName = (identifiers.driverName || '').trim().toLowerCase();
+  const hasUsableName = Boolean(cleanName && cleanName !== 'prestador uppa' && cleanName !== 'chofer');
+
+  if (candidateIds.size === 0 && !hasUsableName) {
+    return { average: 0, count: 0 };
+  }
+
+  const seenIds = new Set<string>();
+  let sum = 0;
+  let count = 0;
+
+  for (const cal of calificaciones) {
+    if (!cal || typeof cal.puntuacion !== 'number' || cal.puntuacion < 1 || cal.puntuacion > 5) {
+      continue;
+    }
+    if (cal.id && seenIds.has(cal.id)) continue;
+
+    const calDriverId = (cal.driverId || '').trim();
+    const calDriverName = (cal.driverName || '').trim().toLowerCase();
+    const idMatch = Boolean(calDriverId && candidateIds.has(calDriverId));
+    const nameMatch = Boolean(hasUsableName && calDriverName && calDriverName === cleanName);
+
+    if (idMatch || nameMatch) {
+      if (cal.id) seenIds.add(cal.id);
+      sum += cal.puntuacion;
+      count += 1;
+    }
+  }
+
+  if (count === 0) {
+    return { average: 0, count: 0 };
+  }
+
+  return {
+    average: Math.round((sum / count) * 10) / 10,
+    count,
+  };
+}
+
+function filterTopRanking3Hours(list: CalificacionChoferFirestore[]): CalificacionChoferFirestore[] {
+  const now = Date.now();
+  const valid3Hours = list.filter((item) => now - item.timestamp < RANKING_WINDOW_MS);
+  const sorted = [...valid3Hours].sort((a, b) => {
+    if (a.puntuacion !== b.puntuacion) {
+      return b.puntuacion - a.puntuacion;
+    }
+    return b.timestamp - a.timestamp;
+  });
+  return sorted.slice(0, 20);
+}
+
+export function subscribeToCalificacionesChofer(
+  callback: (calificaciones: CalificacionChoferFirestore[]) => void,
   onError?: (err: any) => void
 ): () => void {
-  let currentList = getCached<CalificacionChoferFirestore[]>(
+  const initialRaw = getCached<CalificacionChoferFirestore[]>(
     'calificaciones_chofer',
     MOCK_INITIAL_RATINGS
   );
 
-  const filterAndDeliver = (list: CalificacionChoferFirestore[]) => {
-    const now = Date.now();
-    // Filtro estricto: solo calificaciones de las últimas 3 horas (10800000 ms)
-    const valid3Hours = list.filter((item) => (now - item.timestamp) < RANKING_WINDOW_MS);
-    // Ordenar: primero los mejores (5 es muy bueno, 1 es malo), luego por más reciente
-    const sorted = [...valid3Hours].sort((a, b) => {
-      if (a.puntuacion !== b.puntuacion) {
-        return b.puntuacion - a.puntuacion; // 5 antes que 4, etc. (más alto primero)
-      }
-      return b.timestamp - a.timestamp;
-    });
-    // Solo los últimos 20 prestadores
-    const top20 = sorted.slice(0, 20);
-    callback(top20);
-  };
+  return subscribeShared<CalificacionChoferFirestore[]>(
+    'col_calificaciones_all',
+    (emit, emitError) => {
+      let currentList = initialRaw;
 
-  filterAndDeliver(currentList);
-
-  const handleBroadcast = (event: MessageEvent) => {
-    if (event.data?.type === 'NEW_CALIFICACION') {
-      const cal = event.data.calificacion as CalificacionChoferFirestore;
-      if (cal) {
+      const applyIncomingCal = (cal?: CalificacionChoferFirestore) => {
+        if (!cal) return;
         currentList = [cal, ...currentList.filter((c) => c.id !== cal.id)];
         setCached('calificaciones_chofer', currentList);
-        filterAndDeliver(currentList);
-      }
-    }
-  };
+        emit(currentList);
+      };
 
-  if (ratingsBroadcastChannel) {
-    ratingsBroadcastChannel.addEventListener('message', handleBroadcast);
-  }
-
-  const colRef = collection(db, COL_CALIFICACIONES);
-  const q = query(colRef, orderBy('timestamp', 'desc'));
-
-  const unsub = subscribeWithAuthResync(
-    () =>
-      onSnapshot(
-        q,
-        (snap) => {
-          notifyFirestoreSyncHealthy(COL_CALIFICACIONES);
-          const list = snap.docs.map((d) => ({
-            id: d.id,
-            ...(d.data() as Omit<CalificacionChoferFirestore, 'id'>),
-          }));
-          currentList = list;
-          setCached('calificaciones_chofer', list);
-          filterAndDeliver(list);
-        },
-        (err) => {
-          console.warn('Firestore calificaciones subscription offline/notice:', err);
-          reportFirestorePermissionIssue(err, OperationType.LIST, COL_CALIFICACIONES);
-          if (onError) onError(err);
-          filterAndDeliver(currentList);
+      const handleBroadcast = (event: MessageEvent) => {
+        if (event.data?.type === 'NEW_CALIFICACION') {
+          applyIncomingCal(event.data.calificacion as CalificacionChoferFirestore);
         }
-      ),
-    COL_CALIFICACIONES
-  );
+      };
 
-  return () => {
-    if (ratingsBroadcastChannel) {
-      ratingsBroadcastChannel.removeEventListener('message', handleBroadcast);
-    }
-    unsub();
-  };
+      const handleLocalUpdate = (event: Event) => {
+        const detail = (event as CustomEvent<{ calificacion?: CalificacionChoferFirestore }>).detail;
+        if (detail?.calificacion) {
+          applyIncomingCal(detail.calificacion);
+        }
+      };
+
+      if (ratingsBroadcastChannel) {
+        ratingsBroadcastChannel.addEventListener('message', handleBroadcast);
+      }
+      if (typeof window !== 'undefined') {
+        window.addEventListener('uppa_calificaciones_local_update', handleLocalUpdate);
+      }
+
+      const colRef = collection(db, COL_CALIFICACIONES);
+      const q = query(colRef, orderBy('timestamp', 'desc'));
+
+      const unsub = subscribeWithAuthResync(
+        () =>
+          onSnapshot(
+            q,
+            (snap) => {
+              notifyFirestoreSyncHealthy(COL_CALIFICACIONES);
+              const list = snap.docs.map((d) => ({
+                id: d.id,
+                ...(d.data() as Omit<CalificacionChoferFirestore, 'id'>),
+              }));
+              currentList = list;
+              setCached('calificaciones_chofer', list);
+              emit(list);
+            },
+            (err) => {
+              console.warn('Firestore calificaciones subscription offline/notice:', err);
+              reportFirestorePermissionIssue(err, OperationType.LIST, COL_CALIFICACIONES);
+              emitError(err);
+              emit(currentList);
+            }
+          ),
+        COL_CALIFICACIONES
+      );
+
+      return () => {
+        if (ratingsBroadcastChannel) {
+          ratingsBroadcastChannel.removeEventListener('message', handleBroadcast);
+        }
+        if (typeof window !== 'undefined') {
+          window.removeEventListener('uppa_calificaciones_local_update', handleLocalUpdate);
+        }
+        unsub();
+      };
+    },
+    callback,
+    onError,
+    initialRaw
+  );
+}
+
+export function subscribeToRankingChoferes(
+  callback: (ranking: CalificacionChoferFirestore[]) => void,
+  onError?: (err: any) => void
+): () => void {
+  return subscribeToCalificacionesChofer(
+    (all) => callback(filterTopRanking3Hours(all)),
+    onError
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -4804,12 +5050,19 @@ export function getViajeProgramadoRemainingSeconds(
   return Math.max(0, Math.ceil((createdMs + VIAJE_PROGRAMADO_TIMEOUT_MS - nowMs) / 1000));
 }
 
+const attemptedExpireViajeIds = new Set<string>();
+
 async function purgeExpiredViajesProgramados(
   list: ViajeProgramadoFirestore[]
 ): Promise<ViajeProgramadoFirestore[]> {
   const now = Date.now();
   const expiredIds = list
-    .filter((vp) => vp.estado !== 'cancelado' && vp.estado !== 'completado' && isViajeProgramadoExpired(vp, now))
+    .filter(
+      (vp) =>
+        vp.estado !== 'cancelado' &&
+        vp.estado !== 'completado' &&
+        isViajeProgramadoExpired(vp, now)
+    )
     .map((vp) => vp.id);
 
   if (expiredIds.length === 0) return list;
@@ -4825,6 +5078,9 @@ async function purgeExpiredViajesProgramados(
   } catch {}
 
   for (const viajeId of expiredIds) {
+    if (attemptedExpireViajeIds.has(viajeId)) continue;
+    attemptedExpireViajeIds.add(viajeId);
+
     try {
       viajesProgramadosBroadcastChannel?.postMessage({
         type: 'UPDATE_VIAJE_PROGRAMADO',
@@ -4861,107 +5117,120 @@ export function subscribeToViajesProgramados(
   callback: (viajes: ViajeProgramadoFirestore[]) => void,
   onError?: (err: any) => void
 ): () => void {
-  let currentViajes = getCached<ViajeProgramadoFirestore[]>('viajes_programados', []);
-  callback(currentViajes);
+  const initialViajes = getCached<ViajeProgramadoFirestore[]>('viajes_programados', []);
 
-  const emit = (next: ViajeProgramadoFirestore[]) => {
-    currentViajes = next;
-    setCached('viajes_programados', next);
-    callback(next);
-  };
+  return subscribeShared<ViajeProgramadoFirestore[]>(
+    'col_viajes_programados',
+    (emit, emitError) => {
+      let currentViajes = initialViajes;
 
-  purgeExpiredViajesProgramados(currentViajes)
-    .then((cleaned) => {
-      if (cleaned !== currentViajes) emit(cleaned);
-    })
-    .catch(() => {});
+      const emitList = (next: ViajeProgramadoFirestore[]) => {
+        currentViajes = next;
+        setCached('viajes_programados', next);
+        emit(next);
+      };
 
-  const expirySweepTimer = setInterval(() => {
-    const latest = getCached<ViajeProgramadoFirestore[]>('viajes_programados', currentViajes);
-    purgeExpiredViajesProgramados(latest)
-      .then((cleaned) => {
-        if (cleaned !== latest) emit(cleaned);
-      })
-      .catch(() => {});
-  }, 30000);
+      purgeExpiredViajesProgramados(currentViajes)
+        .then((cleaned) => {
+          if (cleaned !== currentViajes) emitList(cleaned);
+        })
+        .catch(() => {});
 
-  const handleBroadcast = (event: MessageEvent) => {
-    const prev = getCached<ViajeProgramadoFirestore[]>('viajes_programados', currentViajes);
-    if (event.data?.type === 'NEW_VIAJE_PROGRAMADO' && event.data.viaje) {
-      const incoming = event.data.viaje as ViajeProgramadoFirestore;
-      emit([incoming, ...prev.filter((v) => v.id !== incoming.id)]);
-    } else if (event.data?.type === 'UPDATE_VIAJE_PROGRAMADO' && event.data.viajeId && event.data.patch) {
-      emit(
-        prev.map((v) =>
-          v.id === event.data.viajeId ? { ...v, ...event.data.patch } : v
-        )
-      );
-    }
-  };
+      const expirySweepTimer = setInterval(() => {
+        const latest = getCached<ViajeProgramadoFirestore[]>('viajes_programados', currentViajes);
+        purgeExpiredViajesProgramados(latest)
+          .then((cleaned) => {
+            if (cleaned !== latest) emitList(cleaned);
+          })
+          .catch(() => {});
+      }, 30000);
 
-  if (viajesProgramadosBroadcastChannel) {
-    viajesProgramadosBroadcastChannel.addEventListener('message', handleBroadcast);
-  }
-
-  const handleLocalSync = (ev: Event) => {
-    const detail = (ev as CustomEvent).detail as {
-      viaje?: ViajeProgramadoFirestore;
-      viajeId?: string;
-      patch?: Partial<ViajeProgramadoFirestore>;
-    } | null;
-    if (!detail) return;
-    const prev = getCached<ViajeProgramadoFirestore[]>('viajes_programados', currentViajes);
-    if (detail.viaje) {
-      emit([detail.viaje, ...prev.filter((v) => v.id !== detail.viaje!.id)]);
-    } else if (detail.viajeId && detail.patch) {
-      emit(prev.map((v) => (v.id === detail.viajeId ? { ...v, ...detail.patch } : v)));
-    }
-  };
-
-  if (typeof window !== 'undefined') {
-    window.addEventListener('uppa-viajes-programados-local-sync', handleLocalSync);
-  }
-
-  const colRef = collection(db, COL_VIAJES_PROGRAMADOS);
-  const q = query(colRef, orderBy('creadoEn', 'desc'), limitToLast(60));
-
-  const unsubFirestore = subscribeWithAuthResync(
-    () =>
-      onSnapshot(
-        q,
-        (snapshot) => {
-          notifyFirestoreSyncHealthy(COL_VIAJES_PROGRAMADOS);
-          const list: ViajeProgramadoFirestore[] = snapshot.docs.map((d) => ({
-            id: d.id,
-            ...(d.data() as Omit<ViajeProgramadoFirestore, 'id'>),
-          }));
-          emit(list);
-          purgeExpiredViajesProgramados(list)
-            .then((cleaned) => {
-              if (cleaned !== list) emit(cleaned);
-            })
-            .catch(() => {});
-        },
-        (err) => {
-          console.warn('Firestore viajes_programados onSnapshot fallback:', err);
-          reportFirestorePermissionIssue(err, OperationType.LIST, COL_VIAJES_PROGRAMADOS);
-          if (onError) onError(err);
-          callback(getCached<ViajeProgramadoFirestore[]>('viajes_programados', currentViajes));
+      const handleBroadcast = (event: MessageEvent) => {
+        const prev = getCached<ViajeProgramadoFirestore[]>('viajes_programados', currentViajes);
+        if (event.data?.type === 'NEW_VIAJE_PROGRAMADO' && event.data.viaje) {
+          const incoming = event.data.viaje as ViajeProgramadoFirestore;
+          emitList([incoming, ...prev.filter((v) => v.id !== incoming.id)]);
+        } else if (
+          event.data?.type === 'UPDATE_VIAJE_PROGRAMADO' &&
+          event.data.viajeId &&
+          event.data.patch
+        ) {
+          emitList(
+            prev.map((v) =>
+              v.id === event.data.viajeId ? { ...v, ...event.data.patch } : v
+            )
+          );
         }
-      ),
-    COL_VIAJES_PROGRAMADOS
-  );
+      };
 
-  return () => {
-    clearInterval(expirySweepTimer);
-    if (viajesProgramadosBroadcastChannel) {
-      viajesProgramadosBroadcastChannel.removeEventListener('message', handleBroadcast);
-    }
-    if (typeof window !== 'undefined') {
-      window.removeEventListener('uppa-viajes-programados-local-sync', handleLocalSync);
-    }
-    unsubFirestore();
-  };
+      if (viajesProgramadosBroadcastChannel) {
+        viajesProgramadosBroadcastChannel.addEventListener('message', handleBroadcast);
+      }
+
+      const handleLocalSync = (ev: Event) => {
+        const detail = (ev as CustomEvent).detail as {
+          viaje?: ViajeProgramadoFirestore;
+          viajeId?: string;
+          patch?: Partial<ViajeProgramadoFirestore>;
+        } | null;
+        if (!detail) return;
+        const prev = getCached<ViajeProgramadoFirestore[]>('viajes_programados', currentViajes);
+        if (detail.viaje) {
+          emitList([detail.viaje, ...prev.filter((v) => v.id !== detail.viaje!.id)]);
+        } else if (detail.viajeId && detail.patch) {
+          emitList(prev.map((v) => (v.id === detail.viajeId ? { ...v, ...detail.patch } : v)));
+        }
+      };
+
+      if (typeof window !== 'undefined') {
+        window.addEventListener('uppa-viajes-programados-local-sync', handleLocalSync);
+      }
+
+      const colRef = collection(db, COL_VIAJES_PROGRAMADOS);
+      const q = query(colRef, orderBy('creadoEn', 'desc'), limitToLast(60));
+
+      const unsubFirestore = subscribeWithAuthResync(
+        () =>
+          onSnapshot(
+            q,
+            (snapshot) => {
+              notifyFirestoreSyncHealthy(COL_VIAJES_PROGRAMADOS);
+              const list: ViajeProgramadoFirestore[] = snapshot.docs.map((d) => ({
+                id: d.id,
+                ...(d.data() as Omit<ViajeProgramadoFirestore, 'id'>),
+              }));
+              emitList(list);
+              purgeExpiredViajesProgramados(list)
+                .then((cleaned) => {
+                  if (cleaned !== list) emitList(cleaned);
+                })
+                .catch(() => {});
+            },
+            (err) => {
+              console.warn('Firestore viajes_programados onSnapshot fallback:', err);
+              reportFirestorePermissionIssue(err, OperationType.LIST, COL_VIAJES_PROGRAMADOS);
+              emitError(err);
+              emit(getCached<ViajeProgramadoFirestore[]>('viajes_programados', currentViajes));
+            }
+          ),
+        COL_VIAJES_PROGRAMADOS
+      );
+
+      return () => {
+        clearInterval(expirySweepTimer);
+        if (viajesProgramadosBroadcastChannel) {
+          viajesProgramadosBroadcastChannel.removeEventListener('message', handleBroadcast);
+        }
+        if (typeof window !== 'undefined') {
+          window.removeEventListener('uppa-viajes-programados-local-sync', handleLocalSync);
+        }
+        unsubFirestore();
+      };
+    },
+    callback,
+    onError,
+    initialViajes
+  );
 }
 
 export async function crearViajeProgramado(data: {
@@ -5631,6 +5900,11 @@ export async function registrarViajanteSubioVehiculo(
   ) {
     throw new Error(`El viaje ya se encuentra ${targetSol.estado}.`);
   }
+  if (!targetSol.codigoValidado) {
+    throw new Error(
+      'Primero alguno de los usuarios debe pasar el código al chofer y el chofer debe validarlo para continuar el viaje.'
+    );
+  }
   if (viajanteId && targetSol.viajanteId && targetSol.viajanteId !== viajanteId) {
     throw new Error('Solo el Viajante vinculado a este viaje puede confirmar el abordaje.');
   }
@@ -5715,6 +5989,11 @@ export async function registrarPasajeroSubioVehiculo(
     targetSol.estado === 'anulado'
   ) {
     throw new Error(`El viaje ya se encuentra ${targetSol.estado}.`);
+  }
+  if (!targetSol.codigoValidado) {
+    throw new Error(
+      'Primero se debe pasar el código al chofer y el chofer debe validarlo para continuar el viaje.'
+    );
   }
   if (
     pasajeroId &&

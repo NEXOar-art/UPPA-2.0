@@ -556,17 +556,68 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
   const userLocationRef = useRef<UserLocation | null | undefined>(userLocation);
   userLocationRef.current = userLocation;
 
-  // Live ticker: 1s cuando hay alertas activas de colectivo (cuenta regresiva 60s); 30s en reposo para evitar re-renders innecesarios del mapa
-  const hasActiveBusLocationEvent = events.some((ev) => ev.type === 'bus_location');
+  // Live ticker: 15s para estados generales/reloj; la cuenta regresiva 60s de colectivos se actualiza directo en DOM sin destruir marcadores ni tooltips
+  const hasActiveBusLocationEvent = useMemo(
+    () => events.some((ev) => ev.type === 'bus_location'),
+    [events]
+  );
   const [nowTimestamp, setNowTimestamp] = useState<number>(Date.now());
+  const [eventsExpiryTick, setEventsExpiryTick] = useState<number>(0);
+
   useEffect(() => {
     setNowTimestamp(Date.now());
-    const intervalMs = hasActiveBusLocationEvent ? 1000 : 30000;
     const timer = setInterval(() => {
-      setNowTimestamp(Date.now());
-    }, intervalMs);
+      if (typeof document === 'undefined' || document.visibilityState !== 'hidden') {
+        setNowTimestamp(Date.now());
+      }
+    }, 15000);
+    return () => clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!hasActiveBusLocationEvent) return;
+    const updateCountdowns = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      const container = mapContainerRef.current;
+      if (!container) return;
+      const now = Date.now();
+      const nodes = container.querySelectorAll<HTMLElement>('.uppa-bus-countdown[data-created-ms]');
+      nodes.forEach((el) => {
+        const createdMs = Number(el.dataset.createdMs);
+        if (!Number.isFinite(createdMs)) return;
+        const remainingSec = Math.max(0, 60 - Math.floor((now - createdMs) / 1000));
+        const nextText = `${remainingSec}s`;
+        if (el.textContent !== nextText) {
+          el.textContent = nextText;
+        }
+      });
+    };
+    const timer = setInterval(updateCountdowns, 1000);
     return () => clearInterval(timer);
   }, [hasActiveBusLocationEvent]);
+
+  useEffect(() => {
+    const now = Date.now();
+    let earliestRemainingMs = Infinity;
+    for (const ev of events) {
+      if (isMapEventExpired(ev, now)) continue;
+      const exp = computeEventExpiresAtMs(
+        ev.type,
+        ev.createdAtMs || (typeof ev.reportedAt === 'number' ? ev.reportedAt : now),
+        ev.expiresAtMs
+      );
+      if (typeof exp !== 'number') continue;
+      const rem = exp - now;
+      if (rem >= 0 && rem < earliestRemainingMs) {
+        earliestRemainingMs = rem;
+      }
+    }
+    if (!Number.isFinite(earliestRemainingMs)) return;
+    const timeout = setTimeout(() => {
+      setEventsExpiryTick((t) => t + 1);
+    }, Math.min(Math.max(250, earliestRemainingMs + 80), 24 * 60 * 60 * 1000));
+    return () => clearTimeout(timeout);
+  }, [events, eventsExpiryTick]);
 
   const nowDateForTrain = new Date(nowTimestamp);
   const trainMinuteBucket = `${nowDateForTrain.getFullYear()}-${nowDateForTrain.getMonth()}-${nowDateForTrain.getDate()}-${nowDateForTrain.getHours()}-${nowDateForTrain.getMinutes()}`;
@@ -3214,8 +3265,9 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       const catKey = getEventCategoryKey(ev.type);
       if (activeEventCategories[catKey] === false) return;
 
+      const renderNowMs = Date.now();
       // Caducidad automática según tipo configurado en eventExpiration.ts
-      if (isMapEventExpired(ev, nowTimestamp)) {
+      if (isMapEventExpired(ev, renderNowMs)) {
         return;
       }
 
@@ -3224,8 +3276,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       let eventIcon: L.DivIcon;
 
       if (ev.type === 'bus_location') {
-        const created = ev.createdAtMs || (typeof ev.reportedAt === 'number' ? ev.reportedAt : nowTimestamp);
-        const remainingSec = Math.max(0, 60 - Math.floor((nowTimestamp - created) / 1000));
+        const created = ev.createdAtMs || (typeof ev.reportedAt === 'number' ? ev.reportedAt : renderNowMs);
+        const remainingSec = Math.max(0, 60 - Math.floor((renderNowMs - created) / 1000));
         const isZarateDir = ev.direction === 'hacia_zarate' || ev.sentido === 'hacia_zarate';
         const dirLabel = evIsZl
           ? isZarateDir
@@ -3444,7 +3496,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
               <div class="mt-1 px-2 py-0.5 rounded-lg bg-black/90 border ${badgeBorder} text-[9.5px] font-mono font-black ${badgeText} whitespace-nowrap shadow-xl flex items-center gap-1.5 pointer-events-none">
                 <span>${dirLabel}</span>
                 <span class="text-white/40">·</span>
-                <span class="text-amber-300 font-bold">${remainingSec}s</span>
+                <span class="uppa-bus-countdown text-amber-300 font-bold" data-created-ms="${created}">${remainingSec}s</span>
                 ${speedText ? `<span class="text-emerald-300 font-bold">· ${speedText}</span>` : ''}
               </div>
             </div>
@@ -3608,7 +3660,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       });
       marker.addTo(layer);
     });
-  }, [events, selectedEvent, onSelectEvent, showEvents, activeEventCategories, nowTimestamp, currentCorridor]);
+  }, [events, selectedEvent, onSelectEvent, showEvents, activeEventCategories, eventsExpiryTick, currentCorridor]);
 
   // Live Buses Markers (Tesla Minimalist Style)
   useEffect(() => {
@@ -3694,7 +3746,10 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       const safeModel = escapeHtml(taxi.vehicleModel || (isMoto ? 'Moto Taxi' : 'Auto Taxi'));
       const safePatente = escapeHtml(taxi.patente || taxi.plate || '');
       const safeZone = escapeHtml(taxi.zone || 'Zárate ↔ Campana');
-      const ratingLabel = taxi.rating > 0 ? `⭐ ${taxi.rating.toFixed(1)}` : '⭐ Nuevo';
+      const ratingLabel =
+        taxi.rating > 0
+          ? `⭐ ${taxi.rating.toFixed(1)}${taxi.ratingCount ? ` (${taxi.ratingCount})` : ''}`
+          : '⭐ Nuevo';
       const badgeStyle = isOcupado
         ? 'background:#FFF19A;color:#101114;'
         : isPaused
@@ -6018,7 +6073,9 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                       const awaitingViajante = Boolean(
                         passengerTrajectoryInfo.solicitud.viajeCompartido &&
                           passengerTrajectoryInfo.solicitud.viajanteId &&
-                          !passengerTrajectoryInfo.solicitud.viajanteSubioVehiculo
+                          (!passengerTrajectoryInfo.solicitud.viajanteSubioVehiculo ||
+                            (passengerTrajectoryInfo.solicitud.esEntreViajantes &&
+                              !passengerTrajectoryInfo.solicitud.pasajeroSubioVehiculo))
                       );
                       return (
                         <button

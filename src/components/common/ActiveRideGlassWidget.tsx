@@ -39,6 +39,7 @@ export interface ActiveRideGlassWidgetProps {
   onOpenTaxiTab?: () => void;
   onClose?: () => void;
   compact?: boolean;
+  currentUserName?: string;
 }
 
 const PROGRESS_STEPS = [
@@ -95,6 +96,7 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
   onOpenTaxiTab,
   onClose,
   compact = false,
+  currentUserName,
 }) => {
   const [internalNow, setInternalNow] = useState<number>(() => Date.now());
   const [isDniExpanded, setIsDniExpanded] = useState<boolean>(false);
@@ -286,19 +288,25 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
         tone: 'yellow' as const,
         title: isDriverViewer
           ? codeWasSent
-            ? `⚡ ¡${titularLabel} envió el código! Validalo ya`
+            ? `⚡ ¡${solicitud.codigoEnviadoPor || (isSharedRideWithViajante ? 'Un Viajante' : titularLabel)} envió el código! Validalo ya`
+            : isSharedRideWithViajante
+            ? 'Pedile el código a un Viajante'
             : `Pedile el código a ${titularLabel}`
-          : isViajanteViewer
-          ? `${titularLabel} y chofer validando código`
+          : isSharedRideWithViajante
+          ? codeWasSent
+            ? 'Código enviado · Chofer validando'
+            : 'Pasale este código al chofer'
           : codeWasSent
           ? 'Código enviado · Chofer validando'
           : 'Enviá o mostrá tu código al chofer',
         detail: isDriverViewer
           ? codeWasSent
-            ? 'Ingresalo para arrancar el viaje al instante con GPS activo.'
+            ? 'Ingresalo para continuar con el proceso del viaje y activar el GPS.'
+            : isSharedRideWithViajante
+            ? 'Solo continúa el proceso del viaje cuando alguno de los Viajantes te pase el código y lo valides.'
             : 'Ingresalo abajo para activar el GPS y arrancar al instante.'
-          : isViajanteViewer
-          ? 'Apenas validen el código arranca el viaje en segundos.'
+          : isSharedRideWithViajante
+          ? 'El viaje solo continúa cuando alguno de los usuarios Viajante le pase el código al chofer y lo valide.'
           : codeWasSent
           ? 'En cuanto el chofer valide el código arranca el viaje al instante.'
           : 'Con el código validado arranca el viaje sin demoras.',
@@ -361,6 +369,10 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
     typeof matchedDriver?.rating === 'number' && matchedDriver.rating > 0
       ? matchedDriver.rating.toFixed(1)
       : '0';
+  const realRatingCount =
+    typeof matchedDriver?.ratingCount === 'number' && matchedDriver.ratingCount > 0
+      ? matchedDriver.ratingCount
+      : 0;
 
   const realVehicleModel =
     matchedDriver?.vehicleModel ||
@@ -641,9 +653,21 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
             <div className="flex items-center gap-1.5">
               <span className="text-xs font-black text-white truncate">{driverName}</span>
               {hasDriverAssigned && !isDriverViewer && (
-                <span className="inline-flex items-center gap-0.5 text-[10px] font-mono font-black text-[#FFF19A] shrink-0">
+                <span
+                  className="inline-flex items-center gap-0.5 text-[10px] font-mono font-black text-[#FFF19A] shrink-0"
+                  title={
+                    realRatingCount > 0
+                      ? `Promedio de ${realRatingCount} calificación(es) de pasajeros y viajantes`
+                      : 'Sin calificaciones aún'
+                  }
+                >
                   <Star className="w-2.5 h-2.5 fill-[#FFF19A]" />
-                  {realRatingText}
+                  <span>{realRatingText}</span>
+                  {realRatingCount > 0 && (
+                    <span className="text-[9px] text-[#9299A5] font-semibold">
+                      ({realRatingCount})
+                    </span>
+                  )}
                 </span>
               )}
             </div>
@@ -693,9 +717,8 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
         </div>
       )}
 
-      {/* Código de Viaje para Pasajero cuando aún no se valida (visible también desde el mapa) */}
+      {/* Código de Viaje para Pasajero o cualquiera de los Viajantes cuando aún no se valida */}
       {!isDriverViewer &&
-        !isViajanteViewer &&
         (solicitud.estado === 'aceptado' || solicitud.estado === 'en_camino') &&
         solicitud.codigoSeguridad &&
         !solicitud.codigoValidado && (
@@ -712,7 +735,7 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
                     : 'bg-[#FFF19A] text-[#101114]'
                 }`}
               >
-                {solicitud.codigoEnviadoPasajero ? 'Código enviado ✓' : 'Solo vos lo ves'}
+                {solicitud.codigoEnviadoPasajero ? 'Código enviado ✓' : 'Solo usuarios'}
               </span>
             </div>
             <div className="flex items-center gap-3">
@@ -720,7 +743,7 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
                 {solicitud.codigoSeguridad}
               </div>
               <p className="text-[11px] text-white/90 leading-snug">
-                Enviáselo a <strong className="text-[#B7F36B]">{driverName}</strong> para iniciar el viaje al instante.
+                Enviáselo a <strong className="text-[#B7F36B]">{driverName}</strong> para validar y continuar el proceso del viaje.
               </p>
             </div>
             <div className="flex flex-wrap gap-1.5">
@@ -728,7 +751,10 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
                 type="button"
                 onClick={() => {
                   playMicroSound('ui_tap');
-                  void enviarCodigoSeguridadAlChofer(solicitud.id);
+                  void enviarCodigoSeguridadAlChofer(
+                    solicitud.id,
+                    currentUserName || (isViajanteViewer ? solicitud.viajanteNombre || undefined : solicitud.nombrePasajero)
+                  );
                 }}
                 title="Avisar al instante en la app que ya enviaste tu código"
                 className={`flex-1 min-w-[140px] min-h-[38px] px-3 py-1.5 rounded-xl font-black text-[11px] flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
@@ -745,12 +771,17 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
               {solicitud.choferTelefono && (
                 <a
                   href={`https://wa.me/${solicitud.choferTelefono.replace(/\D/g, '')}?text=${encodeURIComponent(
-                    `Hola ${driverName}! Soy ${solicitud.nombrePasajero}. Mi código de viaje en UPPA es: ${solicitud.codigoSeguridad}`
+                    `Hola ${driverName}! Soy ${
+                      currentUserName || (isViajanteViewer ? solicitud.viajanteNombre || 'Viajante' : solicitud.nombrePasajero)
+                    }. El código de viaje en UPPA es: ${solicitud.codigoSeguridad}`
                   )}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   onClick={() => {
-                    void enviarCodigoSeguridadAlChofer(solicitud.id);
+                    void enviarCodigoSeguridadAlChofer(
+                      solicitud.id,
+                      currentUserName || (isViajanteViewer ? solicitud.viajanteNombre || undefined : solicitud.nombrePasajero)
+                    );
                   }}
                   className="flex-1 min-w-[160px] min-h-[38px] px-3 py-1.5 rounded-xl uppa-cta-green font-black text-[11px] flex items-center justify-center gap-1.5 cursor-pointer"
                 >

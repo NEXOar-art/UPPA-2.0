@@ -12,6 +12,8 @@ import {
   isSolicitudExpired,
   getSolicitudRemainingSeconds,
   subscribeToRankingChoferes,
+  subscribeToCalificacionesChofer,
+  computeDriverAverageRating,
   getCalificacionInfo,
   getDriversDisponibilidadMap,
   subscribeToDriversDisponibilidad,
@@ -372,14 +374,40 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
     }
   }, [currentUserPhone, reqPhone, vpPhone, currentUserName, reqNombre, vpNombre]);
 
-  // Ticker de 1 segundo para contadores de vigencia (12 min / 16 min)
+  // Ticker adaptativo: 1s solo cuando hay solicitudes/viajes activos con cuenta regresiva; 15s en reposo
   const [nowTimestamp, setNowTimestamp] = useState<number>(Date.now());
+  const hasLiveCountdownItems = useMemo(
+    () =>
+      solicitudes.some(
+        (s) =>
+          s.estado === 'pendiente' ||
+          s.estado === 'aceptado' ||
+          s.estado === 'en_camino'
+      ) ||
+      viajesProgramados.some(
+        (vp) => vp.estado !== 'cancelado' && vp.estado !== 'completado'
+      ),
+    [solicitudes, viajesProgramados]
+  );
+
   useEffect(() => {
+    const intervalMs = hasLiveCountdownItems ? 1000 : 15000;
     const timer = setInterval(() => {
-      setNowTimestamp(Date.now());
-    }, 1000);
-    return () => clearInterval(timer);
-  }, []);
+      if (typeof document === 'undefined' || document.visibilityState !== 'hidden') {
+        setNowTimestamp(Date.now());
+      }
+    }, intervalMs);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        setNowTimestamp(Date.now());
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [hasLiveCountdownItems]);
 
   // Suscripción en tiempo real a solicitudes de transporte alternativo y viajes programados
   useEffect(() => {
@@ -395,8 +423,9 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
     };
   }, []);
 
-  // Ranking en vivo de prestadores (últimas 3 horas)
+  // Ranking en vivo de prestadores (últimas 3 horas) + todas las calificaciones para promedios reales
   const [rankingList, setRankingList] = useState<CalificacionChoferFirestore[]>([]);
+  const [allCalificacionesList, setAllCalificacionesList] = useState<CalificacionChoferFirestore[]>([]);
   const [isRankingDropdownOpen, setIsRankingDropdownOpen] = useState(false);
 
   const [calificarTarget, setCalificarTarget] = useState<{
@@ -477,7 +506,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
     const cleanName = (driverName || '').trim().toLowerCase();
     const myCleanName = (currentUserName || '').trim().toLowerCase();
 
-    return rankingList.some((cal) => {
+    return allCalificacionesList.some((cal) => {
       const isFromMe =
         (currentUserId && currentUserId !== 'usr-anon' && cal.pasajeroId === currentUserId) ||
         Boolean(myCleanName && cal.pasajeroNombre?.trim().toLowerCase() === myCleanName);
@@ -517,10 +546,16 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
   };
 
   useEffect(() => {
-    const unsub = subscribeToRankingChoferes((list) => {
+    const unsubRank = subscribeToRankingChoferes((list) => {
       setRankingList(list);
     });
-    return () => unsub();
+    const unsubAll = subscribeToCalificacionesChofer((list) => {
+      setAllCalificacionesList(list);
+    });
+    return () => {
+      unsubRank();
+      unsubAll();
+    };
   }, []);
 
   // Estado de ocupado / desocupado / en_pausa en tiempo real
@@ -625,8 +660,16 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
         const isDesocupado = getTaxiDisponibilidad(t) === 'desocupado';
         const formattedDistance =
           distKm < 1 ? `${Math.round(distKm * 1000)} m` : `${distKm.toFixed(1)} km`;
+        const avgStats = computeDriverAverageRating(allCalificacionesList, {
+          id: t.id,
+          userId: t.userId,
+          driverId: t.userId,
+          driverName: t.driverName,
+        });
         return {
           ...t,
+          rating: avgStats.count > 0 ? avgStats.average : typeof t.rating === 'number' ? t.rating : 0,
+          ratingCount: avgStats.count > 0 ? avgStats.count : t.ratingCount || 0,
           distanceKm: distKm,
           formattedDistance,
           isDesocupado,
@@ -640,6 +683,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
     nowTimestamp,
     refCoords,
     disponibilidadMap,
+    allCalificacionesList,
     currentUserId,
     currentUserName,
     currentUserPhone,
@@ -1292,8 +1336,16 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
         const isSameCityAsPassenger = Boolean(
           passengerDetectedCity && isSameCity(resolvedCiudad, passengerDetectedCity)
         );
+        const avgStats = computeDriverAverageRating(allCalificacionesList, {
+          id: t.id,
+          userId: t.userId,
+          driverId: t.userId,
+          driverName: t.driverName,
+        });
         return {
           ...t,
+          rating: avgStats.count > 0 ? avgStats.average : typeof t.rating === 'number' ? t.rating : 0,
+          ratingCount: avgStats.count > 0 ? avgStats.count : t.ratingCount || 0,
           resolvedCiudad,
           isSameCityAsPassenger,
           disponibilidad: disp,
@@ -1316,7 +1368,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
       });
 
     return list;
-  }, [taxis, consoleVehicleType, nowTimestamp, refCoords, disponibilidadMap, solicitudes, passengerDetectedCity]);
+  }, [taxis, consoleVehicleType, nowTimestamp, refCoords, disponibilidadMap, solicitudes, passengerDetectedCity, allCalificacionesList]);
 
   const availableCitiesForConsole = useMemo(() => {
     const map = new Map<
@@ -1408,6 +1460,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
         empresaAseguradora: match.empresaAseguradora || '',
         numeroPoliza: match.numeroPoliza || '',
         rating: typeof match.rating === 'number' ? match.rating : 0,
+        ratingCount: typeof match.ratingCount === 'number' ? match.ratingCount : 0,
         completedRides: match.completedRides || 0,
         whatsapp: match.whatsapp || '',
         avatarUrl: match.avatarUrl,
@@ -1477,7 +1530,8 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
   const getDriverTripAccess = (
     driverId: string | undefined,
     driverName: string | undefined,
-    dispState: DriverDisponibilidadEstado
+    dispState: DriverDisponibilidadEstado,
+    isMotoDelivery: boolean = false
   ) => {
     const activeRide = solicitudes.find(
       (s) =>
@@ -1486,7 +1540,10 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
     );
     const isBusy = dispState === 'ocupado' || Boolean(activeRide);
     const isPaused = !isBusy && dispState === 'en_pausa';
-    const isViewerActivePassenger = Boolean(activeRide && doesSolicitudBelongToMeAsPassenger(activeRide));
+    const isViewerActivePassenger = Boolean(
+      activeRide &&
+        (doesSolicitudBelongToMeAsPassenger(activeRide) || doesSolicitudBelongToMeAsViajante(activeRide))
+    );
     const isViewerOwnCard = Boolean(
       (driverId && currentUserId && driverId === currentUserId) ||
         (driverName &&
@@ -1500,7 +1557,9 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
         .filter((s) => {
           if (s.estado !== 'completado') return false;
           if (!doesSolicitudMatchDriver(s, driverId, driverName)) return false;
-          if (!doesSolicitudBelongToMeAsPassenger(s)) return false;
+          if (!doesSolicitudBelongToMeAsPassenger(s) && !doesSolicitudBelongToMeAsViajante(s)) {
+            return false;
+          }
           if (ratedSolicitudIds.includes(s.id)) return false;
           const ts = Number(s.fechaCompletado || s.fechaAceptado || s.fechaSolicitud || 0);
           return !ts || ts >= cutoff;
@@ -1511,7 +1570,10 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
             Number(a.fechaCompletado || a.fechaAceptado || a.fechaSolicitud || 0)
         )[0] || null;
 
-    const canRate = Boolean(eligibleCompletedRide && !isBusy && !isViewerOwnCard);
+    const canRateDelivery = Boolean(
+      isMotoDelivery && !isViewerOwnCard && !isDriverAlreadyRatedByMe(driverId, driverName)
+    );
+    const canRate = Boolean((eligibleCompletedRide && !isBusy && !isViewerOwnCard) || canRateDelivery);
     const isWhatsAppLocked = Boolean(
       (isBusy && !isViewerActivePassenger && !isViewerOwnCard) ||
         (isPaused && !isViewerOwnCard)
@@ -1524,6 +1586,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
       isViewerActivePassenger,
       isViewerOwnCard,
       eligibleCompletedRide,
+      canRateDelivery,
       canRate,
       isWhatsAppLocked,
     };
@@ -1628,10 +1691,13 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
       targetSol &&
       targetSol.viajeCompartido &&
       targetSol.viajanteId &&
-      !targetSol.viajanteSubioVehiculo
+      (!targetSol.viajanteSubioVehiculo ||
+        (targetSol.esEntreViajantes && !targetSol.pasajeroSubioVehiculo))
     ) {
       showActionError(
-        'Viaje Compartido Programado: primero el Viajante debe presionar "SUBIR AL VEHICULO" para cumplir el ítem "Viaje Compartido" y avanzar.'
+        targetSol.esEntreViajantes
+          ? 'Viaje Compartido Programado: ambos Viajantes deben presionar "SUBIR AL VEHICULO" para finalizar el viaje.'
+          : 'Viaje Compartido Programado: primero el Viajante debe presionar "SUBIR AL VEHICULO" para cumplir el ítem "Viaje Compartido" y avanzar.'
       );
       return;
     }
@@ -2233,7 +2299,9 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
 
       playMicroSound('ride_accepted');
       setRideSuccessNotice(
-        '¡Viaje aceptado! Pedile el código de viaje al pasajero e ingresalo para habilitar "Ir a buscar al pasajero" y finalizar el viaje.'
+        target?.viajeCompartido
+          ? '¡Viaje Compartido aceptado! El proceso continuará recién cuando alguno de los usuarios Viajante te pase el código y lo valides.'
+          : '¡Viaje aceptado! Pedile el código de viaje al pasajero e ingresalo para habilitar "Ir a buscar al pasajero" y finalizar el viaje.'
       );
       setTimeout(() => setRideSuccessNotice(null), 6000);
     } catch (e: any) {
@@ -2389,13 +2457,39 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                 {isMoto ? <Bike className="w-3 h-3 text-[#FFF19A]" /> : <Car className="w-3 h-3 text-[#B7F36B]" />}
                 <span>{isMoto ? (taxi.bolsoDelivery ? 'Moto Delivery' : 'Moto Taxi') : 'Auto Taxi'}</span>
               </span>
-              <div
-                className="flex items-center gap-0.5 text-xs text-[#FFF19A] font-mono font-bold"
-                title="Calificación real (0 si no posee)"
-              >
-                <Star className="w-3.5 h-3.5 fill-[#FFF19A] text-[#FFF19A]" />
-                <span>{typeof taxi.rating === 'number' && taxi.rating > 0 ? taxi.rating.toFixed(1) : '0'}</span>
-              </div>
+              {(() => {
+                const cardAvg = computeDriverAverageRating(allCalificacionesList, {
+                  id: taxi.id,
+                  userId: taxi.userId,
+                  driverId: taxi.userId,
+                  driverName: taxi.driverName,
+                });
+                const cardRating =
+                  cardAvg.count > 0
+                    ? cardAvg.average
+                    : typeof taxi.rating === 'number'
+                    ? taxi.rating
+                    : 0;
+                const cardRatingCount = cardAvg.count > 0 ? cardAvg.count : taxi.ratingCount || 0;
+                return (
+                  <div
+                    className="flex items-center gap-0.5 text-xs text-[#FFF19A] font-mono font-bold"
+                    title={
+                      cardRatingCount > 0
+                        ? `Promedio real de ${cardRatingCount} calificación(es) de pasajeros y viajantes: ${cardRating.toFixed(1)}/5`
+                        : 'Sin calificaciones de usuarios aún (0)'
+                    }
+                  >
+                    <Star className="w-3.5 h-3.5 fill-[#FFF19A] text-[#FFF19A]" />
+                    <span>{cardRating > 0 ? cardRating.toFixed(1) : '0'}</span>
+                    {cardRatingCount > 0 && (
+                      <span className="text-[10px] text-[#9299A5] font-semibold">
+                        ({cardRatingCount})
+                      </span>
+                    )}
+                  </div>
+                );
+              })()}
 
               {(taxi.patente || taxi.plate) && (
                 <span className="px-2 py-0.5 rounded-md bg-white text-[#101114] font-mono font-black text-[10px] border border-[#9299A5] uppercase tracking-wider">
@@ -3025,6 +3119,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                       matchedDriver={myActiveDriverCards[0] || null}
                       userLocation={userLocation}
                       isDriverViewer={true}
+                      currentUserName={currentUserName}
                       nowTimestamp={nowTimestamp}
                       onLocateOnMap={
                         sol.codigoValidado
@@ -3083,7 +3178,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                                 ? sol.viajanteTelefono.replace(/\D/g, '')
                                 : `549${sol.viajanteTelefono.replace(/\D/g, '')}`
                             }?text=${encodeURIComponent(
-                              `Hola ${sol.viajanteNombre}! Soy el chofer asignado (${sol.choferNombre || currentUserName}) al Viaje Compartido con ${sol.nombrePasajero} hacia ${sol.destino}.`
+                              `Hola ${sol.viajanteNombre}! Soy el chofer asignado (${sol.choferNombre || currentUserName}) al Viaje Compartido con ${sol.nombrePasajero} hacia ${sol.destino}. Pasame el código de viaje para validar y continuar.`
                             )}`}
                             target="_blank"
                             rel="noopener noreferrer"
@@ -3096,7 +3191,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                       </div>
                     </div>
 
-                    {/* Paso 2: Validar Código del Pasajero */}
+                    {/* Paso 2: Validar Código del Pasajero o Viajante */}
                     {!sol.codigoValidado ? (
                       <div className="p-3.5 rounded-2xl bg-[#101114] border-2 border-[#FFF19A] uppa-validar-codigo-urgente-titilando space-y-2.5">
                         <div className="flex items-center justify-between text-xs gap-2 flex-wrap">
@@ -3104,11 +3199,15 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                             <span className="w-5 h-5 rounded-full bg-[#FFF19A] text-[#101114] text-[10px] font-black flex items-center justify-center shrink-0">
                               2
                             </span>
-                            <span>Pedile y validá el Código de Viaje</span>
+                            <span>
+                              {sol.viajeCompartido && sol.viajanteId
+                                ? 'Pedile y validá el Código de Viaje'
+                                : 'Pedile y validá el Código de Viaje'}
+                            </span>
                           </span>
                           <div className="flex items-center gap-2 shrink-0">
                             <span className="text-amber-300 font-black text-[10.5px] uppercase tracking-wide">
-                              Urgente · Iniciar viaje
+                              Urgente · Continuar viaje
                             </span>
                             {typeof sol.intentosFallidosCodigo === 'number' &&
                               sol.intentosFallidosCodigo > 0 && (
@@ -3120,13 +3219,25 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                         </div>
 
                         <p className="text-[11px] text-white/80 leading-snug">
-                          Ingresá el código de <strong className="text-white">{sol.nombrePasajero}</strong> para iniciar el viaje al instante y habilitar GPS.
+                          {sol.viajeCompartido && sol.viajanteId ? (
+                            <>
+                              El viaje solo continuará cuando alguno de los usuarios (
+                              <strong className="text-white">{sol.nombrePasajero}</strong> o{' '}
+                              <strong className="text-sky-300">{sol.viajanteNombre || 'Viajante'}</strong>) te pase el código y lo valides aquí.
+                            </>
+                          ) : (
+                            <>
+                              Ingresá el código de <strong className="text-white">{sol.nombrePasajero}</strong> para iniciar el viaje al instante y habilitar GPS.
+                            </>
+                          )}
                         </p>
 
                         {sol.codigoEnviadoPasajero && (
                           <div className="px-2.5 py-1.5 rounded-xl bg-[#B7F36B]/15 border border-[#B7F36B]/70 text-[#B7F36B] text-[11px] font-black flex items-center gap-1.5 animate-in fade-in">
                             <Zap className="w-3.5 h-3.5 shrink-0" />
-                            <span>¡El pasajero ya envió el código! Validalo para comenzar sin esperar.</span>
+                            <span>
+                              ¡{sol.codigoEnviadoPor ? `${sol.codigoEnviadoPor} envió` : sol.viajeCompartido ? 'Ya enviaron' : 'El pasajero ya envió'} el código! Validalo para continuar con el proceso del viaje.
+                            </span>
                           </div>
                         )}
 
@@ -3976,6 +4087,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                             matchedDriver={matchedDriverObj}
                             userLocation={userLocation}
                             isViajanteViewer={false}
+                            currentUserName={currentUserName}
                             nowTimestamp={nowTimestamp}
                             compact={true}
                           />
@@ -4011,7 +4123,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                               )}
                             </div>
 
-                            {/* Paso 2: Código Secreto al Chofer */}
+                            {/* Paso 2: Código Secreto al Chofer (cualquiera de los Viajantes puede pasarlo) */}
                             {sol.estado === 'aceptado' || sol.estado === 'en_camino' ? (
                               <>
                                 {!sol.codigoValidado ? (
@@ -4030,7 +4142,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                                             : 'bg-[#FFF19A] text-[#101114]'
                                         }`}
                                       >
-                                        {sol.codigoEnviadoPasajero ? 'Código enviado ✓' : 'Solo vos lo ves'}
+                                        {sol.codigoEnviadoPasajero ? 'Código enviado ✓' : 'Requerido para seguir'}
                                       </span>
                                     </div>
 
@@ -4039,7 +4151,8 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                                         {sol.codigoSeguridad || '----'}
                                       </div>
                                       <p className="text-[11px] text-white/85 leading-snug">
-                                        Pasáselo a <strong className="text-[#B7F36B]">{sol.choferNombre || 'tu chofer'}</strong> para arrancar el viaje al instante.
+                                        El viaje solo continúa cuando alguno de los Viajantes le pase este código a{' '}
+                                        <strong className="text-[#B7F36B]">{sol.choferNombre || 'tu chofer'}</strong> y lo valide.
                                       </p>
                                     </div>
 
@@ -4048,8 +4161,8 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                                         type="button"
                                         onClick={() => {
                                           playMicroSound('ui_tap');
-                                          void enviarCodigoSeguridadAlChofer(sol.id);
-                                          setRideSuccessNotice('🔐 Aviso enviado al chofer. Apenas lo valide comienza el viaje al instante.');
+                                          void enviarCodigoSeguridadAlChofer(sol.id, currentUserName);
+                                          setRideSuccessNotice('🔐 Código enviado al chofer. Apenas lo valide continúa el proceso del viaje.');
                                           setTimeout(() => setRideSuccessNotice(null), 4000);
                                         }}
                                         className={`flex-1 min-w-[160px] min-h-[42px] py-2 px-3 rounded-xl font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
@@ -4067,12 +4180,12 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                                       {sol.choferTelefono && (
                                         <a
                                           href={`https://wa.me/${sol.choferTelefono.replace(/\D/g, '')}?text=${encodeURIComponent(
-                                            `Hola ${sol.choferNombre || 'Chofer'}! Soy ${sol.nombrePasajero}. Mi código de viaje de UPPA es: ${sol.codigoSeguridad}`
+                                            `Hola ${sol.choferNombre || 'Chofer'}! Soy ${currentUserName || sol.nombrePasajero} (Viajante en UPPA). El código para validar y continuar nuestro Viaje Compartido es: ${sol.codigoSeguridad}`
                                           )}`}
                                           target="_blank"
                                           rel="noopener noreferrer"
                                           onClick={() => {
-                                            void enviarCodigoSeguridadAlChofer(sol.id);
+                                            void enviarCodigoSeguridadAlChofer(sol.id, currentUserName);
                                           }}
                                           className="flex-1 min-w-[180px] min-h-[42px] py-2 px-3 rounded-xl uppa-cta-green font-black text-xs flex items-center justify-center gap-1.5"
                                         >
@@ -4241,6 +4354,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                             matchedDriver={matchedDriverObj}
                             userLocation={userLocation}
                             isViajanteViewer={true}
+                            currentUserName={currentUserName}
                             nowTimestamp={nowTimestamp}
                             compact={true}
                           />
@@ -4276,7 +4390,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                               )}
                             </div>
 
-                            {/* Paso 2: Chofer y código */}
+                            {/* Paso 2: Chofer aceptado + Código de Validación (cualquiera de los Viajantes puede pasarlo) */}
                             {!isDriverAssigned ? (
                               <div className="p-3 rounded-2xl bg-[#101114] border-2 border-[#FFF19A]/70 text-xs space-y-1">
                                 <div className="font-black text-[#FFF19A] flex items-center gap-2">
@@ -4286,80 +4400,152 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                                   <span>Esperando que un chofer acepte</span>
                                 </div>
                                 <p className="text-[11px] text-white/75 pl-7">
-                                  Apenas acepte un móvil se activa tu botón para subir.
+                                  Apenas acepte un móvil Auto Taxi se mostrará el código para validar y continuar el proceso del viaje.
                                 </p>
+                              </div>
+                            ) : !sol.codigoValidado ? (
+                              <div className="p-3.5 rounded-2xl bg-[#101114] border-2 border-[#FFF19A] shadow-[0_0_20px_rgba(255,241,154,0.16)] space-y-2.5">
+                                <div className="flex items-center justify-between gap-2 flex-wrap">
+                                  <span className="text-xs font-black text-[#FFF19A] flex items-center gap-2">
+                                    <span className="w-5 h-5 rounded-full bg-[#FFF19A] text-[#101114] text-[10px] font-black flex items-center justify-center shrink-0">
+                                      2
+                                    </span>
+                                    <span>Pasale este Código al Chofer ({sol.choferNombre || 'Asignado'})</span>
+                                  </span>
+                                  <span
+                                    className={`px-2 py-0.5 rounded text-[9.5px] font-black uppercase ${
+                                      sol.codigoEnviadoPasajero
+                                        ? 'bg-[#B7F36B] text-[#101114]'
+                                        : 'bg-[#FFF19A] text-[#101114]'
+                                    }`}
+                                  >
+                                    {sol.codigoEnviadoPasajero ? 'Código enviado ✓' : 'Requerido para seguir'}
+                                  </span>
+                                </div>
+
+                                <div className="flex items-center gap-3">
+                                  <div className="px-3.5 py-1.5 rounded-xl bg-[#202329] border-2 border-[#FFF19A] font-mono text-xl font-black tracking-widest text-[#FFF19A] select-all shrink-0">
+                                    {sol.codigoSeguridad || '----'}
+                                  </div>
+                                  <p className="text-[11px] text-white/85 leading-snug">
+                                    El viaje solo continúa cuando alguno de los usuarios Viajante le pase este código al chofer y lo valide.
+                                  </p>
+                                </div>
+
+                                <div className="flex flex-wrap gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      playMicroSound('ui_tap');
+                                      void enviarCodigoSeguridadAlChofer(
+                                        sol.id,
+                                        currentUserName || sol.viajanteNombre || undefined
+                                      );
+                                      setRideSuccessNotice('🔐 Código enviado al chofer. Apenas lo valide continúa el proceso del viaje.');
+                                      setTimeout(() => setRideSuccessNotice(null), 4000);
+                                    }}
+                                    className={`flex-1 min-w-[160px] min-h-[42px] py-2 px-3 rounded-xl font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
+                                      sol.codigoEnviadoPasajero
+                                        ? 'bg-[#B7F36B]/20 border border-[#B7F36B] text-[#B7F36B]'
+                                        : 'bg-[#FFF19A] hover:bg-[#fff6b8] text-[#101114]'
+                                    }`}
+                                  >
+                                    <Zap className="w-4 h-4 shrink-0" />
+                                    <span>
+                                      {sol.codigoEnviadoPasajero ? 'Enviado al chofer ✓' : 'Enviar Código en UPPA'}
+                                    </span>
+                                  </button>
+
+                                  {sol.choferTelefono && (
+                                    <a
+                                      href={`https://wa.me/${sol.choferTelefono.replace(/\D/g, '')}?text=${encodeURIComponent(
+                                        `Hola ${sol.choferNombre || 'Chofer'}! Soy ${currentUserName || sol.viajanteNombre || 'Viajante'} (Viaje Compartido UPPA). El código para validar y continuar el viaje es: ${sol.codigoSeguridad}`
+                                      )}`}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      onClick={() => {
+                                        void enviarCodigoSeguridadAlChofer(
+                                          sol.id,
+                                          currentUserName || sol.viajanteNombre || undefined
+                                        );
+                                      }}
+                                      className="flex-1 min-w-[180px] min-h-[42px] py-2 px-3 rounded-xl uppa-cta-green font-black text-xs flex items-center justify-center gap-1.5"
+                                    >
+                                      <MessageCircle className="w-4 h-4" />
+                                      <span>Enviar ({sol.codigoSeguridad}) por WhatsApp</span>
+                                    </a>
+                                  )}
+                                </div>
                               </div>
                             ) : (
                               <div className="px-3 py-2 rounded-xl bg-[#B7F36B]/12 border border-[#B7F36B]/45 text-xs flex items-center justify-between gap-2 flex-wrap">
                                 <span className="font-black text-[#B7F36B] flex items-center gap-2">
                                   <CheckCircle2 className="w-4 h-4 shrink-0" />
                                   <span>
-                                    Paso 2 · Chofer: {sol.choferNombre || 'Asignado'}
+                                    Paso 2 · Código {sol.codigoSeguridad} verificado ({sol.choferNombre || 'Chofer'})
                                   </span>
                                 </span>
-                                <span className="text-[10px] font-bold text-white/80">
-                                  {sol.codigoValidado
-                                    ? sol.pasajeroSubioVehiculo
-                                      ? 'Pasajero a bordo ✓'
-                                      : 'Código validado ✓'
-                                    : 'Validando código'}
+                                <span className="text-[10px] font-bold text-[#B7F36B] uppercase">
+                                  Listo
                                 </span>
                               </div>
                             )}
 
-                            {/* Paso 3: Tu subida al vehículo */}
-                            {isDriverAssigned ? (
-                              isViajanteBoarded ? (
-                                <div className="p-3 rounded-2xl bg-[#B7F36B]/15 border-2 border-[#B7F36B] text-[#B7F36B] text-xs font-black flex items-center justify-between gap-2 flex-wrap">
-                                  <span className="flex items-center gap-2">
-                                    <CheckCircle2 className="w-4 h-4 shrink-0" />
-                                    <span>Paso 3 · ¡Ya subiste al vehículo! Rumbo a {sol.destino}</span>
-                                  </span>
-                                  <span className="px-2 py-0.5 rounded bg-[#B7F36B] text-[#101114] text-[10px] uppercase">
-                                    A bordo
-                                  </span>
-                                </div>
-                              ) : (
-                                <div className="p-3.5 rounded-2xl bg-[#101114] border-2 border-sky-400 shadow-[0_0_20px_rgba(56,189,248,0.18)] space-y-2.5">
-                                  <div className="flex items-center gap-2 text-xs font-black text-sky-300">
-                                    <span className="w-5 h-5 rounded-full bg-sky-300 text-[#101114] text-[10px] font-black flex items-center justify-center shrink-0">
-                                      3
-                                    </span>
-                                    <span>¡Tu turno! Tocá cuando subas al vehículo</span>
-                                  </div>
-                                  <p className="text-[11px] text-white/80 leading-snug">
-                                    Cuando subas al móvil de <strong className="text-white">{sol.choferNombre || 'tu chofer'}</strong>, apretá este botón para avanzar el viaje:
-                                  </p>
-                                  <button
-                                    type="button"
-                                    disabled={boardingSolicitudId === sol.id}
-                                    onClick={() => handleViajanteBoardVehicle(sol)}
-                                    title="Confirmar que subiste al vehículo para cumplir el ítem Viaje Compartido y avanzar con el viaje"
-                                    className={`w-full min-h-[46px] py-2.5 px-4 rounded-2xl uppa-cta-green font-black text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer transition-all duration-200 hover:brightness-110 hover:-translate-y-0.5 hover:shadow-[0_0_24px_rgba(183,243,107,0.75)] active:translate-y-0 disabled:opacity-50 ${
-                                      boardingSolicitudId === sol.id ? '' : 'uppa-subir-vehiculo-titilando'
-                                    }`}
-                                  >
-                                    {boardingSolicitudId !== sol.id && (
-                                      <span className="relative flex h-2.5 w-2.5 shrink-0">
-                                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#101114] opacity-75" />
-                                        <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-[#101114]" />
-                                      </span>
-                                    )}
-                                    <Car className="w-4 h-4 shrink-0" />
-                                    <span>
-                                      {boardingSolicitudId === sol.id
-                                        ? 'Confirmando subida...'
-                                        : 'SUBIR AL VEHICULO'}
-                                    </span>
-                                  </button>
-                                </div>
-                              )
-                            ) : (
+                            {/* Paso 3: Tu subida al vehículo (SOLO se habilita después de validar el código) */}
+                            {!isDriverAssigned || !sol.codigoValidado ? (
                               <div className="px-3 py-2.5 rounded-2xl bg-[#101114]/45 border border-white/10 text-[11px] text-[#9299A5] flex items-center gap-2 opacity-65">
                                 <span className="w-5 h-5 rounded-full bg-white/10 text-[#9299A5] text-[10px] font-black flex items-center justify-center shrink-0">
                                   3
                                 </span>
-                                <span>El botón SUBIR AL VEHICULO aparece cuando acepte el chofer.</span>
+                                <span>
+                                  {!isDriverAssigned
+                                    ? 'El botón SUBIR AL VEHICULO se habilita cuando acepte el chofer y valide el código.'
+                                    : 'El proceso continúa y se habilita SUBIR AL VEHICULO apenas el chofer valide el código.'}
+                                </span>
+                              </div>
+                            ) : isViajanteBoarded ? (
+                              <div className="p-3 rounded-2xl bg-[#B7F36B]/15 border-2 border-[#B7F36B] text-[#B7F36B] text-xs font-black flex items-center justify-between gap-2 flex-wrap">
+                                <span className="flex items-center gap-2">
+                                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                                  <span>Paso 3 · ¡Ya subiste al vehículo! Rumbo a {sol.destino}</span>
+                                </span>
+                                <span className="px-2 py-0.5 rounded bg-[#B7F36B] text-[#101114] text-[10px] uppercase">
+                                  A bordo
+                                </span>
+                              </div>
+                            ) : (
+                              <div className="p-3.5 rounded-2xl bg-[#101114] border-2 border-sky-400 shadow-[0_0_20px_rgba(56,189,248,0.18)] space-y-2.5">
+                                <div className="flex items-center gap-2 text-xs font-black text-sky-300">
+                                  <span className="w-5 h-5 rounded-full bg-sky-300 text-[#101114] text-[10px] font-black flex items-center justify-center shrink-0">
+                                    3
+                                  </span>
+                                  <span>¡Código validado! Tocá cuando subas al vehículo</span>
+                                </div>
+                                <p className="text-[11px] text-white/80 leading-snug">
+                                  Cuando subas al móvil de <strong className="text-white">{sol.choferNombre || 'tu chofer'}</strong>, apretá este botón para avanzar el viaje hasta finalizar:
+                                </p>
+                                <button
+                                  type="button"
+                                  disabled={boardingSolicitudId === sol.id}
+                                  onClick={() => handleViajanteBoardVehicle(sol)}
+                                  title="Confirmar que subiste al vehículo para cumplir el ítem Viaje Compartido y avanzar con el viaje"
+                                  className={`w-full min-h-[46px] py-2.5 px-4 rounded-2xl uppa-cta-green font-black text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer transition-all duration-200 hover:brightness-110 hover:-translate-y-0.5 hover:shadow-[0_0_24px_rgba(183,243,107,0.75)] active:translate-y-0 disabled:opacity-50 ${
+                                    boardingSolicitudId === sol.id ? '' : 'uppa-subir-vehiculo-titilando'
+                                  }`}
+                                >
+                                  {boardingSolicitudId !== sol.id && (
+                                    <span className="relative flex h-2.5 w-2.5 shrink-0">
+                                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#101114] opacity-75" />
+                                      <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-[#101114]" />
+                                    </span>
+                                  )}
+                                  <Car className="w-4 h-4 shrink-0" />
+                                  <span>
+                                    {boardingSolicitudId === sol.id
+                                      ? 'Confirmando subida...'
+                                      : 'SUBIR AL VEHICULO'}
+                                  </span>
+                                </button>
                               </div>
                             )}
                             {/* Paso 4: Llegada a destino */}
@@ -5619,7 +5805,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                                       type="button"
                                       onClick={() => {
                                         playMicroSound('ui_tap');
-                                        void enviarCodigoSeguridadAlChofer(sol.id);
+                                        void enviarCodigoSeguridadAlChofer(sol.id, currentUserName);
                                         setRideSuccessNotice('🔐 Aviso enviado al chofer. Apenas lo valide comienza el viaje al instante.');
                                         setTimeout(() => setRideSuccessNotice(null), 4000);
                                       }}
@@ -5646,7 +5832,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                                         target="_blank"
                                         rel="noopener noreferrer"
                                         onClick={() => {
-                                          void enviarCodigoSeguridadAlChofer(sol.id);
+                                          void enviarCodigoSeguridadAlChofer(sol.id, currentUserName);
                                         }}
                                         title="Enviar tu código de viaje al WhatsApp del chofer asignado"
                                         className="flex-1 min-w-[180px] min-h-[42px] py-2 px-3 rounded-xl uppa-cta-green font-black text-xs flex items-center justify-center gap-1.5"
@@ -5851,7 +6037,8 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
             ? getDriverTripAccess(
                 activeDriverFeatured.userId || activeDriverFeatured.id,
                 activeDriverFeatured.driverName,
-                activeDriverFeatured.disponibilidad
+                activeDriverFeatured.disponibilidad,
+                Boolean(activeDriverFeatured.vehicleType === 'moto' && activeDriverFeatured.bolsoDelivery)
               )
             : null;
           const isFeaturedOcupado = Boolean(featuredAccess?.isBusy);
@@ -6304,9 +6491,21 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                                 )}
                               </div>
                               <div className="flex items-center gap-2 text-[10px] font-black uppercase shrink-0 tabular-nums">
-                                <span className="text-[#FFF19A] flex items-center gap-0.5 font-mono">
+                                <span
+                                  className="text-[#FFF19A] flex items-center gap-0.5 font-mono"
+                                  title={
+                                    item.ratingCount > 0
+                                      ? `Promedio real de ${item.ratingCount} calificación(es) de pasajeros y viajantes: ${item.rating.toFixed(1)}/5`
+                                      : 'Sin calificaciones de usuarios aún (0)'
+                                  }
+                                >
                                   <Star className="w-3 h-3 fill-[#FFF19A] text-[#FFF19A]" />
                                   <span>{item.rating > 0 ? item.rating.toFixed(1) : '0'}</span>
+                                  {item.ratingCount > 0 && (
+                                    <span className="text-[9.5px] text-[#9299A5] font-semibold">
+                                      ({item.ratingCount})
+                                    </span>
+                                  )}
                                 </span>
                                 <span
                                   className={
@@ -6358,7 +6557,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                           key={item.id}
                           type="button"
                           onClick={() => setFeaturedIndex(idx)}
-                          title={`${item.driverName} · ${itemPaused ? 'EN PAUSA' : itemBusy ? 'OCUPADO (En viaje)' : 'DISPONIBLE'}`}
+                          title={`${item.driverName} · ${item.vehicleModel || (normalizeVehicleType(item.vehicleType) === 'moto' ? 'Moto Taxi' : 'Auto Taxi')} · ⭐ ${item.rating > 0 ? item.rating.toFixed(1) : '0'}${item.ratingCount > 0 ? ` (${item.ratingCount})` : ''} · ${itemPaused ? 'EN PAUSA' : itemBusy ? 'OCUPADO (En viaje)' : 'DISPONIBLE'}`}
                           className={`px-2.5 py-1.5 rounded-xl border text-[10.5px] font-bold flex items-center gap-1.5 shrink-0 cursor-pointer transition-all ${
                             isSelected
                               ? itemBusy
@@ -6375,6 +6574,10 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                             }`}
                           />
                           <span className="truncate max-w-[92px] text-white">{item.driverName}</span>
+                          <span className="inline-flex items-center gap-0.5 font-mono font-bold text-[#FFF19A] text-[10px] shrink-0">
+                            <Star className="w-2.5 h-2.5 fill-[#FFF19A] text-[#FFF19A]" />
+                            <span>{item.rating > 0 ? item.rating.toFixed(1) : '0'}</span>
+                          </span>
                           {normalizeVehicleType(item.vehicleType) === 'moto' && (
                             <span
                               className={`text-[8.5px] font-black uppercase px-1 py-0.2 rounded ${
@@ -6613,12 +6816,21 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                         <div className="flex items-center gap-1.5">
                           <span
                             className="text-[#FFF19A] font-bold text-xs flex items-center gap-0.5 font-mono"
-                            title="Calificación real del prestador (0 si aún no tiene calificaciones)"
+                            title={
+                              activeDriverFeatured.ratingCount > 0
+                                ? `Calificación promedio real de ${activeDriverFeatured.ratingCount} usuario(s) (pasajeros y viajantes): ${activeDriverFeatured.rating.toFixed(1)}/5`
+                                : 'Sin calificaciones de usuarios aún (0)'
+                            }
                           >
                             <Star className="w-3.5 h-3.5 fill-[#FFF19A] text-[#FFF19A]" />
                             <span>
                               {activeDriverFeatured.rating > 0 ? activeDriverFeatured.rating.toFixed(1) : '0'}
                             </span>
+                            {activeDriverFeatured.ratingCount > 0 && (
+                              <span className="text-[10px] text-[#9299A5] font-semibold">
+                                ({activeDriverFeatured.ratingCount})
+                              </span>
+                            )}
                           </span>
                           <span className="text-[10px] text-[#9299A5] font-semibold">
                             · {activeDriverFeatured.completedRides} viajes
@@ -6779,18 +6991,17 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
               </div>
 
               {/* Botones Integrados de Acción de la Ficha:
-                  - Para Moto Delivery: SOLO botón de WhatsApp "Chatear con [prestador]" (sin Calificar/Mapa ni proceso de viaje)
-                  - Para Moto Taxi y Auto Taxi: Calificar, Mapa y WhatsApp */}
-              {isPasajeroViewer && activeDriverFeatured && featuredAccess && (
+                  - Para Auto Taxi, Moto Taxi y Moto Delivery: Calificar (viaje finalizado o delivery), Mapa y WhatsApp
+                  - Visible para Pasajeros y Viajantes para que ambos vean y puedan calificar al prestador */}
+              {(isPasajeroViewer || isViajanteLogueado) && activeDriverFeatured && featuredAccess && (
                 <div className="space-y-2 pt-0.5">
-                  {!(consoleVehicleType === 'moto' && activeDriverFeatured.bolsoDelivery) && (
-                    <div className={`grid gap-2 ${isPasajeroViewer && onSelectTaxiOnMap ? 'grid-cols-2' : 'grid-cols-1'}`}>
-                      {isPasajeroViewer && (
-                      <button
-                        type="button"
-                        disabled={!featuredAccess.canRate}
-                        onClick={() => {
-                          if (!featuredAccess.canRate || !featuredAccess.eligibleCompletedRide) return;
+                  <div className={`grid gap-2 ${onSelectTaxiOnMap ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                    <button
+                      type="button"
+                      disabled={!featuredAccess.canRate}
+                      onClick={() => {
+                        if (!featuredAccess.canRate) return;
+                        if (featuredAccess.eligibleCompletedRide) {
                           setCalificarTarget({
                             driverId: activeDriverFeatured.userId || activeDriverFeatured.id,
                             driverName: activeDriverFeatured.driverName,
@@ -6798,38 +7009,54 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                             origen: featuredAccess.eligibleCompletedRide.origen,
                             destino: featuredAccess.eligibleCompletedRide.destino,
                           });
-                        }}
-                        className={`min-h-[42px] px-3 py-2 rounded-xl border-2 text-xs font-black flex items-center justify-center gap-1.5 transition-all ${
-                          featuredAccess.canRate
-                            ? 'uppa-cta-yellow uppa-calificar-destello border-[#101114] text-[#101114] cursor-pointer active:scale-95'
-                            : 'bg-[#101114]/60 text-[#9299A5] border-white/10 opacity-45 cursor-not-allowed'
-                        }`}
-                        title={
-                          featuredAccess.canRate
-                            ? `Calificar tu viaje finalizado con ${activeDriverFeatured.driverName} (1 = Malo, 5 = Muy Bueno)`
-                            : isFeaturedOcupado
-                            ? 'No disponible mientras el prestador lleva un pasajero'
-                            : 'Solo podés calificar cuando tomes un servicio con este prestador y finalice el viaje'
+                        } else if (featuredAccess.canRateDelivery) {
+                          setCalificarTarget({
+                            driverId: activeDriverFeatured.userId || activeDriverFeatured.id,
+                            driverName: activeDriverFeatured.driverName,
+                            solicitudId: `delivery-${activeDriverFeatured.userId || activeDriverFeatured.id}`,
+                            origen: 'Servicio Moto Delivery',
+                            destino: activeDriverFeatured.ciudad || activeDriverFeatured.zone || 'Envío / Delivery',
+                          });
                         }
-                      >
-                        <Star className={`w-3.5 h-3.5 ${featuredAccess.canRate ? 'fill-[#101114]' : ''}`} />
-                        <span>Calificar</span>
-                      </button>
-                      )}
+                      }}
+                      className={`min-h-[42px] px-3 py-2 rounded-xl border-2 text-xs font-black flex items-center justify-center gap-1.5 transition-all ${
+                        featuredAccess.canRate
+                          ? 'uppa-cta-yellow uppa-calificar-destello border-[#101114] text-[#101114] cursor-pointer active:scale-95'
+                          : 'bg-[#101114]/60 text-[#9299A5] border-white/10 opacity-45 cursor-not-allowed'
+                      }`}
+                      title={
+                        featuredAccess.canRate
+                          ? featuredAccess.eligibleCompletedRide
+                            ? `Calificar tu viaje finalizado con ${activeDriverFeatured.driverName} (1 = Malo, 5 = Muy Bueno)`
+                            : `Calificar el servicio Moto Delivery de ${activeDriverFeatured.driverName} (1 = Malo, 5 = Muy Bueno)`
+                          : consoleVehicleType === 'moto' && activeDriverFeatured.bolsoDelivery
+                          ? isDriverAlreadyRatedByMe(
+                              activeDriverFeatured.userId || activeDriverFeatured.id,
+                              activeDriverFeatured.driverName
+                            )
+                            ? 'Ya calificaste a este prestador de Moto Delivery'
+                            : 'No podés calificar tu propia ficha'
+                          : isFeaturedOcupado
+                          ? 'No disponible mientras el prestador lleva un pasajero'
+                          : 'Solo podés calificar cuando tomes un servicio con este prestador y finalice el viaje'
+                      }
+                    >
+                      <Star className={`w-3.5 h-3.5 ${featuredAccess.canRate ? 'fill-[#101114]' : ''}`} />
+                      <span>Calificar</span>
+                    </button>
 
-                      {onSelectTaxiOnMap && (
-                        <button
-                          type="button"
-                          onClick={() => onSelectTaxiOnMap(activeDriverFeatured.rawTaxi)}
-                          className="min-h-[42px] px-3 py-2 rounded-xl bg-[#101114] hover:border-white text-white border-2 border-white/20 text-xs font-bold flex items-center justify-center gap-1.5 transition-all active:scale-95 cursor-pointer"
-                          title={`Ver a ${activeDriverFeatured.driverName} en el mapa y trazar ruta`}
-                        >
-                          <Navigation className="w-3.5 h-3.5 text-[#FFF19A]" />
-                          <span>Mapa</span>
-                        </button>
-                      )}
-                    </div>
-                  )}
+                    {onSelectTaxiOnMap && (
+                      <button
+                        type="button"
+                        onClick={() => onSelectTaxiOnMap(activeDriverFeatured.rawTaxi)}
+                        className="min-h-[42px] px-3 py-2 rounded-xl bg-[#101114] hover:border-white text-white border-2 border-white/20 text-xs font-bold flex items-center justify-center gap-1.5 transition-all active:scale-95 cursor-pointer"
+                        title={`Ver a ${activeDriverFeatured.driverName} en el mapa y trazar ruta`}
+                      >
+                        <Navigation className="w-3.5 h-3.5 text-[#FFF19A]" />
+                        <span>Mapa</span>
+                      </button>
+                    )}
+                  </div>
 
                   {chatWhatsAppUrl &&
                     (featuredAccess.isWhatsAppLocked ? (
@@ -7504,6 +7731,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
           driverName={calificarTarget.driverName}
           pasajeroId={currentUserId}
           pasajeroNombre={currentUserName}
+          rolCalificador={isViajanteLogueado ? 'viajante' : 'pasajero'}
           solicitudId={calificarTarget.solicitudId}
           origen={calificarTarget.origen}
           destino={calificarTarget.destino}
