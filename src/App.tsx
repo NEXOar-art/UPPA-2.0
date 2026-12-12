@@ -6079,6 +6079,7 @@ export default function App() {
                 hasAdBannerOffset={isAdBannerEnabled}
                 mitreOfficialState={mitreOfficialState}
                 isLiveCardExpandedProp={isMapLiveCardExpanded}
+                isProfileMenuOpenProp={isProfileDropdownOpen}
               />
             </div>
 

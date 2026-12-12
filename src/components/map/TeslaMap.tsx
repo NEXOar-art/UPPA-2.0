@@ -209,6 +209,7 @@ interface TeslaMapProps {
   hasAdBannerOffset?: boolean;
   mitreOfficialState?: MitreOfficialLiveState | null;
   isLiveCardExpandedProp?: boolean;
+  isProfileMenuOpenProp?: boolean;
 }
 
 export const TRANSIT_EVENT_TYPES: {
@@ -394,6 +395,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
   hasAdBannerOffset = false,
   mitreOfficialState = null,
   isLiveCardExpandedProp = false,
+  isProfileMenuOpenProp = false,
 }) => {
   const currentCorridor: CorridorId =
     activeCorridor ??
@@ -4639,8 +4641,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
         </div>
       )}
 
-      {/* Botones Fijos del Mapa en Esquina Superior Derecha: desaparecen completamente al desplegarse la tarjeta informativa */}
-      {!effectiveLiveCardExpanded && (
+      {/* Botones Fijos del Mapa en Esquina Superior Derecha: desaparecen al desplegarse la tarjeta informativa o el menú de perfil */}
+      {!effectiveLiveCardExpanded && !isProfileMenuOpenProp && (
         <div className="absolute top-3 right-3 z-[44] flex flex-col gap-1.5 transition-all duration-200">
           <button
             type="button"
