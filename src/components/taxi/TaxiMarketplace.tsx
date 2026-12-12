@@ -109,6 +109,7 @@ import {
   VolumeX,
   Power,
   Building2,
+  EyeOff,
 } from 'lucide-react';
 import { PoliticasTransporteModal } from './PoliticasTransporteModal';
 import { CalificarChoferModal } from './CalificarChoferModal';
@@ -2601,18 +2602,28 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
   return (
     <div className="w-full h-full flex flex-col uppa-aurora-canvas text-white overflow-hidden font-sans">
       {/* Top Header */}
-      <div className="p-3.5 sm:p-5 border-b border-white/15 uppa-frosted-bar shrink-0">
-        <div className="flex items-center justify-between gap-3 flex-wrap">
-          <div className="flex items-center gap-3 min-w-0">
+      <div
+        className={`border-b border-white/15 uppa-frosted-bar shrink-0 ${
+          isViajanteLogueado ? 'px-3 py-2.5 sm:px-4 sm:py-3' : 'p-3.5 sm:p-5'
+        }`}
+      >
+        <div
+          className={`flex items-center justify-between ${
+            isViajanteLogueado ? 'gap-2' : 'gap-3 flex-wrap'
+          }`}
+        >
+          <div className={`flex items-center min-w-0 ${isViajanteLogueado ? 'gap-2 flex-1' : 'gap-3'}`}>
             <div
-              className={`w-10 h-10 rounded-xl bg-gradient-to-br backdrop-blur-md border-2 flex items-center justify-center shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] uppa-micro-lift ${
+              className={`rounded-xl bg-gradient-to-br backdrop-blur-md border-2 flex items-center justify-center shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] uppa-micro-lift ${
+                isViajanteLogueado ? 'w-8 h-8 sm:w-9 sm:h-9' : 'w-10 h-10'
+              } ${
                 isViajanteLogueado
                   ? 'from-sky-400/20 to-[#101114]/90 border-sky-300 text-sky-300'
                   : 'from-[#FFF19A]/20 to-[#101114]/90 border-[#FFF19A] text-[#FFF19A]'
               }`}
             >
               {isViajanteLogueado ? (
-                <Users className="w-5 h-5" />
+                <Users className="w-4 h-4 sm:w-4.5 sm:h-4.5" />
               ) : consoleVehicleType === 'moto' ? (
                 <Bike className="w-5 h-5" />
               ) : (
@@ -2620,7 +2631,11 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
               )}
             </div>
             <div className="flex items-center gap-1.5 flex-wrap min-w-0">
-              <h2 className="text-base sm:text-lg font-black text-white font-display leading-tight tracking-tight">
+              <h2
+                className={`font-black text-white font-display leading-tight tracking-tight ${
+                  isViajanteLogueado ? 'text-sm sm:text-base' : 'text-base sm:text-lg'
+                }`}
+              >
                 {isViajanteLogueado ? 'Viajante · Viaje Compartido' : 'Taxis & Motos'}
               </h2>
               {onOpenInfo && (
@@ -2669,7 +2684,13 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
             </div>
           </div>
 
-          <div className="w-full sm:w-auto sm:ml-auto flex items-center justify-center sm:justify-end gap-2 flex-wrap">
+          <div
+            className={
+              isViajanteLogueado
+                ? 'ml-auto flex items-center justify-end gap-1.5 shrink-0'
+                : 'w-full sm:w-auto sm:ml-auto flex items-center justify-center sm:justify-end gap-2 flex-wrap'
+            }
+          >
             {isPrestadorLogueado && (
               <>
                 <button
@@ -2774,21 +2795,33 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                     setVpAceptaPoliticas(false);
                     setIsScheduleFormOpen((prev) => !prev);
                   }}
-                  className="min-h-[42px] px-3.5 py-2 rounded-xl uppa-cta-green uppa-micro-lift font-black text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer"
-                  title="Agendar un viaje programado en segundo plano para emparejamiento inteligente"
+                  aria-label={isScheduleFormOpen ? 'Ocultar Agenda' : 'Agendar Viaje'}
+                  title={
+                    isScheduleFormOpen
+                      ? 'Ocultar Agenda de viaje programado'
+                      : 'Agendar un viaje programado en segundo plano para emparejamiento inteligente'
+                  }
+                  className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition-all cursor-pointer uppa-micro-lift ${
+                    isScheduleFormOpen
+                      ? 'uppa-cta-green shadow-[0_2px_10px_rgba(183,243,107,0.3)]'
+                      : 'border border-[#B7F36B]/60 bg-[#B7F36B]/15 hover:bg-[#B7F36B]/25 text-[#B7F36B]'
+                  }`}
                 >
-                  <Calendar className="w-4 h-4" />
-                  <span>{isScheduleFormOpen ? 'Ocultar Agenda' : 'Agendar Viaje'}</span>
+                  {isScheduleFormOpen ? (
+                    <EyeOff className="w-4 h-4" />
+                  ) : (
+                    <Calendar className="w-4 h-4" />
+                  )}
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setIsPoliticasOpen(true)}
-                  className="min-h-[42px] px-3.5 py-2 rounded-xl border border-[#FFF19A]/50 bg-white/[0.06] backdrop-blur-md hover:bg-white/[0.1] hover:border-[#FFF19A] text-[#FFF19A] text-xs font-black flex items-center justify-center gap-1.5 transition-all cursor-pointer uppa-micro-lift"
+                  aria-label="Políticas & Descargo"
                   title="Ver Política y Descargo de Responsabilidad"
+                  className="w-8 h-8 rounded-lg border border-[#FFF19A]/50 bg-white/[0.06] backdrop-blur-md hover:bg-white/[0.12] hover:border-[#FFF19A] text-[#FFF19A] flex items-center justify-center shrink-0 transition-all cursor-pointer uppa-micro-lift"
                 >
                   <ShieldAlert className="w-4 h-4" />
-                  <span>Políticas &amp; Descargo</span>
                 </button>
               </>
             )}
@@ -2809,8 +2842,16 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
         )}
 
         {/* Resumen de móviles disponibles */}
-        <div className="mt-3 pt-3 border-t border-white/10 flex items-center justify-center sm:justify-end gap-2.5">
-          <div className="flex items-center gap-2 text-[11px] font-black text-[#9299A5] bg-white/[0.06] backdrop-blur-md border border-white/15 px-3 py-2 rounded-xl shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]">
+        <div
+          className={`border-t border-white/10 flex items-center justify-center sm:justify-end gap-2.5 ${
+            isViajanteLogueado ? 'mt-2 pt-2' : 'mt-3 pt-3'
+          }`}
+        >
+          <div
+            className={`flex items-center gap-2 font-black text-[#9299A5] bg-white/[0.06] backdrop-blur-md border border-white/15 rounded-xl shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] ${
+              isViajanteLogueado ? 'text-[10.5px] px-2.5 py-1' : 'text-[11px] px-3 py-2'
+            }`}
+          >
             <span className="text-white">
               Autos: <span className="text-[#B7F36B] font-mono">{autoCount}</span>
             </span>
@@ -2885,7 +2926,11 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
       </div>
 
       {/* Main Scrollable Area */}
-      <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 space-y-4">
+      <div
+        className={`flex-1 overflow-y-auto ${
+          isViajanteLogueado ? 'p-3 sm:p-4 space-y-3' : 'p-3.5 sm:p-5 space-y-4'
+        }`}
+      >
         {/* ============================================================================
             1. SECCIÓN DE SOLICITUDES DE PASAJEROS
                - Si es PRESTADOR: Ve solicitudes con Destino (solo si está DESOCUPADO) + su viaje aceptado con WhatsApp & GPS. Nunca ve "Solicitar Transporte Alternativo".
@@ -3515,10 +3560,10 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
           <>
             {/* Panel exclusivo para el Rol VIAJANTE: Viajes Compartidos + Viajes Programados + Orden de Recogida */}
             {isViajanteLogueado && (
-              <div className="space-y-4 uppa-blur-motion">
+              <div className="space-y-3 uppa-blur-motion">
                 {/* Banner principal del Modo Viajante + Indicador Testigo de Compatibilidad */}
                 <div
-                  className={`p-4 rounded-3xl uppa-frosted-card border-2 space-y-3 transition-all ${
+                  className={`p-3 sm:p-3.5 rounded-2xl sm:rounded-3xl uppa-frosted-card border-2 space-y-2.5 transition-all ${
                     viajanteCompatInfo.mode === 'compatible'
                       ? 'border-amber-400 uppa-viajante-testigo-amber'
                       : viajanteCompatInfo.mode === 'emparejado'
