@@ -10,7 +10,8 @@ export type MicroSoundType =
   | 'passenger_approach_alarm'
   | 'driver_request_alarm'
   | 'boarding_subir_alarm'
-  | 'viajante_match_alarm';
+  | 'viajante_match_alarm'
+  | 'shared_acceptance_alarm';
 
 interface ToneSegment {
   startSec: number;
@@ -100,6 +101,15 @@ const SOUND_RECIPES: Record<MicroSoundType, { totalSec: number; volume: number; 
       { startSec: 0, durSec: 0.14, freqStart: 587.33, freqEnd: 783.99, gain: 0.32, wave: 'sine' },
       { startSec: 0.16, durSec: 0.14, freqStart: 880.0, freqEnd: 1046.5, gain: 0.34, wave: 'triangle' },
       { startSec: 0.32, durSec: 0.2, freqStart: 1174.66, freqEnd: 1318.51, gain: 0.36, wave: 'sine' },
+    ],
+  },
+  shared_acceptance_alarm: {
+    totalSec: 0.72,
+    volume: 0.9,
+    tones: [
+      { startSec: 0, durSec: 0.15, freqStart: 659.25, freqEnd: 880.0, gain: 0.34, wave: 'sine' },
+      { startSec: 0.17, durSec: 0.16, freqStart: 987.77, freqEnd: 1174.66, gain: 0.36, wave: 'triangle' },
+      { startSec: 0.36, durSec: 0.3, freqStart: 1318.51, freqEnd: 1567.98, gain: 0.38, wave: 'sine' },
     ],
   },
 };
@@ -582,5 +592,101 @@ export function startViajanteMatchAlarm(
   return () => stopViajanteMatchAlarm();
 }
 
+let sharedAcceptanceAlarmInterval: ReturnType<typeof setInterval> | null = null;
+let sharedAcceptanceAlarmTimeout: ReturnType<typeof setTimeout> | null = null;
+let sharedAcceptanceAlarmActive = false;
+let sharedAcceptanceUnlockCleanup: (() => void) | null = null;
 
+function clearSharedAcceptanceUnlockListeners(): void {
+  if (sharedAcceptanceUnlockCleanup) {
+    sharedAcceptanceUnlockCleanup();
+    sharedAcceptanceUnlockCleanup = null;
+  }
+}
 
+function playSharedAcceptancePulse(): void {
+  try {
+    const ctx = (Howler as unknown as { ctx?: AudioContext }).ctx;
+    if (ctx && ctx.state === 'suspended') {
+      void ctx.resume().catch(() => {});
+    }
+    const howl = getOrCreateHowl('shared_acceptance_alarm');
+    if (howl) {
+      howl.volume(0.9);
+      howl.play();
+    }
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate([180, 60, 180, 60, 220]);
+    }
+  } catch {
+    // Graceful no-op on restricted autoplay environments
+  }
+}
+
+/**
+ * Detiene inmediatamente la alarma sonora de aceptación de Viaje Compartido.
+ */
+export function stopSharedAcceptanceAlarm(): void {
+  sharedAcceptanceAlarmActive = false;
+  clearSharedAcceptanceUnlockListeners();
+  if (sharedAcceptanceAlarmInterval) {
+    clearInterval(sharedAcceptanceAlarmInterval);
+    sharedAcceptanceAlarmInterval = null;
+  }
+  if (sharedAcceptanceAlarmTimeout) {
+    clearTimeout(sharedAcceptanceAlarmTimeout);
+    sharedAcceptanceAlarmTimeout = null;
+  }
+  try {
+    const howl = howlCache['shared_acceptance_alarm'];
+    if (howl) {
+      howl.stop();
+    }
+  } catch {}
+}
+
+/**
+ * Alerta sonora de aceptación/vinculación de Viaje Compartido para AMBOS usuarios
+ * involucrados (Pasajero + Viajante o Viajante + Viajante).
+ */
+export function startSharedAcceptanceAlarm(
+  durationMs: number = 18000,
+  onAutoStop?: () => void
+): () => void {
+  stopSharedAcceptanceAlarm();
+  sharedAcceptanceAlarmActive = true;
+
+  playSharedAcceptancePulse();
+
+  try {
+    const ctx = (Howler as unknown as { ctx?: AudioContext }).ctx;
+    if (typeof window !== 'undefined' && (!ctx || ctx.state === 'suspended')) {
+      const handleUnlock = () => {
+        clearSharedAcceptanceUnlockListeners();
+        if (sharedAcceptanceAlarmActive) {
+          playSharedAcceptancePulse();
+        }
+      };
+      window.addEventListener('pointerdown', handleUnlock, { passive: true, once: true });
+      window.addEventListener('keydown', handleUnlock, { passive: true, once: true });
+      window.addEventListener('touchstart', handleUnlock, { passive: true, once: true });
+      sharedAcceptanceUnlockCleanup = () => {
+        window.removeEventListener('pointerdown', handleUnlock);
+        window.removeEventListener('keydown', handleUnlock);
+        window.removeEventListener('touchstart', handleUnlock);
+      };
+    }
+  } catch {}
+
+  sharedAcceptanceAlarmInterval = setInterval(() => {
+    if (!sharedAcceptanceAlarmActive) return;
+    playSharedAcceptancePulse();
+  }, 2400);
+
+  sharedAcceptanceAlarmTimeout = setTimeout(() => {
+    stopSharedAcceptanceAlarm();
+    onAutoStop?.();
+  }, durationMs);
+
+  return () => stopSharedAcceptanceAlarm();
+}

@@ -128,6 +128,8 @@ import {
   stopDriverRequestAlarm,
   startViajanteMatchAlarm,
   stopViajanteMatchAlarm,
+  startSharedAcceptanceAlarm,
+  stopSharedAcceptanceAlarm,
 } from './utils/soundEffects';
 import {
   ActiveDriverSession,
@@ -1374,6 +1376,7 @@ export default function App() {
   }, []);
   const [activeTrackingTaxi, setActiveTrackingTaxi] = useState<TaxiListing | null>(null);
   const [isStopsPanelOpen, setIsStopsPanelOpen] = useState(false);
+  const [isMapLiveCardExpanded, setIsMapLiveCardExpanded] = useState(false);
   const [isHeaderMenuOpen, setIsHeaderMenuOpen] = useState(false);
   const [isHeaderMenuHovered, setIsHeaderMenuHovered] = useState(false);
   const headerMenuRef = useRef<HTMLDivElement>(null);
@@ -3781,6 +3784,131 @@ export default function App() {
     }
   }, [isViajanteMatchAlarmRinging, isViajanteMatchAlarmMuted]);
 
+  // Alarma sonora de aceptación de Viaje Compartido para AMBOS usuarios involucrados
+  // (Pasajero + Viajante cuando se vinculan, o Viajante + Viajante al aceptar mutuamente)
+  const activeSharedAcceptedInfo = useMemo(() => {
+    if (
+      isDriverUser ||
+      currentUser.role === 'admin' ||
+      currentUser.rol === 'administrador'
+    ) {
+      return null;
+    }
+    const myIds = new Set([currentUser.id, currentUser.uid].filter(Boolean) as string[]);
+
+    if (
+      myLiveActiveSolicitud &&
+      myLiveActiveSolicitud.viajeCompartido &&
+      Boolean(myLiveActiveSolicitud.viajanteId) &&
+      (myLiveActiveSolicitud.estado === 'pendiente' ||
+        myLiveActiveSolicitud.estado === 'aceptado' ||
+        myLiveActiveSolicitud.estado === 'en_camino') &&
+      !myLiveActiveSolicitud.pasajeroSubioVehiculo
+    ) {
+      return {
+        key: `${myLiveActiveSolicitud.id}__${myLiveActiveSolicitud.viajanteId}`,
+        solicitudId: myLiveActiveSolicitud.id,
+        companionName: myLiveActiveSolicitud.viajanteNombre || 'Viajante',
+        destino: myLiveActiveSolicitud.destino,
+        esEntreViajantes: Boolean(myLiveActiveSolicitud.esEntreViajantes),
+        empresaDestino: myLiveActiveSolicitud.empresaDestino || null,
+        estado: myLiveActiveSolicitud.estado,
+      };
+    }
+
+    if (isViajanteProfile) {
+      const activeLinked = myViajanteSharedRidesForAlert.find((sol) => {
+        if (
+          sol.estado !== 'pendiente' &&
+          sol.estado !== 'aceptado' &&
+          sol.estado !== 'en_camino'
+        ) {
+          return false;
+        }
+        const isPrimary = Boolean(sol.pasajeroId && myIds.has(sol.pasajeroId));
+        const alreadyBoarded = isPrimary
+          ? Boolean(sol.pasajeroSubioVehiculo)
+          : Boolean(sol.viajanteSubioVehiculo);
+        return !alreadyBoarded && Boolean(sol.viajanteId || sol.esEntreViajantes);
+      });
+
+      if (activeLinked) {
+        const isPrimary = Boolean(activeLinked.pasajeroId && myIds.has(activeLinked.pasajeroId));
+        const companionName = isPrimary
+          ? activeLinked.viajanteNombre || 'Viajante'
+          : activeLinked.nombrePasajero || 'Acompañante';
+        return {
+          key: `${activeLinked.id}__${activeLinked.viajanteId || 'emp'}`,
+          solicitudId: activeLinked.id,
+          companionName,
+          destino: activeLinked.destino,
+          esEntreViajantes: Boolean(activeLinked.esEntreViajantes),
+          empresaDestino: activeLinked.empresaDestino || null,
+          estado: activeLinked.estado,
+        };
+      }
+    }
+
+    return null;
+  }, [
+    isDriverUser,
+    isViajanteProfile,
+    currentUser.role,
+    currentUser.rol,
+    currentUser.id,
+    currentUser.uid,
+    myLiveActiveSolicitud,
+    myViajanteSharedRidesForAlert,
+  ]);
+
+  const [isSharedAcceptanceAlarmMuted, setIsSharedAcceptanceAlarmMuted] = useState(false);
+  const [isSharedAcceptanceAlarmRinging, setIsSharedAcceptanceAlarmRinging] = useState(false);
+  const [dismissedSharedAcceptedBannerKey, setDismissedSharedAcceptedBannerKey] = useState<string>('');
+  const seenSharedAcceptanceKeyRef = useRef<string>('');
+
+  useEffect(() => {
+    if (!activeSharedAcceptedInfo) {
+      stopSharedAcceptanceAlarm();
+      setIsSharedAcceptanceAlarmRinging(false);
+      setIsSharedAcceptanceAlarmMuted(false);
+      return;
+    }
+
+    if (seenSharedAcceptanceKeyRef.current !== activeSharedAcceptedInfo.key) {
+      seenSharedAcceptanceKeyRef.current = activeSharedAcceptedInfo.key;
+      setIsSharedAcceptanceAlarmMuted(false);
+      setIsSharedAcceptanceAlarmRinging(true);
+      startSharedAcceptanceAlarm(18000, () => {
+        setIsSharedAcceptanceAlarmRinging(false);
+      });
+      showToast(
+        activeSharedAcceptedInfo.esEntreViajantes
+          ? `🤝 ¡Aceptación de Viaje Compartido! Compartís Auto Taxi con ${activeSharedAcceptedInfo.companionName} ➔ ${activeSharedAcceptedInfo.destino}`
+          : `🤝 ¡Aceptación de Viaje Compartido! ${activeSharedAcceptedInfo.companionName} se sumó a tu viaje ➔ ${activeSharedAcceptedInfo.destino}`
+      );
+    }
+  }, [activeSharedAcceptedInfo, showToast]);
+
+  useEffect(() => {
+    return () => {
+      stopSharedAcceptanceAlarm();
+    };
+  }, []);
+
+  const handleToggleSharedAcceptanceAlarm = useCallback(() => {
+    if (isSharedAcceptanceAlarmRinging && !isSharedAcceptanceAlarmMuted) {
+      stopSharedAcceptanceAlarm();
+      setIsSharedAcceptanceAlarmMuted(true);
+      setIsSharedAcceptanceAlarmRinging(false);
+    } else {
+      setIsSharedAcceptanceAlarmMuted(false);
+      setIsSharedAcceptanceAlarmRinging(true);
+      startSharedAcceptanceAlarm(18000, () => {
+        setIsSharedAcceptanceAlarmRinging(false);
+      });
+    }
+  }, [isSharedAcceptanceAlarmRinging, isSharedAcceptanceAlarmMuted]);
+
   // Registrar IDs de viajes propios del pasajero mientras están activos para detectar su finalización al instante
   useEffect(() => {
     if (myLiveActiveSolicitud?.id) {
@@ -5344,16 +5472,31 @@ export default function App() {
         </div>
       </header>
 
-      {/* Alarma Global en TODAS las secciones para Prestadores disponibles: Pasajero Solicitando Transporte */}
+      {/* Alarma Global en TODAS las secciones para Prestadores disponibles: Pasajero o Usuarios Rol "Viajante" Solicitando Transporte */}
       {!isDriverBlockedForNewRequests && activePendingTransportRequests.length > 0 && (() => {
-        const latestPending = activePendingTransportRequests[0];
+        const viajanteSharedList = activePendingTransportRequests.filter((sol) =>
+          Boolean(sol.esEntreViajantes || (sol.viajeCompartido && sol.viajanteId))
+        );
+        const latestPending = viajanteSharedList[0] || activePendingTransportRequests[0];
         const pendingCount = activePendingTransportRequests.length;
+        const isEntreViajantesReq = Boolean(latestPending.esEntreViajantes);
+        const isSharedWithViajanteReq = Boolean(
+          latestPending.viajeCompartido && latestPending.viajanteId
+        );
         const soundActive = isDriverAlarmRinging && !isDriverAlarmMuted;
+        const participantsLabel = latestPending.viajanteNombre
+          ? `${latestPending.nombrePasajero} + ${latestPending.viajanteNombre}`
+          : latestPending.nombrePasajero;
+
         return (
           <div
             role="status"
             aria-live="polite"
-            className="w-full bg-gradient-to-r from-red-950/95 via-[#202329] to-red-950/95 border-b-2 border-red-500 px-2.5 sm:px-4 py-1.5 flex items-center justify-between gap-2 text-xs z-30 shadow-[0_6px_22px_rgba(239,68,68,0.45)] shrink-0"
+            className={`w-full border-b-2 px-2.5 sm:px-4 py-1.5 flex items-center justify-between gap-2 text-xs z-30 shrink-0 ${
+              isEntreViajantesReq || isSharedWithViajanteReq
+                ? 'bg-gradient-to-r from-sky-950/95 via-[#202329] to-emerald-950/95 border-[#B7F36B] shadow-[0_6px_22px_rgba(183,243,107,0.35)]'
+                : 'bg-gradient-to-r from-red-950/95 via-[#202329] to-red-950/95 border-red-500 shadow-[0_6px_22px_rgba(239,68,68,0.45)]'
+            }`}
           >
             <button
               type="button"
@@ -5364,18 +5507,53 @@ export default function App() {
               className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer group"
               title="Abrir Taxis & Motos para aceptar pedido"
             >
-              <span className="relative flex items-center justify-center w-7 h-7 rounded-xl bg-red-500 text-white shrink-0 shadow-[0_0_12px_rgba(239,68,68,0.85)]">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-xl bg-red-400 opacity-60" />
+              <span
+                className={`relative flex items-center justify-center w-7 h-7 rounded-xl shrink-0 ${
+                  isEntreViajantesReq || isSharedWithViajanteReq
+                    ? 'bg-[#B7F36B] text-[#101114] shadow-[0_0_12px_rgba(183,243,107,0.85)]'
+                    : 'bg-red-500 text-white shadow-[0_0_12px_rgba(239,68,68,0.85)]'
+                }`}
+              >
+                <span
+                  className={`animate-ping absolute inline-flex h-full w-full rounded-xl opacity-60 ${
+                    isEntreViajantesReq || isSharedWithViajanteReq ? 'bg-[#B7F36B]' : 'bg-red-400'
+                  }`}
+                />
                 <BellRing className="w-4 h-4 relative z-10 animate-bounce" />
               </span>
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5 flex-wrap leading-tight">
-                  <span className="text-[10.5px] sm:text-xs font-black uppercase tracking-wide text-red-200">
-                    Pasajero solicitando transporte ({pendingCount})
+                  <span
+                    className={`text-[10.5px] sm:text-xs font-black uppercase tracking-wide ${
+                      isEntreViajantesReq || isSharedWithViajanteReq
+                        ? 'text-[#B7F36B]'
+                        : 'text-red-200'
+                    }`}
+                  >
+                    {isEntreViajantesReq
+                      ? `Solicitud de Viaje Compartido · Usuarios rol "Viajante" (${pendingCount})`
+                      : isSharedWithViajanteReq
+                      ? `Solicitud de Viaje Compartido (Pasajero + rol "Viajante") (${pendingCount})`
+                      : `Pasajero solicitando transporte (${pendingCount})`}
                   </span>
-                  <span className="px-1.5 py-0.2 rounded bg-red-500 text-white text-[9px] font-black uppercase shrink-0">
-                    {latestPending.tipoVehiculoRequerido === 'moto' ? 'Moto' : 'Auto'}
+                  <span
+                    className={`px-1.5 py-0.2 rounded text-[9px] font-black uppercase shrink-0 ${
+                      isEntreViajantesReq || isSharedWithViajanteReq
+                        ? 'bg-sky-300 text-[#101114]'
+                        : 'bg-red-500 text-white'
+                    }`}
+                  >
+                    {isEntreViajantesReq || isSharedWithViajanteReq
+                      ? 'Solo Auto Taxi'
+                      : latestPending.tipoVehiculoRequerido === 'moto'
+                      ? 'Moto'
+                      : 'Auto'}
                   </span>
+                  {latestPending.viajeLaboral && latestPending.empresaDestino && (
+                    <span className="px-1.5 py-0.2 rounded bg-amber-300 text-[#101114] text-[9px] font-black uppercase shrink-0">
+                      Laboral: {latestPending.empresaDestino}
+                    </span>
+                  )}
                   {soundActive && (
                     <span className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-400/40 text-amber-200 text-[9px] font-bold uppercase animate-pulse">
                       <Volume2 className="w-2.5 h-2.5" />
@@ -5384,7 +5562,7 @@ export default function App() {
                   )}
                 </div>
                 <p className="text-[10.5px] text-white/90 truncate leading-tight mt-0.5">
-                  <strong className="text-[#FFF19A]">{latestPending.nombrePasajero}</strong>:{' '}
+                  <strong className="text-[#FFF19A]">{participantsLabel}</strong>:{' '}
                   {latestPending.origen} ➔ <strong className="text-[#B7F36B]">{latestPending.destino}</strong>
                 </p>
               </div>
@@ -5578,12 +5756,121 @@ export default function App() {
           );
         })()}
 
+      {/* Alarma y Banner Global de Aceptación de Viaje Compartido para AMBOS usuarios involucrados */}
+      {activeSharedAcceptedInfo &&
+        dismissedSharedAcceptedBannerKey !== activeSharedAcceptedInfo.key &&
+        (() => {
+          const soundActive = isSharedAcceptanceAlarmRinging && !isSharedAcceptanceAlarmMuted;
+          return (
+            <div
+              role="alert"
+              aria-live="assertive"
+              className="w-full bg-gradient-to-r from-emerald-950/95 via-[#182420] to-sky-950/95 border-b-2 border-[#B7F36B] px-2.5 sm:px-4 py-1.5 flex items-center justify-between gap-2 text-xs z-30 shadow-[0_6px_22px_rgba(183,243,107,0.38)] shrink-0"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  playMicroSound('ui_tap');
+                  stopSharedAcceptanceAlarm();
+                  setIsSharedAcceptanceAlarmRinging(false);
+                  setActiveTab('taxi');
+                }}
+                className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer group"
+                title="Ver tu Viaje Compartido aceptado"
+              >
+                <span className="relative flex items-center justify-center w-7 h-7 rounded-xl bg-[#B7F36B] text-[#101114] shrink-0 shadow-[0_0_12px_rgba(183,243,107,0.88)]">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-xl bg-[#B7F36B] opacity-60" />
+                  <Users className="w-4 h-4 relative z-10" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 flex-wrap leading-tight">
+                    <span className="text-[10.5px] sm:text-xs font-black uppercase tracking-wide text-[#B7F36B]">
+                      ¡Aceptación de Viaje Compartido!
+                    </span>
+                    {activeSharedAcceptedInfo.empresaDestino && (
+                      <span className="px-1.5 py-0.2 rounded bg-amber-300 text-[#101114] text-[9px] font-black uppercase shrink-0">
+                        Laboral: {activeSharedAcceptedInfo.empresaDestino}
+                      </span>
+                    )}
+                    {soundActive && (
+                      <span className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#B7F36B]/20 border border-[#B7F36B]/50 text-[#B7F36B] text-[9px] font-bold uppercase animate-pulse">
+                        <Volume2 className="w-2.5 h-2.5" />
+                        Alarma de aceptación
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[10.5px] text-white/95 truncate leading-tight mt-0.5">
+                    Compartís Auto Taxi con{' '}
+                    <strong className="text-[#FFF19A]">{activeSharedAcceptedInfo.companionName}</strong> ➔{' '}
+                    <strong className="text-[#B7F36B]">{activeSharedAcceptedInfo.destino}</strong>
+                    {activeSharedAcceptedInfo.estado === 'pendiente'
+                      ? ' · Publicado a prestadores'
+                      : ' · Chofer confirmado'}
+                  </p>
+                </div>
+              </button>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleToggleSharedAcceptanceAlarm}
+                  title={soundActive ? 'Silenciar alarma de aceptación' : 'Activar alarma de aceptación'}
+                  aria-label={soundActive ? 'Silenciar alarma de aceptación' : 'Activar alarma de aceptación'}
+                  className={`min-h-[32px] px-2 py-1 rounded-xl border font-bold text-[10px] sm:text-[11px] flex items-center gap-1 cursor-pointer active:scale-95 transition-all ${
+                    soundActive
+                      ? 'bg-[#B7F36B]/25 border-[#B7F36B] text-[#B7F36B] hover:bg-[#B7F36B]/35'
+                      : 'bg-white/10 border-white/20 text-white/80 hover:bg-white/15'
+                  }`}
+                >
+                  {soundActive ? (
+                    <>
+                      <Volume2 className="w-3.5 h-3.5 animate-pulse text-[#B7F36B]" />
+                      <span className="hidden sm:inline">Silenciar</span>
+                    </>
+                  ) : (
+                    <>
+                      <VolumeX className="w-3.5 h-3.5 text-white/70" />
+                      <span className="hidden sm:inline">Sonar</span>
+                    </>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    playMicroSound('ui_tap');
+                    stopSharedAcceptanceAlarm();
+                    setIsSharedAcceptanceAlarmRinging(false);
+                    setActiveTab('taxi');
+                  }}
+                  className="min-h-[32px] px-2.5 sm:px-3 py-1 rounded-xl bg-[#B7F36B] hover:brightness-95 text-[#101114] border border-[#101114] font-black text-[10.5px] sm:text-xs shrink-0 cursor-pointer active:scale-95 transition-all"
+                >
+                  Ver Viaje
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    stopSharedAcceptanceAlarm();
+                    setIsSharedAcceptanceAlarmRinging(false);
+                    setDismissedSharedAcceptedBannerKey(activeSharedAcceptedInfo.key);
+                  }}
+                  title="Cerrar aviso"
+                  aria-label="Cerrar aviso"
+                  className="w-8 h-8 rounded-xl bg-white/10 border border-white/15 text-white/80 hover:text-white flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          );
+        })()}
+
       {/* Driver GPS Status Bar with Real-time Countdown Timer - EXCLUSIVO en la sección "mapa" y SOLO para el prestador de servicio habilitado con tiempo real abonado */}
       {activeTab === 'map' && isPrestandoServicioTaxi && isDriverHabilitado && driverPaidEndsAt > Date.now() && (
         <DriverConnectionBar
           isOnline={isDriverOnline}
           onToggleOnline={handleToggleDriverOnline}
-          location={userLocation}
           driverName={userHabilitacionRecord?.driverName || driverSession?.driverName || currentUser.nombre || currentUser.name}
           vehicleType={((userHabilitacionRecord?.vehicleType || driverSession?.vehicleType || currentUser.tipoVehiculo || (currentUser.rol === 'chofer_moto' ? 'moto' : 'auto')) === 'moto' ? 'moto' : 'auto')}
           endsAt={driverPaidEndsAt}
@@ -5592,7 +5879,6 @@ export default function App() {
           hasUnvalidatedRide={myUnvalidatedDriverRide}
           hasActiveRide={Boolean(myDriverActiveRide)}
           onToggleDisponibilidad={handleToggleDriverDisponibilidad}
-          onCenterMap={() => setActiveTab('map')}
           onOpenRenewModal={() => handleRequestPrestarServicio('transfer')}
         />
       )}
@@ -5702,19 +5988,22 @@ export default function App() {
                 hasTranslucentBottomDock={activeTab === 'map'}
                 hasAdBannerOffset={isAdBannerEnabled}
                 mitreOfficialState={mitreOfficialState}
+                isLiveCardExpandedProp={isMapLiveCardExpanded}
               />
             </div>
 
             {/* Icono pequeño (i) de información de funcionalidades de la sección Mapa */}
-            <button
-              type="button"
-              onClick={() => setSectionInfoModal('map')}
-              title="Info del mapa"
-              aria-label="Información de Mapa en Vivo"
-              className="absolute top-3 left-3 z-20 w-7 h-7 rounded-full bg-[#202329]/90 backdrop-blur-md border border-white/25 hover:border-[#FFF19A] text-[#FFF19A] shadow-[0_2px_8px_rgba(0,0,0,0.5)] flex items-center justify-center cursor-pointer active:scale-95 transition-all"
-            >
-              <Info className="w-3.5 h-3.5" />
-            </button>
+            {!isMapLiveCardExpanded && (
+              <button
+                type="button"
+                onClick={() => setSectionInfoModal('map')}
+                title="Info del mapa"
+                aria-label="Información de Mapa en Vivo"
+                className="absolute top-3 left-3 z-20 w-7 h-7 rounded-full bg-[#202329]/90 backdrop-blur-md border border-white/25 hover:border-[#FFF19A] text-[#FFF19A] shadow-[0_2px_8px_rgba(0,0,0,0.5)] flex items-center justify-center cursor-pointer active:scale-95 transition-all"
+              >
+                <Info className="w-3.5 h-3.5" />
+              </button>
+            )}
 
             {/* Tarjeta Glassmorphism iOS de Viaje Activo en Mapa (con Código de Viaje para el pasajero al confirmarse) */}
             {myLiveActiveSolicitud &&
@@ -5945,10 +6234,14 @@ export default function App() {
 
             {/* Contenedor flotante encima del banner: Estaciones de Trenes (Línea Mitre) o Línea 228 según recorrido activo */}
             <div
-              className={`absolute top-12 sm:top-14 left-0 right-0 z-30 pointer-events-none flex flex-col justify-end ${
+              className={`absolute left-0 right-0 pointer-events-none flex flex-col justify-end ${
+                isMapLiveCardExpanded
+                  ? 'top-2 sm:top-3 z-[48]'
+                  : 'top-12 sm:top-14 z-30'
+              } ${
                 isAdBannerEnabled
                   ? 'bottom-[244px] sm:bottom-[272px] lg:bottom-[288px]'
-                  : 'bottom-[132px] lg:bottom-[80px]'
+                  : 'bottom-[72px] sm:bottom-[78px]'
               }`}
             >
               {isTrainCorridorActive ? (
@@ -5961,6 +6254,7 @@ export default function App() {
                     setActiveTab('tren');
                   }}
                   mitreOfficialState={mitreOfficialState}
+                  onExpandedChange={setIsMapLiveCardExpanded}
                 />
               ) : (
                 <Linea228LiveContainer
@@ -5982,6 +6276,7 @@ export default function App() {
                   isViajanteProfile={isViajanteProfile}
                   isPasajeroProfile={isPasajeroProfile}
                   weather={gpsWeather}
+                  onExpandedChange={setIsMapLiveCardExpanded}
                 />
               )}
             </div>

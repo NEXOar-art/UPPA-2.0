@@ -12,7 +12,11 @@ import {
 import { calculateDriverSafetyIndex } from '../../utils/driverSafety';
 import { isValidDni, normalizeDni } from '../../utils/dniPrivacy';
 import { normalizeSosPhone } from '../../utils/sosWhatsapp';
-import { UPPA_SUGGESTED_CITIES, normalizeCityName } from '../../utils/cityResolver';
+import {
+  UPPA_SUGGESTED_CITIES,
+  BUENOS_AIRES_PROVINCE_CITIES,
+  normalizeCityName,
+} from '../../utils/cityResolver';
 import { playMicroSound } from '../../utils/soundEffects';
 import { PoliticasTransporteModal } from './PoliticasTransporteModal';
 import {
@@ -1201,28 +1205,48 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
 
                 <div className="sm:col-span-2 p-2.5 rounded-xl bg-[#101114] border border-[#FFF19A]/35 space-y-2">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <label className="text-[11px] font-bold text-white flex items-center gap-1.5">
+                    <label
+                      htmlFor="prestador-ciudad-select"
+                      className="text-[11px] font-bold text-white flex items-center gap-1.5"
+                    >
                       <MapPin className="w-3.5 h-3.5 text-[#FFF19A] shrink-0" />
-                      <span>Ciudad donde prestás servicio *</span>
+                      <span>Ciudad donde prestás servicio (Provincia de Buenos Aires) *</span>
                     </label>
                     <span className="text-[10px] font-bold text-[#B7F36B]">
                       Visible al pasajero en Disponibilidad
                     </span>
                   </div>
-                  <input
-                    type="text"
+                  <select
+                    id="prestador-ciudad-select"
                     required
-                    list="uppa-cities-datalist"
                     value={ciudad}
-                    onChange={(e) => setCiudad(e.target.value)}
-                    placeholder="Ej: Campana, Zárate, Escobar, Lima..."
-                    className="w-full min-h-[40px] bg-[#202329] border border-white/15 focus:border-[#FFF19A] rounded-xl px-3 py-2 text-xs text-white placeholder-[#9299A5] focus:outline-none font-bold"
-                  />
-                  <datalist id="uppa-cities-datalist">
-                    {UPPA_SUGGESTED_CITIES.map((c) => (
-                      <option key={c} value={c} />
-                    ))}
-                  </datalist>
+                    onChange={(e) => {
+                      playMicroSound('ui_tap');
+                      setCiudad(e.target.value);
+                    }}
+                    className="w-full min-h-[42px] bg-[#202329] border border-white/15 focus:border-[#FFF19A] rounded-xl px-3 py-2 text-xs text-white focus:outline-none font-bold cursor-pointer"
+                  >
+                    <option value="">Seleccionar ciudad de Provincia de Buenos Aires...</option>
+                    {ciudad &&
+                      !UPPA_SUGGESTED_CITIES.some((c) => c.toLowerCase() === ciudad.toLowerCase()) &&
+                      !BUENOS_AIRES_PROVINCE_CITIES.some(
+                        (c) => c.toLowerCase() === ciudad.toLowerCase()
+                      ) && <option value={ciudad}>{ciudad}</option>}
+                    <optgroup label="Corredor Principal UPPA">
+                      {UPPA_SUGGESTED_CITIES.map((c) => (
+                        <option key={`uppa-${c}`} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </optgroup>
+                    <optgroup label="Todas las ciudades · Provincia de Buenos Aires">
+                      {BUENOS_AIRES_PROVINCE_CITIES.map((c) => (
+                        <option key={`pba-${c}`} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </optgroup>
+                  </select>
                   <div className="flex flex-wrap items-center gap-1.5">
                     {UPPA_SUGGESTED_CITIES.slice(0, 6).map((c) => {
                       const isPicked = normalizeCityName(ciudad).toLowerCase() === c.toLowerCase();

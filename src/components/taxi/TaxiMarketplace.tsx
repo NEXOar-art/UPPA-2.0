@@ -884,6 +884,18 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
     userLocation,
   ]);
 
+  const lastPasajeroCompatMatchIdRef = useRef<string>('');
+  useEffect(() => {
+    if (!isRequestRideOpen || !reqViajeCompartido || activeAutoCountForShare === 0 || !reqBackgroundMatch) {
+      lastPasajeroCompatMatchIdRef.current = '';
+      return;
+    }
+    if (lastPasajeroCompatMatchIdRef.current !== reqBackgroundMatch.vp.id) {
+      lastPasajeroCompatMatchIdRef.current = reqBackgroundMatch.vp.id;
+      playMicroSound('viajante_match_alarm');
+    }
+  }, [isRequestRideOpen, reqViajeCompartido, activeAutoCountForShare, reqBackgroundMatch]);
+
   // Publicaciones de Viaje Compartido disponibles para Viajantes (solo Auto Taxi y con Auto Taxi activos)
   const viajeCompartidoDisponibles = useMemo(() => {
     if (!isViajanteLogueado || activeAutoCountForShare === 0) return [];
@@ -3304,22 +3316,57 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                 );
               })()}
 
-            {/* Solicitudes pendientes de pasajeros (SOLO visibles si el chofer está DISPONIBLE y EN LÍNEA) */}
+            {/* Solicitudes pendientes de pasajeros y viajes compartidos (SOLO visibles si el chofer está DISPONIBLE y EN LÍNEA) */}
             {!isLoggedDriverOcupado && !isLoggedDriverEnPausa ? (
               <div className="p-3.5 sm:p-4 rounded-2xl uppa-frosted-card border border-[#FFF19A]/40 space-y-3 uppa-blur-motion">
-                <div className="flex items-center justify-between text-xs gap-2 flex-wrap">
-                  <span className="font-black text-white flex items-center gap-2">
-                    <span
-                      className={`w-2.5 h-2.5 rounded-full ${
-                        driverPendingSolicitudes.length > 0 ? 'bg-[#B7F36B] animate-pulse' : 'bg-[#9299A5]'
-                      }`}
-                    />
-                    Solicitudes de Pasajeros ({driverPendingSolicitudes.length} pendientes)
-                  </span>
-                  <span className="px-2 py-0.5 rounded-md text-[10px] font-black uppercase bg-[#B7F36B]/20 border border-[#B7F36B]/50 text-[#B7F36B]">
-                    Disponible
-                  </span>
-                </div>
+                {(() => {
+                  const hasEntreViajantesPending = driverPendingSolicitudes.some((s) =>
+                    Boolean(s.esEntreViajantes)
+                  );
+                  const hasAnyViajanteSharedPending = driverPendingSolicitudes.some((s) =>
+                    Boolean(s.esEntreViajantes || (s.viajeCompartido && s.viajanteId))
+                  );
+                  return (
+                    <>
+                      <div className="flex items-center justify-between text-xs gap-2 flex-wrap">
+                        <span className="font-black text-white flex items-center gap-2">
+                          <span
+                            className={`w-2.5 h-2.5 rounded-full ${
+                              driverPendingSolicitudes.length > 0
+                                ? hasAnyViajanteSharedPending
+                                  ? 'bg-sky-400 animate-pulse'
+                                  : 'bg-[#B7F36B] animate-pulse'
+                                : 'bg-[#9299A5]'
+                            }`}
+                          />
+                          {hasEntreViajantesPending
+                            ? `Solicitudes · Viaje Compartido rol "Viajante" (${driverPendingSolicitudes.length})`
+                            : hasAnyViajanteSharedPending
+                            ? `Solicitudes · Incluye Viaje Compartido "Viajante" (${driverPendingSolicitudes.length})`
+                            : `Solicitudes de Pasajeros (${driverPendingSolicitudes.length} pendientes)`}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-black uppercase bg-[#B7F36B]/20 border border-[#B7F36B]/50 text-[#B7F36B]">
+                          Disponible
+                        </span>
+                      </div>
+
+                      {hasAnyViajanteSharedPending && (
+                        <div
+                          role="status"
+                          className="p-2.5 rounded-xl bg-sky-500/15 border border-sky-400/55 flex items-center gap-2 text-[11px] text-sky-100"
+                        >
+                          <Users className="w-4 h-4 text-[#B7F36B] shrink-0" />
+                          <span>
+                            <strong className="text-[#B7F36B]">
+                              Ya hay una solicitud de Viaje Compartido de usuarios del rol &quot;Viajante&quot;
+                            </strong>{' '}
+                            lista para aceptar con Auto Taxi.
+                          </span>
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
 
                 {driverPendingSolicitudes.length > 0 ? (
                   <div className="flex gap-3 overflow-x-auto pb-2 pt-0.5">
@@ -3332,7 +3379,11 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                       return (
                         <div
                           key={sol.id}
-                          className="p-3.5 rounded-2xl border-2 border-[#FFF19A]/50 bg-[#101114] text-xs min-w-[275px] max-w-[320px] shrink-0 space-y-2.5 flex flex-col justify-between"
+                          className={`p-3.5 rounded-2xl border-2 bg-[#101114] text-xs min-w-[275px] max-w-[320px] shrink-0 space-y-2.5 flex flex-col justify-between ${
+                            sol.esEntreViajantes || (sol.viajeCompartido && sol.viajanteId)
+                              ? 'border-[#B7F36B]/80 shadow-[0_0_18px_rgba(183,243,107,0.16)]'
+                              : 'border-[#FFF19A]/50'
+                          }`}
                         >
                           <div className="space-y-2">
                             <div className="flex items-center justify-between gap-1.5">
@@ -3342,7 +3393,11 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                                 ) : (
                                   <Car className="w-4 h-4 text-[#B7F36B] shrink-0" />
                                 )}
-                                <span className="truncate">{sol.nombrePasajero}</span>
+                                <span className="truncate">
+                                  {sol.esEntreViajantes && sol.viajanteNombre
+                                    ? `${sol.nombrePasajero} + ${sol.viajanteNombre}`
+                                    : sol.nombrePasajero}
+                                </span>
                               </div>
 
                               <span
@@ -3359,12 +3414,17 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                             </div>
 
                             <div className="text-[11px] space-y-1">
-                              {sol.esEntreViajantes && (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-sky-400/20 border border-sky-300/50 text-sky-200 text-[10px] font-black uppercase">
-                                  <Users className="w-3 h-3" />
-                                  <span>Viajante ↔ Viajante · Solo Auto</span>
+                              {sol.esEntreViajantes ? (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-sky-400/20 border border-sky-300/60 text-sky-100 text-[10px] font-black uppercase">
+                                  <Users className="w-3 h-3 text-[#B7F36B]" />
+                                  <span>Viaje Compartido · Rol &quot;Viajante&quot; · Solo Auto</span>
                                 </span>
-                              )}
+                              ) : sol.viajeCompartido && sol.viajanteId ? (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-sky-400/20 border border-sky-300/60 text-sky-100 text-[10px] font-black uppercase">
+                                  <Users className="w-3 h-3 text-[#B7F36B]" />
+                                  <span>Viaje Compartido · Pasajero + Rol &quot;Viajante&quot;</span>
+                                </span>
+                              ) : null}
                               {sol.viajeLaboral && sol.empresaDestino && (
                                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-400/20 border border-amber-300/50 text-amber-200 text-[10px] font-black uppercase ml-1">
                                   <Building2 className="w-3 h-3" />
@@ -3380,9 +3440,9 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                                   <Users className="w-3.5 h-3.5 shrink-0" />
                                   <span>
                                     {sol.esEntreViajantes
-                                      ? `${sol.nombrePasajero} + ${sol.viajanteNombre} (Auto Taxi)`
+                                      ? `Usuarios Viajante: ${sol.nombrePasajero} + ${sol.viajanteNombre} (Solo Auto Taxi)`
                                       : sol.viajanteId
-                                      ? `Viaje Compartido con ${sol.viajanteNombre}`
+                                      ? `Viaje Compartido con Viajante ${sol.viajanteNombre}`
                                       : 'Abierto a Viaje Compartido'}
                                   </span>
                                 </p>
@@ -7307,7 +7367,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                           {reqBackgroundMatch.vp.viajanteNombre}!
                         </span>
                         <p className="text-white/80">
-                          {reqBackgroundMatch.vp.diaSemana} {reqBackgroundMatch.vp.fecha} ({reqBackgroundMatch.vp.hora} hs) · Al emitir, se activará el testigo con alarma al Viajante.
+                          {reqBackgroundMatch.vp.diaSemana} {reqBackgroundMatch.vp.fecha} ({reqBackgroundMatch.vp.hora} hs) · Sonará la alarma de aceptación para ambos al vincularse.
                         </p>
                       </div>
                     </div>

@@ -208,6 +208,7 @@ interface TeslaMapProps {
   hasTranslucentBottomDock?: boolean;
   hasAdBannerOffset?: boolean;
   mitreOfficialState?: MitreOfficialLiveState | null;
+  isLiveCardExpandedProp?: boolean;
 }
 
 export const TRANSIT_EVENT_TYPES: {
@@ -392,6 +393,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
   hasTranslucentBottomDock = false,
   hasAdBannerOffset = false,
   mitreOfficialState = null,
+  isLiveCardExpandedProp = false,
 }) => {
   const currentCorridor: CorridorId =
     activeCorridor ??
@@ -774,6 +776,16 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       window.removeEventListener('uppa-live-card-expanded', handleLiveCardExpanded);
     };
   }, []);
+
+  const effectiveLiveCardExpanded = isLiveCardExpanded || Boolean(isLiveCardExpandedProp);
+
+  useEffect(() => {
+    if (effectiveLiveCardExpanded) {
+      setIsEventsPanelOpen(false);
+      setIsEventFilterPanelOpen(false);
+      setIsStopsPanelOpen(false);
+    }
+  }, [effectiveLiveCardExpanded]);
 
   const getEventCategoryKey = (type: any): string => {
     switch (type) {
@@ -4572,67 +4584,62 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
         </div>
       )}
 
-      {/* Botones Fijos del Mapa en Esquina Superior Derecha: se ocultan automáticamente al desplegarse la tarjeta informativa */}
-      <div
-        aria-hidden={isLiveCardExpanded}
-        className={`absolute top-3 right-3 z-[44] flex flex-col gap-1.5 transition-all duration-200 ${
-          isLiveCardExpanded
-            ? 'opacity-0 scale-90 pointer-events-none'
-            : 'opacity-100 scale-100 pointer-events-auto'
-        }`}
-      >
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            playMicroSound('ui_tap');
-            handleLocateMe();
-          }}
-          title="Mi Ubicación GPS"
-          aria-label="Mi Ubicación GPS"
-          className="w-10 h-10 rounded-xl bg-[#101114]/92 backdrop-blur-md hover:bg-[#202329] border-2 border-[#B7F36B]/75 hover:border-[#B7F36B] text-[#B7F36B] shadow-[2px_2px_0px_#101114] flex items-center justify-center active:scale-95 transition-all cursor-pointer"
-        >
-          <Navigation className="w-4 h-4 shrink-0" />
-        </button>
+      {/* Botones Fijos del Mapa en Esquina Superior Derecha: desaparecen completamente al desplegarse la tarjeta informativa */}
+      {!effectiveLiveCardExpanded && (
+        <div className="absolute top-3 right-3 z-[44] flex flex-col gap-1.5 transition-all duration-200">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              playMicroSound('ui_tap');
+              handleLocateMe();
+            }}
+            title="Mi Ubicación GPS"
+            aria-label="Mi Ubicación GPS"
+            className="w-10 h-10 rounded-xl bg-[#101114]/92 backdrop-blur-md hover:bg-[#202329] border-2 border-[#B7F36B]/75 hover:border-[#B7F36B] text-[#B7F36B] shadow-[2px_2px_0px_#101114] flex items-center justify-center active:scale-95 transition-all cursor-pointer"
+          >
+            <Navigation className="w-4 h-4 shrink-0" />
+          </button>
 
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            playMicroSound('ui_tap');
-            handleFitEntireRoute();
-          }}
-          title="Enfocar Recorrido"
-          aria-label="Enfocar Recorrido"
-          className="w-10 h-10 rounded-xl bg-[#101114]/92 backdrop-blur-md hover:bg-[#202329] border-2 border-[#FFF19A]/75 hover:border-[#FFF19A] text-[#FFF19A] shadow-[2px_2px_0px_#101114] flex items-center justify-center active:scale-95 transition-all cursor-pointer"
-        >
-          <Maximize2 className="w-4 h-4 shrink-0" />
-        </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              playMicroSound('ui_tap');
+              handleFitEntireRoute();
+            }}
+            title="Enfocar Recorrido"
+            aria-label="Enfocar Recorrido"
+            className="w-10 h-10 rounded-xl bg-[#101114]/92 backdrop-blur-md hover:bg-[#202329] border-2 border-[#FFF19A]/75 hover:border-[#FFF19A] text-[#FFF19A] shadow-[2px_2px_0px_#101114] flex items-center justify-center active:scale-95 transition-all cursor-pointer"
+          >
+            <Maximize2 className="w-4 h-4 shrink-0" />
+          </button>
 
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            playMicroSound('ui_tap');
-            resetHideTimer();
-            const next = !isEventsPanelOpen;
-            setIsEventsPanelOpen(next);
-            if (next) {
-              setIsStopsPanelOpen(false);
-              setIsEventFilterPanelOpen(false);
-            }
-          }}
-          title="Reportar eventos y filtros del mapa"
-          aria-label="Reportar eventos y filtros del mapa"
-          className={`w-10 h-10 rounded-xl backdrop-blur-md border-2 shadow-[2px_2px_0px_#101114] flex items-center justify-center active:scale-95 transition-all cursor-pointer ${
-            isEventsPanelOpen
-              ? 'bg-[#FFF19A] text-[#101114] border-[#101114]'
-              : 'bg-[#101114]/92 hover:bg-[#202329] border-[#FFF19A]/75 hover:border-[#FFF19A] text-[#FFF19A]'
-          }`}
-        >
-          <AlertTriangle className="w-4 h-4 shrink-0" />
-        </button>
-      </div>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              playMicroSound('ui_tap');
+              resetHideTimer();
+              const next = !isEventsPanelOpen;
+              setIsEventsPanelOpen(next);
+              if (next) {
+                setIsStopsPanelOpen(false);
+                setIsEventFilterPanelOpen(false);
+              }
+            }}
+            title="Reportar eventos y filtros del mapa"
+            aria-label="Reportar eventos y filtros del mapa"
+            className={`w-10 h-10 rounded-xl backdrop-blur-md border-2 shadow-[2px_2px_0px_#101114] flex items-center justify-center active:scale-95 transition-all cursor-pointer ${
+              isEventsPanelOpen
+                ? 'bg-[#FFF19A] text-[#101114] border-[#101114]'
+                : 'bg-[#101114]/92 hover:bg-[#202329] border-[#FFF19A]/75 hover:border-[#FFF19A] text-[#FFF19A]'
+            }`}
+          >
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+          </button>
+        </div>
+      )}
 
       {/* Contenedor Superior Centrado: Reportar Eventos + Filtros del Mapa integrados */}
       {isEventsPanelOpen && (

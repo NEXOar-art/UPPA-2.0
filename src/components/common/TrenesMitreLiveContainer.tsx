@@ -40,6 +40,7 @@ interface TrenesMitreLiveContainerProps {
   isExternalMenuOpen?: boolean;
   onOpenTrainSection: (stationId: string) => void;
   mitreOfficialState?: MitreOfficialLiveState | null;
+  onExpandedChange?: (expanded: boolean) => void;
 }
 
 export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> = ({
@@ -48,6 +49,7 @@ export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> =
   isExternalMenuOpen = false,
   onOpenTrainSection,
   mitreOfficialState = null,
+  onExpandedChange,
 }) => {
   // Al activarse el recorrido de Estaciones de Trenes, aparece visible de inmediato
   // y si el usuario cierra con "X", queda oculto hasta volver a presionar "Mapa".
@@ -78,15 +80,18 @@ export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> =
   }, [isVisible]);
 
   useEffect(() => {
+    const expanded = isVisible && isAiDetailsOpen;
+    onExpandedChange?.(expanded);
     window.dispatchEvent(
       new CustomEvent('uppa-live-card-expanded', {
-        detail: { expanded: isVisible && isAiDetailsOpen },
+        detail: { expanded },
       })
     );
-  }, [isVisible, isAiDetailsOpen]);
+  }, [isVisible, isAiDetailsOpen, onExpandedChange]);
 
   useEffect(() => {
     return () => {
+      onExpandedChange?.(false);
       window.dispatchEvent(
         new CustomEvent('uppa-linea228-visibility', { detail: { visible: false } })
       );
@@ -94,7 +99,7 @@ export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> =
         new CustomEvent('uppa-live-card-expanded', { detail: { expanded: false } })
       );
     };
-  }, []);
+  }, [onExpandedChange]);
 
   useEffect(() => {
     const handleVisibility = (e: Event) => {

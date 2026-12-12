@@ -72,6 +72,7 @@ interface Linea228LiveContainerProps {
   isViajanteProfile?: boolean;
   isPasajeroProfile?: boolean;
   weather?: GpsWeatherData | null;
+  onExpandedChange?: (expanded: boolean) => void;
 }
 
 export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
@@ -93,6 +94,7 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
   isViajanteProfile = false,
   isPasajeroProfile = false,
   weather = null,
+  onExpandedChange,
 }) => {
   const isZarateLujan = activeCorridor === 'zarate-lujan';
   const isZarateEscobar = activeCorridor === 'zarate-escobar';
@@ -124,15 +126,18 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
   }, [isVisible]);
 
   useEffect(() => {
+    const expanded = isVisible && isAiDetailsOpen;
+    onExpandedChange?.(expanded);
     window.dispatchEvent(
       new CustomEvent('uppa-live-card-expanded', {
-        detail: { expanded: isVisible && isAiDetailsOpen },
+        detail: { expanded },
       })
     );
-  }, [isVisible, isAiDetailsOpen]);
+  }, [isVisible, isAiDetailsOpen, onExpandedChange]);
 
   useEffect(() => {
     return () => {
+      onExpandedChange?.(false);
       window.dispatchEvent(
         new CustomEvent('uppa-linea228-visibility', { detail: { visible: false } })
       );
@@ -140,7 +145,7 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
         new CustomEvent('uppa-live-card-expanded', { detail: { expanded: false } })
       );
     };
-  }, []);
+  }, [onExpandedChange]);
 
   useEffect(() => {
     const handleVisibility = (e: Event) => {

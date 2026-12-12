@@ -1,23 +1,17 @@
 import React, { useState, useEffect } from 'react';
-import { UserLocation } from '../../utils/geolocation';
 import { getTimerState } from '../../services/driverActivationService';
 import {
   Power,
-  Radio,
-  Navigation,
   Clock,
   KeyRound,
-  AlertTriangle,
   RotateCw,
   Bike,
   Car,
-  Sparkles,
 } from 'lucide-react';
 
 interface DriverConnectionBarProps {
   isOnline: boolean;
   onToggleOnline: () => void;
-  location: UserLocation | null;
   driverName: string;
   vehicleType: 'auto' | 'moto';
   endsAt?: number;
@@ -26,14 +20,12 @@ interface DriverConnectionBarProps {
   hasUnvalidatedRide?: boolean;
   hasActiveRide?: boolean;
   onToggleDisponibilidad?: () => void;
-  onCenterMap: () => void;
   onOpenRenewModal?: () => void;
 }
 
 export const DriverConnectionBar: React.FC<DriverConnectionBarProps> = ({
   isOnline,
   onToggleOnline,
-  location,
   driverName,
   vehicleType,
   endsAt = 0,
@@ -42,13 +34,11 @@ export const DriverConnectionBar: React.FC<DriverConnectionBarProps> = ({
   hasUnvalidatedRide = false,
   hasActiveRide = false,
   onToggleDisponibilidad,
-  onCenterMap,
   onOpenRenewModal,
 }) => {
   const [timerDisplay, setTimerDisplay] = useState(() => getTimerState(endsAt));
 
   useEffect(() => {
-    // Tick every 1 second for live countdown
     const update = () => {
       setTimerDisplay(getTimerState(endsAt));
     };
@@ -64,16 +54,16 @@ export const DriverConnectionBar: React.FC<DriverConnectionBarProps> = ({
 
   return (
     <div
-      className={`w-full border-b-2 px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2.5 text-xs transition-all z-20 ${
+      className={`w-full border-b px-2 sm:px-3 py-1 flex items-center justify-between gap-1.5 text-[11px] transition-all z-20 shrink-0 ${
         timerDisplay.isExpired
           ? 'bg-rose-950 border-rose-500/60 text-rose-200'
           : !isPaused
-          ? 'bg-[#202329] border-[#B7F36B]/50 text-white'
+          ? 'bg-[#202329] border-[#B7F36B]/45 text-white'
           : 'bg-[#101114] border-white/15 text-[#9299A5]'
       }`}
     >
-      {/* Driver Online/Pause toggle */}
-      <div className="flex items-center gap-2.5 flex-wrap">
+      {/* Bloque izquierdo: Conductor en Línea + Identidad compacta en desktop */}
+      <div className="flex items-center gap-1.5 min-w-0">
         <button
           type="button"
           disabled={isLockedByRide}
@@ -87,7 +77,7 @@ export const DriverConnectionBar: React.FC<DriverConnectionBarProps> = ({
               ? 'Conductor en línea · Tocá para pasar a EN PAUSA (visible en toda la app)'
               : 'Estás EN PAUSA · Tocá para activar CONDUCTOR EN LÍNEA (DISPONIBLE)'
           }
-          className={`relative min-h-[38px] flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-black text-xs transition-all border-2 ${
+          className={`relative min-h-[32px] flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-lg font-black text-[10.5px] sm:text-[11px] transition-all border whitespace-nowrap shrink-0 ${
             timerDisplay.isExpired
               ? 'bg-rose-600 border-rose-400 text-white cursor-pointer'
               : isLockedByRide
@@ -98,13 +88,20 @@ export const DriverConnectionBar: React.FC<DriverConnectionBarProps> = ({
           }`}
         >
           {!isPaused && !timerDisplay.isExpired && !isLockedByRide && (
-            <span className="relative flex h-2 w-2 shrink-0">
+            <span className="relative flex h-1.5 w-1.5 shrink-0">
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#101114] opacity-75" />
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-[#101114]" />
+              <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-[#101114]" />
             </span>
           )}
-          <Power className="w-3.5 h-3.5" />
-          <span>
+          <Power className="w-3 h-3 shrink-0" />
+          <span className="sm:hidden">
+            {timerDisplay.isExpired
+              ? 'EXPIRADO'
+              : !isPaused
+              ? 'EN LÍNEA'
+              : 'EN PAUSA'}
+          </span>
+          <span className="hidden sm:inline">
             {timerDisplay.isExpired
               ? 'TIEMPO EXPIRADO'
               : !isPaused
@@ -113,86 +110,83 @@ export const DriverConnectionBar: React.FC<DriverConnectionBarProps> = ({
           </span>
         </button>
 
-        {/* Driver identity & vehicle */}
-        <div className="flex items-center gap-1.5 text-[#9299A5]">
-          <span className="font-black text-white text-xs">{driverName}</span>
-          <span>·</span>
-          <span className="flex items-center gap-1 text-[11px] font-bold text-white">
-            {vehicleType === 'moto' ? (
-              <>
-                <Bike className="w-3.5 h-3.5 text-[#FFF19A]" />
-                <span>Moto Taxi</span>
-              </>
-            ) : (
-              <>
-                <Car className="w-3.5 h-3.5 text-[#B7F36B]" />
-                <span>Auto Taxi</span>
-              </>
-            )}
+        <div className="hidden md:flex items-center gap-1 text-[#9299A5] min-w-0">
+          {vehicleType === 'moto' ? (
+            <Bike className="w-3.5 h-3.5 text-[#FFF19A] shrink-0" />
+          ) : (
+            <Car className="w-3.5 h-3.5 text-[#B7F36B] shrink-0" />
+          )}
+          <span className="font-bold text-white text-[11px] truncate max-w-[110px]">
+            {driverName}
           </span>
         </div>
-
-        {/* Botón de Disponibilidad sincronizado con Taxis & Motos (Disponible / En Pausa / Ocupado) */}
-        {onToggleDisponibilidad && (
-          <button
-            type="button"
-            disabled={isLockedByRide}
-            onClick={onToggleDisponibilidad}
-            className={`min-h-[38px] flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-black text-xs transition-all border-2 ${
-              isLockedByRide
-                ? 'bg-[#FFF19A]/75 text-[#101114] border-[#FFF19A]/75 cursor-not-allowed opacity-90'
-                : disponibilidad === 'ocupado'
-                ? 'bg-[#FFF19A] text-[#101114] border-[#FFF19A] active:scale-95 cursor-pointer'
-                : isPaused
-                ? 'bg-[#2A2E37] text-white border-white/30 hover:border-[#B7F36B] active:scale-95 cursor-pointer'
-                : 'bg-[#101114] hover:bg-white/5 border-[#B7F36B] text-[#B7F36B] active:scale-95 cursor-pointer'
-            }`}
-            title={
-              hasUnvalidatedRide
-                ? 'Estás OCUPADO. Validá el código del pasajero antes de finalizar'
-                : hasActiveRide
-                ? 'Estás OCUPADO realizando un viaje. Al finalizarlo pasás automáticamente a DISPONIBLE'
-                : disponibilidad === 'ocupado'
-                ? 'Estás en estado OCUPADO (sincronizado). Clic para pasar a DISPONIBLE'
-                : isPaused
-                ? 'Estás EN PAUSA (visible para todos). Clic para pasar a DISPONIBLE'
-                : 'Estás en estado DISPONIBLE (sincronizado). Clic para pasar a OCUPADO'
-            }
-          >
-            {hasUnvalidatedRide ? (
-              <>
-                <span className="w-2 h-2 rounded-full bg-[#101114] animate-pulse" />
-                <span>Estado: OCUPADO (Validar código)</span>
-              </>
-            ) : hasActiveRide ? (
-              <>
-                <span className="w-2 h-2 rounded-full bg-[#101114] animate-pulse" />
-                <span>Estado: OCUPADO (En viaje activo)</span>
-              </>
-            ) : disponibilidad === 'ocupado' ? (
-              <>
-                <span className="w-2 h-2 rounded-full bg-[#101114] animate-pulse" />
-                <span>Estado: OCUPADO · Pasar a Disponible</span>
-              </>
-            ) : isPaused ? (
-              <>
-                <span className="w-2 h-2 rounded-full bg-[#9299A5]" />
-                <span>Estado: EN PAUSA · Reanudar</span>
-              </>
-            ) : (
-              <>
-                <span className="w-2 h-2 rounded-full bg-[#B7F36B]" />
-                <span>Estado: DISPONIBLE</span>
-              </>
-            )}
-          </button>
-        )}
       </div>
 
-      {/* Real-time Countdown Timer Badge */}
-      <div className="flex items-center gap-2 flex-wrap">
+      {/* Bloque central: Estado Disponible / Ocupado / En Pausa */}
+      {onToggleDisponibilidad && (
+        <button
+          type="button"
+          disabled={isLockedByRide}
+          onClick={onToggleDisponibilidad}
+          className={`min-h-[32px] flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-lg font-black text-[10.5px] sm:text-[11px] transition-all border whitespace-nowrap shrink-0 ${
+            isLockedByRide
+              ? 'bg-[#FFF19A]/75 text-[#101114] border-[#FFF19A]/75 cursor-not-allowed opacity-90'
+              : disponibilidad === 'ocupado'
+              ? 'bg-[#FFF19A] text-[#101114] border-[#FFF19A] active:scale-95 cursor-pointer'
+              : isPaused
+              ? 'bg-[#2A2E37] text-white border-white/30 hover:border-[#B7F36B] active:scale-95 cursor-pointer'
+              : 'bg-[#101114] hover:bg-white/5 border-[#B7F36B]/75 text-[#B7F36B] active:scale-95 cursor-pointer'
+          }`}
+          title={
+            hasUnvalidatedRide
+              ? 'Estás OCUPADO. Validá el código del pasajero antes de finalizar'
+              : hasActiveRide
+              ? 'Estás OCUPADO realizando un viaje. Al finalizarlo pasás automáticamente a DISPONIBLE'
+              : disponibilidad === 'ocupado'
+              ? 'Estás en estado OCUPADO (sincronizado). Clic para pasar a DISPONIBLE'
+              : isPaused
+              ? 'Estás EN PAUSA (visible para todos). Clic para pasar a DISPONIBLE'
+              : 'Estás en estado DISPONIBLE (sincronizado). Clic para pasar a OCUPADO'
+          }
+        >
+          {hasUnvalidatedRide ? (
+            <>
+              <span className="w-1.5 h-1.5 rounded-full bg-[#101114] animate-pulse shrink-0" />
+              <span className="sm:hidden">OCUPADO</span>
+              <span className="hidden sm:inline">Estado: OCUPADO (Código)</span>
+            </>
+          ) : hasActiveRide ? (
+            <>
+              <span className="w-1.5 h-1.5 rounded-full bg-[#101114] animate-pulse shrink-0" />
+              <span className="sm:hidden">EN VIAJE</span>
+              <span className="hidden sm:inline">Estado: OCUPADO (En viaje)</span>
+            </>
+          ) : disponibilidad === 'ocupado' ? (
+            <>
+              <span className="w-1.5 h-1.5 rounded-full bg-[#101114] animate-pulse shrink-0" />
+              <span className="sm:hidden">OCUPADO</span>
+              <span className="hidden sm:inline">Estado: OCUPADO</span>
+            </>
+          ) : isPaused ? (
+            <>
+              <span className="w-1.5 h-1.5 rounded-full bg-[#9299A5] shrink-0" />
+              <span className="sm:hidden">PAUSA</span>
+              <span className="hidden sm:inline">Estado: EN PAUSA</span>
+            </>
+          ) : (
+            <>
+              <span className="w-1.5 h-1.5 rounded-full bg-[#B7F36B] shrink-0" />
+              <span className="sm:hidden">DISPONIBLE</span>
+              <span className="hidden sm:inline">Estado: DISPONIBLE</span>
+            </>
+          )}
+        </button>
+      )}
+
+      {/* Bloque derecho: Tiempo Pagado compacto (+ Código en pantallas amplias / Renovar si expiró) */}
+      <div className="flex items-center gap-1.5 shrink-0">
         <div
-          className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border-2 font-mono font-bold text-xs tracking-wider ${
+          className={`min-h-[32px] flex items-center gap-1.5 px-2 sm:px-2.5 py-0.5 rounded-lg border font-mono font-bold tracking-tight ${
             timerDisplay.isExpired
               ? 'bg-rose-950 border-rose-500 text-rose-200'
               : isLowTime
@@ -201,49 +195,38 @@ export const DriverConnectionBar: React.FC<DriverConnectionBarProps> = ({
           }`}
           title="Temporizador de servicio pagado en vivo"
         >
-          <Clock className="w-3.5 h-3.5 shrink-0" />
+          <Clock className="w-3 h-3 shrink-0" />
           <div className="flex flex-col text-left leading-none">
-            <span className="text-[9px] uppercase text-[#9299A5] font-sans tracking-tight">
-              {timerDisplay.isExpired ? 'Servicio Finalizado' : 'Tiempo Pagado'}
+            <span className="text-[8px] uppercase text-[#9299A5] font-sans tracking-tight">
+              {timerDisplay.isExpired ? 'Finalizado' : 'Tiempo Pagado'}
             </span>
-            <span className="text-sm font-black">{timerDisplay.formatted}</span>
+            <span className="text-[11px] sm:text-xs font-black tabular-nums">
+              {timerDisplay.formatted}
+            </span>
           </div>
         </div>
 
-        {/* Activation Code Pill */}
         {activationCode && (
           <div
-            className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#101114] border border-white/15 text-[#FFF19A] font-mono text-[11px]"
+            className="hidden lg:flex min-h-[32px] items-center gap-1 px-2 py-0.5 rounded-lg bg-[#101114] border border-white/15 text-[#FFF19A] font-mono text-[10.5px]"
             title="Código de habilitación activo"
           >
-            <KeyRound className="w-3.5 h-3.5" />
+            <KeyRound className="w-3 h-3 shrink-0" />
             <span className="font-bold">{activationCode}</span>
           </div>
         )}
 
-        {/* Renew / Add hours button (solo habilitado cuando finaliza el temporizador activo) */}
         {onOpenRenewModal && timerDisplay.isExpired && (
           <button
             type="button"
             onClick={onOpenRenewModal}
-            className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#101114] hover:bg-white/5 text-[#FFF19A] border-2 border-[#FFF19A]/40 font-black text-[11px] flex items-center gap-1 transition-all active:scale-95 cursor-pointer"
+            className="min-h-[32px] px-2.5 py-1 rounded-lg bg-[#101114] hover:bg-white/5 text-[#FFF19A] border border-[#FFF19A]/45 font-black text-[10.5px] flex items-center gap-1 transition-all active:scale-95 cursor-pointer"
             title="Renovar turno o extender horas como prestador"
           >
-            <RotateCw className="w-3 h-3" />
-            <span className="hidden md:inline">Renovar</span>
+            <RotateCw className="w-3 h-3 shrink-0" />
+            <span className="hidden sm:inline">Renovar</span>
           </button>
         )}
-
-        {/* Center map button */}
-        <button
-          type="button"
-          onClick={onCenterMap}
-          title="Ver ubicación y centrar GPS en el mapa"
-          className="min-h-[38px] px-3 py-1.5 bg-[#101114] hover:bg-white/5 border-2 border-white/15 text-white rounded-xl text-[11px] font-bold transition-colors flex items-center gap-1 cursor-pointer"
-        >
-          <Navigation className="w-3 h-3 text-[#B7F36B]" />
-          <span>Ver GPS</span>
-        </button>
       </div>
     </div>
   );
