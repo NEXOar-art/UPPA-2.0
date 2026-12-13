@@ -13,6 +13,8 @@ import {
   Lock,
   CalendarDays,
   Clock,
+  Radio,
+  AlertTriangle,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { LINEA_228_STOPS } from '../../data/linea228Stops';
@@ -36,7 +38,8 @@ import { calculateRealBusSpeed } from '../../utils/busSpeedEstimator';
 import { getExactDistanceKm } from '../../utils/geolocation';
 import { analyzeLiveCommunityChat } from '../../utils/sentiment';
 import { useGeminiMobilityInsight } from '../../hooks/useGeminiMobilityInsight';
-import { AiMobilitySafetyDetails } from './AiMobilitySafetyDetails';
+import { extractAnonymizedSharedAndWorkContext } from '../../services/aiMobilityService';
+import { AiMobilitySafetyDetails, ContextualNewsSnapshot } from './AiMobilitySafetyDetails';
 import { WeatherDynamicBadge } from './WeatherDynamicBadge';
 import { formatLiveDateTimeParts } from '../../utils/liveDateTime';
 import { computeColectoraTrafficStatus, isColectoraMapEvent } from '../../utils/colectoraTraffic';
@@ -51,6 +54,22 @@ interface BusReportEventSummary {
   lng?: number;
   velocidadKmH?: number;
   streetAddress?: string;
+}
+
+type NewsSegmentKind =
+  | 'critical'
+  | 'weather'
+  | 'shared'
+  | 'work'
+  | 'alert'
+  | 'positive'
+  | 'info';
+
+interface BannerNewsSegment {
+  id: string;
+  kind: NewsSegmentKind;
+  tag: string;
+  text: string;
 }
 
 interface Linea228LiveContainerProps {
@@ -73,6 +92,50 @@ interface Linea228LiveContainerProps {
   isPasajeroProfile?: boolean;
   weather?: GpsWeatherData | null;
   onExpandedChange?: (expanded: boolean) => void;
+}
+
+function getSegmentStyles(kind: NewsSegmentKind): {
+  tagClass: string;
+  textClass: string;
+} {
+  switch (kind) {
+    case 'critical':
+      return {
+        tagClass:
+          'bg-rose-600 text-white border border-rose-300/90 shadow-[0_0_12px_rgba(244,63,94,0.65)]',
+        textClass: 'text-[#FF9AAD] font-extrabold',
+      };
+    case 'weather':
+      return {
+        tagClass: 'bg-sky-400 text-[#101114] border border-sky-200/90',
+        textClass: 'text-sky-200 font-bold',
+      };
+    case 'shared':
+      return {
+        tagClass: 'bg-cyan-400 text-[#101114] border border-cyan-200/90',
+        textClass: 'text-cyan-200 font-bold',
+      };
+    case 'work':
+      return {
+        tagClass: 'bg-[#FFF19A] text-[#101114] border border-white/80',
+        textClass: 'text-[#FFF19A] font-bold',
+      };
+    case 'alert':
+      return {
+        tagClass: 'bg-amber-400 text-[#101114] border border-amber-200/90',
+        textClass: 'text-amber-200 font-bold',
+      };
+    case 'positive':
+      return {
+        tagClass: 'bg-[#B7F36B] text-[#101114] border border-white/75',
+        textClass: 'text-[#D6FC9E] font-bold',
+      };
+    default:
+      return {
+        tagClass: 'bg-white/20 text-white border border-white/25',
+        textClass: 'text-white/95 font-semibold',
+      };
+  }
 }
 
 export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
@@ -329,7 +392,32 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
     };
   }, [isZarateLujan, isZarateEscobar, isLinea194, isLinea204]);
 
-  // Análisis de Sentimiento IA EN VIVO estrictamente filtrado al recorrido activo
+  const { activeAutoCount, activeMotoCount } = useMemo(() => {
+    const active = availableTaxis.filter(
+      (t) =>
+        t.status === 'active' &&
+        (!t.endsAt || t.endsAt > nowTs) &&
+        t.disponibilidad !== 'en_pausa' &&
+        t.isOnline !== false
+    );
+    let autos = 0;
+    let motos = 0;
+    for (const t of active) {
+      if (String(t.vehicleType || '').toLowerCase().includes('moto')) {
+        motos += 1;
+      } else {
+        autos += 1;
+      }
+    }
+    return { activeAutoCount: autos, activeMotoCount: motos };
+  }, [availableTaxis, nowTs]);
+
+  const sharedWorkContext = useMemo(
+    () => extractAnonymizedSharedAndWorkContext(viajesProgramados, activeRequests),
+    [viajesProgramados, activeRequests]
+  );
+
+  // Análisis contextual multi-fuente EN VIVO (Chat + Eventos + Rotonda + Clima + Prestadores + Viaje Compartido/Laboral)
   const corridorAiMetrics = useMemo(() => {
     const recentEvents = corridorAllEvents.filter((ev) => !isMapEventExpired(ev, nowTs));
 
@@ -528,116 +616,238 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
 
     const rotondaLive = computeColectoraTrafficStatus(allEvents, recentChatMessages, nowTs);
     const hasRotondaSignal = rotondaLive.reportsCount > 0 || rotondaLive.chatSignalsCount > 0;
+    const totalProvidersAvailable = activeAutoCount + activeMotoCount;
 
-    const marqueeParts: string[] = [];
-    if (hasRotondaSignal) {
-      const rotondaDot =
-        rotondaLive.stage === 'severa'
-          ? '🔴'
-          : rotondaLive.stage === 'denso'
-          ? '🟠'
-          : rotondaLive.stage === 'moderado'
-          ? '🟡'
-          : '🟢';
-      marqueeParts.push(`${rotondaDot} Rotonda: ${rotondaLive.shortLabel}`);
+    const isRainRisk = Boolean(
+      weather && (weather.isRaining || weather.isHighRainRisk || weather.rainProbability >= 50)
+    );
+
+    // Identificar evento crítico real del corredor (corte, inundación, choque, avería)
+    const criticalMapEvent = recentEvents.find(
+      (ev) =>
+        ev.type === 'corte' ||
+        ev.type === 'inundacion' ||
+        ev.type === 'accident' ||
+        ev.type === 'breakdown' ||
+        ev.type === 'danger'
+    );
+
+    let criticalRouteWarning: string | null = null;
+    if (rotondaLive.stage === 'severa') {
+      criticalRouteWarning =
+        "Rotonda McDonald's con congestión severa: va a retrasar el recorrido del colectivo — evaluá tomar otra ruta o Transporte Alternativo.";
+    } else if (rotondaLive.stage === 'denso') {
+      criticalRouteWarning =
+        "Rotonda McDonald's muy congestionada: esto puede demorar el paso del colectivo — contemplá ruta alternativa.";
+    } else if (criticalMapEvent) {
+      const place = criticalMapEvent.streetAddress ? ` en ${criticalMapEvent.streetAddress}` : '';
+      criticalRouteWarning = `${criticalMapEvent.title || 'Inconveniente en corredor'}${place}: puede afectar o retrasar el recorrido del colectivo — evaluá otra vía.`;
     }
-    if (liveChat.hasRealData) {
-      if (liveChat.userChatCount > 0) {
-        marqueeParts.push(
-          `Chat ${corridorMeta.corridorTitle}: ${liveChat.statusBadge} (${liveChat.userChatCount})`
-        );
-      } else {
-        marqueeParts.push(`${corridorMeta.corridorTitle}: ${liveChat.statusBadge}`);
-      }
 
-      if (liveChat.latestTransportNews) {
-        marqueeParts.push(
-          `${liveChat.latestTransportNews.badge}: "${liveChat.latestTransportNews.excerpt}" (${liveChat.latestTransportNews.ageLabel})`
-        );
+    let rainProviderReassurance: string | null = null;
+    if (weather && isRainRisk) {
+      const weatherHeadline = weather.isRaining
+        ? `Llueve ahora (${weather.temperatureC}°C)`
+        : `Probabilidad alta de lluvia ${weather.rainProbability}% (${weather.temperatureC}°C)`;
+      if (totalProvidersAvailable > 0) {
+        rainProviderReassurance = `${weatherHeadline}: hay ${activeAutoCount} Auto Taxi y ${activeMotoCount} Moto Taxi activos dando servicio para tu tranquilidad.`;
+      } else {
+        rainProviderReassurance = `${weatherHeadline}: sin prestadores libres visibles ahora — podés emitir solicitud prioritaria en Taxis & Motos.`;
       }
+    }
+
+    const segments: BannerNewsSegment[] = [];
+
+    // 1. CRÍTICO: Rotonda McDonald's / cortes / accidentes / falla mecánica en el colectivo
+    if (criticalRouteWarning) {
+      segments.push({
+        id: 'route-critical',
+        kind: 'critical',
+        tag:
+          rotondaLive.stage === 'severa' || criticalMapEvent
+            ? 'URGENTE · RUTA'
+            : 'TRÁNSITO DENSO',
+        text: criticalRouteWarning,
+      });
+    } else if (
+      liveChat.latestTransportNews?.severity === 'critical' ||
+      liveChat.aiMobilityAdvisory.disruptionType === 'vehicle_damaged' ||
+      liveChat.aiMobilityAdvisory.disruptionType === 'cannot_complete_route'
+    ) {
+      segments.push({
+        id: 'chat-critical',
+        kind: 'critical',
+        tag: 'URGENTE · SERVICIO',
+        text: `${liveChat.aiMobilityAdvisory.disruptionTitle}${
+          liveChat.latestTransportNews?.excerpt
+            ? `: "${liveChat.latestTransportNews.excerpt}"`
+            : ''
+        }`,
+      });
+    }
+
+    // 2. CLIMA + PRESTADORES DANDO SERVICIO (sin obligar al usuario a explorar toda la app)
+    if (rainProviderReassurance) {
+      segments.push({
+        id: 'weather-providers',
+        kind: weather?.isRaining || totalProvidersAvailable === 0 ? 'critical' : 'weather',
+        tag: weather?.isRaining
+          ? 'LLUVIA EN VIVO'
+          : `LLUVIA ${weather?.rainProbability ?? 0}%`,
+        text: rainProviderReassurance,
+      });
+    }
+
+    // 3. VIAJE COMPARTIDO — SOLO DESTINOS (privacidad garantizada: cero datos personales)
+    if (sharedWorkContext.sharedDestinations.length > 0) {
+      segments.push({
+        id: 'shared-dests',
+        kind: 'shared',
+        tag: 'VIAJE COMPARTIDO',
+        text: `Para ahorrar en tu viaje · Destino publicado: ${sharedWorkContext.sharedDestinations
+          .slice(0, 3)
+          .join(' · ')} — Explorá la sección Viaje Compartido`,
+      });
+    }
+
+    // 4. VIAJES LABORALES — DESTINO LABORAL PUBLICADO
+    if (sharedWorkContext.workTrips.length > 0) {
+      const workLabels = sharedWorkContext.workTrips.slice(0, 2).map((w) =>
+        w.empresaDestino && w.destino && w.empresaDestino !== w.destino
+          ? `${w.empresaDestino} (${w.destino})`
+          : w.empresaDestino || w.destino
+      );
+      segments.push({
+        id: 'work-dests',
+        kind: 'work',
+        tag: 'VIAJE LABORAL',
+        text: `Destino laboral publicado: ${workLabels.join(' · ')} — Sumate en Viaje Compartido`,
+      });
+    }
+
+    // 5. ROTONDA MODERADO / FLUIDO (cuando no salió arriba como crítico)
+    if (!criticalRouteWarning && hasRotondaSignal) {
+      segments.push({
+        id: 'rotonda-status',
+        kind: rotondaLive.stage === 'moderado' ? 'alert' : 'positive',
+        tag: 'ROTONDA',
+        text: `${rotondaLive.shortLabel} (${rotondaLive.summary})`,
+      });
+    }
+
+    // 6. PRESTADORES DISPONIBLES (cuando no hay alerta de lluvia, igual brinda tranquilidad rápida)
+    if (!rainProviderReassurance && totalProvidersAvailable > 0) {
+      segments.push({
+        id: 'providers-ready',
+        kind: 'positive',
+        tag: 'PRESTADORES',
+        text: `${activeAutoCount} Auto Taxi y ${activeMotoCount} Moto Taxi activos en servicio ahora`,
+      });
+    }
+
+    // 7. REPORTES DEL CHAT COMUNITARIO, DEMORAS POR SENTIDO, SUBE, TARIFA Y GPS
+    if (liveChat.hasRealData) {
       if (liveChat.delaysByDirection.haciaZarate) {
-        marqueeParts.push(
-          `Retraso → Zárate: "${liveChat.delaysByDirection.haciaZarate.excerpt}" (${liveChat.delaysByDirection.haciaZarate.ageLabel})`
-        );
+        segments.push({
+          id: 'delay-zarate',
+          kind: liveChat.delaysByDirection.haciaZarate.severity === 'critical' ? 'critical' : 'alert',
+          tag: 'DEMORA → ZÁRATE',
+          text: `"${liveChat.delaysByDirection.haciaZarate.excerpt}" (${liveChat.delaysByDirection.haciaZarate.ageLabel})`,
+        });
       }
       if (liveChat.delaysByDirection.haciaMalvinas) {
-        marqueeParts.push(
-          `Retraso → ${corridorMeta.returnDestLabel}: "${liveChat.delaysByDirection.haciaMalvinas.excerpt}" (${liveChat.delaysByDirection.haciaMalvinas.ageLabel})`
-        );
+        segments.push({
+          id: 'delay-return',
+          kind: liveChat.delaysByDirection.haciaMalvinas.severity === 'critical' ? 'critical' : 'alert',
+          tag: `DEMORA → ${corridorMeta.returnDestLabel.toUpperCase()}`,
+          text: `"${liveChat.delaysByDirection.haciaMalvinas.excerpt}" (${liveChat.delaysByDirection.haciaMalvinas.ageLabel})`,
+        });
       }
       if (
         !liveChat.delaysByDirection.haciaZarate &&
         !liveChat.delaysByDirection.haciaMalvinas &&
         liveChat.delaysByDirection.general
       ) {
-        marqueeParts.push(
-          `Demora: "${liveChat.delaysByDirection.general.excerpt}" (${liveChat.delaysByDirection.general.ageLabel})`
-        );
+        segments.push({
+          id: 'delay-general',
+          kind: liveChat.delaysByDirection.general.severity === 'critical' ? 'critical' : 'alert',
+          tag: 'DEMORA',
+          text: `"${liveChat.delaysByDirection.general.excerpt}" (${liveChat.delaysByDirection.general.ageLabel})`,
+        });
       }
       if (liveChat.latestPassingLocation) {
-        marqueeParts.push(
-          `Pasando: "${liveChat.latestPassingLocation.excerpt}" (${liveChat.latestPassingLocation.ageLabel})`
-        );
+        segments.push({
+          id: 'passing-loc',
+          kind: 'positive',
+          tag: 'PASANDO AHORA',
+          text: `"${liveChat.latestPassingLocation.excerpt}" (${liveChat.latestPassingLocation.ageLabel})`,
+        });
       }
       if (liveChat.subeStatus.state !== 'none' && liveChat.subeStatus.insight) {
-        marqueeParts.push(
-          `SUBE (${liveChat.subeStatus.label}): "${liveChat.subeStatus.insight.excerpt}"`
-        );
+        segments.push({
+          id: 'sube-info',
+          kind: liveChat.subeStatus.state === 'failing' ? 'critical' : 'info',
+          tag: `SUBE · ${liveChat.subeStatus.label.toUpperCase()}`,
+          text: `"${liveChat.subeStatus.insight.excerpt}"`,
+        });
       }
       if (liveChat.latestFareInfo) {
-        marqueeParts.push(
-          `Pasaje${
-            liveChat.latestFareInfo.detectedAmount
-              ? ` ${liveChat.latestFareInfo.detectedAmount}`
-              : ''
-          }: "${liveChat.latestFareInfo.insight.excerpt}"`
-        );
+        segments.push({
+          id: 'fare-info',
+          kind: 'info',
+          tag: `PASAJE${liveChat.latestFareInfo.detectedAmount ? ` ${liveChat.latestFareInfo.detectedAmount}` : ''}`,
+          text: `"${liveChat.latestFareInfo.insight.excerpt}"`,
+        });
       }
       if (liveChat.latestTransportIssue) {
-        marqueeParts.push(`${liveChat.latestTransportIssue.excerpt}`);
+        segments.push({
+          id: 'transport-issue',
+          kind: liveChat.latestTransportIssue.severity === 'critical' ? 'critical' : 'alert',
+          tag: 'REPORTE CORREDOR',
+          text: liveChat.latestTransportIssue.excerpt,
+        });
       }
-      if (marqueeParts.length <= 1) {
-        marqueeParts.push(liveChat.bannerHeadline);
-      }
-    } else {
-      marqueeParts.push(
-        `Sin reportes recientes en ${corridorMeta.corridorTitle}. Reportá dónde pasa el colectivo abajo.`
-      );
+    } else if (segments.length === 0) {
+      segments.push({
+        id: 'quiet-corridor',
+        kind: 'info',
+        tag: 'EN VIVO',
+        text: `Monitoreo activo en ${corridorMeta.corridorTitle}. Sin demoras reportadas — marcá la ubicación del colectivo abajo.`,
+      });
     }
 
-    if (avgSpeedKmH !== null) {
-      marqueeParts.push(`GPS ${avgSpeedKmH} km/h`);
+    if (avgSpeedKmH !== null || etaMinutes !== null) {
+      const gpsBits: string[] = [];
+      if (avgSpeedKmH !== null) gpsBits.push(`Velocidad ${avgSpeedKmH} km/h`);
+      if (etaMinutes !== null) gpsBits.push(`Arribo est. ~${etaMinutes} min`);
+      segments.push({
+        id: 'bus-gps',
+        kind: 'info',
+        tag: 'GPS COLECTIVO',
+        text: gpsBits.join(' · '),
+      });
     }
-    if (etaMinutes !== null) {
-      marqueeParts.push(`~${etaMinutes} min`);
-    }
+
     if (pendingRequestsCount > 0) {
-      marqueeParts.push(`${pendingRequestsCount} solicitud(es)`);
+      segments.push({
+        id: 'pending-reqs',
+        kind: 'info',
+        tag: 'RED ACTIVA',
+        text: `${pendingRequestsCount} solicitud(es) de traslado en curso`,
+      });
     }
 
-    const marqueeLine = marqueeParts.join(' · ');
+    const marqueeLine = segments.map((s) => `[${s.tag}] ${s.text}`).join(' · ');
 
-    const borderToneClass =
-      liveChat.tone === 'critico'
-        ? 'border-rose-400/55 bg-rose-500/[0.06]'
-        : liveChat.tone === 'alerta'
-        ? 'border-amber-400/50 bg-amber-500/[0.05]'
-        : liveChat.tone === 'positivo'
-        ? 'border-[#B7F36B]/45 bg-[#101114]/90'
-        : liveChat.tone === 'neutro'
-        ? 'border-sky-400/35 bg-[#101114]/90'
-        : 'border-white/10 bg-[#101114]/90';
+    const hasCriticalSignal =
+      liveChat.tone === 'critico' ||
+      Boolean(criticalRouteWarning) ||
+      segments.some((s) => s.kind === 'critical');
 
-    const badgeToneClass =
-      liveChat.tone === 'critico'
-        ? 'border-rose-400/55 text-rose-300 bg-rose-500/15'
-        : liveChat.tone === 'alerta'
-        ? 'border-amber-400/55 text-amber-300 bg-amber-500/15'
-        : liveChat.tone === 'positivo'
-        ? 'border-[#B7F36B]/50 text-[#B7F36B] bg-[#B7F36B]/15'
-        : liveChat.tone === 'neutro'
-        ? 'border-sky-400/45 text-sky-300 bg-sky-500/15'
-        : 'border-white/15 text-[#9299A5] bg-[#202329]';
+    const hasAlertSignal =
+      liveChat.tone === 'alerta' ||
+      isRainRisk ||
+      segments.some((s) => s.kind === 'alert');
 
     return {
       liveChat,
@@ -647,9 +857,12 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
       delayMinutes,
       avgSpeedKmH,
       etaMinutes,
+      segments,
       marqueeLine,
-      borderToneClass,
-      badgeToneClass,
+      criticalRouteWarning,
+      rainProviderReassurance,
+      hasCriticalSignal,
+      hasAlertSignal,
     };
   }, [
     activeCorridor,
@@ -660,8 +873,12 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
     corridorMeta.returnDestLabel,
     recentChatMessages,
     availableTaxis,
+    activeAutoCount,
+    activeMotoCount,
     viajesProgramados,
     activeRequests,
+    sharedWorkContext,
+    weather,
     pendingRequestsCount,
     userLocation,
     nowTs,
@@ -679,35 +896,177 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
     availableTaxis,
     viajesProgramados,
     activeRequests,
+    weather,
+    rotondaStatus: corridorAiMetrics.rotondaLive,
     enabled: isVisible,
   });
 
-  const displayMarqueeLine = useMemo(() => {
+  // Combinar segmento de Gemini IA (si ya respondió) al flujo de noticias semióticas
+  const allBannerSegments = useMemo<BannerNewsSegment[]>(() => {
+    const list = [...corridorAiMetrics.segments];
     if (geminiInsight?.bannerSummary) {
-      return `${geminiInsight.bannerSummary} · ${corridorAiMetrics.marqueeLine}`;
-    }
-    return corridorAiMetrics.marqueeLine;
-  }, [geminiInsight?.bannerSummary, corridorAiMetrics.marqueeLine]);
-
-  const hasSentimentDisruption =
-    corridorAiMetrics.liveChat.aiMobilityAdvisory.hasDisruption ||
-    Boolean(geminiInsight?.suggestAlternativeTransport);
-
-  const { activeAutoCount, activeMotoCount } = useMemo(() => {
-    const active = availableTaxis.filter(
-      (t) => t.status === 'active' && (!t.endsAt || t.endsAt > nowTs)
-    );
-    let autos = 0;
-    let motos = 0;
-    for (const t of active) {
-      if (String(t.vehicleType || '').toLowerCase().includes('moto')) {
-        motos += 1;
+      const gemKind: NewsSegmentKind =
+        geminiInsight.severity === 'critical'
+          ? 'critical'
+          : geminiInsight.severity === 'alert'
+          ? 'alert'
+          : geminiInsight.severity === 'positive'
+          ? 'positive'
+          : 'info';
+      const geminiSeg: BannerNewsSegment = {
+        id: 'gemini-headline',
+        kind: gemKind,
+        tag: gemKind === 'critical' ? 'IA URGENTE' : 'BOLETÍN IA',
+        text: geminiInsight.bannerSummary,
+      };
+      // Colocar tras la alerta crítica de ruta (o al inicio si no hay una local crítica)
+      const firstNonCriticalIdx = list.findIndex((s) => s.kind !== 'critical');
+      if (firstNonCriticalIdx === -1) {
+        list.push(geminiSeg);
       } else {
-        autos += 1;
+        list.splice(firstNonCriticalIdx, 0, geminiSeg);
       }
     }
-    return { activeAutoCount: autos, activeMotoCount: motos };
-  }, [availableTaxis, nowTs]);
+    return list;
+  }, [corridorAiMetrics.segments, geminiInsight]);
+
+  const displayMarqueeLine = useMemo(
+    () => allBannerSegments.map((s) => `${s.tag}: ${s.text}`).join(' · '),
+    [allBannerSegments]
+  );
+
+  const overallCritical =
+    corridorAiMetrics.hasCriticalSignal || geminiInsight?.severity === 'critical';
+  const overallAlert =
+    !overallCritical &&
+    (corridorAiMetrics.hasAlertSignal || geminiInsight?.severity === 'alert');
+  const hasSharedOrWorkOpportunity =
+    sharedWorkContext.sharedDestinations.length > 0 || sharedWorkContext.workTrips.length > 0;
+
+  const tickerContainerClass = overallCritical
+    ? 'border-rose-500/85 bg-gradient-to-r from-[#2D0D16]/95 via-[#171115]/95 to-[#101114]/95 shadow-[0_0_22px_rgba(244,63,94,0.30)]'
+    : overallAlert
+    ? 'border-amber-400/75 bg-gradient-to-r from-[#261D0D]/90 via-[#151412]/95 to-[#101114]/95 shadow-[0_0_16px_rgba(251,191,36,0.16)]'
+    : hasSharedOrWorkOpportunity
+    ? 'border-cyan-400/60 bg-gradient-to-r from-[#0E1E26]/90 via-[#12161D]/95 to-[#101114]/95'
+    : corridorAiMetrics.liveChat.tone === 'positivo'
+    ? 'border-[#B7F36B]/55 bg-[#101114]/95'
+    : 'border-white/15 bg-[#101114]/95';
+
+  const newsLeadBadge = overallCritical
+    ? {
+        label: 'URGENTE',
+        cls: 'bg-rose-600 text-white border-rose-300 shadow-[0_0_12px_rgba(244,63,94,0.65)]',
+        pulse: true,
+      }
+    : overallAlert
+    ? {
+        label: 'ALERTA',
+        cls: 'bg-amber-400 text-[#101114] border-amber-200',
+        pulse: false,
+      }
+    : hasSharedOrWorkOpportunity
+    ? {
+        label: 'AHORRO',
+        cls: 'bg-cyan-400 text-[#101114] border-cyan-200',
+        pulse: false,
+      }
+    : corridorAiMetrics.liveChat.tone === 'positivo'
+    ? {
+        label: 'FLUIDO',
+        cls: 'bg-[#B7F36B] text-[#101114] border-white/75',
+        pulse: false,
+      }
+    : {
+        label: 'EN VIVO',
+        cls: 'bg-[#202329] text-white border-white/25',
+        pulse: false,
+      };
+
+  const hasSentimentDisruption =
+    overallCritical ||
+    overallAlert ||
+    corridorAiMetrics.liveChat.aiMobilityAdvisory.hasDisruption ||
+    Boolean(geminiInsight?.suggestAlternativeTransport) ||
+    hasSharedOrWorkOpportunity;
+
+  // Sub-línea contextual inmediata debajo del ticker (organizada según prioridad)
+  const contextualStrip = useMemo(() => {
+    if (corridorAiMetrics.criticalRouteWarning) {
+      return {
+        tone: 'critical' as const,
+        label: corridorAiMetrics.criticalRouteWarning,
+        cta: isAiDetailsOpen ? 'Ocultar' : 'Ver impacto',
+      };
+    }
+    if (corridorAiMetrics.rainProviderReassurance) {
+      return {
+        tone: 'weather' as const,
+        label: corridorAiMetrics.rainProviderReassurance,
+        cta: isAiDetailsOpen ? 'Ocultar' : 'Ver respaldo',
+      };
+    }
+    if (sharedWorkContext.sharedDestinations.length > 0) {
+      return {
+        tone: 'shared' as const,
+        label: `Viaje Compartido hacia: ${sharedWorkContext.sharedDestinations
+          .slice(0, 2)
+          .join(' · ')} · Explorá para ahorrar`,
+        cta: isAiDetailsOpen ? 'Ocultar' : 'Ver destinos',
+      };
+    }
+    if (sharedWorkContext.workTrips.length > 0) {
+      const workFirst = sharedWorkContext.workTrips[0];
+      const label =
+        workFirst.empresaDestino && workFirst.destino && workFirst.empresaDestino !== workFirst.destino
+          ? `${workFirst.empresaDestino} (${workFirst.destino})`
+          : workFirst.empresaDestino || workFirst.destino;
+      return {
+        tone: 'work' as const,
+        label: `Destino laboral publicado: ${label} · Ver en Viaje Compartido`,
+        cta: isAiDetailsOpen ? 'Ocultar' : 'Ver laboral',
+      };
+    }
+    if (corridorAiMetrics.liveChat.aiMobilityAdvisory.hasDisruption) {
+      return {
+        tone: 'alert' as const,
+        label: `${corridorAiMetrics.liveChat.aiMobilityAdvisory.disruptionTitle} · Tocá para analizar`,
+        cta: isAiDetailsOpen ? 'Ocultar' : 'Analizar',
+      };
+    }
+    return null;
+  }, [
+    corridorAiMetrics.criticalRouteWarning,
+    corridorAiMetrics.rainProviderReassurance,
+    corridorAiMetrics.liveChat.aiMobilityAdvisory.hasDisruption,
+    corridorAiMetrics.liveChat.aiMobilityAdvisory.disruptionTitle,
+    sharedWorkContext.sharedDestinations,
+    sharedWorkContext.workTrips,
+    isAiDetailsOpen,
+  ]);
+
+  const contextualSnapshot: ContextualNewsSnapshot = useMemo(
+    () => ({
+      rotondaLive: corridorAiMetrics.rotondaLive,
+      weather,
+      sharedDestinations: sharedWorkContext.sharedDestinations,
+      workTrips: sharedWorkContext.workTrips,
+      activeAutoCount,
+      activeMotoCount,
+      criticalRouteWarning: corridorAiMetrics.criticalRouteWarning,
+      rainProviderReassurance: corridorAiMetrics.rainProviderReassurance,
+    }),
+    [
+      corridorAiMetrics.rotondaLive,
+      corridorAiMetrics.criticalRouteWarning,
+      corridorAiMetrics.rainProviderReassurance,
+      weather,
+      sharedWorkContext.sharedDestinations,
+      sharedWorkContext.workTrips,
+      activeAutoCount,
+      activeMotoCount,
+    ]
+  );
 
   const liveDateTime = useMemo(() => formatLiveDateTimeParts(nowTs), [nowTs]);
 
@@ -793,7 +1152,7 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
                     {corridorAiMetrics.delayMinutes > 0 && (
                       <>
                         <span aria-hidden="true">·</span>
-                        <span className="text-amber-300 font-bold">
+                        <span className="text-rose-300 font-bold">
                           +{corridorAiMetrics.delayMinutes}m demora
                         </span>
                       </>
@@ -823,7 +1182,7 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
               </div>
             </div>
 
-            {/* Panel de iconos meteorológicos: Temperatura, Lluvia, Viento, Humedad %, Visibilidad y Presión atmosférica */}
+            {/* Panel de iconos meteorológicos */}
             {weather && (
               <WeatherDynamicBadge
                 weather={weather}
@@ -851,8 +1210,8 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
               </span>
             </div>
 
-            {/* Bloque IA compacto: Análisis de sentimiento del chat + Transporte Alternativo + Viaje Compartido */}
-            <div className={`rounded-xl border transition-colors flex flex-col min-h-0 ${corridorAiMetrics.borderToneClass}`}>
+            {/* Banner Noticiero IA en vivo (Montserrat ampliado + semiótica de noticias multiffuente) */}
+            <div className={`rounded-xl border transition-colors flex flex-col min-h-0 ${tickerContainerClass}`}>
               <button
                 type="button"
                 onClick={() => {
@@ -863,40 +1222,65 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
                     return next;
                   });
                 }}
-                className="w-full px-2 py-1.5 flex items-center gap-1.5 overflow-hidden cursor-pointer group text-left"
-                title={`IA ${corridorMeta.corridorTitle}: ${displayMarqueeLine}`}
+                className="w-full px-2 py-2 flex items-center gap-2 overflow-hidden cursor-pointer group text-left"
+                title={`Boletín IA ${corridorMeta.corridorTitle}: ${displayMarqueeLine}`}
               >
+                {/* Zócalo fijo de noticiero: IA + estado semiótico */}
                 <span
-                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[9px] font-black shrink-0 ${corridorAiMetrics.badgeToneClass}`}
+                  className={`font-news-banner inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[10px] sm:text-[10.5px] font-black uppercase tracking-wider shrink-0 ${newsLeadBadge.cls}`}
                 >
-                  <Sparkles className="w-2.5 h-2.5 shrink-0" />
+                  {newsLeadBadge.pulse ? (
+                    <Radio className="w-3 h-3 shrink-0 animate-pulse" />
+                  ) : (
+                    <Sparkles className="w-3 h-3 shrink-0" />
+                  )}
                   <span>IA</span>
-                  <span className="font-bold">· {corridorAiMetrics.liveChat.statusBadge}</span>
+                  <span>· {newsLeadBadge.label}</span>
                 </span>
 
-                <div className="flex-1 min-w-0 overflow-hidden [mask-image:linear-gradient(to_right,transparent,black_4%,black_96%,transparent)]">
-                  <div className="animate-ai-micro-banner text-[10px] font-semibold text-white/95 whitespace-nowrap">
-                    <span className="inline-flex items-center shrink-0 pr-10">
-                      <span>{displayMarqueeLine}</span>
-                      <span className="mx-2 text-[#FFF19A]/60">•</span>
-                    </span>
-                    <span className="inline-flex items-center shrink-0 pr-10" aria-hidden="true">
-                      <span>{displayMarqueeLine}</span>
-                      <span className="mx-2 text-[#FFF19A]/60">•</span>
-                    </span>
+                {/* Cinta deslizante de noticias en Montserrat ampliada con jerarquía cromática */}
+                <div className="flex-1 min-w-0 overflow-hidden [mask-image:linear-gradient(to_right,transparent,black_3%,black_97%,transparent)]">
+                  <div className="animate-ai-micro-banner font-news-banner text-[12.5px] sm:text-[13.5px] font-bold tracking-tight whitespace-nowrap leading-none">
+                    {[0, 1].map((dupIdx) => (
+                      <span
+                        key={dupIdx}
+                        aria-hidden={dupIdx === 1 ? true : undefined}
+                        className="inline-flex items-center shrink-0 pr-10"
+                      >
+                        {allBannerSegments.map((seg, segIdx) => {
+                          const styles = getSegmentStyles(seg.kind);
+                          return (
+                            <span
+                              key={`${dupIdx}_${seg.id}_${segIdx}`}
+                              className="inline-flex items-center shrink-0"
+                            >
+                              <span
+                                className={`inline-flex items-center px-1.5 py-0.5 rounded text-[9.5px] sm:text-[10px] font-black uppercase tracking-wider mr-1.5 ${styles.tagClass}`}
+                              >
+                                {seg.tag}
+                              </span>
+                              <span className={styles.textClass}>{seg.text}</span>
+                              <span className="mx-3 text-white/35 font-black" aria-hidden="true">
+                                ///
+                              </span>
+                            </span>
+                          );
+                        })}
+                      </span>
+                    ))}
                   </div>
                 </div>
 
                 <span className="shrink-0 text-[#9299A5] group-hover:text-white transition-colors">
                   {isAiDetailsOpen ? (
-                    <ChevronUp className="w-3.5 h-3.5" />
+                    <ChevronUp className="w-4 h-4" />
                   ) : (
-                    <ChevronDown className="w-3.5 h-3.5" />
+                    <ChevronDown className="w-4 h-4" />
                   )}
                 </span>
               </button>
 
-              {hasSentimentDisruption && (
+              {hasSentimentDisruption && contextualStrip && (
                 <button
                   type="button"
                   onClick={() => {
@@ -907,14 +1291,41 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
                       return next;
                     });
                   }}
-                  title="Tocá para analizar las recomendaciones de transporte alternativo y viaje compartido"
-                  className="w-full px-2 py-1 flex items-center justify-between gap-2 border-t border-white/10 bg-[#101114]/65 text-left hover:bg-[#101114]/85 transition-colors cursor-pointer"
+                  title="Tocá para abrir el análisis contextual completo"
+                  className={`w-full px-2.5 py-1.5 flex items-center justify-between gap-2 border-t border-white/10 text-left transition-colors cursor-pointer ${
+                    contextualStrip.tone === 'critical'
+                      ? 'bg-rose-950/75 hover:bg-rose-900/80'
+                      : contextualStrip.tone === 'weather'
+                      ? 'bg-sky-950/65 hover:bg-sky-900/70'
+                      : contextualStrip.tone === 'shared'
+                      ? 'bg-cyan-950/60 hover:bg-cyan-900/70'
+                      : 'bg-[#101114]/75 hover:bg-[#101114]/90'
+                  }`}
                 >
-                  <span className="text-[9.5px] font-bold text-[#FFF19A] truncate">
-                    ⚠️ {corridorAiMetrics.liveChat.aiMobilityAdvisory.disruptionTitle} · Tocá para analizar
+                  <span
+                    className={`font-news-banner text-[11px] sm:text-[11.5px] font-bold truncate flex items-center gap-1.5 ${
+                      contextualStrip.tone === 'critical'
+                        ? 'text-rose-200'
+                        : contextualStrip.tone === 'weather'
+                        ? 'text-sky-200'
+                        : contextualStrip.tone === 'shared'
+                        ? 'text-cyan-200'
+                        : 'text-[#FFF19A]'
+                    }`}
+                  >
+                    {contextualStrip.tone === 'critical' && (
+                      <AlertTriangle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                    )}
+                    <span className="truncate">{contextualStrip.label}</span>
                   </span>
-                  <span className="text-[9px] font-black text-[#B7F36B] shrink-0">
-                    {isAiDetailsOpen ? 'Ocultar' : 'Analizar'}
+                  <span
+                    className={`font-news-banner text-[10px] font-black uppercase tracking-wider shrink-0 ${
+                      contextualStrip.tone === 'critical'
+                        ? 'text-white px-1.5 py-0.5 rounded bg-rose-600'
+                        : 'text-[#B7F36B]'
+                    }`}
+                  >
+                    {contextualStrip.cta}
                   </span>
                 </button>
               )}
@@ -928,13 +1339,14 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
                     transition={{ duration: 0.16 }}
                     className="overflow-hidden border-t border-white/10 flex flex-col min-h-0"
                   >
-                    <div className="overflow-y-auto overscroll-contain max-h-[34dvh] sm:max-h-[42dvh]">
+                    <div className="overflow-y-auto overscroll-contain max-h-[38dvh] sm:max-h-[45dvh]">
                       <AiMobilitySafetyDetails
                         corridorTitle={corridorMeta.corridorTitle}
                         report={corridorAiMetrics.liveChat}
                         geminiInsight={geminiInsight}
                         geminiLoading={geminiLoading}
                         geminiError={geminiError}
+                        contextualSnapshot={contextualSnapshot}
                         onRequestSharedAlternative={
                           onRequestSharedAlternative
                             ? () => {

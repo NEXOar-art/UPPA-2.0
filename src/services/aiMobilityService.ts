@@ -1,4 +1,12 @@
-import { MensajeChatFirestore, MapEvent, TaxiListing, ViajeProgramadoFirestore, SolicitudTransporteFirestore } from '../types';
+import {
+  GpsWeatherData,
+  MensajeChatFirestore,
+  MapEvent,
+  TaxiListing,
+  ViajeProgramadoFirestore,
+  SolicitudTransporteFirestore,
+} from '../types';
+import { ColectoraTrafficStatus } from '../utils/colectoraTraffic';
 import { formatRelativeAgeLabel, getMessageTimestampSafe } from './aiMobilityHelpers';
 
 export interface GeminiMobilityInsightData {
@@ -12,6 +20,9 @@ export interface GeminiMobilityInsightData {
   bannerSummary: string;
   safetyRecommendation: string;
   combinedPlanTip: string;
+  weatherAdvisory?: string;
+  trafficRouteAdvice?: string;
+  sharedOpportunityTip?: string;
   suggestAlternativeTransport: boolean;
   suggestSharedRide: boolean;
 }
@@ -21,6 +32,92 @@ export interface GeminiMobilityInsightResult {
   data?: GeminiMobilityInsightData;
   errorMessage?: string;
   errorCode?: string;
+}
+
+export interface AnonymizedWorkTrip {
+  empresaDestino: string;
+  destino: string;
+}
+
+export interface AnonymizedSharedAndWorkContext {
+  sharedDestinations: string[];
+  workTrips: AnonymizedWorkTrip[];
+  activeViajantesCount: number;
+  openSharedRequestsCount: number;
+}
+
+function cleanShortDestination(raw?: string | null): string {
+  return String(raw || '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 72);
+}
+
+/**
+ * Extrae exclusivamente destinos de Viaje Compartido y Viajes Laborales
+ * sin exponer nombres ni teléfonos personales para que los usuarios puedan explorar la sección.
+ */
+export function extractAnonymizedSharedAndWorkContext(
+  viajesProgramados: ViajeProgramadoFirestore[] = [],
+  activeRequests: SolicitudTransporteFirestore[] = []
+): AnonymizedSharedAndWorkContext {
+  const sharedSeen = new Set<string>();
+  const sharedDestinations: string[] = [];
+
+  const workSeen = new Set<string>();
+  const workTrips: AnonymizedWorkTrip[] = [];
+
+  const pushSharedDest = (raw?: string | null) => {
+    const clean = cleanShortDestination(raw);
+    if (!clean) return;
+    const key = clean.toLowerCase();
+    if (sharedSeen.has(key)) return;
+    sharedSeen.add(key);
+    sharedDestinations.push(clean);
+  };
+
+  const pushWorkTrip = (empresaRaw?: string | null, destinoRaw?: string | null) => {
+    const empresaDestino = cleanShortDestination(empresaRaw);
+    const destino = cleanShortDestination(destinoRaw);
+    if (!empresaDestino && !destino) return;
+    const key = `${empresaDestino.toLowerCase()}::${destino.toLowerCase()}`;
+    if (workSeen.has(key)) return;
+    workSeen.add(key);
+    workTrips.push({
+      empresaDestino: empresaDestino || destino,
+      destino: destino || empresaDestino,
+    });
+  };
+
+  const activeViajes = viajesProgramados.filter((v) => v.estado === 'activo');
+  for (const v of activeViajes) {
+    if (v.viajeCompartido !== false) {
+      pushSharedDest(v.destino);
+    }
+    if (v.viajeLaboral || v.empresaDestino) {
+      pushWorkTrip(v.empresaDestino, v.destino);
+    }
+    if (v.propuestaViajeLaboral || v.propuestaEmpresaDestino) {
+      pushWorkTrip(v.propuestaEmpresaDestino, v.propuestaViajanteDestino || v.destino);
+    }
+  }
+
+  const openSharedRequests = activeRequests.filter(
+    (s) => s.estado === 'pendiente' && Boolean(s.viajeCompartido) && !s.viajanteId
+  );
+  for (const s of openSharedRequests) {
+    pushSharedDest(s.destino);
+    if (s.viajeLaboral || s.empresaDestino) {
+      pushWorkTrip(s.empresaDestino, s.destino);
+    }
+  }
+
+  return {
+    sharedDestinations: sharedDestinations.slice(0, 5),
+    workTrips: workTrips.slice(0, 4),
+    activeViajantesCount: activeViajes.length,
+    openSharedRequestsCount: openSharedRequests.length,
+  };
 }
 
 const insightCache = new Map<string, { at: number; result: GeminiMobilityInsightResult }>();
@@ -33,6 +130,11 @@ export function buildMobilityFingerprint(params: {
   activeEvents: MapEvent[];
   availableProvidersCount: number;
   activeViajantesCount: number;
+  rainProbability?: number | null;
+  isRaining?: boolean;
+  rotondaStage?: string;
+  sharedDestinationsCount?: number;
+  workTripsCount?: number;
 }): string {
   const topMsgIds = params.recentMessages
     .slice(0, 5)
@@ -42,7 +144,15 @@ export function buildMobilityFingerprint(params: {
     .slice(0, 4)
     .map((e) => `${e.id}:${e.type}`)
     .join('|');
-  return `${params.corridorTitle}::${topMsgIds}::${topEvIds}::p${params.availableProvidersCount}::v${params.activeViajantesCount}`;
+  const rainBucket =
+    typeof params.rainProbability === 'number'
+      ? Math.round(params.rainProbability / 15) * 15
+      : 'na';
+  return `${params.corridorTitle}::${topMsgIds}::${topEvIds}::p${params.availableProvidersCount}::v${params.activeViajantesCount}::r${rainBucket}${
+    params.isRaining ? 'w' : ''
+  }::rot${params.rotondaStage || 'fluido'}::sd${params.sharedDestinationsCount || 0}::wt${
+    params.workTripsCount || 0
+  }`;
 }
 
 export async function fetchGeminiMobilityInsight(params: {
@@ -52,6 +162,8 @@ export async function fetchGeminiMobilityInsight(params: {
   availableTaxis: TaxiListing[];
   viajesProgramados: ViajeProgramadoFirestore[];
   activeRequests: SolicitudTransporteFirestore[];
+  weather?: GpsWeatherData | null;
+  rotondaStatus?: ColectoraTrafficStatus | null;
   nowTs?: number;
 }): Promise<GeminiMobilityInsightResult> {
   const nowTs = params.nowTs || Date.now();
@@ -66,19 +178,22 @@ export async function fetchGeminiMobilityInsight(params: {
   const autoCount = availableNow.filter((t) => t.vehicleType === 'auto').length;
   const motoCount = availableNow.filter((t) => t.vehicleType === 'moto').length;
 
-  const activeViajantesCount = params.viajesProgramados.filter(
-    (v) => v.estado === 'activo'
-  ).length;
-  const openSharedRequestsCount = params.activeRequests.filter(
-    (s) => s.estado === 'pendiente' && Boolean(s.viajeCompartido) && !s.viajanteId
-  ).length;
+  const sharedContext = extractAnonymizedSharedAndWorkContext(
+    params.viajesProgramados,
+    params.activeRequests
+  );
 
   const fingerprint = buildMobilityFingerprint({
     corridorTitle: params.corridorTitle,
     recentMessages: params.recentMessages,
     activeEvents: params.activeEvents,
     availableProvidersCount: availableNow.length,
-    activeViajantesCount,
+    activeViajantesCount: sharedContext.activeViajantesCount,
+    rainProbability: params.weather?.rainProbability ?? null,
+    isRaining: Boolean(params.weather?.isRaining),
+    rotondaStage: params.rotondaStatus?.stage || 'fluido',
+    sharedDestinationsCount: sharedContext.sharedDestinations.length,
+    workTripsCount: sharedContext.workTrips.length,
   });
 
   const cached = insightCache.get(fingerprint);
@@ -109,6 +224,28 @@ export async function fetchGeminiMobilityInsight(params: {
             title: e.title,
             streetAddress: e.streetAddress,
           })),
+          weatherSummary: params.weather
+            ? {
+                temperatureC: params.weather.temperatureC,
+                rainProbability: params.weather.rainProbability,
+                isRaining: params.weather.isRaining,
+                willRainSoon: params.weather.willRainSoon,
+                isHighRainRisk: params.weather.isHighRainRisk,
+                conditionLabel: params.weather.conditionLabel,
+                windSpeedKmH: params.weather.windSpeedKmh,
+                visibilityKm: params.weather.visibilityKm,
+              }
+            : null,
+          rotondaTraffic: params.rotondaStatus
+            ? {
+                stage: params.rotondaStatus.stage,
+                shortLabel: params.rotondaStatus.shortLabel,
+                label: params.rotondaStatus.label,
+                summary: params.rotondaStatus.summary,
+                reportsCount: params.rotondaStatus.reportsCount,
+                chatSignalsCount: params.rotondaStatus.chatSignalsCount,
+              }
+            : null,
           providersSummary: {
             totalActive: params.availableTaxis.filter((t) => t.status === 'active').length,
             availableCount: availableNow.length,
@@ -124,8 +261,10 @@ export async function fetchGeminiMobilityInsight(params: {
             })),
           },
           sharedRideSummary: {
-            activeViajantesCount,
-            openSharedRequestsCount,
+            activeViajantesCount: sharedContext.activeViajantesCount,
+            openSharedRequestsCount: sharedContext.openSharedRequestsCount,
+            sharedDestinations: sharedContext.sharedDestinations,
+            workTrips: sharedContext.workTrips,
           },
         }),
       });

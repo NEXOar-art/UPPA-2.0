@@ -56,10 +56,32 @@ interface ProviderSampleInput {
   zone?: string;
 }
 
+interface WeatherInsightInput {
+  temperatureC?: number;
+  rainProbability?: number;
+  isRaining?: boolean;
+  willRainSoon?: boolean;
+  isHighRainRisk?: boolean;
+  conditionLabel?: string;
+  windSpeedKmH?: number;
+  visibilityKm?: number;
+}
+
+interface RotondaTrafficInput {
+  stage?: string;
+  shortLabel?: string;
+  label?: string;
+  summary?: string;
+  reportsCount?: number;
+  chatSignalsCount?: number;
+}
+
 interface MobilityInsightRequestBody {
   corridorTitle?: string;
   recentMessages?: ChatMessageInput[];
   activeEvents?: ActiveEventInput[];
+  weatherSummary?: WeatherInsightInput | null;
+  rotondaTraffic?: RotondaTrafficInput | null;
   providersSummary?: {
     totalActive?: number;
     availableCount?: number;
@@ -70,6 +92,8 @@ interface MobilityInsightRequestBody {
   sharedRideSummary?: {
     activeViajantesCount?: number;
     openSharedRequestsCount?: number;
+    sharedDestinations?: string[];
+    workTrips?: Array<{ empresaDestino?: string; destino?: string }>;
   };
 }
 
@@ -766,6 +790,8 @@ async function createApp() {
     const activeEvents = Array.isArray(body.activeEvents)
       ? body.activeEvents.slice(0, 8)
       : [];
+    const weather = body.weatherSummary || null;
+    const rotonda = body.rotondaTraffic || null;
     const providers = body.providersSummary || {};
     const shared = body.sharedRideSummary || {};
 
@@ -793,17 +819,39 @@ async function createApp() {
             .join('\n')
         : 'Sin incidentes activos en el mapa.';
 
+    const weatherText = weather
+      ? `Temperatura ${weather.temperatureC ?? '--'}°C · Condición: ${weather.conditionLabel || 'N/D'} · Prob. lluvia: ${weather.rainProbability ?? 0}% · Llueve ahora: ${weather.isRaining ? 'SÍ' : 'NO'} · Riesgo alto lluvia: ${weather.isHighRainRisk ? 'SÍ' : 'NO'}${typeof weather.windSpeedKmH === 'number' ? ` · Viento ${weather.windSpeedKmH} km/h` : ''}`
+      : 'Sin telemetría meteorológica disponible.';
+
+    const rotondaText = rotonda
+      ? `Estadio Rotonda McDonald's / Colectora: ${rotonda.label || rotonda.shortLabel || rotonda.stage || 'Fluido'} (${rotonda.summary || ''})`
+      : 'Sin alertas en Rotonda McDonald\'s.';
+
+    const sharedDestinationsList = Array.isArray(shared.sharedDestinations)
+      ? shared.sharedDestinations.filter(Boolean).slice(0, 5)
+      : [];
+    const workTripsList = Array.isArray(shared.workTrips)
+      ? shared.workTrips
+          .map((w) => (w.empresaDestino && w.destino && w.empresaDestino !== w.destino ? `${w.empresaDestino} (${w.destino})` : w.empresaDestino || w.destino || ''))
+          .filter(Boolean)
+          .slice(0, 4)
+      : [];
+
     const prompt = [
       `Corredor analizado: ${corridorTitle}`,
+      `Clima en tiempo real:\n${weatherText}`,
+      `Tránsito Circuito Colectora / Rotonda McDonald's:\n${rotondaText}`,
       `Mensajes recientes del chat comunitario:\n${messagesText}`,
       `Eventos activos en el mapa:\n${eventsText}`,
       `Registro en tiempo real de prestadores habilitados:`,
       `- Total habilitados en servicio: ${Number(providers.totalActive || 0)}`,
       `- Disponibles (desocupados) ahora: ${Number(providers.availableCount || 0)} (${Number(providers.autoCount || 0)} autos, ${Number(providers.motoCount || 0)} motos)`,
       `Detalle de prestadores disponibles:\n${sampleText}`,
-      `Ecosistema de Viaje Compartido en vivo:`,
+      `Ecosistema de Viaje Compartido y Viajes Laborales (SOLO DESTINOS, SIN DATOS PERSONALES):`,
       `- Viajes programados de Viajantes activos: ${Number(shared.activeViajantesCount || 0)}`,
       `- Solicitudes de Pasajeros abiertas en Viaje Compartido: ${Number(shared.openSharedRequestsCount || 0)}`,
+      `- Destinos publicados en Viaje Compartido: ${sharedDestinationsList.length > 0 ? sharedDestinationsList.join(' | ') : 'Ninguno en este momento'}`,
+      `- Destinos laborales publicados: ${workTripsList.length > 0 ? workTripsList.join(' | ') : 'Ninguno en este momento'}`,
     ].join('\n\n');
 
     try {
@@ -813,7 +861,7 @@ async function createApp() {
         config: {
           thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
           systemInstruction:
-            'Eres UPPA IA, el copiloto de seguridad y movilidad en español rioplatense para pasajeros de colectivos en Zárate, Campana, Escobar, Luján y Once. Analizá el sentimiento y la situación operativa real a partir de los mensajes del chat y eventos: detectá especialmente si reportan que el vehículo/colectivo está dañado/averiado, va a llegar muy tarde a la parada, o por algún inconveniente no puede hacer o completar el recorrido. Respondé con empatía y claridad para que el usuario se sienta seguro y acompañado en todo momento. Si detectás un problema o demora, informá de manera precisa con los datos reales recibidos si hay prestadores habilitados disponibles (auto/moto) como transporte alternativo, y explicá que puede generar su viaje como Pasajero y sumarle un Viaje Compartido con un Viajante para dividir y reducir la tarifa. Nunca inventes nombres de choferes ni cantidades que no figuren en los datos reales.',
+            'Eres UPPA IA, el boletín informativo inteligente de movilidad y seguridad en español rioplatense para usuarios en Zárate, Campana, Escobar, Luján y Once. Analizá TODAS las fuentes juntas: (1) Clima y probabilidad de lluvia: si la probabilidad de lluvia es alta (>=50%) o está lloviendo, tranquilizá al usuario indicando de inmediato si hay prestadores activos (Auto Taxi / Moto Taxi) dando servicio para que no tenga que buscar por toda la app. (2) Eventos y tránsito (especialmente Rotonda McDonald\'s / Colectora): si está denso/severo o hay corte/inundación/choque, advertí con tono periodístico claro que puede retrasar el colectivo y recomendá evaluar ruta alternativa. (3) Viaje Compartido y Viajes Laborales: si hay destinos publicados, mencioná ÚNICAMENTE el destino (o empresa/destino laboral) — NUNCA nombres ni teléfonos de usuarios — invitando a explorar la sección Viaje Compartido para ahorrar o sumarse. (4) Chat comunitario: detectá fallas mecánicas, atrasos o interrupciones. Sé conciso, preciso y nunca inventes datos.',
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
@@ -821,7 +869,7 @@ async function createApp() {
               severity: {
                 type: Type.STRING,
                 enum: ['critical', 'alert', 'positive', 'neutral'],
-                description: 'Nivel de alerta detectado en el chat comunitario.',
+                description: 'Nivel de criticidad combinando tránsito/eventos, lluvia y estado del colectivo.',
               },
               detectedIssue: {
                 type: Type.STRING,
@@ -832,22 +880,37 @@ async function createApp() {
                   'delay_or_issue',
                   'normal',
                 ],
-                description: 'Tipo específico de inconveniente del colectivo detectado en el chat.',
+                description: 'Tipo específico de inconveniente del corredor o colectivo detectado.',
               },
               bannerSummary: {
                 type: Type.STRING,
                 description:
-                  'Frase corta (máximo 150 caracteres) para el banner deslizante IA combinando el estado del chat, disponibilidad real de prestadores y ahorro con Viaje Compartido.',
+                  'Titular periodístico corto (máximo 155 caracteres) sintetizando lo más crítico o útil: tránsito/rotonda, lluvia + prestadores activos o destinos de viaje compartido/laboral.',
               },
               safetyRecommendation: {
                 type: Type.STRING,
                 description:
-                  'Consejo empático y de seguridad (1-2 oraciones) para acompañar al usuario y darle tranquilidad.',
+                  'Consejo empático y práctico (1-2 oraciones) combinando estado del corredor, clima y respaldo de prestadores activos.',
               },
               combinedPlanTip: {
                 type: Type.STRING,
                 description:
-                  'Explicación concreta de cómo generar un viaje de Pasajero con los prestadores registrados disponibles y sumarle un Viaje Compartido con Viajante para reducir la tarifa.',
+                  'Recomendación accionable sobre Viaje Compartido / Laboral (solo destinos, sin datos personales) y prestadores activos.',
+              },
+              weatherAdvisory: {
+                type: Type.STRING,
+                description:
+                  'Aviso breve sobre probabilidad de lluvia/clima vinculado con la disponibilidad real de Auto Taxi / Moto Taxi.',
+              },
+              trafficRouteAdvice: {
+                type: Type.STRING,
+                description:
+                  'Aviso de afectación al recorrido (ej. congestión en Rotonda McDonald\'s o cortes) indicando demora esperada o ruta alternativa.',
+              },
+              sharedOpportunityTip: {
+                type: Type.STRING,
+                description:
+                  'Mención exclusiva de destino(s) de Viaje Compartido o destino laboral disponible para ahorrar tarifa, sin datos personales.',
               },
               suggestAlternativeTransport: {
                 type: Type.BOOLEAN,

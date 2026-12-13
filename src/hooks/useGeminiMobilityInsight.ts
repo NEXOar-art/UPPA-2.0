@@ -1,13 +1,16 @@
 import { useEffect, useState } from 'react';
 import {
+  GpsWeatherData,
   MapEvent,
   MensajeChatFirestore,
   SolicitudTransporteFirestore,
   TaxiListing,
   ViajeProgramadoFirestore,
 } from '../types';
+import { ColectoraTrafficStatus } from '../utils/colectoraTraffic';
 import {
   buildMobilityFingerprint,
+  extractAnonymizedSharedAndWorkContext,
   fetchGeminiMobilityInsight,
   GeminiMobilityInsightData,
 } from '../services/aiMobilityService';
@@ -19,6 +22,8 @@ interface UseGeminiMobilityInsightParams {
   availableTaxis: TaxiListing[];
   viajesProgramados: ViajeProgramadoFirestore[];
   activeRequests: SolicitudTransporteFirestore[];
+  weather?: GpsWeatherData | null;
+  rotondaStatus?: ColectoraTrafficStatus | null;
   enabled: boolean;
 }
 
@@ -29,6 +34,8 @@ export function useGeminiMobilityInsight({
   availableTaxis,
   viajesProgramados,
   activeRequests,
+  weather = null,
+  rotondaStatus = null,
   enabled,
 }: UseGeminiMobilityInsightParams) {
   const [geminiInsight, setGeminiInsight] = useState<GeminiMobilityInsightData | null>(null);
@@ -44,17 +51,37 @@ export function useGeminiMobilityInsight({
       t.disponibilidad !== 'en_pausa' &&
       t.isOnline !== false
   ).length;
-  const activeViajantesCount = viajesProgramados.filter((v) => v.estado === 'activo').length;
+
+  const sharedContext = extractAnonymizedSharedAndWorkContext(viajesProgramados, activeRequests);
 
   const fingerprint = buildMobilityFingerprint({
     corridorTitle,
     recentMessages,
     activeEvents,
     availableProvidersCount,
-    activeViajantesCount,
+    activeViajantesCount: sharedContext.activeViajantesCount,
+    rainProbability: weather?.rainProbability ?? null,
+    isRaining: Boolean(weather?.isRaining),
+    rotondaStage: rotondaStatus?.stage || 'fluido',
+    sharedDestinationsCount: sharedContext.sharedDestinations.length,
+    workTripsCount: sharedContext.workTrips.length,
   });
 
-  const hasContentToAnalyze = recentMessages.length > 0 || activeEvents.length > 0;
+  const hasWeatherAlert = Boolean(
+    weather && (weather.isRaining || weather.isHighRainRisk || weather.rainProbability >= 50)
+  );
+  const hasRotondaAlert = Boolean(
+    rotondaStatus && (rotondaStatus.stage === 'denso' || rotondaStatus.stage === 'severa')
+  );
+  const hasSharedOrWorkSignal =
+    sharedContext.sharedDestinations.length > 0 || sharedContext.workTrips.length > 0;
+
+  const hasContentToAnalyze =
+    recentMessages.length > 0 ||
+    activeEvents.length > 0 ||
+    hasWeatherAlert ||
+    hasRotondaAlert ||
+    hasSharedOrWorkSignal;
 
   useEffect(() => {
     if (!enabled || !hasContentToAnalyze) {
@@ -73,6 +100,8 @@ export function useGeminiMobilityInsight({
         availableTaxis,
         viajesProgramados,
         activeRequests,
+        weather,
+        rotondaStatus,
       });
       if (cancelled) return;
       setGeminiLoading(false);

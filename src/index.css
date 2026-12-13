@@ -485,12 +485,16 @@
   animation-play-state: paused !important;
 }
 
+.font-news-banner {
+  font-family: 'Montserrat', var(--font-body), sans-serif;
+}
+
 .animate-ai-micro-banner {
   display: flex;
   flex-shrink: 0;
   width: max-content;
   will-change: transform;
-  animation: marquee-scroll 18s linear infinite;
+  animation: marquee-scroll 26s linear infinite;
 }
 
 .animate-ai-micro-banner-slow {
