@@ -72,7 +72,9 @@ export function useGeminiMobilityInsight({
     activeViajantesCount: sharedContext.activeViajantesCount,
     rainProbability: weather?.rainProbability ?? null,
     isRaining: Boolean(weather?.isRaining),
+    weatherConditionKey: weather?.conditionKey,
     rotondaStage: rotondaStatus?.stage || 'fluido',
+    rotondaPositiveOverride: Boolean(rotondaStatus?.hasNewerPositiveOverride),
     sharedDestinationsCount: sharedContext.sharedDestinations.length,
     workTripsCount: sharedContext.workTrips.length,
     userNotesCount: combinedNotesCount,
@@ -80,10 +82,17 @@ export function useGeminiMobilityInsight({
   });
 
   const hasWeatherAlert = Boolean(
-    weather && (weather.isRaining || weather.isHighRainRisk || weather.rainProbability >= 50)
+    weather &&
+      (weather.conditionKey === 'storm' ||
+        weather.isRaining ||
+        weather.isHighRainRisk ||
+        weather.rainProbability >= 45)
   );
   const hasRotondaAlert = Boolean(
-    rotondaStatus && (rotondaStatus.stage === 'denso' || rotondaStatus.stage === 'severa')
+    rotondaStatus &&
+      (rotondaStatus.stage === 'denso' ||
+        rotondaStatus.stage === 'severa' ||
+        rotondaStatus.hasNewerPositiveOverride)
   );
   const hasSharedOrWorkSignal =
     sharedContext.sharedDestinations.length > 0 ||

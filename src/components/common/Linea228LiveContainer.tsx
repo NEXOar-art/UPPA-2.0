@@ -39,7 +39,13 @@ import { getExactDistanceKm } from '../../utils/geolocation';
 import { analyzeLiveCommunityChat } from '../../utils/sentiment';
 import { useGeminiMobilityInsight } from '../../hooks/useGeminiMobilityInsight';
 import { extractAnonymizedSharedAndWorkContext } from '../../services/aiMobilityService';
-import { analyzeMobilityClusters } from '../../utils/mobilityClusterEngine';
+import {
+  analyzeMobilityClusters,
+  BANNER_EVENT_EXPOSURE_MS,
+  detectMobilityZone,
+  getTrafficLightRank,
+  TrafficLightColor,
+} from '../../utils/mobilityClusterEngine';
 import { AiMobilitySafetyDetails, ContextualNewsSnapshot } from './AiMobilitySafetyDetails';
 import { WeatherDynamicBadge } from './WeatherDynamicBadge';
 import { formatLiveDateTimeParts } from '../../utils/liveDateTime';
@@ -57,20 +63,13 @@ interface BusReportEventSummary {
   streetAddress?: string;
 }
 
-type NewsSegmentKind =
-  | 'critical'
-  | 'weather'
-  | 'shared'
-  | 'work'
-  | 'alert'
-  | 'positive'
-  | 'info';
-
 interface BannerNewsSegment {
   id: string;
-  kind: NewsSegmentKind;
+  semaforo: TrafficLightColor;
   tag: string;
   text: string;
+  timestampMs: number;
+  exposureBadge?: string;
 }
 
 interface Linea228LiveContainerProps {
@@ -95,48 +94,45 @@ interface Linea228LiveContainerProps {
   onExpandedChange?: (expanded: boolean) => void;
 }
 
-function getSegmentStyles(kind: NewsSegmentKind): {
+function getSegmentStyles(semaforo: TrafficLightColor): {
   tagClass: string;
   textClass: string;
+  dotClass: string;
 } {
-  switch (kind) {
-    case 'critical':
+  switch (semaforo) {
+    case 'rojo':
       return {
         tagClass:
-          'bg-rose-600 text-white border border-rose-300/90 shadow-[0_0_12px_rgba(244,63,94,0.65)]',
-        textClass: 'text-[#FF9AAD] font-extrabold',
+          'bg-red-600 text-white border border-red-300/95 shadow-[0_0_12px_rgba(239,68,68,0.7)]',
+        textClass: 'text-[#FF8C94] font-extrabold',
+        dotClass: 'bg-red-400 shadow-[0_0_6px_rgba(248,113,113,0.9)]',
       };
-    case 'weather':
+    case 'amarillo':
       return {
-        tagClass: 'bg-sky-400 text-[#101114] border border-sky-200/90',
-        textClass: 'text-sky-200 font-bold',
-      };
-    case 'shared':
-      return {
-        tagClass: 'bg-cyan-400 text-[#101114] border border-cyan-200/90',
-        textClass: 'text-cyan-200 font-bold',
-      };
-    case 'work':
-      return {
-        tagClass: 'bg-[#FFF19A] text-[#101114] border border-white/80',
-        textClass: 'text-[#FFF19A] font-bold',
-      };
-    case 'alert':
-      return {
-        tagClass: 'bg-amber-400 text-[#101114] border border-amber-200/90',
-        textClass: 'text-amber-200 font-bold',
-      };
-    case 'positive':
-      return {
-        tagClass: 'bg-[#B7F36B] text-[#101114] border border-white/75',
-        textClass: 'text-[#D6FC9E] font-bold',
+        tagClass:
+          'bg-amber-400 text-[#101114] border border-amber-200/95 shadow-[0_0_8px_rgba(251,191,36,0.4)]',
+        textClass: 'text-[#FFE27A] font-bold',
+        dotClass: 'bg-amber-300 shadow-[0_0_6px_rgba(252,211,77,0.85)]',
       };
     default:
       return {
-        tagClass: 'bg-white/20 text-white border border-white/25',
-        textClass: 'text-white/95 font-semibold',
+        tagClass:
+          'bg-emerald-400 text-[#101114] border border-emerald-200/95 shadow-[0_0_8px_rgba(52,211,153,0.4)]',
+        textClass: 'text-[#9EFF8C] font-bold',
+        dotClass: 'bg-emerald-300 shadow-[0_0_6px_rgba(110,231,183,0.85)]',
       };
   }
+}
+
+function isWeatherRiskRed(weather: GpsWeatherData | null): boolean {
+  if (!weather) return false;
+  return Boolean(
+    weather.conditionKey === 'storm' ||
+      weather.isRaining ||
+      weather.rainProbability >= 75 ||
+      (typeof weather.windSpeedKmh === 'number' && weather.windSpeedKmh >= 50) ||
+      (typeof weather.visibilityKm === 'number' && weather.visibilityKm <= 2)
+  );
 }
 
 export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
@@ -167,12 +163,23 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
 
   const [isVisible, setIsVisible] = useState(true);
   const [isAiDetailsOpen, setIsAiDetailsOpen] = useState(false);
+  const [isInfoBadgeInline, setIsInfoBadgeInline] = useState(true);
   const [nowTs, setNowTs] = useState<number>(() => Date.now());
   const isDismissedByCloseRef = useRef(false);
 
   useEffect(() => {
     setIsAiDetailsOpen(false);
-  }, [activeCorridor]);
+    if (!isVisible) return;
+
+    setIsInfoBadgeInline(true);
+    const slideTimer = window.setTimeout(() => {
+      setIsInfoBadgeInline(false);
+    }, 2400);
+
+    return () => {
+      window.clearTimeout(slideTimer);
+    };
+  }, [activeCorridor, isVisible]);
 
   useEffect(() => {
     if (isExternalMenuOpen || hasActivePassengerTracking) {
@@ -523,12 +530,12 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
     const rotondaLive = computeColectoraTrafficStatus(allEvents, recentChatMessages, nowTs);
     const hasRotondaSignal = rotondaLive.reportsCount > 0 || rotondaLive.chatSignalsCount > 0;
 
-    // Ejecutar algoritmo de clustering real sobre todas las fuentes verificadas
+    // Ejecutar algoritmo semiótico, ventana 10m/2h, desplazamiento positivo y clustering real
     const clusterAnalysis = analyzeMobilityClusters({
       corridorId: activeCorridor,
       corridorTitle: corridorMeta.corridorTitle,
       chatMessages: corridorChatMessages,
-      activeEvents: recentEvents,
+      activeEvents: corridorAllEvents,
       viajesProgramados,
       activeRequests,
       availableTaxis,
@@ -541,8 +548,20 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
     const activeMotoCount = clusterAnalysis.activeMotoCount;
     const totalProvidersAvailable = clusterAnalysis.activeProvidersCount;
 
+    // Eventos vigentes dentro de la ventana de exposición de 10 minutos y no desplazados por noticia positiva
+    const bannerWindowEvents = recentEvents.filter((ev) => {
+      if (ev.type === 'bus_location') return false;
+      const evTs = ev.createdAtMs || (typeof ev.reportedAt === 'number' ? ev.reportedAt : nowTs);
+      if (nowTs - evTs > BANNER_EVENT_EXPOSURE_MS) return false;
+      const evZone = detectMobilityZone(
+        [ev.title, ev.streetAddress, ev.description].filter(Boolean).join(' '),
+        ev.streetAddress || corridorMeta.corridorTitle
+      ).zoneKey;
+      return !clusterAnalysis.displacedZones.includes(evZone);
+    });
+
     let delayMinutes = 0;
-    recentEvents.forEach((ev) => {
+    bannerWindowEvents.forEach((ev) => {
       const weight = 1 + Math.min(ev.confirmations || 0, 5) * 0.18;
       if (
         ev.type === 'breakdown' ||
@@ -622,11 +641,16 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
       etaMinutes = Math.min(45, remaining);
     }
 
+    const isWeatherCritical = Boolean(
+      weather &&
+        (weather.conditionKey === 'storm' || weather.isRaining || weather.rainProbability >= 75)
+    );
     const isRainRisk = Boolean(
-      weather && (weather.isRaining || weather.isHighRainRisk || weather.rainProbability >= 50)
+      weather &&
+        (isWeatherCritical || weather.willRainSoon || weather.isHighRainRisk || weather.rainProbability >= 45)
     );
 
-    const criticalMapEvent = recentEvents.find(
+    const criticalMapEvent = bannerWindowEvents.find(
       (ev) =>
         ev.type === 'corte' ||
         ev.type === 'inundacion' ||
@@ -649,9 +673,12 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
 
     let rainProviderReassurance: string | null = null;
     if (weather && isRainRisk) {
-      const weatherHeadline = weather.isRaining
-        ? `Llueve ahora (${weather.temperatureC}°C)`
-        : `Probabilidad alta de lluvia ${weather.rainProbability}% (${weather.temperatureC}°C)`;
+      const weatherHeadline =
+        weather.conditionKey === 'storm'
+          ? `Tormenta eléctrica (${weather.temperatureC}°C)`
+          : weather.isRaining
+          ? `Llueve ahora (${weather.temperatureC}°C)`
+          : `Probabilidad alta de lluvia ${weather.rainProbability}% (${weather.temperatureC}°C)`;
       if (totalProvidersAvailable > 0) {
         rainProviderReassurance = `${weatherHeadline}: resguardate y evitá esperas — hay ${activeAutoCount} Auto Taxi y ${activeMotoCount} Moto Taxi reales activos para trasladarte seguro.`;
       } else {
@@ -660,230 +687,256 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
     }
 
     const segments: BannerNewsSegment[] = [];
+    const seenSegmentKeys = new Set<string>();
+    const pushSegment = (seg: BannerNewsSegment) => {
+      const dedupeKey = seg.text.toLowerCase().slice(0, 56);
+      if (seenSegmentKeys.has(dedupeKey)) return;
+      seenSegmentKeys.add(dedupeKey);
+      segments.push(seg);
+    };
 
-    // 1. CRÍTICO: Rotonda McDonald's / cortes / accidentes / patrón de obstrucción real
-    const obstructionPattern = clusterAnalysis.hiddenPatterns.find(
-      (p) => p.kind === 'obstruction_cluster_pattern'
-    );
-    if (criticalRouteWarning) {
-      segments.push({
-        id: 'route-critical',
-        kind: 'critical',
-        tag:
-          rotondaLive.stage === 'severa' || criticalMapEvent
-            ? 'URGENTE · RUTA'
-            : 'TRÁNSITO DENSO',
+    // 1. SEÑALES PRIORIZADAS DEL MOTOR (Eventos publicados <= 10m, Chat <= 10m no desplazados, Clima Rojo/Amarillo, Positivas Verde)
+    for (const sig of clusterAnalysis.activeBannerSignals) {
+      pushSegment({
+        id: sig.id,
+        semaforo: sig.semaforo,
+        tag: sig.tag,
+        text: sig.text,
+        timestampMs: sig.timestampMs,
+        exposureBadge:
+          sig.isUserEvent && typeof sig.remainingBannerMinutes === 'number'
+            ? `${sig.remainingBannerMinutes}m`
+            : undefined,
+      });
+    }
+
+    // 2. ROTONDA MCDONALD'S / COLECTORA (si está en positiva desplazada -> Verde, o si está en moderado/denso/severo -> Amarillo/Rojo)
+    if (rotondaLive.hasNewerPositiveOverride) {
+      pushSegment({
+        id: 'rotonda-positive-override',
+        semaforo: 'verde',
+        tag: 'ROTONDA · BUENA CIRCULACIÓN',
+        text: "Rotonda McDonald's con tránsito fluido y constante — circulación normalizada",
+        timestampMs: rotondaLive.latestPositiveTs || nowTs,
+      });
+    } else if (criticalRouteWarning && !bannerWindowEvents.some((e) => e.id === criticalMapEvent?.id)) {
+      pushSegment({
+        id: 'route-critical-rotonda',
+        semaforo: rotondaLive.stage === 'severa' ? 'rojo' : 'amarillo',
+        tag: rotondaLive.stage === 'severa' ? 'CRÍTICO · ROTONDA' : 'PRECAUCIÓN · ROTONDA',
         text: criticalRouteWarning,
+        timestampMs: rotondaLive.updatedAtMs,
       });
-    } else if (obstructionPattern) {
-      segments.push({
-        id: 'cluster-obstruction',
-        kind: obstructionPattern.severity === 'critical' ? 'critical' : 'alert',
-        tag: obstructionPattern.tag,
-        text: `${obstructionPattern.headline} — ${obstructionPattern.guidanceText}`,
-      });
-    } else if (
-      liveChat.latestTransportNews?.severity === 'critical' ||
-      liveChat.aiMobilityAdvisory.disruptionType === 'vehicle_damaged' ||
-      liveChat.aiMobilityAdvisory.disruptionType === 'cannot_complete_route'
-    ) {
-      segments.push({
-        id: 'chat-critical',
-        kind: 'critical',
-        tag: 'URGENTE · SERVICIO',
-        text: `${liveChat.aiMobilityAdvisory.disruptionTitle}${
-          liveChat.latestTransportNews?.excerpt
-            ? `: "${liveChat.latestTransportNews.excerpt}"`
-            : ''
-        }`,
+    } else if (hasRotondaSignal && !rotondaLive.hasNewerPositiveOverride) {
+      pushSegment({
+        id: 'rotonda-status',
+        semaforo:
+          rotondaLive.stage === 'severa'
+            ? 'rojo'
+            : rotondaLive.stage === 'denso' || rotondaLive.stage === 'moderado'
+            ? 'amarillo'
+            : 'verde',
+        tag: 'ROTONDA',
+        text: `${rotondaLive.shortLabel} (${rotondaLive.summary})`,
+        timestampMs: rotondaLive.updatedAtMs,
       });
     }
 
-    // 2. CLIMA + RESGUARDO + AUTO TAXI / MOTO TAXI REALES
-    if (rainProviderReassurance) {
-      segments.push({
-        id: 'weather-providers',
-        kind: weather?.isRaining || totalProvidersAvailable === 0 ? 'critical' : 'weather',
-        tag: weather?.isRaining
-          ? 'LLUVIA · RESGUARDO'
-          : `LLUVIA ${weather?.rainProbability ?? 0}% · RESGUARDO`,
-        text: rainProviderReassurance,
-      });
-    }
-
-    // 3. DESTINOS REALES VIGENTES DE VIAJE COMPARTIDO (SOLO SI EXISTEN EN PLATAFORMA, CERO INVENCIÓN)
+    // 3. DESTINOS REALES VIGENTES DE VIAJE COMPARTIDO (SOLO SI EXISTEN EN PLATAFORMA -> AMARILLO ATENCIÓN)
     if (clusterAnalysis.sharedDestinationClusters.length > 0) {
       const destList = clusterAnalysis.sharedDestinationClusters
         .slice(0, 3)
         .map((c) => (c.count > 1 ? `${c.destination} (${c.count})` : c.destination));
-      segments.push({
+      pushSegment({
         id: 'shared-dests',
-        kind: 'shared',
-        tag: 'VIAJE COMPARTIDO',
+        semaforo: 'amarillo',
+        tag: 'ATENCIÓN · VIAJE COMPARTIDO',
         text: `Destino real publicado: ${destList.join(' · ')} — Explorá Viaje Compartido para ahorrar`,
+        timestampMs: nowTs - 1000,
       });
     }
 
-    // 4. DESTINOS LABORALES REALES VIGENTES (SOLO SI EXISTEN EN PLATAFORMA, CERO INVENCIÓN)
+    // 4. DESTINOS LABORALES REALES VIGENTES (SOLO SI EXISTEN EN PLATAFORMA -> AMARILLO ATENCIÓN)
     if (clusterAnalysis.workDestinationClusters.length > 0) {
       const workLabels = clusterAnalysis.workDestinationClusters.slice(0, 2).map((w) =>
         w.empresaDestino && w.destino && w.empresaDestino !== w.destino
           ? `${w.empresaDestino} (${w.destino})`
           : w.empresaDestino || w.destino
       );
-      segments.push({
+      pushSegment({
         id: 'work-dests',
-        kind: 'work',
-        tag: 'VIAJE LABORAL',
+        semaforo: 'amarillo',
+        tag: 'ATENCIÓN · VIAJE LABORAL',
         text: `Destino laboral real publicado: ${workLabels.join(' · ')} — Sumate en Viaje Compartido`,
+        timestampMs: nowTs - 2000,
       });
     }
 
     // 5. NOTAS REALES DE USUARIOS (SOLO SI EXISTEN)
     if (clusterAnalysis.realUserNotes.length > 0) {
-      segments.push({
+      pushSegment({
         id: 'user-notes-real',
-        kind: 'info',
+        semaforo: 'amarillo',
         tag: 'NOTAS USUARIOS',
         text: clusterAnalysis.realUserNotes
           .slice(0, 2)
           .map((n) => `"${n}"`)
           .join(' · '),
+        timestampMs: nowTs - 3000,
       });
     }
 
-    // 6. ROTONDA MODERADO / FLUIDO (si hay señales reales)
-    if (!criticalRouteWarning && hasRotondaSignal) {
-      segments.push({
-        id: 'rotonda-status',
-        kind: rotondaLive.stage === 'moderado' ? 'alert' : 'positive',
-        tag: 'ROTONDA',
-        text: `${rotondaLive.shortLabel} (${rotondaLive.summary})`,
-      });
-    }
-
-    // 7. PRESTADORES REALES ACTIVOS (tranquilidad sin lluvia)
+    // 6. PRESTADORES REALES ACTIVOS (tranquilidad / normalidad -> VERDE)
     if (!rainProviderReassurance && totalProvidersAvailable > 0) {
-      segments.push({
+      pushSegment({
         id: 'providers-ready',
-        kind: 'positive',
-        tag: 'PRESTADORES ACTIVOS',
+        semaforo: 'verde',
+        tag: 'NORMAL · PRESTADORES',
         text: `Para tu tranquilidad: ${activeAutoCount} Auto Taxi y ${activeMotoCount} Moto Taxi reales dando servicio ahora`,
+        timestampMs: nowTs - 4000,
       });
     }
 
-    // 8. REPORTES REALES DEL CHAT COMUNITARIO, DEMORAS POR SENTIDO, SUBE, TARIFA Y GPS REAL
+    // 7. REPORTES DE CHAT DENTRO DE VENTANA DE EXPOSICIÓN DE 10 MIN (SIN ZONAS DESPLAZADAS)
+    const canShowInsightInBanner = (insight: { timestampMs: number; excerpt: string } | null): boolean => {
+      if (!insight) return false;
+      if (nowTs - insight.timestampMs > BANNER_EVENT_EXPOSURE_MS) return false;
+      const zKey = detectMobilityZone(insight.excerpt, corridorMeta.corridorTitle).zoneKey;
+      return !clusterAnalysis.displacedZones.includes(zKey);
+    };
+
     if (liveChat.hasRealData) {
-      if (liveChat.delaysByDirection.haciaZarate) {
-        segments.push({
+      if (canShowInsightInBanner(liveChat.delaysByDirection.haciaZarate)) {
+        const d = liveChat.delaysByDirection.haciaZarate!;
+        pushSegment({
           id: 'delay-zarate',
-          kind: liveChat.delaysByDirection.haciaZarate.severity === 'critical' ? 'critical' : 'alert',
+          semaforo: d.severity === 'critical' ? 'rojo' : 'amarillo',
           tag: 'DEMORA → ZÁRATE',
-          text: `"${liveChat.delaysByDirection.haciaZarate.excerpt}" (${liveChat.delaysByDirection.haciaZarate.ageLabel})`,
+          text: `"${d.excerpt}" (${d.ageLabel})`,
+          timestampMs: d.timestampMs,
         });
       }
-      if (liveChat.delaysByDirection.haciaMalvinas) {
-        segments.push({
+      if (canShowInsightInBanner(liveChat.delaysByDirection.haciaMalvinas)) {
+        const d = liveChat.delaysByDirection.haciaMalvinas!;
+        pushSegment({
           id: 'delay-return',
-          kind: liveChat.delaysByDirection.haciaMalvinas.severity === 'critical' ? 'critical' : 'alert',
+          semaforo: d.severity === 'critical' ? 'rojo' : 'amarillo',
           tag: `DEMORA → ${corridorMeta.returnDestLabel.toUpperCase()}`,
-          text: `"${liveChat.delaysByDirection.haciaMalvinas.excerpt}" (${liveChat.delaysByDirection.haciaMalvinas.ageLabel})`,
+          text: `"${d.excerpt}" (${d.ageLabel})`,
+          timestampMs: d.timestampMs,
         });
       }
       if (
         !liveChat.delaysByDirection.haciaZarate &&
         !liveChat.delaysByDirection.haciaMalvinas &&
-        liveChat.delaysByDirection.general
+        canShowInsightInBanner(liveChat.delaysByDirection.general)
       ) {
-        segments.push({
+        const d = liveChat.delaysByDirection.general!;
+        pushSegment({
           id: 'delay-general',
-          kind: liveChat.delaysByDirection.general.severity === 'critical' ? 'critical' : 'alert',
+          semaforo: d.severity === 'critical' ? 'rojo' : 'amarillo',
           tag: 'DEMORA',
-          text: `"${liveChat.delaysByDirection.general.excerpt}" (${liveChat.delaysByDirection.general.ageLabel})`,
+          text: `"${d.excerpt}" (${d.ageLabel})`,
+          timestampMs: d.timestampMs,
         });
       }
-      if (liveChat.latestPassingLocation) {
-        segments.push({
+      if (
+        liveChat.latestPassingLocation &&
+        nowTs - liveChat.latestPassingLocation.timestampMs <= BANNER_EVENT_EXPOSURE_MS
+      ) {
+        pushSegment({
           id: 'passing-loc',
-          kind: 'positive',
+          semaforo: 'verde',
           tag: 'PASANDO AHORA',
           text: `"${liveChat.latestPassingLocation.excerpt}" (${liveChat.latestPassingLocation.ageLabel})`,
+          timestampMs: liveChat.latestPassingLocation.timestampMs,
         });
       }
-      if (liveChat.subeStatus.state !== 'none' && liveChat.subeStatus.insight) {
-        segments.push({
+      if (
+        liveChat.subeStatus.state !== 'none' &&
+        liveChat.subeStatus.insight &&
+        nowTs - liveChat.subeStatus.insight.timestampMs <= BANNER_EVENT_EXPOSURE_MS
+      ) {
+        pushSegment({
           id: 'sube-info',
-          kind: liveChat.subeStatus.state === 'failing' ? 'critical' : 'info',
+          semaforo: liveChat.subeStatus.state === 'failing' ? 'rojo' : 'verde',
           tag: `SUBE · ${liveChat.subeStatus.label.toUpperCase()}`,
           text: `"${liveChat.subeStatus.insight.excerpt}"`,
+          timestampMs: liveChat.subeStatus.insight.timestampMs,
         });
       }
-      if (liveChat.latestFareInfo) {
-        segments.push({
+      if (
+        liveChat.latestFareInfo &&
+        nowTs - liveChat.latestFareInfo.insight.timestampMs <= BANNER_EVENT_EXPOSURE_MS
+      ) {
+        pushSegment({
           id: 'fare-info',
-          kind: 'info',
+          semaforo: 'amarillo',
           tag: `PASAJE${liveChat.latestFareInfo.detectedAmount ? ` ${liveChat.latestFareInfo.detectedAmount}` : ''}`,
           text: `"${liveChat.latestFareInfo.insight.excerpt}"`,
+          timestampMs: liveChat.latestFareInfo.insight.timestampMs,
         });
       }
-      if (liveChat.latestTransportIssue) {
-        segments.push({
-          id: 'transport-issue',
-          kind: liveChat.latestTransportIssue.severity === 'critical' ? 'critical' : 'alert',
-          tag: 'REPORTE CORREDOR',
-          text: liveChat.latestTransportIssue.excerpt,
-        });
-      }
-    } else if (segments.length === 0) {
-      segments.push({
-        id: 'quiet-corridor',
-        kind: 'info',
-        tag: 'MONITOREO ACTIVO',
-        text: `Sin incidentes ni demoras reportadas en ${corridorMeta.corridorTitle} en este instante.`,
-      });
     }
 
     if (avgSpeedKmH !== null || etaMinutes !== null) {
       const gpsBits: string[] = [];
       if (avgSpeedKmH !== null) gpsBits.push(`Velocidad real ${avgSpeedKmH} km/h`);
       if (etaMinutes !== null) gpsBits.push(`Arribo est. ~${etaMinutes} min`);
-      segments.push({
+      pushSegment({
         id: 'bus-gps',
-        kind: 'info',
+        semaforo: 'verde',
         tag: 'GPS COLECTIVO',
         text: gpsBits.join(' · '),
+        timestampMs: nowTs - 5000,
       });
     }
 
     if (pendingRequestsCount > 0) {
-      segments.push({
+      pushSegment({
         id: 'pending-reqs',
-        kind: 'info',
+        semaforo: 'amarillo',
         tag: 'RED ACTIVA',
         text: `${pendingRequestsCount} solicitud(es) reales en curso`,
+        timestampMs: nowTs - 6000,
       });
     }
 
+    if (segments.length === 0) {
+      pushSegment({
+        id: 'quiet-corridor',
+        semaforo: 'verde',
+        tag: 'NORMAL · SIN INCIDENTES',
+        text: `Circulación normal y sin alertas activas en ${corridorMeta.corridorTitle} en este instante.`,
+        timestampMs: nowTs,
+      });
+    }
+
+    // Orden estricto de prioridades por Semáforo (Rojo -> Amarillo -> Verde) y luego más reciente
+    segments.sort((a, b) => {
+      const rDiff = getTrafficLightRank(b.semaforo) - getTrafficLightRank(a.semaforo);
+      if (rDiff !== 0) return rDiff;
+      return b.timestampMs - a.timestampMs;
+    });
+
     const marqueeLine = segments.map((s) => `[${s.tag}] ${s.text}`).join(' · ');
 
-    const hasCriticalSignal =
-      liveChat.tone === 'critico' ||
-      Boolean(criticalRouteWarning) ||
-      segments.some((s) => s.kind === 'critical');
-
-    const hasAlertSignal =
-      liveChat.tone === 'alerta' ||
-      isRainRisk ||
-      segments.some((s) => s.kind === 'alert');
+    const hasRojoSignal =
+      segments.some((s) => s.semaforo === 'rojo') || clusterAnalysis.topSemaforo === 'rojo';
+    const hasAmarilloSignal =
+      !hasRojoSignal &&
+      (segments.some((s) => s.semaforo === 'amarillo') ||
+        clusterAnalysis.topSemaforo === 'amarillo');
 
     return {
       liveChat,
       rotondaLive,
       clusterAnalysis,
+      bannerWindowEvents,
       activeAutoCount,
       activeMotoCount,
       corridorChatMessages,
-      recentEventsCount: recentEvents.length,
+      recentEventsCount: bannerWindowEvents.length,
       delayMinutes,
       avgSpeedKmH,
       etaMinutes,
@@ -891,8 +944,8 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
       marqueeLine,
       criticalRouteWarning,
       rainProviderReassurance,
-      hasCriticalSignal,
-      hasAlertSignal,
+      hasCriticalSignal: hasRojoSignal,
+      hasAlertSignal: hasAmarilloSignal,
     };
   }, [
     activeCorridor,
@@ -911,15 +964,32 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
     nowTs,
   ]);
 
-  const activeUnexpiredCorridorEvents = useMemo(
-    () => corridorAllEvents.filter((ev) => !isMapEventExpired(ev, nowTs)),
-    [corridorAllEvents, nowTs]
+  // Para Gemini: enviar únicamente eventos y chats dentro de la ventana de banner (10m) y no desplazados
+  const bannerScopedMessages = useMemo(
+    () =>
+      corridorAiMetrics.corridorChatMessages.filter((m) => {
+        const ts =
+          typeof m.enviadoEn === 'number'
+            ? m.enviadoEn
+            : typeof m.enviadoEn?.toMillis === 'function'
+            ? m.enviadoEn.toMillis()
+            : nowTs;
+        if (nowTs - ts > BANNER_EVENT_EXPOSURE_MS) return false;
+        const zKey = detectMobilityZone(m.texto || '', corridorMeta.corridorTitle).zoneKey;
+        return !corridorAiMetrics.clusterAnalysis.displacedZones.includes(zKey);
+      }),
+    [
+      corridorAiMetrics.corridorChatMessages,
+      corridorAiMetrics.clusterAnalysis.displacedZones,
+      corridorMeta.corridorTitle,
+      nowTs,
+    ]
   );
 
   const { geminiInsight, geminiLoading, geminiError } = useGeminiMobilityInsight({
     corridorTitle: corridorMeta.corridorTitle,
-    recentMessages: corridorAiMetrics.corridorChatMessages,
-    activeEvents: activeUnexpiredCorridorEvents,
+    recentMessages: bannerScopedMessages,
+    activeEvents: corridorAiMetrics.bannerWindowEvents,
     availableTaxis,
     viajesProgramados,
     activeRequests,
@@ -933,110 +1003,122 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
   const allBannerSegments = useMemo<BannerNewsSegment[]>(() => {
     const list = [...corridorAiMetrics.segments];
     if (geminiInsight?.bannerSummary) {
-      const gemKind: NewsSegmentKind =
+      let gemSemaforo: TrafficLightColor =
         geminiInsight.severity === 'critical'
-          ? 'critical'
+          ? 'rojo'
           : geminiInsight.severity === 'alert'
-          ? 'alert'
+          ? 'amarillo'
           : geminiInsight.severity === 'positive'
-          ? 'positive'
-          : 'info';
+          ? 'verde'
+          : corridorAiMetrics.clusterAnalysis.topSemaforo;
+
+      // Respetar el semáforo calculado por desplazamiento positivo (ej. si la zona pasó a verde y no hay otra crisis roja)
+      if (
+        gemSemaforo === 'rojo' &&
+        corridorAiMetrics.clusterAnalysis.topSemaforo !== 'rojo'
+      ) {
+        gemSemaforo = corridorAiMetrics.clusterAnalysis.topSemaforo;
+      }
+
       const geminiSeg: BannerNewsSegment = {
         id: 'gemini-headline',
-        kind: gemKind,
-        tag: gemKind === 'critical' ? 'GUÍA URGENTE' : 'GUÍA 24/7',
+        semaforo: gemSemaforo,
+        tag:
+          gemSemaforo === 'rojo'
+            ? 'GUÍA URGENTE'
+            : gemSemaforo === 'amarillo'
+            ? 'GUÍA · ATENCIÓN'
+            : 'GUÍA · NORMAL',
         text: geminiInsight.bannerSummary,
+        timestampMs: nowTs,
       };
-      const firstNonCriticalIdx = list.findIndex((s) => s.kind !== 'critical');
-      if (firstNonCriticalIdx === -1) {
-        list.push(geminiSeg);
-      } else {
-        list.splice(firstNonCriticalIdx, 0, geminiSeg);
-      }
+      list.push(geminiSeg);
     }
-    return list;
-  }, [corridorAiMetrics.segments, geminiInsight]);
+    return list.sort((a, b) => {
+      const rDiff = getTrafficLightRank(b.semaforo) - getTrafficLightRank(a.semaforo);
+      if (rDiff !== 0) return rDiff;
+      return b.timestampMs - a.timestampMs;
+    });
+  }, [
+    corridorAiMetrics.segments,
+    corridorAiMetrics.clusterAnalysis.topSemaforo,
+    geminiInsight,
+    nowTs,
+  ]);
 
   const displayMarqueeLine = useMemo(
     () => allBannerSegments.map((s) => `${s.tag}: ${s.text}`).join(' · '),
     [allBannerSegments]
   );
 
-  const overallCritical =
-    corridorAiMetrics.hasCriticalSignal || geminiInsight?.severity === 'critical';
-  const overallAlert =
-    !overallCritical &&
-    (corridorAiMetrics.hasAlertSignal || geminiInsight?.severity === 'alert');
+  // Semáforo Maestro en tiempo real (Rojo / Amarillo / Verde)
+  const activeSemaforo: TrafficLightColor = useMemo(() => {
+    if (allBannerSegments.some((s) => s.semaforo === 'rojo')) return 'rojo';
+    if (allBannerSegments.some((s) => s.semaforo === 'amarillo')) return 'amarillo';
+    return 'verde';
+  }, [allBannerSegments]);
+
+  const overallCritical = activeSemaforo === 'rojo';
+  const overallAlert = activeSemaforo === 'amarillo';
   const hasSharedOrWorkOpportunity =
     sharedWorkContext.sharedDestinations.length > 0 || sharedWorkContext.workTrips.length > 0;
 
   const tickerContainerClass = overallCritical
-    ? 'border-rose-500/85 bg-gradient-to-r from-[#2D0D16]/95 via-[#171115]/95 to-[#101114]/95 shadow-[0_0_22px_rgba(244,63,94,0.30)]'
+    ? 'border-red-500/90 bg-gradient-to-r from-[#380B10]/95 via-[#1B1013]/95 to-[#101114]/95 shadow-[0_0_24px_rgba(239,68,68,0.34)]'
     : overallAlert
-    ? 'border-amber-400/75 bg-gradient-to-r from-[#261D0D]/90 via-[#151412]/95 to-[#101114]/95 shadow-[0_0_16px_rgba(251,191,36,0.16)]'
-    : hasSharedOrWorkOpportunity
-    ? 'border-cyan-400/60 bg-gradient-to-r from-[#0E1E26]/90 via-[#12161D]/95 to-[#101114]/95'
-    : corridorAiMetrics.liveChat.tone === 'positivo'
-    ? 'border-[#B7F36B]/55 bg-[#101114]/95'
-    : 'border-white/15 bg-[#101114]/95';
+    ? 'border-amber-400/85 bg-gradient-to-r from-[#2B1F09]/95 via-[#16140F]/95 to-[#101114]/95 shadow-[0_0_18px_rgba(251,191,36,0.22)]'
+    : 'border-emerald-400/75 bg-gradient-to-r from-[#0A291C]/95 via-[#101715]/95 to-[#101114]/95 shadow-[0_0_16px_rgba(52,211,153,0.18)]';
 
-  // Etiqueta solicitada: "INFO 24/7" (reemplaza "IA AHORRO") con semiótica cromática de noticias
+  // Etiqueta "INFO 24/7" con Semáforo Visual (Rojo: Crítico/Peligro | Amarillo: Precaución/Atención | Verde: Normalidad/Buenas noticias)
   const newsLeadBadge = overallCritical
     ? {
         mainLabel: 'INFO 24/7',
-        subLabel: 'URGENTE',
-        cls: 'bg-rose-600 text-white border-rose-300 shadow-[0_0_12px_rgba(244,63,94,0.65)]',
+        subLabel: 'CRÍTICO',
+        cls: 'bg-red-600 text-white border-red-300 shadow-[0_0_12px_rgba(239,68,68,0.7)]',
         pulse: true,
       }
     : overallAlert
     ? {
         mainLabel: 'INFO 24/7',
-        subLabel: 'ALERTA',
-        cls: 'bg-amber-400 text-[#101114] border-amber-200',
-        pulse: false,
-      }
-    : hasSharedOrWorkOpportunity
-    ? {
-        mainLabel: 'INFO 24/7',
-        subLabel: '',
-        cls: 'bg-cyan-400 text-[#101114] border-cyan-200',
-        pulse: false,
-      }
-    : corridorAiMetrics.liveChat.tone === 'positivo'
-    ? {
-        mainLabel: 'INFO 24/7',
-        subLabel: 'FLUIDO',
-        cls: 'bg-[#B7F36B] text-[#101114] border-white/75',
+        subLabel: 'ATENCIÓN',
+        cls: 'bg-amber-400 text-[#101114] border-amber-200 shadow-[0_0_10px_rgba(251,191,36,0.45)]',
         pulse: false,
       }
     : {
         mainLabel: 'INFO 24/7',
-        subLabel: '',
-        cls: 'bg-[#202329] text-white border-white/25',
+        subLabel: 'NORMAL',
+        cls: 'bg-emerald-400 text-[#101114] border-emerald-200 shadow-[0_0_10px_rgba(52,211,153,0.45)]',
         pulse: false,
       };
 
   const hasSentimentDisruption =
     overallCritical ||
     overallAlert ||
-    corridorAiMetrics.liveChat.aiMobilityAdvisory.hasDisruption ||
-    Boolean(geminiInsight?.suggestAlternativeTransport) ||
+    corridorAiMetrics.clusterAnalysis.archivedUrgencies2h.length > 0 ||
+    corridorAiMetrics.rotondaLive.hasNewerPositiveOverride ||
     hasSharedOrWorkOpportunity ||
     corridorAiMetrics.clusterAnalysis.hiddenPatterns.length > 0;
 
   const contextualStrip = useMemo(() => {
     if (corridorAiMetrics.criticalRouteWarning) {
       return {
-        tone: 'critical' as const,
+        semaforo: 'rojo' as TrafficLightColor,
         label: corridorAiMetrics.criticalRouteWarning,
         cta: isAiDetailsOpen ? 'Ocultar' : 'Ver impacto',
       };
     }
     if (corridorAiMetrics.rainProviderReassurance) {
       return {
-        tone: 'weather' as const,
+        semaforo: (isWeatherRiskRed(weather) ? 'rojo' : 'amarillo') as TrafficLightColor,
         label: corridorAiMetrics.rainProviderReassurance,
         cta: isAiDetailsOpen ? 'Ocultar' : 'Ver resguardo',
+      };
+    }
+    if (corridorAiMetrics.rotondaLive.hasNewerPositiveOverride) {
+      return {
+        semaforo: 'verde' as TrafficLightColor,
+        label: "Rotonda McDonald's con tránsito fluido y constante · Urgencias previas en Guía 2 hs",
+        cta: isAiDetailsOpen ? 'Ocultar' : 'Ver guía 2h',
       };
     }
     if (corridorAiMetrics.clusterAnalysis.sharedDestinationClusters.length > 0) {
@@ -1045,7 +1127,7 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
         .map((c) => c.destination)
         .join(' · ');
       return {
-        tone: 'shared' as const,
+        semaforo: 'amarillo' as TrafficLightColor,
         label: `Destino real compartido: ${topDest} · Explorá Viaje Compartido`,
         cta: isAiDetailsOpen ? 'Ocultar' : 'Ver destinos',
       };
@@ -1057,35 +1139,36 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
           ? `${workFirst.empresaDestino} (${workFirst.destino})`
           : workFirst.empresaDestino || workFirst.destino;
       return {
-        tone: 'work' as const,
+        semaforo: 'amarillo' as TrafficLightColor,
         label: `Destino laboral real: ${label} · Ver en Viaje Compartido`,
         cta: isAiDetailsOpen ? 'Ocultar' : 'Ver laboral',
-      };
-    }
-    if (corridorAiMetrics.liveChat.aiMobilityAdvisory.hasDisruption) {
-      return {
-        tone: 'alert' as const,
-        label: `${corridorAiMetrics.liveChat.aiMobilityAdvisory.disruptionTitle} · Tocá para analizar`,
-        cta: isAiDetailsOpen ? 'Ocultar' : 'Analizar',
       };
     }
     if (corridorAiMetrics.clusterAnalysis.hiddenPatterns.length > 0) {
       const pat = corridorAiMetrics.clusterAnalysis.hiddenPatterns[0];
       return {
-        tone: 'work' as const,
+        semaforo: pat.semaforo,
         label: pat.headline,
         cta: isAiDetailsOpen ? 'Ocultar' : 'Ver guía',
+      };
+    }
+    if (corridorAiMetrics.clusterAnalysis.archivedUrgencies2h.length > 0) {
+      return {
+        semaforo: 'verde' as TrafficLightColor,
+        label: `Circulación normal · ${corridorAiMetrics.clusterAnalysis.archivedUrgencies2h.length} evento(s) en historial 2 hs`,
+        cta: isAiDetailsOpen ? 'Ocultar' : 'Ver historial 2h',
       };
     }
     return null;
   }, [
     corridorAiMetrics.criticalRouteWarning,
     corridorAiMetrics.rainProviderReassurance,
+    corridorAiMetrics.rotondaLive.hasNewerPositiveOverride,
     corridorAiMetrics.clusterAnalysis.sharedDestinationClusters,
     corridorAiMetrics.clusterAnalysis.workDestinationClusters,
     corridorAiMetrics.clusterAnalysis.hiddenPatterns,
-    corridorAiMetrics.liveChat.aiMobilityAdvisory.hasDisruption,
-    corridorAiMetrics.liveChat.aiMobilityAdvisory.disruptionTitle,
+    corridorAiMetrics.clusterAnalysis.archivedUrgencies2h.length,
+    weather,
     isAiDetailsOpen,
   ]);
 
@@ -1256,8 +1339,8 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
               </span>
             </div>
 
-            {/* Banner INFO 24/7 en vivo (Montserrat ampliado + semiótica de noticias + clustering real) */}
-            <div className={`rounded-xl border transition-colors flex flex-col min-h-0 ${tickerContainerClass}`}>
+            {/* Banner INFO 24/7 en vivo: entra con tarjeta INFO 24/7 al elegir línea y luego se corre para dar 100% lectura en mobile y desktop */}
+            <div className={`rounded-xl border transition-colors flex flex-col min-h-0 overflow-hidden ${tickerContainerClass}`}>
               <button
                 type="button"
                 onClick={() => {
@@ -1268,62 +1351,174 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
                     return next;
                   });
                 }}
-                className="w-full px-2 py-2 flex items-center gap-2 overflow-hidden cursor-pointer group text-left"
+                className="w-full min-h-[48px] px-2.5 py-2 flex flex-col justify-center gap-1 overflow-hidden cursor-pointer group text-left"
                 title={`INFO 24/7 ${corridorMeta.corridorTitle}: ${displayMarqueeLine}`}
               >
-                {/* Zócalo fijo INFO 24/7 */}
-                <span
-                  className={`font-news-banner inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[10px] sm:text-[10.5px] font-black uppercase tracking-wider shrink-0 ${newsLeadBadge.cls}`}
-                >
-                  {newsLeadBadge.pulse ? (
-                    <Radio className="w-3 h-3 shrink-0 animate-pulse" />
-                  ) : (
-                    <ShieldCheck className="w-3 h-3 shrink-0" />
-                  )}
-                  <span>{newsLeadBadge.mainLabel}</span>
-                  {newsLeadBadge.subLabel && <span>· {newsLeadBadge.subLabel}</span>}
-                </span>
-
-                {/* Cinta deslizante de noticias reales en Montserrat ampliada */}
-                <div className="flex-1 min-w-0 overflow-hidden [mask-image:linear-gradient(to_right,transparent,black_3%,black_97%,transparent)]">
-                  <div className="animate-ai-micro-banner font-news-banner text-[12.5px] sm:text-[13.5px] font-bold tracking-tight whitespace-nowrap leading-none">
-                    {[0, 1].map((dupIdx) => (
-                      <span
-                        key={dupIdx}
-                        aria-hidden={dupIdx === 1 ? true : undefined}
-                        className="inline-flex items-center shrink-0 pr-10"
-                      >
-                        {allBannerSegments.map((seg, segIdx) => {
-                          const styles = getSegmentStyles(seg.kind);
-                          return (
-                            <span
-                              key={`${dupIdx}_${seg.id}_${segIdx}`}
-                              className="inline-flex items-center shrink-0"
-                            >
-                              <span
-                                className={`inline-flex items-center px-1.5 py-0.5 rounded text-[9.5px] sm:text-[10px] font-black uppercase tracking-wider mr-1.5 ${styles.tagClass}`}
-                              >
-                                {seg.tag}
-                              </span>
-                              <span className={styles.textClass}>{seg.text}</span>
-                              <span className="mx-3 text-white/35 font-black" aria-hidden="true">
-                                ///
-                              </span>
-                            </span>
-                          );
-                        })}
+                {/* Cabecera mínima fija al correrse la tarjeta INFO 24/7 para liberar todo el ancho de lectura */}
+                <AnimatePresence initial={false}>
+                  {!isInfoBadgeInline && (
+                    <motion.div
+                      key="info247-slim-header"
+                      initial={{ opacity: 0, height: 0, y: -4 }}
+                      animate={{ opacity: 1, height: 'auto', y: 0 }}
+                      exit={{ opacity: 0, height: 0, y: -4 }}
+                      transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+                      className="w-full flex items-center justify-between gap-2 overflow-hidden"
+                    >
+                      <span className="font-news-banner inline-flex items-center gap-1.5 min-w-0 truncate text-[10px] font-black uppercase tracking-wider">
+                        <span className="inline-flex items-center gap-0.5 shrink-0" aria-hidden="true">
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              activeSemaforo === 'rojo'
+                                ? 'bg-red-400 shadow-[0_0_6px_rgba(248,113,113,1)] animate-pulse'
+                                : 'bg-red-950/60'
+                            }`}
+                          />
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              activeSemaforo === 'amarillo'
+                                ? 'bg-amber-300 shadow-[0_0_6px_rgba(252,211,77,1)]'
+                                : 'bg-amber-950/60'
+                            }`}
+                          />
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              activeSemaforo === 'verde'
+                                ? 'bg-emerald-300 shadow-[0_0_6px_rgba(110,231,183,1)]'
+                                : 'bg-emerald-950/60'
+                            }`}
+                          />
+                        </span>
+                        <span
+                          className={
+                            activeSemaforo === 'rojo'
+                              ? 'text-red-300'
+                              : activeSemaforo === 'amarillo'
+                              ? 'text-amber-300'
+                              : 'text-emerald-300'
+                          }
+                        >
+                          {newsLeadBadge.mainLabel} · {newsLeadBadge.subLabel}
+                        </span>
                       </span>
-                    ))}
-                  </div>
-                </div>
 
-                <span className="shrink-0 text-[#9299A5] group-hover:text-white transition-colors">
-                  {isAiDetailsOpen ? (
-                    <ChevronUp className="w-4 h-4" />
-                  ) : (
-                    <ChevronDown className="w-4 h-4" />
+                      <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#9299A5] group-hover:text-white shrink-0 transition-colors">
+                        <span>{isAiDetailsOpen ? 'Ocultar' : 'Ver guía'}</span>
+                        {isAiDetailsOpen ? (
+                          <ChevronUp className="w-3.5 h-3.5" />
+                        ) : (
+                          <ChevronDown className="w-3.5 h-3.5" />
+                        )}
+                      </span>
+                    </motion.div>
                   )}
-                </span>
+                </AnimatePresence>
+
+                <div className="w-full flex items-center min-w-0">
+                  {/* Tarjeta INFO 24/7 visible al elegir línea de colectivo; luego se corre a la izquierda */}
+                  <AnimatePresence initial={false}>
+                    {isInfoBadgeInline && (
+                      <motion.span
+                        key="info247-inline-card"
+                        initial={{ opacity: 0, x: -16, width: 0, marginRight: 0 }}
+                        animate={{ opacity: 1, x: 0, width: 'auto', marginRight: 8 }}
+                        exit={{ opacity: 0, x: -36, width: 0, marginRight: 0 }}
+                        transition={{ duration: 0.36, ease: [0.16, 1, 0.3, 1] }}
+                        className="overflow-hidden shrink-0 inline-flex"
+                      >
+                        <span
+                          className={`font-news-banner inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-[10px] sm:text-[10.5px] font-black uppercase tracking-wider shrink-0 whitespace-nowrap ${newsLeadBadge.cls}`}
+                        >
+                          <span
+                            className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded bg-black/35 border border-white/15 shrink-0"
+                            aria-hidden="true"
+                          >
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full ${
+                                activeSemaforo === 'rojo'
+                                  ? 'bg-red-400 shadow-[0_0_6px_rgba(248,113,113,1)] animate-pulse'
+                                  : 'bg-red-950/60'
+                              }`}
+                            />
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full ${
+                                activeSemaforo === 'amarillo'
+                                  ? 'bg-amber-300 shadow-[0_0_6px_rgba(252,211,77,1)]'
+                                  : 'bg-amber-950/60'
+                              }`}
+                            />
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full ${
+                                activeSemaforo === 'verde'
+                                  ? 'bg-emerald-300 shadow-[0_0_6px_rgba(110,231,183,1)]'
+                                  : 'bg-emerald-950/60'
+                              }`}
+                            />
+                          </span>
+                          {newsLeadBadge.pulse ? (
+                            <Radio className="w-3 h-3 shrink-0 animate-pulse" />
+                          ) : (
+                            <ShieldCheck className="w-3 h-3 shrink-0" />
+                          )}
+                          <span>{newsLeadBadge.mainLabel}</span>
+                          <span>· {newsLeadBadge.subLabel}</span>
+                        </span>
+                      </motion.span>
+                    )}
+                  </AnimatePresence>
+
+                  {/* Cinta deslizante de noticias reales en Montserrat ampliada a ancho completo en mobile */}
+                  <div className="flex-1 min-w-0 overflow-hidden [mask-image:linear-gradient(to_right,transparent,black_1.5%,black_98.5%,transparent)]">
+                    <div className="animate-ai-micro-banner font-news-banner text-[13.5px] sm:text-[14.5px] font-bold tracking-tight whitespace-nowrap leading-snug">
+                      {[0, 1].map((dupIdx) => (
+                        <span
+                          key={dupIdx}
+                          aria-hidden={dupIdx === 1 ? true : undefined}
+                          className="inline-flex items-center shrink-0 pr-10"
+                        >
+                          {allBannerSegments.map((seg, segIdx) => {
+                            const styles = getSegmentStyles(seg.semaforo);
+                            return (
+                              <span
+                                key={`${dupIdx}_${seg.id}_${segIdx}`}
+                                className="inline-flex items-center shrink-0"
+                              >
+                                <span
+                                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9.5px] sm:text-[10px] font-black uppercase tracking-wider mr-1.5 ${styles.tagClass}`}
+                                >
+                                  <span
+                                    className={`w-1.5 h-1.5 rounded-full ${styles.dotClass}`}
+                                    aria-hidden="true"
+                                  />
+                                  <span>{seg.tag}</span>
+                                  {seg.exposureBadge && (
+                                    <span className="opacity-85 font-mono text-[8.5px]">
+                                      · {seg.exposureBadge}
+                                    </span>
+                                  )}
+                                </span>
+                                <span className={styles.textClass}>{seg.text}</span>
+                                <span className="mx-3 text-white/35 font-black" aria-hidden="true">
+                                  ///
+                                </span>
+                              </span>
+                            );
+                          })}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+
+                  {isInfoBadgeInline && (
+                    <span className="shrink-0 ml-1.5 text-[#9299A5] group-hover:text-white transition-colors">
+                      {isAiDetailsOpen ? (
+                        <ChevronUp className="w-4 h-4" />
+                      ) : (
+                        <ChevronDown className="w-4 h-4" />
+                      )}
+                    </span>
+                  )}
+                </div>
               </button>
 
               {hasSentimentDisruption && contextualStrip && (
@@ -1339,36 +1534,38 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
                   }}
                   title="Tocá para abrir la guía contextual INFO 24/7 completa"
                   className={`w-full px-2.5 py-1.5 flex items-center justify-between gap-2 border-t border-white/10 text-left transition-colors cursor-pointer ${
-                    contextualStrip.tone === 'critical'
-                      ? 'bg-rose-950/75 hover:bg-rose-900/80'
-                      : contextualStrip.tone === 'weather'
-                      ? 'bg-sky-950/65 hover:bg-sky-900/70'
-                      : contextualStrip.tone === 'shared'
-                      ? 'bg-cyan-950/60 hover:bg-cyan-900/70'
-                      : 'bg-[#101114]/75 hover:bg-[#101114]/90'
+                    contextualStrip.semaforo === 'rojo'
+                      ? 'bg-red-950/75 hover:bg-red-900/80'
+                      : contextualStrip.semaforo === 'amarillo'
+                      ? 'bg-amber-950/65 hover:bg-amber-900/70'
+                      : 'bg-emerald-950/60 hover:bg-emerald-900/70'
                   }`}
                 >
                   <span
                     className={`font-news-banner text-[11px] sm:text-[11.5px] font-bold truncate flex items-center gap-1.5 ${
-                      contextualStrip.tone === 'critical'
-                        ? 'text-rose-200'
-                        : contextualStrip.tone === 'weather'
-                        ? 'text-sky-200'
-                        : contextualStrip.tone === 'shared'
-                        ? 'text-cyan-200'
-                        : 'text-[#FFF19A]'
+                      contextualStrip.semaforo === 'rojo'
+                        ? 'text-red-200'
+                        : contextualStrip.semaforo === 'amarillo'
+                        ? 'text-amber-200'
+                        : 'text-emerald-200'
                     }`}
                   >
-                    {contextualStrip.tone === 'critical' && (
-                      <AlertTriangle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                    {contextualStrip.semaforo === 'rojo' ? (
+                      <AlertTriangle className="w-3.5 h-3.5 text-red-400 shrink-0" />
+                    ) : contextualStrip.semaforo === 'amarillo' ? (
+                      <AlertTriangle className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                    ) : (
+                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
                     )}
                     <span className="truncate">{contextualStrip.label}</span>
                   </span>
                   <span
-                    className={`font-news-banner text-[10px] font-black uppercase tracking-wider shrink-0 ${
-                      contextualStrip.tone === 'critical'
-                        ? 'text-white px-1.5 py-0.5 rounded bg-rose-600'
-                        : 'text-[#B7F36B]'
+                    className={`font-news-banner text-[10px] font-black uppercase tracking-wider shrink-0 px-1.5 py-0.5 rounded ${
+                      contextualStrip.semaforo === 'rojo'
+                        ? 'text-white bg-red-600'
+                        : contextualStrip.semaforo === 'amarillo'
+                        ? 'text-[#101114] bg-amber-400'
+                        : 'text-[#101114] bg-emerald-400'
                     }`}
                   >
                     {contextualStrip.cta}

@@ -14,11 +14,16 @@ import {
   Navigation,
   Layers,
   StickyNote,
+  History,
+  Clock,
 } from 'lucide-react';
 import { GpsWeatherData } from '../../types';
 import { LiveCommunitySentimentReport } from '../../utils/sentiment';
 import { ColectoraTrafficStatus } from '../../utils/colectoraTraffic';
-import { MobilityClusterAnalysis } from '../../utils/mobilityClusterEngine';
+import {
+  MobilityClusterAnalysis,
+  TrafficLightColor,
+} from '../../utils/mobilityClusterEngine';
 import {
   AnonymizedWorkTrip,
   GeminiMobilityInsightData,
@@ -72,6 +77,8 @@ export const AiMobilitySafetyDetails: React.FC<AiMobilitySafetyDetailsProps> = (
   const workTrips = contextualSnapshot?.workTrips ?? [];
   const realUserNotes = clusterAnalysis?.realUserNotes ?? [];
   const hiddenPatterns = clusterAnalysis?.hiddenPatterns ?? [];
+  const archivedUrgencies2h = clusterAnalysis?.archivedUrgencies2h ?? [];
+  const topSemaforo: TrafficLightColor = clusterAnalysis?.topSemaforo ?? 'verde';
   const activeAutoCount = contextualSnapshot?.activeAutoCount ?? advisory.availableAutoCount;
   const activeMotoCount = contextualSnapshot?.activeMotoCount ?? advisory.availableMotoCount;
   const totalActiveProviders = activeAutoCount + activeMotoCount;
@@ -98,28 +105,62 @@ export const AiMobilitySafetyDetails: React.FC<AiMobilitySafetyDetailsProps> = (
     : 'En este instante no hay destinos de Viaje Compartido ni Laborales publicados en vivo. Podés abrir Viaje Compartido para publicar o consultar disponibilidad.';
 
   const isCriticalOverall =
-    report.tone === 'critico' ||
-    geminiInsight?.severity === 'critical' ||
+    topSemaforo === 'rojo' ||
     rotondaLive?.stage === 'severa' ||
     Boolean(contextualSnapshot?.criticalRouteWarning) ||
-    hiddenPatterns.some((p) => p.severity === 'critical');
+    hiddenPatterns.some((p) => p.semaforo === 'rojo');
 
   const showAlternativeHighlight =
     isCriticalOverall ||
+    topSemaforo === 'amarillo' ||
     advisory.hasDisruption ||
     isRainRelevant ||
     Boolean(geminiInsight?.suggestAlternativeTransport) ||
     Boolean(geminiInsight?.suggestSharedRide);
 
+  const formatGuideArchiveTime = (tsMs: number, remainingMin: number) => {
+    const minsAgo = Math.max(0, Math.floor((Date.now() - tsMs) / 60000));
+    const agoLabel = minsAgo < 1 ? 'recién' : minsAgo < 60 ? `hace ${minsAgo}m` : `hace ${Math.floor(minsAgo / 60)}h ${minsAgo % 60}m`;
+    const remLabel =
+      remainingMin >= 60
+        ? `${Math.floor(remainingMin / 60)}h ${remainingMin % 60}m`
+        : `${remainingMin}m`;
+    return `${agoLabel} · visible ${remLabel} más`;
+  };
+
   return (
     <div className="px-2.5 py-2 space-y-2 bg-[#101114]/95 rounded-b-xl text-white">
-      {/* Cabecera de métricas reales acumuladas de todas las fuentes */}
+      {/* Cabecera de métricas reales acumuladas + Semáforo INFO 24/7 */}
       <div className="flex items-center justify-between gap-2 text-[10px] tabular-nums flex-wrap">
         <span className="font-news-banner font-bold text-[#9299A5] flex items-center gap-1.5 flex-wrap">
           <span>
             {corridorTitle} · {report.evaluatedChatCount} chat
             {report.activeEventsCount > 0 ? ` + ${report.activeEventsCount} ev.` : ''}
             {realUserNotes.length > 0 ? ` + ${realUserNotes.length} notas` : ''}
+          </span>
+          <span
+            className={`px-1.5 py-0.5 rounded font-black text-[9px] uppercase tracking-wider border inline-flex items-center gap-1 ${
+              topSemaforo === 'rojo'
+                ? 'bg-red-600/25 border-red-400/70 text-red-200'
+                : topSemaforo === 'amarillo'
+                ? 'bg-amber-400/20 border-amber-300/70 text-amber-200'
+                : 'bg-emerald-400/20 border-emerald-300/70 text-emerald-200'
+            }`}
+          >
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                topSemaforo === 'rojo'
+                  ? 'bg-red-400'
+                  : topSemaforo === 'amarillo'
+                  ? 'bg-amber-300'
+                  : 'bg-emerald-300'
+              }`}
+            />
+            {topSemaforo === 'rojo'
+              ? 'SEMÁFORO ROJO · CRÍTICO'
+              : topSemaforo === 'amarillo'
+              ? 'SEMÁFORO AMARILLO · ATENCIÓN'
+              : 'SEMÁFORO VERDE · NORMAL'}
           </span>
           {geminiInsight ? (
             <span className="px-1.5 py-0.5 rounded bg-sky-500/20 border border-sky-400/50 text-sky-200 font-black text-[9px] uppercase tracking-wider">
@@ -129,11 +170,7 @@ export const AiMobilitySafetyDetails: React.FC<AiMobilitySafetyDetailsProps> = (
             <span className="text-[9.5px] text-[#FFF19A] animate-pulse font-bold">
               Agrupando fuentes reales...
             </span>
-          ) : (
-            <span className="px-1.5 py-0.5 rounded bg-white/10 border border-white/20 text-white/85 font-black text-[9px] uppercase tracking-wider">
-              INFO 24/7 · Verificado
-            </span>
-          )}
+          ) : null}
         </span>
         {report.score !== null && (
           <span className="font-mono font-bold text-white/90">
@@ -142,57 +179,124 @@ export const AiMobilitySafetyDetails: React.FC<AiMobilitySafetyDetailsProps> = (
         )}
       </div>
 
-      {/* 0. PATRONES OCULTOS DETECTADOS POR CLUSTERING MULTIFUENTE */}
-      {hiddenPatterns.length > 0 && (
-        <div className="p-2.5 rounded-xl border border-indigo-400/45 bg-gradient-to-br from-indigo-950/35 via-[#151822] to-[#111319] space-y-1.5">
+      {/* 0. PATRONES DETECTADOS · GUÍA 24/7 + HISTORIAL 2 HS DE URGENCIAS PASADAS O DESPLAZADAS */}
+      {(hiddenPatterns.length > 0 || archivedUrgencies2h.length > 0) && (
+        <div
+          className={`p-2.5 rounded-xl border space-y-2 ${
+            topSemaforo === 'rojo'
+              ? 'border-red-500/60 bg-gradient-to-br from-red-950/35 via-[#181215] to-[#111319]'
+              : topSemaforo === 'amarillo'
+              ? 'border-amber-400/55 bg-gradient-to-br from-amber-950/30 via-[#171612] to-[#111319]'
+              : 'border-emerald-400/50 bg-gradient-to-br from-emerald-950/30 via-[#121916] to-[#111319]'
+          }`}
+        >
           <div className="flex items-center justify-between gap-2 flex-wrap">
-            <span className="font-news-banner text-[11px] font-extrabold text-indigo-200 flex items-center gap-1.5">
-              <Layers className="w-3.5 h-3.5 text-indigo-300 shrink-0" />
+            <span className="font-news-banner text-[11px] font-extrabold text-white flex items-center gap-1.5">
+              <Layers className="w-3.5 h-3.5 text-[#FFF19A] shrink-0" />
               <span>Patrones Detectados · Guía 24/7</span>
             </span>
-            <span className="text-[9.5px] font-mono font-bold text-indigo-300">
-              {clusterAnalysis?.totalAccumulatedSignals || 0} señales reales
+            <span className="text-[9.5px] font-mono font-bold text-white/75">
+              {clusterAnalysis?.totalAccumulatedSignals || 0} fuentes reales
             </span>
           </div>
-          <div className="space-y-1.5">
-            {hiddenPatterns.slice(0, 3).map((pat) => (
-              <div
-                key={pat.id}
-                className={`p-2 rounded-lg border text-[10.5px] leading-snug space-y-0.5 ${
-                  pat.severity === 'critical'
-                    ? 'bg-rose-950/55 border-rose-500/65 text-rose-100'
-                    : pat.severity === 'alert'
-                    ? 'bg-amber-950/45 border-amber-400/55 text-amber-100'
-                    : pat.severity === 'opportunity'
-                    ? 'bg-cyan-950/45 border-cyan-400/55 text-cyan-100'
-                    : 'bg-[#181B20] border-white/15 text-white/90'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-1.5 flex-wrap">
-                  <span
-                    className={`font-news-banner px-1.5 py-0.5 rounded text-[8.5px] font-black uppercase tracking-wider ${
-                      pat.severity === 'critical'
-                        ? 'bg-rose-600 text-white'
-                        : pat.severity === 'alert'
-                        ? 'bg-amber-400 text-[#101114]'
-                        : pat.severity === 'opportunity'
-                        ? 'bg-cyan-400 text-[#101114]'
-                        : 'bg-[#FFF19A] text-[#101114]'
-                    }`}
-                  >
-                    {pat.tag}
-                  </span>
-                  <span className="text-[9px] font-mono text-white/70">
-                    {pat.clusterSize} señal{pat.clusterSize === 1 ? '' : 'es'} ({pat.sources.join(' + ')})
-                  </span>
+
+          {hiddenPatterns.length > 0 && (
+            <div className="space-y-1.5">
+              {hiddenPatterns.slice(0, 4).map((pat) => (
+                <div
+                  key={pat.id}
+                  className={`p-2 rounded-lg border text-[10.5px] leading-snug space-y-0.5 ${
+                    pat.semaforo === 'rojo'
+                      ? 'bg-red-950/55 border-red-500/70 text-red-100'
+                      : pat.semaforo === 'amarillo'
+                      ? 'bg-amber-950/45 border-amber-400/60 text-amber-100'
+                      : 'bg-emerald-950/45 border-emerald-400/60 text-emerald-100'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1.5 flex-wrap">
+                    <span
+                      className={`font-news-banner px-1.5 py-0.5 rounded text-[8.5px] font-black uppercase tracking-wider inline-flex items-center gap-1 ${
+                        pat.semaforo === 'rojo'
+                          ? 'bg-red-600 text-white'
+                          : pat.semaforo === 'amarillo'
+                          ? 'bg-amber-400 text-[#101114]'
+                          : 'bg-emerald-400 text-[#101114]'
+                      }`}
+                    >
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          pat.semaforo === 'rojo'
+                            ? 'bg-red-200'
+                            : pat.semaforo === 'amarillo'
+                            ? 'bg-[#101114]/70'
+                            : 'bg-[#101114]/70'
+                        }`}
+                      />
+                      {pat.tag}
+                    </span>
+                    <span className="text-[9px] font-mono text-white/70">
+                      {pat.clusterSize} señal{pat.clusterSize === 1 ? '' : 'es'} ({pat.sources.join(' + ')})
+                    </span>
+                  </div>
+                  <p className="font-news-banner font-extrabold text-white text-[11px]">
+                    {pat.headline}
+                  </p>
+                  <p className="text-white/85">{pat.guidanceText}</p>
                 </div>
-                <p className="font-news-banner font-extrabold text-white text-[11px]">
-                  {pat.headline}
-                </p>
-                <p className="text-white/85">{pat.guidanceText}</p>
+              ))}
+            </div>
+          )}
+
+          {/* Historial de 2 horas: urgencias desplazadas por noticia positiva o cuya exposición de 10m en banner terminó */}
+          {archivedUrgencies2h.length > 0 && (
+            <div className="pt-1 border-t border-white/10 space-y-1.5">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="font-news-banner text-[10px] font-black uppercase tracking-wider text-white/85 flex items-center gap-1">
+                  <History className="w-3 h-3 text-[#FFF19A] shrink-0" />
+                  <span>Urgencias Pasadas / Desplazadas (Historial 2 hs)</span>
+                </span>
+                <span className="text-[9px] font-mono text-[#FFF19A]">
+                  {archivedUrgencies2h.length} en memoria 2h
+                </span>
               </div>
-            ))}
-          </div>
+              <div className="space-y-1 max-h-36 overflow-y-auto pr-0.5">
+                {archivedUrgencies2h.slice(0, 6).map((arch) => (
+                  <div
+                    key={arch.id}
+                    className="p-1.5 rounded-lg bg-[#101114]/90 border border-white/12 text-[10px] leading-snug space-y-0.5"
+                  >
+                    <div className="flex items-center justify-between gap-1.5 flex-wrap">
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-[8.5px] font-black uppercase tracking-wider ${
+                          arch.semaforo === 'rojo'
+                            ? 'bg-red-500/25 text-red-200 border border-red-400/40'
+                            : 'bg-amber-400/20 text-amber-200 border border-amber-300/40'
+                        }`}
+                      >
+                        {arch.semaforo === 'rojo' ? 'ROJO PASADO' : 'AMARILLO PASADO'} · {arch.zoneLabel}
+                      </span>
+                      <span className="text-[8.5px] font-mono text-[#9299A5] flex items-center gap-1">
+                        <Clock className="w-2.5 h-2.5 shrink-0" />
+                        {formatGuideArchiveTime(arch.originalTimestampMs, arch.remainingGuideMinutes)}
+                      </span>
+                    </div>
+                    <p className="text-white/90 font-semibold">"{arch.text}"</p>
+                    <p
+                      className={`text-[9px] font-bold ${
+                        arch.archiveReason === 'displaced_by_positive'
+                          ? 'text-emerald-300'
+                          : 'text-[#9299A5]'
+                      }`}
+                    >
+                      {arch.archiveReason === 'displaced_by_positive'
+                        ? `Desplazada por noticia positiva${arch.displacedByText ? `: "${arch.displacedByText}"` : ''}`
+                        : 'Exposición de 10m en banner finalizada · conservada en guía 2 hs'}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
 

@@ -8,7 +8,6 @@ import {
   ViajeProgramadoFirestore,
 } from '../types';
 import { ColectoraTrafficStatus } from './colectoraTraffic';
-import { isMapEventExpired } from './eventExpiration';
 import {
   getMessageTimestampMs,
   isRealChatMessage,
@@ -16,6 +15,9 @@ import {
   isSolicitudExpired,
   isViajeProgramadoExpired,
 } from '../services/realtimeFirebaseService';
+
+export const BANNER_EVENT_EXPOSURE_MS = 10 * 60 * 1000; // 10 minutos de exposición en Banner INFO 24/7
+export const GUIDE_ARCHIVE_RETENTION_MS = 2 * 60 * 60 * 1000; // 2 horas en Patrones Detectados · Guía 24/7
 
 export type ClusterSourceType =
   | 'chat'
@@ -26,16 +28,27 @@ export type ClusterSourceType =
   | 'shared'
   | 'work';
 
+export type TrafficLightColor = 'rojo' | 'amarillo' | 'verde';
+
 export type HiddenPatternSeverity = 'critical' | 'alert' | 'guide' | 'opportunity';
+
+export function getTrafficLightRank(color: TrafficLightColor): number {
+  if (color === 'rojo') return 3;
+  if (color === 'amarillo') return 2;
+  return 1;
+}
 
 export interface SignalClusterGroup {
   id: string;
+  zoneKey: string;
   zoneLabel: string;
   topicLabel: string;
   signalCount: number;
   sources: ClusterSourceType[];
   excerpts: string[];
   severity: HiddenPatternSeverity;
+  semaforo: TrafficLightColor;
+  latestTimestampMs: number;
 }
 
 export interface DetectedHiddenPattern {
@@ -43,14 +56,47 @@ export interface DetectedHiddenPattern {
   kind:
     | 'rain_shelter_pattern'
     | 'obstruction_cluster_pattern'
+    | 'positive_recovery_pattern'
     | 'shared_work_cluster_pattern'
     | 'user_notes_pattern';
   severity: HiddenPatternSeverity;
+  semaforo: TrafficLightColor;
   tag: string;
   headline: string;
   guidanceText: string;
   sources: ClusterSourceType[];
   clusterSize: number;
+  timestampMs: number;
+}
+
+export interface PrioritizedBannerSignal {
+  id: string;
+  semaforo: TrafficLightColor;
+  tag: string;
+  text: string;
+  zoneKey: string;
+  zoneLabel: string;
+  source: ClusterSourceType;
+  timestampMs: number;
+  isUserEvent: boolean;
+  remainingBannerMinutes?: number;
+  displacedEarlierCount?: number;
+}
+
+export interface ArchivedUrgencyItem {
+  id: string;
+  corridorId: CorridorId;
+  semaforo: 'rojo' | 'amarillo';
+  zoneKey: string;
+  zoneLabel: string;
+  source: ClusterSourceType;
+  tag: string;
+  text: string;
+  originalTimestampMs: number;
+  archiveReason: 'displaced_by_positive' | 'banner_exposure_ended';
+  displacedByText?: string;
+  displacedAtMs?: number;
+  remainingGuideMinutes: number;
 }
 
 export interface RealSharedDestinationCluster {
@@ -67,9 +113,11 @@ export interface RealWorkDestinationCluster {
 
 export interface MobilityClusterAnalysis {
   analyzedAtMs: number;
+  topSemaforo: TrafficLightColor;
   totalAccumulatedSignals: number;
   realChatSignalsCount: number;
   realEventSignalsCount: number;
+  activeUserEventsInBannerCount: number;
   realUserNotesCount: number;
   activeProvidersCount: number;
   activeAutoCount: number;
@@ -79,6 +127,9 @@ export interface MobilityClusterAnalysis {
   sharedDestinationClusters: RealSharedDestinationCluster[];
   workDestinationClusters: RealWorkDestinationCluster[];
   realUserNotes: string[];
+  displacedZones: string[];
+  activeBannerSignals: PrioritizedBannerSignal[];
+  archivedUrgencies2h: ArchivedUrgencyItem[];
   clusters: SignalClusterGroup[];
   hiddenPatterns: DetectedHiddenPattern[];
   reassuranceHeadline: string;
@@ -100,15 +151,47 @@ interface MobilitySignalAtom {
   topicLabel: string;
   text: string;
   tokens: Set<string>;
+  semaforo: TrafficLightColor;
   isCritical: boolean;
+  isPositive: boolean;
+  isUserEvent: boolean;
   timestampMs: number;
+  eventTag?: string;
+  displacedByPositive?: boolean;
+  displacedByText?: string;
+  displacedAtMs?: number;
 }
+
+interface StoredUrgencyRecord {
+  id: string;
+  corridorId: CorridorId;
+  semaforo: 'rojo' | 'amarillo';
+  zoneKey: string;
+  zoneLabel: string;
+  source: ClusterSourceType;
+  tag: string;
+  text: string;
+  originalTimestampMs: number;
+  displacedByPositive?: boolean;
+  displacedByText?: string;
+  displacedAtMs?: number;
+}
+
+const URGENCY_ARCHIVE_STORAGE_PREFIX = 'uppa_info247_urgency_archive_2h_v1_';
 
 const ZONE_DEFINITIONS: Array<{ key: string; label: string; keywords: string[] }> = [
   {
     key: 'rotonda_colectora',
     label: "Rotonda McDonald's / Colectora",
-    keywords: ['rotonda', 'mcdonald', 'macdonald', 'colectora', 'panamericana', 'km 74', 'km 75'],
+    keywords: [
+      'rotonda',
+      'mcdonald',
+      'macdonald',
+      'colectora',
+      'panamericana',
+      'km 74',
+      'km 75',
+    ],
   },
   {
     key: 'campana_centro',
@@ -217,7 +300,10 @@ function jaccardSimilarity(a: Set<string>, b: Set<string>): number {
   return union > 0 ? intersection / union : 0;
 }
 
-function detectZone(rawText: string, fallbackZoneLabel: string): { zoneKey: string; zoneLabel: string } {
+export function detectMobilityZone(
+  rawText: string,
+  fallbackZoneLabel: string
+): { zoneKey: string; zoneLabel: string } {
   const norm = normalizeText(rawText);
   for (const z of ZONE_DEFINITIONS) {
     if (z.keywords.some((kw) => norm.includes(kw))) {
@@ -230,68 +316,177 @@ function detectZone(rawText: string, fallbackZoneLabel: string): { zoneKey: stri
   };
 }
 
-function classifyTopic(
+function getEventTimestampMs(ev: Partial<MapEvent>, fallbackNow: number): number {
+  if (typeof ev.createdAtMs === 'number' && Number.isFinite(ev.createdAtMs)) {
+    return ev.createdAtMs;
+  }
+  if (typeof ev.reportedAt === 'number' && Number.isFinite(ev.reportedAt)) {
+    return ev.reportedAt;
+  }
+  return fallbackNow;
+}
+
+function getEventBadgeTag(ev: MapEvent, semaforo: TrafficLightColor): string {
+  if (semaforo === 'verde') return 'BUENA CIRCULACIÓN';
+  switch (ev.type) {
+    case 'corte':
+      return 'URGENTE · CORTE';
+    case 'accident':
+      return 'URGENTE · ACCIDENTE';
+    case 'inundacion':
+      return 'URGENTE · INUNDACIÓN';
+    case 'breakdown':
+      return 'URGENTE · AVERÍA';
+    case 'danger':
+      return 'URGENTE · PELIGRO';
+    case 'traffic':
+      return semaforo === 'rojo' ? 'URGENTE · CONGESTIÓN' : 'ATENCIÓN · TRÁNSITO';
+    case 'late':
+      return 'ATENCIÓN · DEMORA';
+    case 'control':
+      return 'ATENCIÓN · CONTROL';
+    case 'missed':
+      return 'ATENCIÓN · NO PARÓ';
+    default:
+      return semaforo === 'rojo' ? 'URGENTE · EVENTO' : 'ATENCIÓN · EVENTO';
+  }
+}
+
+export function classifyTopicAndSemiotics(
   normText: string,
   eventType?: MapEvent['type']
 ): {
   topicKey: MobilitySignalAtom['topicKey'];
   topicLabel: string;
+  semaforo: TrafficLightColor;
   isCritical: boolean;
+  isPositive: boolean;
 } {
+  // 1. Señales explícitas positivas / normalización / buena circulación (VERDE)
+  const hasExplicitPositive =
+    eventType === 'moving' ||
+    /\b(?:transito fluido|fluido y constante|circulacion constante|buena circulacion|circula constante|circula bien|circula normal|todo normal|servicio normal|sin demoras?|sin inconvenientes|ya circula|ya paso|normalizado|despejado|despejada|a horario|puntual|avanza bien|libre|anda bien la sube|funciona la sube|ya anda la sube|levantaron el corte|levantaron el paro)\b/.test(
+      normText
+    );
+
+  // Evitar falsos positivos si el mensaje dice "no circula" o "todavia cortado"
+  const hasBlockingNegation =
+    /\b(?:no circula|sin servicio|sigue cortad|todavia cortad|no avanza|no paso|no pasa|imposible pasar)\b/.test(
+      normText
+    );
+
+  if (hasExplicitPositive && !hasBlockingNegation) {
+    return {
+      topicKey: 'service_ok',
+      topicLabel: 'Normalidad / Circulación fluida',
+      semaforo: 'verde',
+      isCritical: false,
+      isPositive: true,
+    };
+  }
+
+  // 2. Crisis / Peligro / Crítico (ROJO)
   if (
     eventType === 'corte' ||
     eventType === 'inundacion' ||
     eventType === 'accident' ||
     eventType === 'danger' ||
-    /\b(?:corte|cortad|bloquead|inundad|anegad|choque|accidente|siniestro|piquete)\b/.test(normText)
+    /\b(?:corte|cortad|bloquead|inundad|anegad|choque|accidente|siniestro|piquete|paro general|hay paro|sin servicio|suspendid|emergencia|peligro|auxilio|imposible pasar|colaps|transito detenido)\b/.test(
+      normText
+    )
   ) {
     return {
       topicKey: 'obstruction',
-      topicLabel: 'Corte / Accidente / Obstrucción vial',
+      topicLabel: 'Corte / Peligro / Obstrucción crítica',
+      semaforo: 'rojo',
       isCritical: true,
+      isPositive: false,
     };
   }
+
   if (
     eventType === 'breakdown' ||
-    /\b(?:averiad|danad|descompuest|roto|tirado|varado|pincho|falla mecanica)\b/.test(normText)
+    /\b(?:averiad|danad|descompuest|roto|tirado|varado|pincho|falla mecanica|humo|fuego|no arranca|sube no anda|sin sistema)\b/.test(
+      normText
+    )
   ) {
     return {
       topicKey: 'unit_issue',
-      topicLabel: 'Falla o avería reportada',
+      topicLabel: 'Avería o falla crítica',
+      semaforo: 'rojo',
       isCritical: true,
+      isPositive: false,
     };
   }
-  if (/\b(?:lluvia|llueve|tormenta|chaparron|agua|llovizna|temporal|granizo|paraguas)\b/.test(normText)) {
+
+  // Pedidos/frases críticas del chat indicando que no pasa o está severamente afectado
+  if (
+    /\b(?:no paso|no pasa|paso de largo|no frena|congestion severa|transito severo|muy congestionada|super trabad|totalmente trabad)\b/.test(
+      normText
+    )
+  ) {
+    return {
+      topicKey: 'delay',
+      topicLabel: 'Interrupción o congestión crítica',
+      semaforo: 'rojo',
+      isCritical: true,
+      isPositive: false,
+    };
+  }
+
+  // Lluvia / tormenta reportada por usuarios
+  if (
+    /\b(?:tormenta electrica|diluvio|temporal|granizo|inundando|llueve fuerte|lluvia fuerte)\b/.test(
+      normText
+    )
+  ) {
+    return {
+      topicKey: 'weather_rain',
+      topicLabel: 'Tormenta o lluvia intensa reportada',
+      semaforo: 'rojo',
+      isCritical: true,
+      isPositive: false,
+    };
+  }
+
+  if (/\b(?:lluvia|llueve|tormenta|chaparron|agua|llovizna|paraguas)\b/.test(normText)) {
     return {
       topicKey: 'weather_rain',
       topicLabel: 'Condición de lluvia / resguardo',
+      semaforo: 'amarillo',
       isCritical: false,
+      isPositive: false,
     };
   }
+
+  // 3. Precaución / Atención (AMARILLO)
   if (
     eventType === 'traffic' ||
     eventType === 'late' ||
     eventType === 'missed' ||
     eventType === 'control' ||
-    /\b(?:demora|atraso|retraso|lento|trancado|congestion|cola larga|tardando|no pasa)\b/.test(normText)
+    /\b(?:demora|atraso|retraso|lento|trancado|congestion|cola larga|tardando|hace rato esperando|sigo esperando|alguien sabe|a que hora pasa|control policial|desvio)\b/.test(
+      normText
+    )
   ) {
+    const isSevereDelay = /\b(?:severa|severo|colaps|atrasadisimo|demoradisimo)\b/.test(normText);
     return {
       topicKey: 'delay',
-      topicLabel: 'Congestión / Demoras de circulación',
-      isCritical: /\b(?:severa|severo|colaps|no avanza|suspendid|sin servicio)\b/.test(normText),
+      topicLabel: isSevereDelay
+        ? 'Congestión crítica de circulación'
+        : 'Precaución: tránsito denso o demora',
+      semaforo: isSevereDelay ? 'rojo' : 'amarillo',
+      isCritical: isSevereDelay,
+      isPositive: false,
     };
   }
-  if (eventType === 'moving' || /\b(?:fluido|a horario|puntual|normalizado|despejado)\b/.test(normText)) {
-    return {
-      topicKey: 'service_ok',
-      topicLabel: 'Circulación normal / fluida',
-      isCritical: false,
-    };
-  }
+
   return {
     topicKey: 'user_note',
     topicLabel: 'Observación comunitaria',
+    semaforo: 'amarillo',
     isCritical: false,
+    isPositive: false,
   };
 }
 
@@ -311,12 +506,11 @@ function isLikelySimulatedOrDummyText(raw?: string | null): boolean {
   return false;
 }
 
-function sanitizeNoteOrExcerpt(raw?: string | null, maxLen = 96): string {
+function sanitizeNoteOrExcerpt(raw?: string | null, maxLen = 104): string {
   const cleaned = String(raw || '')
     .replace(/^📍\s*\[UBICACIÓN COLECTIVO AHORA\]\s*/i, '')
     .replace(/^📢\s*\[EVENTO EN VIVO\]\s*/i, '')
     .replace(/^🚨\s*\[ALERTA OFICIAL UPPA\]\s*/i, '')
-    // Redactar posibles teléfonos o DNI si un usuario los escribió en una nota
     .replace(/\b(?:\+?54\s*9?\s*)?\d{8,13}\b/g, '')
     .replace(/\s+/g, ' ')
     .trim();
@@ -324,11 +518,44 @@ function sanitizeNoteOrExcerpt(raw?: string | null, maxLen = 96): string {
   return cleaned.length <= maxLen ? cleaned : `${cleaned.slice(0, maxLen - 1).trimEnd()}…`;
 }
 
+function readStoredArchiveRecords(corridorId: CorridorId, nowTs: number): StoredUrgencyRecord[] {
+  if (typeof window === 'undefined' || !window.localStorage) return [];
+  try {
+    const raw = window.localStorage.getItem(`${URGENCY_ARCHIVE_STORAGE_PREFIX}${corridorId}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is StoredUrgencyRecord =>
+        Boolean(item && typeof item.id === 'string' && typeof item.originalTimestampMs === 'number') &&
+        nowTs - item.originalTimestampMs <= GUIDE_ARCHIVE_RETENTION_MS &&
+        item.originalTimestampMs <= nowTs + 60000
+    );
+  } catch {
+    return [];
+  }
+}
+
+function writeStoredArchiveRecords(corridorId: CorridorId, records: StoredUrgencyRecord[]): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.setItem(
+      `${URGENCY_ARCHIVE_STORAGE_PREFIX}${corridorId}`,
+      JSON.stringify(records.slice(0, 30))
+    );
+  } catch {
+    // Ignore storage quota errors safely
+  }
+}
+
 /**
- * Motor de Clustering Multi-Fuente (100% Datos Fidedignos de Plataforma):
- * Acumula registros reales de Chat, Eventos en Mapa, Notas de Usuarios, Prestadores Activos,
- * Viajes Compartidos/Laborales vigentes y Clima GPS; los agrupa por similitud semántica/espacial
- * para detectar patrones ocultos sin simular ni inventar ningún dato.
+ * Motor Semiótico y de Prioridades Multi-Fuente (100% Datos Fidedignos de Plataforma):
+ * 1. Ventana de exposición de eventos en Banner INFO 24/7 = 10 minutos exactos.
+ * 2. Retención de urgencias pasadas o desplazadas en "Patrones Detectados · Guía 24/7" = 2 horas.
+ * 3. Desplazamiento por noticia positiva: si en la misma zona surge una novedad positiva posterior
+ *    (ej. Rotonda McDonald's con tránsito fluido y constante), desplaza la urgencia previa fuera del
+ *    banner principal, eleva la noticia verde y conserva la urgencia previa 2 horas en la guía.
+ * 4. Semáforo de información: Rojo (Crítico/Peligro/Crisis), Amarillo (Precaución/Atención), Verde (Normalidad/Buenas noticias).
  */
 export function analyzeMobilityClusters(params: {
   corridorId: CorridorId;
@@ -343,20 +570,22 @@ export function analyzeMobilityClusters(params: {
   nowTs?: number;
 }): MobilityClusterAnalysis {
   const nowTs = params.nowTs || Date.now();
-  const CHAT_WINDOW_MS = 45 * 60 * 1000;
 
-  // 1. Filtrado estricto de datos fidedignos y vigentes (cero simulados, cero expirados)
+  // 1. Filtrado estricto de datos fidedignos dentro de la ventana histórica de 2 horas (Guía 24/7)
   const validChats = (params.chatMessages || [])
     .filter((m) => isRealChatMessage(m) && !isLikelySimulatedOrDummyText(m.texto))
     .map((m) => ({ msg: m, ts: getMessageTimestampMs(m.enviadoEn) }))
-    .filter(({ ts }) => nowTs - ts <= CHAT_WINDOW_MS);
+    .filter(({ ts }) => nowTs - ts <= GUIDE_ARCHIVE_RETENTION_MS);
 
-  const validEvents = (params.activeEvents || []).filter(
-    (ev) =>
-      isRealCommunityReport(ev) &&
-      !isMapEventExpired(ev, nowTs) &&
-      !isLikelySimulatedOrDummyText(ev.title)
-  );
+  // Todos los eventos comunitarios reales de las últimas 2 hs (excluye puntos GPS 'bus_location' y resueltos/ocultos)
+  const validEvents = (params.activeEvents || []).filter((ev) => {
+    if (!isRealCommunityReport(ev)) return false;
+    if (ev.type === 'bus_location') return false;
+    if (ev.estado === 'resuelto' || ev.estado === 'oculto') return false;
+    if (isLikelySimulatedOrDummyText(ev.title)) return false;
+    const evTs = getEventTimestampMs(ev, nowTs);
+    return nowTs - evTs <= GUIDE_ARCHIVE_RETENTION_MS;
+  });
 
   const validActiveViajes = (params.viajesProgramados || []).filter(
     (vp) =>
@@ -395,36 +624,52 @@ export function analyzeMobilityClusters(params: {
     String(t.vehicleType || '').toLowerCase().includes('moto')
   ).length;
 
-  // 2. Construir átomos de señal para clustering
+  // 2. Construir átomos de señal con clasificación semiótica + zona
   const atoms: MobilitySignalAtom[] = [];
 
   for (const { msg, ts } of validChats) {
-    const cleanText = sanitizeNoteOrExcerpt(msg.texto, 110);
+    const rawStr = (msg.texto || '').trim();
+    if (rawStr.startsWith('📍 [UBICACIÓN COLECTIVO AHORA]')) continue;
+    const isPublishedEventEcho = rawStr.startsWith('📢 [EVENTO EN VIVO]');
+    const cleanText = sanitizeNoteOrExcerpt(rawStr, 110);
     if (!cleanText) continue;
-    const zone = detectZone(cleanText, params.corridorTitle);
-    const topic = classifyTopic(normalizeText(cleanText));
+    const zone = detectMobilityZone(cleanText, params.corridorTitle);
+    const topic = classifyTopicAndSemiotics(normalizeText(cleanText));
     atoms.push({
       id: `chat_${msg.id}`,
-      source: 'chat',
+      source: isPublishedEventEcho ? 'event' : 'chat',
       zoneKey: zone.zoneKey,
       zoneLabel: zone.zoneLabel,
       topicKey: topic.topicKey,
       topicLabel: topic.topicLabel,
       text: cleanText,
       tokens: tokenizeMeaningful(cleanText),
+      semaforo: topic.semaforo,
       isCritical: topic.isCritical,
+      isPositive: topic.isPositive,
+      isUserEvent: isPublishedEventEcho,
       timestampMs: ts,
+      eventTag: isPublishedEventEcho
+        ? topic.semaforo === 'rojo'
+          ? 'URGENTE · EVENTO'
+          : topic.semaforo === 'verde'
+          ? 'BUENA CIRCULACIÓN'
+          : 'ATENCIÓN · EVENTO'
+        : topic.semaforo === 'rojo'
+        ? 'URGENTE · CHAT'
+        : topic.semaforo === 'verde'
+        ? 'BUENAS NOTICIAS · CHAT'
+        : 'ATENCIÓN · CHAT',
     });
   }
 
   for (const ev of validEvents) {
-    const combinedText = [ev.title, ev.streetAddress, ev.description]
-      .filter(Boolean)
-      .join(' · ');
+    const combinedText = [ev.title, ev.streetAddress, ev.description].filter(Boolean).join(' · ');
     const cleanText = sanitizeNoteOrExcerpt(combinedText, 110);
     if (!cleanText) continue;
-    const zone = detectZone(cleanText, ev.streetAddress || params.corridorTitle);
-    const topic = classifyTopic(normalizeText(cleanText), ev.type);
+    const zone = detectMobilityZone(cleanText, ev.streetAddress || params.corridorTitle);
+    const topic = classifyTopicAndSemiotics(normalizeText(cleanText), ev.type);
+    const evTs = getEventTimestampMs(ev, nowTs);
     atoms.push({
       id: `ev_${ev.id}`,
       source: 'event',
@@ -434,8 +679,12 @@ export function analyzeMobilityClusters(params: {
       topicLabel: topic.topicLabel,
       text: cleanText,
       tokens: tokenizeMeaningful(cleanText),
+      semaforo: topic.semaforo,
       isCritical: topic.isCritical,
-      timestampMs: ev.createdAtMs || nowTs,
+      isPositive: topic.isPositive,
+      isUserEvent: true,
+      timestampMs: evTs,
+      eventTag: getEventBadgeTag(ev, topic.semaforo),
     });
   }
 
@@ -453,8 +702,8 @@ export function analyzeMobilityClusters(params: {
       realUserNotesSet.add(key);
       realUserNotes.push(cleanNota);
     }
-    const zone = detectZone(`${vp.destino} ${cleanNota}`, vp.destino || params.corridorTitle);
-    const topic = classifyTopic(normalizeText(cleanNota));
+    const zone = detectMobilityZone(`${vp.destino} ${cleanNota}`, vp.destino || params.corridorTitle);
+    const topic = classifyTopicAndSemiotics(normalizeText(cleanNota));
     atoms.push({
       id: `note_vp_${vp.id}`,
       source: 'note',
@@ -464,13 +713,17 @@ export function analyzeMobilityClusters(params: {
       topicLabel: topic.topicLabel,
       text: cleanNota,
       tokens: tokenizeMeaningful(cleanNota),
+      semaforo: topic.semaforo === 'rojo' ? 'rojo' : 'amarillo',
       isCritical: topic.isCritical,
+      isPositive: false,
+      isUserEvent: false,
       timestampMs:
         typeof vp.actualizadoEn === 'number'
           ? vp.actualizadoEn
           : typeof vp.creadoEn === 'number'
           ? vp.creadoEn
           : nowTs,
+      eventTag: 'NOTA USUARIO',
     });
   }
 
@@ -489,7 +742,117 @@ export function analyzeMobilityClusters(params: {
     }
   }
 
-  // 3. Clustering de átomos por (zona + tópico) y similitud de tokens (Jaccard >= 0.24)
+  // 3. Regla de Desplazamiento por Noticia Positiva en la misma zona
+  //    Si surge un reporte positivo posterior en el mismo lugar (ej. Rotonda McDonald's tránsito fluido),
+  //    desplaza las urgencias anteriores de esa zona fuera del banner activo y las manda al historial de 2 hs.
+  const latestPositiveByZone = new Map<string, MobilitySignalAtom>();
+  for (const atom of atoms) {
+    if (atom.isPositive && (atom.source === 'chat' || atom.source === 'event')) {
+      const prev = latestPositiveByZone.get(atom.zoneKey);
+      if (!prev || atom.timestampMs > prev.timestampMs) {
+        latestPositiveByZone.set(atom.zoneKey, atom);
+      }
+    }
+  }
+
+  const displacedZonesSet = new Set<string>();
+  const displacedCountByZone = new Map<string, number>();
+
+  for (const atom of atoms) {
+    if (atom.isPositive) continue;
+    if (atom.semaforo === 'rojo' || atom.semaforo === 'amarillo') {
+      const posAtom = latestPositiveByZone.get(atom.zoneKey);
+      if (posAtom && posAtom.timestampMs > atom.timestampMs) {
+        atom.displacedByPositive = true;
+        atom.displacedByText = posAtom.text;
+        atom.displacedAtMs = posAtom.timestampMs;
+        displacedZonesSet.add(atom.zoneKey);
+        displacedCountByZone.set(atom.zoneKey, (displacedCountByZone.get(atom.zoneKey) || 0) + 1);
+      }
+    }
+  }
+
+  // También sincronizar archivo persistente de 2 horas para que urgencias del chat (TTL 20m) desplazadas
+  // no se pierdan y permanezcan visibles durante las 2 horas completas en "Patrones Detectados · Guía 24/7"
+  const storedRecords = readStoredArchiveRecords(params.corridorId, nowTs);
+  const recordMap = new Map<string, StoredUrgencyRecord>();
+  for (const r of storedRecords) {
+    recordMap.set(r.id, r);
+  }
+
+  for (const atom of atoms) {
+    if (atom.semaforo === 'rojo' || atom.semaforo === 'amarillo') {
+      if (atom.source === 'chat' || atom.source === 'event') {
+        const existing = recordMap.get(atom.id);
+        recordMap.set(atom.id, {
+          id: atom.id,
+          corridorId: params.corridorId,
+          semaforo: atom.semaforo,
+          zoneKey: atom.zoneKey,
+          zoneLabel: atom.zoneLabel,
+          source: atom.source,
+          tag: atom.eventTag || (atom.semaforo === 'rojo' ? 'URGENTE' : 'ATENCIÓN'),
+          text: atom.text,
+          originalTimestampMs: atom.timestampMs,
+          displacedByPositive: atom.displacedByPositive || existing?.displacedByPositive,
+          displacedByText: atom.displacedByText || existing?.displacedByText,
+          displacedAtMs: atom.displacedAtMs || existing?.displacedAtMs,
+        });
+      }
+    }
+  }
+
+  // Aplicar también desplazamiento positivo a registros ya guardados en el archivo 2h
+  const archivedUrgencies2h: ArchivedUrgencyItem[] = [];
+  const nextStoredRecords: StoredUrgencyRecord[] = [];
+
+  for (const rec of recordMap.values()) {
+    const ageMs = Math.max(0, nowTs - rec.originalTimestampMs);
+    if (ageMs > GUIDE_ARCHIVE_RETENTION_MS) continue;
+
+    const posAtom = latestPositiveByZone.get(rec.zoneKey);
+    if (posAtom && posAtom.timestampMs > rec.originalTimestampMs) {
+      rec.displacedByPositive = true;
+      rec.displacedByText = posAtom.text;
+      rec.displacedAtMs = posAtom.timestampMs;
+      displacedZonesSet.add(rec.zoneKey);
+    }
+
+    nextStoredRecords.push(rec);
+
+    const isExposureEnded = ageMs > BANNER_EVENT_EXPOSURE_MS;
+    if (rec.displacedByPositive || isExposureEnded) {
+      const remainingGuideMinutes = Math.max(
+        1,
+        Math.ceil((GUIDE_ARCHIVE_RETENTION_MS - ageMs) / 60000)
+      );
+      archivedUrgencies2h.push({
+        id: rec.id,
+        corridorId: rec.corridorId,
+        semaforo: rec.semaforo,
+        zoneKey: rec.zoneKey,
+        zoneLabel: rec.zoneLabel,
+        source: rec.source,
+        tag: rec.tag,
+        text: rec.text,
+        originalTimestampMs: rec.originalTimestampMs,
+        archiveReason: rec.displacedByPositive
+          ? 'displaced_by_positive'
+          : 'banner_exposure_ended',
+        displacedByText: rec.displacedByText,
+        displacedAtMs: rec.displacedAtMs,
+        remainingGuideMinutes,
+      });
+    }
+  }
+
+  nextStoredRecords.sort((a, b) => b.originalTimestampMs - a.originalTimestampMs);
+  writeStoredArchiveRecords(params.corridorId, nextStoredRecords);
+  archivedUrgencies2h.sort((a, b) => b.originalTimestampMs - a.originalTimestampMs);
+
+  // 4. Clustering sobre señales NO desplazadas para Patrones Activos
+  const activeAtoms = atoms.filter((a) => !a.displacedByPositive);
+
   const clusterBuckets: Array<{
     zoneKey: string;
     zoneLabel: string;
@@ -499,7 +862,7 @@ export function analyzeMobilityClusters(params: {
     tokenUnion: Set<string>;
   }> = [];
 
-  for (const atom of atoms) {
+  for (const atom of activeAtoms) {
     let matchedBucket = clusterBuckets.find(
       (b) =>
         b.zoneKey === atom.zoneKey &&
@@ -528,47 +891,50 @@ export function analyzeMobilityClusters(params: {
   const clusters: SignalClusterGroup[] = clusterBuckets
     .map((b, idx) => {
       const sources = Array.from(new Set(b.atoms.map((a) => a.source)));
-      const hasCritical = b.atoms.some((a) => a.isCritical);
-      const isObstructionOrDelay =
-        b.topicKey === 'obstruction' || b.topicKey === 'delay' || b.topicKey === 'unit_issue';
-      const severity: HiddenPatternSeverity = hasCritical
-        ? 'critical'
-        : isObstructionOrDelay
-        ? 'alert'
-        : 'guide';
+      const hasRojo = b.atoms.some((a) => a.semaforo === 'rojo');
+      const hasAmarillo = b.atoms.some((a) => a.semaforo === 'amarillo');
+      const semaforo: TrafficLightColor = hasRojo ? 'rojo' : hasAmarillo ? 'amarillo' : 'verde';
+      const severity: HiddenPatternSeverity =
+        semaforo === 'rojo' ? 'critical' : semaforo === 'amarillo' ? 'alert' : 'guide';
       const excerpts = Array.from(new Set(b.atoms.map((a) => a.text))).slice(0, 2);
+      const latestTimestampMs = Math.max(...b.atoms.map((a) => a.timestampMs));
 
       return {
         id: `cluster_${b.zoneKey}_${b.topicKey}_${idx}`,
+        zoneKey: b.zoneKey,
         zoneLabel: b.zoneLabel,
         topicLabel: b.topicLabel,
         signalCount: b.atoms.length,
         sources,
         excerpts,
         severity,
+        semaforo,
+        latestTimestampMs,
       };
     })
     .sort((a, b) => {
-      const sevWeight = (s: HiddenPatternSeverity) =>
-        s === 'critical' ? 3 : s === 'alert' ? 2 : 1;
-      return (
-        sevWeight(b.severity) * 10 +
-        b.signalCount -
-        (sevWeight(a.severity) * 10 + a.signalCount)
-      );
+      const rankDiff = getTrafficLightRank(b.semaforo) - getTrafficLightRank(a.semaforo);
+      if (rankDiff !== 0) return rankDiff;
+      return b.latestTimestampMs - a.latestTimestampMs;
     });
 
-  // 4. Clustering de Destinos Reales (Viaje Compartido y Viajes Laborales, estrictamente sin PII)
+  // 5. Clustering de Destinos Reales (Viaje Compartido y Viajes Laborales, estrictamente sin PII)
   const sharedBucketMap = new Map<
     string,
-    { destination: string; count: number; sources: Set<'viajante' | 'pasajero'> }
+    { destination: string; count: number; sources: Set<'viajante' | 'pasajero'>; latestTs: number }
   >();
   const workBucketMap = new Map<
     string,
-    { empresaDestino: string; destino: string; count: number }
+    { empresaDestino: string; destino: string; count: number; latestTs: number }
   >();
 
   for (const vp of validActiveViajes) {
+    const vpTs =
+      typeof vp.actualizadoEn === 'number'
+        ? vp.actualizadoEn
+        : typeof vp.creadoEn === 'number'
+        ? vp.creadoEn
+        : nowTs;
     if (vp.viajeCompartido !== false && vp.destino?.trim()) {
       const destClean = vp.destino.replace(/\s+/g, ' ').trim().slice(0, 72);
       const key = normalizeText(destClean);
@@ -577,9 +943,11 @@ export function analyzeMobilityClusters(params: {
           destination: destClean,
           count: 0,
           sources: new Set<'viajante' | 'pasajero'>(),
+          latestTs: vpTs,
         };
         entry.count++;
         entry.sources.add('viajante');
+        entry.latestTs = Math.max(entry.latestTs, vpTs);
         sharedBucketMap.set(key, entry);
       }
     }
@@ -592,14 +960,22 @@ export function analyzeMobilityClusters(params: {
           empresaDestino: emp || dest,
           destino: dest || emp,
           count: 0,
+          latestTs: vpTs,
         };
         entry.count++;
+        entry.latestTs = Math.max(entry.latestTs, vpTs);
         workBucketMap.set(key, entry);
       }
     }
   }
 
   for (const sol of validPendingRequests) {
+    const solTs =
+      typeof sol.fechaSolicitud === 'number'
+        ? sol.fechaSolicitud
+        : typeof sol.actualizadoEn === 'number'
+        ? sol.actualizadoEn
+        : nowTs;
     if (sol.viajeCompartido && !sol.viajanteId && sol.destino?.trim()) {
       const destClean = sol.destino.replace(/\s+/g, ' ').trim().slice(0, 72);
       const key = normalizeText(destClean);
@@ -608,9 +984,11 @@ export function analyzeMobilityClusters(params: {
           destination: destClean,
           count: 0,
           sources: new Set<'viajante' | 'pasajero'>(),
+          latestTs: solTs,
         };
         entry.count++;
         entry.sources.add('pasajero');
+        entry.latestTs = Math.max(entry.latestTs, solTs);
         sharedBucketMap.set(key, entry);
       }
     }
@@ -623,8 +1001,10 @@ export function analyzeMobilityClusters(params: {
           empresaDestino: emp || dest,
           destino: dest || emp,
           count: 0,
+          latestTs: solTs,
         };
         entry.count++;
+        entry.latestTs = Math.max(entry.latestTs, solTs);
         workBucketMap.set(key, entry);
       }
     }
@@ -641,24 +1021,164 @@ export function analyzeMobilityClusters(params: {
     .sort((a, b) => b.count - a.count)
     .slice(0, 5);
 
-  const workDestinationClusters: RealWorkDestinationCluster[] = Array.from(
-    workBucketMap.values()
-  )
+  const workDestinationClusters: RealWorkDestinationCluster[] = Array.from(workBucketMap.values())
+    .map((w) => ({
+      empresaDestino: w.empresaDestino,
+      destino: w.destino,
+      count: w.count,
+    }))
     .sort((a, b) => b.count - a.count)
     .slice(0, 4);
 
-  // 5. Detección de Patrones Ocultos entre fuentes reales acumuladas
+  // 6. Señales activas priorizadas para el Banner INFO 24/7
+  //    Regla estricta: eventos publicados y reportes de chat sólo permanecen 10 minutos en el banner (BANNER_EVENT_EXPOSURE_MS).
+  const activeBannerSignals: PrioritizedBannerSignal[] = [];
+
+  // 6A. Eventos publicados y reportes dentro de los 10 minutos y NO desplazados por noticia positiva
+  const bannerWindowAtoms = activeAtoms
+    .filter(
+      (a) =>
+        (a.source === 'event' || a.source === 'chat') &&
+        nowTs - a.timestampMs <= BANNER_EVENT_EXPOSURE_MS
+    )
+    .sort((a, b) => {
+      const r = getTrafficLightRank(b.semaforo) - getTrafficLightRank(a.semaforo);
+      if (r !== 0) return r;
+      return b.timestampMs - a.timestampMs;
+    });
+
+  let activeUserEventsInBannerCount = 0;
+  const seenBannerTexts = new Set<string>();
+
+  for (const atom of bannerWindowAtoms) {
+    const normKey = normalizeText(atom.text);
+    if (seenBannerTexts.has(normKey)) continue;
+    seenBannerTexts.add(normKey);
+
+    if (atom.isUserEvent) activeUserEventsInBannerCount++;
+
+    const remainingBannerMinutes = Math.max(
+      1,
+      Math.ceil((BANNER_EVENT_EXPOSURE_MS - Math.max(0, nowTs - atom.timestampMs)) / 60000)
+    );
+
+    activeBannerSignals.push({
+      id: `banner_${atom.id}`,
+      semaforo: atom.semaforo,
+      tag: atom.eventTag || (atom.semaforo === 'rojo' ? 'URGENTE' : atom.semaforo === 'verde' ? 'BUENA CIRCULACIÓN' : 'ATENCIÓN'),
+      text: atom.text,
+      zoneKey: atom.zoneKey,
+      zoneLabel: atom.zoneLabel,
+      source: atom.source,
+      timestampMs: atom.timestampMs,
+      isUserEvent: atom.isUserEvent,
+      remainingBannerMinutes,
+      displacedEarlierCount: atom.isPositive ? displacedCountByZone.get(atom.zoneKey) || 0 : 0,
+    });
+  }
+
+  // 6B. Clima GPS como señal urgente independiente (coexiste con eventos/chat sin bloquearse)
+  if (params.weather) {
+    const w = params.weather;
+    const isStorm = w.conditionKey === 'storm';
+    const isStrongWindOrFog =
+      (typeof w.windSpeedKmh === 'number' && w.windSpeedKmh >= 50) ||
+      (typeof w.visibilityKm === 'number' && w.visibilityKm <= 2);
+    const isCriticalWeather = Boolean(
+      isStorm || w.isRaining || w.rainProbability >= 75 || isStrongWindOrFog
+    );
+    const isCautionWeather = Boolean(
+      !isCriticalWeather && (w.willRainSoon || w.isHighRainRisk || w.rainProbability >= 45)
+    );
+
+    if (isCriticalWeather) {
+      const backupMsg =
+        activeAutoCount + activeMotoCount > 0
+          ? `Resguardate bajo techo: hay ${activeAutoCount} Auto Taxi y ${activeMotoCount} Moto Taxi reales activos.`
+          : 'Buscá resguardo bajo techo y consultá disponibilidad prioritaria en Taxis & Motos.';
+      activeBannerSignals.push({
+        id: 'banner_weather_rojo',
+        semaforo: 'rojo',
+        tag: isStorm
+          ? 'TORMENTA ELÉCTRICA · PELIGRO'
+          : w.isRaining
+          ? 'LLUVIA EN CURSO · URGENTE'
+          : 'ALERTA CLIMA · URGENTE',
+        text: `${w.conditionLabel} (${w.rainProbability}% prob. · ${w.temperatureC}°C) — ${backupMsg}`,
+        zoneKey: 'clima_corredor',
+        zoneLabel: params.corridorTitle,
+        source: 'weather',
+        timestampMs: w.fetchedAt || nowTs,
+        isUserEvent: false,
+      });
+    } else if (isCautionWeather) {
+      const backupMsg =
+        activeAutoCount + activeMotoCount > 0
+          ? `Para tu tranquilidad, hay ${activeAutoCount} Auto Taxi y ${activeMotoCount} Moto Taxi reales listos.`
+          : 'Prevé resguardo o traslado alternativo ante posible lluvia.';
+      activeBannerSignals.push({
+        id: 'banner_weather_amarillo',
+        semaforo: 'amarillo',
+        tag: `LLUVIA ${w.rainProbability}% · PRECAUCIÓN`,
+        text: `Probabilidad alta de lluvia (${w.temperatureC}°C) — ${backupMsg}`,
+        zoneKey: 'clima_corredor',
+        zoneLabel: params.corridorTitle,
+        source: 'weather',
+        timestampMs: w.fetchedAt || nowTs,
+        isUserEvent: false,
+      });
+    }
+  }
+
+  // 7. Detección de Patrones Ocultos entre fuentes reales acumuladas
   const hiddenPatterns: DetectedHiddenPattern[] = [];
 
-  // Patrón 1: Obstrucción / Riesgo convergente que puede entorpecer o retrasar al usuario
   const isRotondaImpacted =
     params.rotondaStatus.stage === 'severa' || params.rotondaStatus.stage === 'denso';
   const blockingCluster = clusters.find(
     (c) =>
-      c.severity === 'critical' ||
-      (c.severity === 'alert' && (c.signalCount >= 2 || c.sources.length >= 2))
+      c.semaforo === 'rojo' ||
+      (c.semaforo === 'amarillo' && (c.signalCount >= 2 || c.sources.length >= 2))
   );
 
+  // Patrón Positivo de Desplazamiento en zona (ej. Rotonda McDonald's fluida desplazando alerta previa)
+  if (params.rotondaStatus.hasNewerPositiveOverride) {
+    hiddenPatterns.push({
+      id: 'pattern-rotonda-recovery',
+      kind: 'positive_recovery_pattern',
+      severity: 'guide',
+      semaforo: 'verde',
+      tag: 'ROTONDA FLUIDA · DESPLAZÓ URGENCIA',
+      headline: "Rotonda McDonald's con tránsito fluido y constante",
+      guidanceText: `${
+        params.rotondaStatus.latestPositiveReason || 'Buena circulación reportada en el sector'
+      }. Las alertas anteriores pasaron al historial de 2 hs.`,
+      sources: ['chat', 'event'],
+      clusterSize: Math.max(1, params.rotondaStatus.clearSignalsCount),
+      timestampMs: params.rotondaStatus.latestPositiveTs || nowTs,
+    });
+  } else {
+    // Otras zonas donde una noticia positiva desplazó alertas
+    for (const [zKey, posAtom] of latestPositiveByZone.entries()) {
+      const displacedCount = displacedCountByZone.get(zKey) || 0;
+      if (displacedCount > 0) {
+        hiddenPatterns.push({
+          id: `pattern-recovery-${zKey}`,
+          kind: 'positive_recovery_pattern',
+          severity: 'guide',
+          semaforo: 'verde',
+          tag: 'BUENA CIRCULACIÓN · DESPLAZÓ ALERTA',
+          headline: `${posAtom.zoneLabel}: circulación normalizada`,
+          guidanceText: `Reporte positivo reciente ("${posAtom.text}") desplazó ${displacedCount} urgencia(s) previa(s) al historial de 2 hs.`,
+          sources: [posAtom.source],
+          clusterSize: displacedCount + 1,
+          timestampMs: posAtom.timestampMs,
+        });
+      }
+    }
+  }
+
+  // Patrón de Obstrucción / Riesgo Activo (no desplazado)
   if (isRotondaImpacted || blockingCluster) {
     const affectedZone = isRotondaImpacted
       ? "Rotonda McDonald's / Colectora"
@@ -680,17 +1200,15 @@ export function analyzeMobilityClusters(params: {
         ? ` Si necesitás evitar esperas, hay ${activeAutoCount} Auto Taxi y ${activeMotoCount} Moto Taxi activos.`
         : '';
 
+    const isRed =
+      params.rotondaStatus.stage === 'severa' || blockingCluster?.semaforo === 'rojo';
+
     hiddenPatterns.push({
       id: 'pattern-obstruction',
       kind: 'obstruction_cluster_pattern',
-      severity:
-        params.rotondaStatus.stage === 'severa' || blockingCluster?.severity === 'critical'
-          ? 'critical'
-          : 'alert',
-      tag:
-        params.rotondaStatus.stage === 'severa' || blockingCluster?.severity === 'critical'
-          ? 'ALERTA RUTA'
-          : 'DEMORA DETECTADA',
+      severity: isRed ? 'critical' : 'alert',
+      semaforo: isRed ? 'rojo' : 'amarillo',
+      tag: isRed ? 'CRÍTICO · RUTA' : 'PRECAUCIÓN · DEMORA',
       headline: `Patrón en ${affectedZone}: puede retrasar o entorpecer el recorrido`,
       guidanceText: `${
         isRotondaImpacted
@@ -701,23 +1219,28 @@ export function analyzeMobilityClusters(params: {
       } Evaluá ruta alternativa.${backupNote}`,
       sources: sourcesUsed.length > 0 ? sourcesUsed : ['event'],
       clusterSize: Math.max(1, totalEvidence),
+      timestampMs: blockingCluster?.latestTimestampMs || nowTs,
     });
   }
 
-  // Patrón 2: Alta probabilidad de lluvia / lloviendo + Resguardo + Auto Taxi / Moto Taxi
+  // Patrón Clima / Tormenta / Lluvia + Resguardo + Auto Taxi / Moto Taxi
   const rainClusterSignals = clusters.filter((c) =>
-    atoms.some((a) => a.topicKey === 'weather_rain' && c.excerpts.includes(a.text))
+    activeAtoms.some((a) => a.topicKey === 'weather_rain' && c.excerpts.includes(a.text))
   ).length;
+  const isWeatherCritical = Boolean(
+    params.weather &&
+      (params.weather.conditionKey === 'storm' ||
+        params.weather.isRaining ||
+        params.weather.rainProbability >= 75)
+  );
   const highRainRisk = Boolean(
     params.weather &&
-      (params.weather.isRaining ||
-        params.weather.isHighRainRisk ||
-        params.weather.rainProbability >= 50)
+      (isWeatherCritical || params.weather.isHighRainRisk || params.weather.rainProbability >= 45)
   );
 
   if (highRainRisk || rainClusterSignals > 0) {
     const probText = params.weather
-      ? `${params.weather.rainProbability}% de prob. de lluvia (${params.weather.temperatureC}°C)`
+      ? `${params.weather.conditionLabel} (${params.weather.rainProbability}% prob. · ${params.weather.temperatureC}°C)`
       : 'reportes comunitarios de lluvia';
     const rainSources: ClusterSourceType[] = ['weather'];
     if (activeAutoCount + activeMotoCount > 0) rainSources.push('provider');
@@ -731,19 +1254,18 @@ export function analyzeMobilityClusters(params: {
     hiddenPatterns.push({
       id: 'pattern-rain-shelter',
       kind: 'rain_shelter_pattern',
-      severity:
-        params.weather?.isRaining || activeAutoCount + activeMotoCount === 0
-          ? 'critical'
-          : 'alert',
-      tag: params.weather?.isRaining ? 'LLUVIA · RESGUARDO' : 'CLIMA · RESGUARDO',
+      severity: isWeatherCritical || activeAutoCount + activeMotoCount === 0 ? 'critical' : 'alert',
+      semaforo: isWeatherCritical ? 'rojo' : 'amarillo',
+      tag: isWeatherCritical ? 'CRÍTICO · TORMENTA / LLUVIA' : 'PRECAUCIÓN · LLUVIA',
       headline: `Cuidado y resguardo por ${probText}`,
       guidanceText: `Evitá exponerte esperando de más en la vía pública. ${serviceGuidance}`,
       sources: rainSources,
       clusterSize: 1 + rainClusterSignals + (activeAutoCount + activeMotoCount > 0 ? 1 : 0),
+      timestampMs: params.weather?.fetchedAt || nowTs,
     });
   }
 
-  // Patrón 3: Cluster real de Destinos Laborales / Viajes Compartidos (solo si existen publicaciones reales vigentes)
+  // Patrón Destinos Reales Compartidos / Laborales (solo si existen publicaciones reales vigentes)
   if (sharedDestinationClusters.length > 0 || workDestinationClusters.length > 0) {
     const sharedParts = sharedDestinationClusters
       .slice(0, 3)
@@ -773,7 +1295,8 @@ export function analyzeMobilityClusters(params: {
       id: 'pattern-shared-work',
       kind: 'shared_work_cluster_pattern',
       severity: 'opportunity',
-      tag: workParts.length > 0 ? 'LABORAL / COMPARTIDO' : 'VIAJE COMPARTIDO',
+      semaforo: 'amarillo',
+      tag: workParts.length > 0 ? 'ATENCIÓN · LABORAL / COMPARTIDO' : 'ATENCIÓN · VIAJE COMPARTIDO',
       headline:
         workParts.length > 0
           ? `Coincidencia real laboral/compartida hacia ${workParts[0]}`
@@ -781,21 +1304,50 @@ export function analyzeMobilityClusters(params: {
       guidanceText: `${fragments.join(' | ')}. Explorá Viaje Compartido para sumarte y ahorrar en tu traslado.`,
       sources: clusterSources,
       clusterSize: sharedDestinationClusters.length + workDestinationClusters.length,
+      timestampMs: nowTs,
     });
   }
 
-  // Patrón 4: Notas reales dejadas por los usuarios en viajes programados / eventos
+  // Patrón Notas reales dejadas por los usuarios
   if (realUserNotes.length > 0) {
     hiddenPatterns.push({
       id: 'pattern-user-notes',
       kind: 'user_notes_pattern',
       severity: 'guide',
-      tag: 'NOTAS USUARIOS',
+      semaforo: 'amarillo',
+      tag: 'ATENCIÓN · NOTAS USUARIOS',
       headline: `${realUserNotes.length} nota(s) real(es) de usuarios en la red`,
       guidanceText: realUserNotes.slice(0, 2).map((n) => `"${n}"`).join(' · '),
       sources: ['note'],
       clusterSize: realUserNotes.length,
+      timestampMs: nowTs,
     });
+  }
+
+  hiddenPatterns.sort((a, b) => {
+    const rankDiff = getTrafficLightRank(b.semaforo) - getTrafficLightRank(a.semaforo);
+    if (rankDiff !== 0) return rankDiff;
+    return b.timestampMs - a.timestampMs;
+  });
+
+  // Ordenar activeBannerSignals por prioridad semáforo (Rojo -> Amarillo -> Verde) y luego más reciente
+  activeBannerSignals.sort((a, b) => {
+    const rankDiff = getTrafficLightRank(b.semaforo) - getTrafficLightRank(a.semaforo);
+    if (rankDiff !== 0) return rankDiff;
+    return b.timestampMs - a.timestampMs;
+  });
+
+  // Semáforo dominante en tiempo real del banner INFO 24/7
+  let topSemaforo: TrafficLightColor = 'verde';
+  if (activeBannerSignals.some((s) => s.semaforo === 'rojo')) {
+    topSemaforo = 'rojo';
+  } else if (
+    activeBannerSignals.some((s) => s.semaforo === 'amarillo') ||
+    params.rotondaStatus.stage === 'moderado' ||
+    sharedDestinationClusters.length > 0 ||
+    workDestinationClusters.length > 0
+  ) {
+    topSemaforo = 'amarillo';
   }
 
   const totalAccumulatedSignals =
@@ -811,14 +1363,16 @@ export function analyzeMobilityClusters(params: {
     hiddenPatterns.length > 0
       ? hiddenPatterns[0].headline
       : activeProviders.length > 0
-      ? `Red activa y resguardada · ${activeAutoCount} Auto Taxi y ${activeMotoCount} Moto Taxi disponibles para acompañarte`
+      ? `Corredor normal · ${activeAutoCount} Auto Taxi y ${activeMotoCount} Moto Taxi disponibles para acompañarte`
       : `Guía 24/7 conectada a ${totalAccumulatedSignals} fuente(s) reales del corredor`;
 
   return {
     analyzedAtMs: nowTs,
+    topSemaforo,
     totalAccumulatedSignals,
     realChatSignalsCount: validChats.length,
     realEventSignalsCount: validEvents.length,
+    activeUserEventsInBannerCount,
     realUserNotesCount: realUserNotes.length,
     activeProvidersCount: activeProviders.length,
     activeAutoCount,
@@ -828,6 +1382,9 @@ export function analyzeMobilityClusters(params: {
     sharedDestinationClusters,
     workDestinationClusters,
     realUserNotes: realUserNotes.slice(0, 4),
+    displacedZones: Array.from(displacedZonesSet),
+    activeBannerSignals,
+    archivedUrgencies2h,
     clusters: clusters.slice(0, 6),
     hiddenPatterns,
     reassuranceHeadline,

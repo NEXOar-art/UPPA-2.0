@@ -494,7 +494,7 @@
   flex-shrink: 0;
   width: max-content;
   will-change: transform;
-  animation: marquee-scroll 26s linear infinite;
+  animation: marquee-scroll 30s linear infinite;
 }
 
 .animate-ai-micro-banner-slow {

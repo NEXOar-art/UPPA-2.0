@@ -28,6 +28,10 @@ export interface ColectoraTrafficStatus extends ColectoraTrafficTheme {
   chatSignalsCount: number;
   clearSignalsCount: number;
   isSentimentConsensus: boolean;
+  hasNewerPositiveOverride: boolean;
+  latestPositiveReason?: string;
+  latestPositiveTs?: number;
+  displacedAlertReasons: string[];
   summary: string;
   reasons: string[];
   updatedAtMs: number;
@@ -105,11 +109,20 @@ const MODERATE_KEYWORDS = [
 
 const FLUID_KEYWORDS = [
   'transito fluido',
+  'fluido y constante',
+  'circulacion constante',
+  'buena circulacion',
+  'circula constante',
   'despejad',
   'libre',
   'sin demoras',
+  'sin inconvenientes',
   'circula bien',
+  'circula normal',
+  'todo normal',
   'fluido',
+  'fluida',
+  'constante',
   'normalizad',
   'avanza bien',
   'agil',
@@ -156,8 +169,8 @@ function classifyMapEventStage(ev: MapEvent): ColectoraTrafficStage | null {
 
   if (containsAny(normText, SEVERE_KEYWORDS)) return 'severa';
   if (containsAny(normText, DENSE_KEYWORDS)) return 'denso';
-  if (containsAny(normText, MODERATE_KEYWORDS)) return 'moderado';
   if (containsAny(normText, FLUID_KEYWORDS) || ev.type === 'moving') return 'fluido';
+  if (containsAny(normText, MODERATE_KEYWORDS)) return 'moderado';
 
   switch (ev.type) {
     case 'accident':
@@ -195,9 +208,10 @@ interface TrafficSignalSample {
 
 /**
  * Calcula en vivo el estadio de tránsito del Circuito Colectora / Rotonda Macdonald:
- * - Si hay un único reporte activo, publica directamente el estadio de ese reporte.
- * - Si hay múltiples reportes y/o mensajes en el chat, ejecuta análisis de sentimiento
- *   ponderado por recencia, confirmaciones y coincidencia temática para definir el color exacto.
+ * - Si hay un reporte positivo (tránsito fluido y constante) posterior a alertas previas en el mismo lugar,
+ *   desplaza la urgencia activa a normalidad (Verde) conservando las alertas previas en displacedAlertReasons.
+ * - Si hay múltiples reportes y/o mensajes vigentes sin desplazamiento posterior, ejecuta análisis de sentimiento
+ *   ponderado por recencia, confirmaciones y coincidencia temática.
  */
 export function computeColectoraTrafficStatus(
   events: MapEvent[] = [],
@@ -265,8 +279,8 @@ export function computeColectoraTrafficStatus(
     let chatStage: ColectoraTrafficStage | null = null;
     if (containsAny(norm, SEVERE_KEYWORDS)) chatStage = 'severa';
     else if (containsAny(norm, DENSE_KEYWORDS)) chatStage = 'denso';
-    else if (containsAny(norm, MODERATE_KEYWORDS)) chatStage = 'moderado';
     else if (containsAny(norm, FLUID_KEYWORDS)) chatStage = 'fluido';
+    else if (containsAny(norm, MODERATE_KEYWORDS)) chatStage = 'moderado';
 
     if (!chatStage) continue;
     if (!mentionsZone && chatStage !== 'severa' && chatStage !== 'denso') continue;
@@ -297,6 +311,19 @@ export function computeColectoraTrafficStatus(
     });
   }
 
+  // Verificar si un reporte positivo reciente ("tránsito fluido y constante") desplaza urgencias anteriores
+  const fluidSignals = signals.filter((s) => s.stage === 'fluido').sort((a, b) => b.ts - a.ts);
+  const alertSignals = signals.filter((s) => s.stage !== 'fluido').sort((a, b) => b.ts - a.ts);
+  const latestFluid = fluidSignals[0];
+  const latestAlert = alertSignals[0];
+
+  const hasNewerPositiveOverride = Boolean(
+    latestFluid && (!latestAlert || latestFluid.ts > latestAlert.ts)
+  );
+  const displacedAlertReasons = hasNewerPositiveOverride
+    ? alertSignals.map((s) => s.reason).slice(0, 4)
+    : [];
+
   let finalStage: ColectoraTrafficStage = 'fluido';
   let finalScore = 0;
   let isSentimentConsensus = false;
@@ -304,17 +331,24 @@ export function computeColectoraTrafficStatus(
   if (signals.length === 0) {
     finalStage = 'fluido';
     finalScore = 0;
+  } else if (hasNewerPositiveOverride) {
+    finalStage = 'fluido';
+    finalScore = 0;
+    isSentimentConsensus = signals.length > 1;
   } else if (signals.length === 1) {
     // Un solo reporte: se respeta y publica exactamente ese estadio sin distorsión
     finalStage = signals[0].stage;
     finalScore = STAGE_SEVERITY[finalStage];
     isSentimentConsensus = false;
   } else {
-    // Múltiples reportes / mensajes: análisis de sentimiento ponderado
+    // Múltiples reportes / mensajes: análisis de sentimiento ponderado (solo alertas posteriores al último fluido si existió)
+    const relevantSignals = latestFluid
+      ? signals.filter((s) => s.ts >= latestFluid.ts)
+      : signals;
     isSentimentConsensus = true;
     let weightedSum = 0;
     let totalWeight = 0;
-    for (const s of signals) {
+    for (const s of relevantSignals) {
       weightedSum += s.severity * s.weight;
       totalWeight += s.weight;
     }
@@ -341,6 +375,11 @@ export function computeColectoraTrafficStatus(
   let summary = theme.description;
   if (signals.length === 0) {
     summary = 'Sin incidentes reportados · Circulación fluida en Colectora';
+  } else if (hasNewerPositiveOverride) {
+    summary =
+      displacedAlertReasons.length > 0
+        ? `Tránsito fluido y constante · Desplazó alerta previa en Rotonda`
+        : `Tránsito fluido y constante confirmado en Rotonda`;
   } else if (signals.length === 1) {
     summary =
       signals[0].source === 'map'
@@ -364,6 +403,10 @@ export function computeColectoraTrafficStatus(
     chatSignalsCount,
     clearSignalsCount,
     isSentimentConsensus,
+    hasNewerPositiveOverride,
+    latestPositiveReason: latestFluid?.reason,
+    latestPositiveTs: latestFluid?.ts,
+    displacedAlertReasons,
     summary,
     reasons,
     updatedAtMs: nowMs,

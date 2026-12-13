@@ -184,7 +184,9 @@ export function buildMobilityFingerprint(params: {
   activeViajantesCount: number;
   rainProbability?: number | null;
   isRaining?: boolean;
+  weatherConditionKey?: string;
   rotondaStage?: string;
+  rotondaPositiveOverride?: boolean;
   sharedDestinationsCount?: number;
   workTripsCount?: number;
   userNotesCount?: number;
@@ -204,7 +206,9 @@ export function buildMobilityFingerprint(params: {
       : 'na';
   return `${params.corridorTitle}::${topMsgIds}::${topEvIds}::p${params.availableProvidersCount}::v${params.activeViajantesCount}::r${rainBucket}${
     params.isRaining ? 'w' : ''
-  }::rot${params.rotondaStage || 'fluido'}::sd${params.sharedDestinationsCount || 0}::wt${
+  }:${params.weatherConditionKey || ''}::rot${params.rotondaStage || 'fluido'}${
+    params.rotondaPositiveOverride ? 'pos' : ''
+  }::sd${params.sharedDestinationsCount || 0}::wt${
     params.workTripsCount || 0
   }::un${params.userNotesCount || 0}::cp${params.clusterPatternsCount || 0}`;
 }
@@ -252,7 +256,9 @@ export async function fetchGeminiMobilityInsight(params: {
     activeViajantesCount: sharedContext.activeViajantesCount,
     rainProbability: params.weather?.rainProbability ?? null,
     isRaining: Boolean(params.weather?.isRaining),
+    weatherConditionKey: params.weather?.conditionKey,
     rotondaStage: params.rotondaStatus?.stage || 'fluido',
+    rotondaPositiveOverride: Boolean(params.rotondaStatus?.hasNewerPositiveOverride),
     sharedDestinationsCount: sharedContext.sharedDestinations.length,
     workTripsCount: sharedContext.workTrips.length,
     userNotesCount: combinedNotes.length,
@@ -289,6 +295,7 @@ export async function fetchGeminiMobilityInsight(params: {
           })),
           userNotes: combinedNotes,
           clusterPatterns: clusterPatterns.slice(0, 4).map((p) => ({
+            semaforo: p.semaforo,
             tag: p.tag,
             headline: p.headline,
             guidanceText: p.guidanceText,
@@ -301,6 +308,7 @@ export async function fetchGeminiMobilityInsight(params: {
                 isRaining: params.weather.isRaining,
                 willRainSoon: params.weather.willRainSoon,
                 isHighRainRisk: params.weather.isHighRainRisk,
+                conditionKey: params.weather.conditionKey,
                 conditionLabel: params.weather.conditionLabel,
                 windSpeedKmH: params.weather.windSpeedKmh,
                 visibilityKm: params.weather.visibilityKm,
@@ -312,6 +320,7 @@ export async function fetchGeminiMobilityInsight(params: {
                 shortLabel: params.rotondaStatus.shortLabel,
                 label: params.rotondaStatus.label,
                 summary: params.rotondaStatus.summary,
+                hasNewerPositiveOverride: params.rotondaStatus.hasNewerPositiveOverride,
                 reportsCount: params.rotondaStatus.reportsCount,
                 chatSignalsCount: params.rotondaStatus.chatSignalsCount,
               }

@@ -62,6 +62,7 @@ interface WeatherInsightInput {
   isRaining?: boolean;
   willRainSoon?: boolean;
   isHighRainRisk?: boolean;
+  conditionKey?: string;
   conditionLabel?: string;
   windSpeedKmH?: number;
   visibilityKm?: number;
@@ -72,11 +73,13 @@ interface RotondaTrafficInput {
   shortLabel?: string;
   label?: string;
   summary?: string;
+  hasNewerPositiveOverride?: boolean;
   reportsCount?: number;
   chatSignalsCount?: number;
 }
 
 interface ClusterPatternInput {
+  semaforo?: 'rojo' | 'amarillo' | 'verde';
   tag?: string;
   headline?: string;
   guidanceText?: string;
@@ -841,17 +844,17 @@ async function createApp() {
         ? clusterPatterns
             .map(
               (c) =>
-                `- [${c.tag || 'PATRÓN'}] (${Number(c.clusterSize || 1)} señales) ${c.headline || ''}: ${c.guidanceText || ''}`
+                `- [SEMÁFORO ${String(c.semaforo || 'amarillo').toUpperCase()} · ${c.tag || 'PATRÓN'}] (${Number(c.clusterSize || 1)} señales) ${c.headline || ''}: ${c.guidanceText || ''}`
             )
             .join('\n')
         : 'Sin patrones compuestos detectados aún.';
 
     const weatherText = weather
-      ? `Temperatura ${weather.temperatureC ?? '--'}°C · Condición: ${weather.conditionLabel || 'N/D'} · Prob. lluvia: ${weather.rainProbability ?? 0}% · Llueve ahora: ${weather.isRaining ? 'SÍ' : 'NO'} · Riesgo alto lluvia: ${weather.isHighRainRisk ? 'SÍ' : 'NO'}${typeof weather.windSpeedKmH === 'number' ? ` · Viento ${weather.windSpeedKmH} km/h` : ''}`
+      ? `Temperatura ${weather.temperatureC ?? '--'}°C · Condición: ${weather.conditionLabel || 'N/D'} (${weather.conditionKey || 'na'}) · Prob. lluvia: ${weather.rainProbability ?? 0}% · Llueve ahora: ${weather.isRaining ? 'SÍ' : 'NO'} · Riesgo alto lluvia: ${weather.isHighRainRisk ? 'SÍ' : 'NO'}${typeof weather.windSpeedKmH === 'number' ? ` · Viento ${weather.windSpeedKmH} km/h` : ''}`
       : 'Sin telemetría meteorológica disponible.';
 
     const rotondaText = rotonda
-      ? `Estadio Rotonda McDonald's / Colectora: ${rotonda.label || rotonda.shortLabel || rotonda.stage || 'Fluido'} (${rotonda.summary || ''})`
+      ? `Estadio Rotonda McDonald's / Colectora: ${rotonda.label || rotonda.shortLabel || rotonda.stage || 'Fluido'} (${rotonda.summary || ''})${rotonda.hasNewerPositiveOverride ? ' · [NOTICIA POSITIVA DESPLAZÓ URGENCIAS PREVIAS]' : ''}`
       : 'Sin alertas en Rotonda McDonald\'s.';
 
     const sharedDestinationsList = Array.isArray(shared.sharedDestinations)
@@ -868,10 +871,10 @@ async function createApp() {
       `Corredor de colectivos analizado (SOLO colectivos, no mezclar trenes): ${corridorTitle}`,
       `Clima en tiempo real:\n${weatherText}`,
       `Tránsito Circuito Colectora / Rotonda McDonald's:\n${rotondaText}`,
-      `Patrones ocultos detectados por el algoritmo de clustering:\n${clustersText}`,
+      `Patrones ocultos detectados por el algoritmo de clustering y semáforo:\n${clustersText}`,
       `Notas reales de usuarios en la plataforma:\n${notesText}`,
-      `Mensajes recientes del chat comunitario:\n${messagesText}`,
-      `Eventos activos en el mapa:\n${eventsText}`,
+      `Mensajes recientes del chat comunitario (solo vigentes dentro de ventana de banner 10 min):\n${messagesText}`,
+      `Eventos activos en el mapa (solo vigentes dentro de exposición de 10 min):\n${eventsText}`,
       `Registro en tiempo real de prestadores habilitados:`,
       `- Total habilitados en servicio: ${Number(providers.totalActive || 0)}`,
       `- Disponibles (desocupados) ahora: ${Number(providers.availableCount || 0)} (${Number(providers.autoCount || 0)} autos, ${Number(providers.motoCount || 0)} motos)`,
@@ -890,7 +893,7 @@ async function createApp() {
         config: {
           thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
           systemInstruction:
-            'Eres INFO 24/7 de UPPA, la guía amigable y segura de movilidad en tiempo real para pasajeros de colectivos. REGLA ESTRICTA DE VERACIDAD: JAMÁS simules, inventes, supongas ni completes destinos, empresas, notas, incidentes, nombres ni cantidades que no figuren literalmente en los datos reales recibidos (si los destinos dicen NINGUNO, NO menciones ningún destino específico). Utilizá los patrones detectados por clustering entre chat, eventos, notas de usuarios, prestadores, viajes compartidos y clima para brindar tranquilidad y resguardo en todo momento: (1) Si hay alta probabilidad de lluvia o lluvia en curso, recomendá cuidado, resguardo bajo techo y utilizar el respaldo real de Auto Taxi o Moto Taxi activos (solo si figuran en los datos). (2) Si existen eventos o congestión que puedan entorpecer o retrasar (ej. Rotonda McDonald\'s o cortes), advertilo con claridad. (3) Si hay destinos reales publicados de Viaje Compartido o Viaje Laboral, mencioná únicamente el destino/empresa real sin datos personales. Nunca mezcles información de trenes aquí.',
+            'Eres INFO 24/7 de UPPA, la guía amigable y segura de movilidad en tiempo real para pasajeros de colectivos. REGLA ESTRICTA DE VERACIDAD: JAMÁS simules, inventes, supongas ni completes destinos, empresas, notas, incidentes, nombres ni cantidades que no figuren literalmente en los datos reales recibidos (si los destinos dicen NINGUNO, NO menciones ningún destino específico). REGLA DEL SEMÁFORO DE PRIORIDADES: clasificá siempre la inmediatez real según el sistema de semáforo: (A) "critical" (ROJO: peligro/crisis): lluvia en curso, tormenta eléctrica, cortes, accidentes, unidades averiadas o congestión severa. (B) "alert" (AMARILLO: precaución/atención): probabilidad alta de lluvia próxima sin llover todavía, tránsito denso/moderado, demoras parciales o destinos publicados que requieren atención. (C) "positive" (VERDE: normalidad/buenas noticias): tránsito fluido y constante, circulación normalizada o cuando una noticia positiva reciente desplazó una urgencia previa en el mismo lugar (como Rotonda McDonald\'s fluida). Utilizá el respaldo real de Auto Taxi / Moto Taxi si existen y nunca mezcles información de trenes.',
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
@@ -898,7 +901,7 @@ async function createApp() {
               severity: {
                 type: Type.STRING,
                 enum: ['critical', 'alert', 'positive', 'neutral'],
-                description: 'Nivel de criticidad combinando tránsito/eventos, lluvia y estado del colectivo.',
+                description: 'Semáforo de inmediatez: critical=Rojo (peligro/crisis/tormenta/lluvia ahora), alert=Amarillo (precaución/atención), positive=Verde (normalidad/buenas noticias).',
               },
               detectedIssue: {
                 type: Type.STRING,
