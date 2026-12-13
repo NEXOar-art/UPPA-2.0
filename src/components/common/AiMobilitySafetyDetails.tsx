@@ -12,10 +12,13 @@ import {
   Briefcase,
   MapPin,
   Navigation,
+  Layers,
+  StickyNote,
 } from 'lucide-react';
 import { GpsWeatherData } from '../../types';
 import { LiveCommunitySentimentReport } from '../../utils/sentiment';
 import { ColectoraTrafficStatus } from '../../utils/colectoraTraffic';
+import { MobilityClusterAnalysis } from '../../utils/mobilityClusterEngine';
 import {
   AnonymizedWorkTrip,
   GeminiMobilityInsightData,
@@ -30,6 +33,7 @@ export interface ContextualNewsSnapshot {
   activeMotoCount: number;
   criticalRouteWarning: string | null;
   rainProviderReassurance: string | null;
+  clusterAnalysis?: MobilityClusterAnalysis;
 }
 
 interface AiMobilitySafetyDetailsProps {
@@ -63,8 +67,11 @@ export const AiMobilitySafetyDetails: React.FC<AiMobilitySafetyDetailsProps> = (
 
   const weather = contextualSnapshot?.weather ?? null;
   const rotondaLive = contextualSnapshot?.rotondaLive;
+  const clusterAnalysis = contextualSnapshot?.clusterAnalysis;
   const sharedDestinations = contextualSnapshot?.sharedDestinations ?? [];
   const workTrips = contextualSnapshot?.workTrips ?? [];
+  const realUserNotes = clusterAnalysis?.realUserNotes ?? [];
+  const hiddenPatterns = clusterAnalysis?.hiddenPatterns ?? [];
   const activeAutoCount = contextualSnapshot?.activeAutoCount ?? advisory.availableAutoCount;
   const activeMotoCount = contextualSnapshot?.activeMotoCount ?? advisory.availableMotoCount;
   const totalActiveProviders = activeAutoCount + activeMotoCount;
@@ -77,21 +84,25 @@ export const AiMobilitySafetyDetails: React.FC<AiMobilitySafetyDetailsProps> = (
   const hasSharedOrWork = sharedDestinations.length > 0 || workTrips.length > 0;
 
   const effectiveSafetyText =
-    geminiInsight?.safetyRecommendation || advisory.safetyMessage;
+    geminiInsight?.safetyRecommendation ||
+    clusterAnalysis?.reassuranceHeadline ||
+    advisory.safetyMessage;
   const effectiveTrafficAdvice =
     geminiInsight?.trafficRouteAdvice || contextualSnapshot?.criticalRouteWarning || null;
   const effectiveWeatherAdvice =
     geminiInsight?.weatherAdvisory || contextualSnapshot?.rainProviderReassurance || null;
-  const effectiveCombinedTip =
-    geminiInsight?.sharedOpportunityTip ||
-    geminiInsight?.combinedPlanTip ||
-    advisory.combinedRidePlanText;
+  const effectiveCombinedTip = hasSharedOrWork
+    ? geminiInsight?.sharedOpportunityTip ||
+      geminiInsight?.combinedPlanTip ||
+      'Destinos vigentes publicados por usuarios reales en este momento. Tocá un destino para explorar Viaje Compartido.'
+    : 'En este instante no hay destinos de Viaje Compartido ni Laborales publicados en vivo. Podés abrir Viaje Compartido para publicar o consultar disponibilidad.';
 
   const isCriticalOverall =
     report.tone === 'critico' ||
     geminiInsight?.severity === 'critical' ||
     rotondaLive?.stage === 'severa' ||
-    Boolean(contextualSnapshot?.criticalRouteWarning);
+    Boolean(contextualSnapshot?.criticalRouteWarning) ||
+    hiddenPatterns.some((p) => p.severity === 'critical');
 
   const showAlternativeHighlight =
     isCriticalOverall ||
@@ -102,22 +113,27 @@ export const AiMobilitySafetyDetails: React.FC<AiMobilitySafetyDetailsProps> = (
 
   return (
     <div className="px-2.5 py-2 space-y-2 bg-[#101114]/95 rounded-b-xl text-white">
-      {/* Cabecera de métricas reales del análisis de todas las fuentes */}
+      {/* Cabecera de métricas reales acumuladas de todas las fuentes */}
       <div className="flex items-center justify-between gap-2 text-[10px] tabular-nums flex-wrap">
         <span className="font-news-banner font-bold text-[#9299A5] flex items-center gap-1.5 flex-wrap">
           <span>
-            {corridorTitle} · {report.evaluatedChatCount} msg(s)
+            {corridorTitle} · {report.evaluatedChatCount} chat
             {report.activeEventsCount > 0 ? ` + ${report.activeEventsCount} ev.` : ''}
+            {realUserNotes.length > 0 ? ` + ${realUserNotes.length} notas` : ''}
           </span>
           {geminiInsight ? (
             <span className="px-1.5 py-0.5 rounded bg-sky-500/20 border border-sky-400/50 text-sky-200 font-black text-[9px] uppercase tracking-wider">
-              Gemini IA · Multifunte
+              INFO 24/7 · Multifuente
             </span>
           ) : geminiLoading ? (
             <span className="text-[9.5px] text-[#FFF19A] animate-pulse font-bold">
-              Analizando fuentes...
+              Agrupando fuentes reales...
             </span>
-          ) : null}
+          ) : (
+            <span className="px-1.5 py-0.5 rounded bg-white/10 border border-white/20 text-white/85 font-black text-[9px] uppercase tracking-wider">
+              INFO 24/7 · Verificado
+            </span>
+          )}
         </span>
         {report.score !== null && (
           <span className="font-mono font-bold text-white/90">
@@ -126,7 +142,61 @@ export const AiMobilitySafetyDetails: React.FC<AiMobilitySafetyDetailsProps> = (
         )}
       </div>
 
-      {/* 1. BLOQUE CRÍTICO DE TRÁNSITO Y RECORRIDO (Rotonda McDonald's, cortes, eventos, demoras) */}
+      {/* 0. PATRONES OCULTOS DETECTADOS POR CLUSTERING MULTIFUENTE */}
+      {hiddenPatterns.length > 0 && (
+        <div className="p-2.5 rounded-xl border border-indigo-400/45 bg-gradient-to-br from-indigo-950/35 via-[#151822] to-[#111319] space-y-1.5">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <span className="font-news-banner text-[11px] font-extrabold text-indigo-200 flex items-center gap-1.5">
+              <Layers className="w-3.5 h-3.5 text-indigo-300 shrink-0" />
+              <span>Patrones Detectados · Guía 24/7</span>
+            </span>
+            <span className="text-[9.5px] font-mono font-bold text-indigo-300">
+              {clusterAnalysis?.totalAccumulatedSignals || 0} señales reales
+            </span>
+          </div>
+          <div className="space-y-1.5">
+            {hiddenPatterns.slice(0, 3).map((pat) => (
+              <div
+                key={pat.id}
+                className={`p-2 rounded-lg border text-[10.5px] leading-snug space-y-0.5 ${
+                  pat.severity === 'critical'
+                    ? 'bg-rose-950/55 border-rose-500/65 text-rose-100'
+                    : pat.severity === 'alert'
+                    ? 'bg-amber-950/45 border-amber-400/55 text-amber-100'
+                    : pat.severity === 'opportunity'
+                    ? 'bg-cyan-950/45 border-cyan-400/55 text-cyan-100'
+                    : 'bg-[#181B20] border-white/15 text-white/90'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1.5 flex-wrap">
+                  <span
+                    className={`font-news-banner px-1.5 py-0.5 rounded text-[8.5px] font-black uppercase tracking-wider ${
+                      pat.severity === 'critical'
+                        ? 'bg-rose-600 text-white'
+                        : pat.severity === 'alert'
+                        ? 'bg-amber-400 text-[#101114]'
+                        : pat.severity === 'opportunity'
+                        ? 'bg-cyan-400 text-[#101114]'
+                        : 'bg-[#FFF19A] text-[#101114]'
+                    }`}
+                  >
+                    {pat.tag}
+                  </span>
+                  <span className="text-[9px] font-mono text-white/70">
+                    {pat.clusterSize} señal{pat.clusterSize === 1 ? '' : 'es'} ({pat.sources.join(' + ')})
+                  </span>
+                </div>
+                <p className="font-news-banner font-extrabold text-white text-[11px]">
+                  {pat.headline}
+                </p>
+                <p className="text-white/85">{pat.guidanceText}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* 1. BLOQUE CRÍTICO DE TRÁNSITO Y RECORRIDO (Rotonda McDonald's, cortes, eventos, demoras reales) */}
       {(effectiveTrafficAdvice || isRotondaImpacted || advisory.hasDisruption) && (
         <div
           className={`p-2.5 rounded-xl border space-y-1.5 ${
@@ -173,7 +243,7 @@ export const AiMobilitySafetyDetails: React.FC<AiMobilitySafetyDetailsProps> = (
         </div>
       )}
 
-      {/* 2. BLOQUE CLIMA & TRANQUILIDAD DE PRESTADORES EN SERVICIO */}
+      {/* 2. BLOQUE CLIMA, RESGUARDO Y PRESTADORES REALES ACTIVOS */}
       <div
         className={`p-2.5 rounded-xl border space-y-2 ${
           isRainRelevant
@@ -202,7 +272,7 @@ export const AiMobilitySafetyDetails: React.FC<AiMobilitySafetyDetailsProps> = (
               <span className="font-news-banner text-[11px] font-extrabold text-white">
                 {isRainRelevant && weather
                   ? `${weather.isRaining ? 'Llueve ahora' : 'Probabilidad alta de lluvia'} (${weather.rainProbability}% · ${weather.temperatureC}°C)`
-                  : 'Respaldo de Prestadores Activos'}
+                  : 'Resguardo y Prestadores Activos'}
               </span>
               <span
                 className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider ${
@@ -219,13 +289,13 @@ export const AiMobilitySafetyDetails: React.FC<AiMobilitySafetyDetailsProps> = (
             <p className="text-[10.5px] text-white/90 leading-snug">
               {effectiveWeatherAdvice ||
                 (totalActiveProviders > 0
-                  ? `Tenés ${activeAutoCount} Auto Taxi y ${activeMotoCount} Moto Taxi activos en la red para viajar con tranquilidad sin buscar por toda la app.`
-                  : 'Actualmente no hay prestadores desocupados visibles, pero podés emitir tu solicitud prioritaria en Taxis & Motos.')}
+                  ? `Para tu tranquilidad, hay ${activeAutoCount} Auto Taxi y ${activeMotoCount} Moto Taxi reales activos en servicio en la red.`
+                  : 'En este instante no hay prestadores desocupados visibles; podés emitir tu solicitud prioritaria en Taxis & Motos.')}
             </p>
           </div>
         </div>
 
-        {/* Contadores en vivo de Auto, Moto y Viajantes */}
+        {/* Contadores reales de Auto, Moto y Viajantes vigentes */}
         <div className="grid grid-cols-3 gap-1.5 text-[10px] tabular-nums">
           <div className="px-2 py-1.5 rounded-lg bg-[#101114]/90 border border-white/10 flex items-center gap-1.5">
             <Car className="w-3.5 h-3.5 text-[#B7F36B] shrink-0" />
@@ -250,16 +320,19 @@ export const AiMobilitySafetyDetails: React.FC<AiMobilitySafetyDetailsProps> = (
         {advisory.featuredProvider && (
           <div className="px-2 py-1 rounded-lg bg-[#101114]/80 border border-[#B7F36B]/30 flex items-center justify-between gap-2 text-[10px]">
             <span className="text-[#B7F36B] font-bold truncate">
-              Listo ahora: {advisory.featuredProvider.name} · {advisory.featuredProvider.vehicleModel}
+              Disponible: {advisory.featuredProvider.name} · {advisory.featuredProvider.vehicleModel}
             </span>
             <span className="font-mono font-black text-white/90 shrink-0">
-              {advisory.featuredProvider.seats} pl. · {advisory.featuredProvider.safetyIndex}% seg.
+              {advisory.featuredProvider.seats} pl.
+              {advisory.featuredProvider.safetyIndex !== null
+                ? ` · ${advisory.featuredProvider.safetyIndex}% seg.`
+                : ''}
             </span>
           </div>
         )}
       </div>
 
-      {/* 3. BLOQUE VIAJE COMPARTIDO Y DESTINOS LABORALES (SOLO DESTINOS, SIN DATOS PERSONALES) */}
+      {/* 3. BLOQUE VIAJE COMPARTIDO Y DESTINOS LABORALES REALES (SOLO DESTINOS VIGENTES, CERO INVENCIÓN) */}
       <div
         className={`p-2.5 rounded-xl border space-y-2 ${
           hasSharedOrWork
@@ -270,11 +343,11 @@ export const AiMobilitySafetyDetails: React.FC<AiMobilitySafetyDetailsProps> = (
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <span className="font-news-banner text-[11px] font-extrabold text-cyan-200 flex items-center gap-1.5">
             <Navigation className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
-            <span>Oportunidades para Ahorrar · Viaje Compartido</span>
+            <span>Destinos Reales · Viaje Compartido</span>
           </span>
           {hasSharedOrWork && (
             <span className="px-1.5 py-0.5 rounded bg-cyan-400 text-[#101114] text-[9px] font-black uppercase tracking-wider">
-              Destinos Activos
+              Vigentes Ahora
             </span>
           )}
         </div>
@@ -282,7 +355,7 @@ export const AiMobilitySafetyDetails: React.FC<AiMobilitySafetyDetailsProps> = (
         {sharedDestinations.length > 0 && (
           <div className="space-y-1">
             <p className="text-[9.5px] font-black uppercase tracking-wider text-cyan-300">
-              Destinos publicados para compartir viaje:
+              Destinos reales publicados para compartir:
             </p>
             <div className="flex flex-wrap gap-1.5">
               {sharedDestinations.map((dest) => (
@@ -303,7 +376,7 @@ export const AiMobilitySafetyDetails: React.FC<AiMobilitySafetyDetailsProps> = (
         {workTrips.length > 0 && (
           <div className="space-y-1">
             <p className="text-[9.5px] font-black uppercase tracking-wider text-[#FFF19A]">
-              Destinos laborales disponibles:
+              Destinos laborales reales publicados:
             </p>
             <div className="flex flex-wrap gap-1.5">
               {workTrips.map((wt, idx) => {
@@ -323,6 +396,25 @@ export const AiMobilitySafetyDetails: React.FC<AiMobilitySafetyDetailsProps> = (
                   </button>
                 );
               })}
+            </div>
+          </div>
+        )}
+
+        {realUserNotes.length > 0 && (
+          <div className="space-y-1">
+            <p className="text-[9.5px] font-black uppercase tracking-wider text-white/75 flex items-center gap-1">
+              <StickyNote className="w-3 h-3 text-[#FFF19A]" />
+              <span>Notas reales registradas por usuarios:</span>
+            </p>
+            <div className="space-y-1">
+              {realUserNotes.map((nota, idx) => (
+                <div
+                  key={`nota_${idx}`}
+                  className="px-2 py-1 rounded-lg bg-[#101114]/85 border border-white/10 text-[10px] text-white/90"
+                >
+                  "{nota}"
+                </div>
+              ))}
             </div>
           </div>
         )}
@@ -399,7 +491,7 @@ export const AiMobilitySafetyDetails: React.FC<AiMobilitySafetyDetailsProps> = (
 
       {geminiError && !geminiInsight && (
         <p className="text-[9px] text-[#9299A5] leading-tight">
-          Nota Gemini API: {geminiError}
+          Nota servicio Gemini: {geminiError}
         </p>
       )}
 

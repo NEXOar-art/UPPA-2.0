@@ -3,7 +3,6 @@ import {
   Bus,
   ChevronDown,
   ChevronUp,
-  Sparkles,
   ArrowRight,
   ArrowLeft,
   X,
@@ -15,6 +14,7 @@ import {
   Clock,
   Radio,
   AlertTriangle,
+  ShieldCheck,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { LINEA_228_STOPS } from '../../data/linea228Stops';
@@ -39,6 +39,7 @@ import { getExactDistanceKm } from '../../utils/geolocation';
 import { analyzeLiveCommunityChat } from '../../utils/sentiment';
 import { useGeminiMobilityInsight } from '../../hooks/useGeminiMobilityInsight';
 import { extractAnonymizedSharedAndWorkContext } from '../../services/aiMobilityService';
+import { analyzeMobilityClusters } from '../../utils/mobilityClusterEngine';
 import { AiMobilitySafetyDetails, ContextualNewsSnapshot } from './AiMobilitySafetyDetails';
 import { WeatherDynamicBadge } from './WeatherDynamicBadge';
 import { formatLiveDateTimeParts } from '../../utils/liveDateTime';
@@ -84,7 +85,7 @@ interface Linea228LiveContainerProps {
   onOpenSharedRideForm?: () => void;
   onOpenTaxis?: () => void;
   pendingRequestsCount?: number;
-  userLocation?: { lat: number; lng: number } | null;
+  userLocation?: { lat: number; lng: number; isSimulated?: boolean } | null;
   hasActivePassengerTracking?: boolean;
   isExternalMenuOpen?: boolean;
   activeCorridor?: CorridorId;
@@ -164,8 +165,6 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
   const isLinea194 = activeCorridor === 'linea-194';
   const isLinea204 = activeCorridor === 'linea-204';
 
-  // Visible por defecto al iniciar el mapa para mostrar información constante de colectivos y transporte alternativo.
-  // Si el usuario toca "X", queda cerrado hasta que presione el botón Mapa o seleccione otra línea.
   const [isVisible, setIsVisible] = useState(true);
   const [isAiDetailsOpen, setIsAiDetailsOpen] = useState(false);
   const [nowTs, setNowTs] = useState<number>(() => Date.now());
@@ -392,32 +391,12 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
     };
   }, [isZarateLujan, isZarateEscobar, isLinea194, isLinea204]);
 
-  const { activeAutoCount, activeMotoCount } = useMemo(() => {
-    const active = availableTaxis.filter(
-      (t) =>
-        t.status === 'active' &&
-        (!t.endsAt || t.endsAt > nowTs) &&
-        t.disponibilidad !== 'en_pausa' &&
-        t.isOnline !== false
-    );
-    let autos = 0;
-    let motos = 0;
-    for (const t of active) {
-      if (String(t.vehicleType || '').toLowerCase().includes('moto')) {
-        motos += 1;
-      } else {
-        autos += 1;
-      }
-    }
-    return { activeAutoCount: autos, activeMotoCount: motos };
-  }, [availableTaxis, nowTs]);
-
   const sharedWorkContext = useMemo(
-    () => extractAnonymizedSharedAndWorkContext(viajesProgramados, activeRequests),
-    [viajesProgramados, activeRequests]
+    () => extractAnonymizedSharedAndWorkContext(viajesProgramados, activeRequests, nowTs),
+    [viajesProgramados, activeRequests, nowTs]
   );
 
-  // Análisis contextual multi-fuente EN VIVO (Chat + Eventos + Rotonda + Clima + Prestadores + Viaje Compartido/Laboral)
+  // Análisis contextual multi-fuente + algoritmo de clustering real (SOLO colectivos y fuentes fidedignas)
   const corridorAiMetrics = useMemo(() => {
     const recentEvents = corridorAllEvents.filter((ev) => !isMapEventExpired(ev, nowTs));
 
@@ -541,6 +520,27 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
       }
     );
 
+    const rotondaLive = computeColectoraTrafficStatus(allEvents, recentChatMessages, nowTs);
+    const hasRotondaSignal = rotondaLive.reportsCount > 0 || rotondaLive.chatSignalsCount > 0;
+
+    // Ejecutar algoritmo de clustering real sobre todas las fuentes verificadas
+    const clusterAnalysis = analyzeMobilityClusters({
+      corridorId: activeCorridor,
+      corridorTitle: corridorMeta.corridorTitle,
+      chatMessages: corridorChatMessages,
+      activeEvents: recentEvents,
+      viajesProgramados,
+      activeRequests,
+      availableTaxis,
+      rotondaStatus: rotondaLive,
+      weather,
+      nowTs,
+    });
+
+    const activeAutoCount = clusterAnalysis.activeAutoCount;
+    const activeMotoCount = clusterAnalysis.activeMotoCount;
+    const totalProvidersAvailable = clusterAnalysis.activeProvidersCount;
+
     let delayMinutes = 0;
     recentEvents.forEach((ev) => {
       const weight = 1 + Math.min(ev.confirmations || 0, 5) * 0.18;
@@ -592,19 +592,27 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
       }
     }
 
+    // ETA calculado ÚNICAMENTE con GPS real del usuario (nunca coordenadas simuladas o predeterminadas)
     let etaMinutes: number | null = null;
     const latestBusWithCoords = recentBusEvents.find(
       (b) => typeof b.lat === 'number' && typeof b.lng === 'number'
     );
 
     if (
+      userLocation &&
+      !userLocation.isSimulated &&
+      typeof userLocation.lat === 'number' &&
+      typeof userLocation.lng === 'number' &&
       latestBusWithCoords &&
       typeof latestBusWithCoords.lat === 'number' &&
       typeof latestBusWithCoords.lng === 'number'
     ) {
-      const refLat = userLocation?.lat ?? -34.185;
-      const refLng = userLocation?.lng ?? -58.952;
-      const distKm = getExactDistanceKm(refLat, refLng, latestBusWithCoords.lat, latestBusWithCoords.lng);
+      const distKm = getExactDistanceKm(
+        userLocation.lat,
+        userLocation.lng,
+        latestBusWithCoords.lat,
+        latestBusWithCoords.lng
+      );
       const elapsedMins = latestBusWithCoords.createdAtMs
         ? Math.max(0, (nowTs - latestBusWithCoords.createdAtMs) / 60000)
         : 1;
@@ -614,15 +622,10 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
       etaMinutes = Math.min(45, remaining);
     }
 
-    const rotondaLive = computeColectoraTrafficStatus(allEvents, recentChatMessages, nowTs);
-    const hasRotondaSignal = rotondaLive.reportsCount > 0 || rotondaLive.chatSignalsCount > 0;
-    const totalProvidersAvailable = activeAutoCount + activeMotoCount;
-
     const isRainRisk = Boolean(
       weather && (weather.isRaining || weather.isHighRainRisk || weather.rainProbability >= 50)
     );
 
-    // Identificar evento crítico real del corredor (corte, inundación, choque, avería)
     const criticalMapEvent = recentEvents.find(
       (ev) =>
         ev.type === 'corte' ||
@@ -638,10 +641,10 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
         "Rotonda McDonald's con congestión severa: va a retrasar el recorrido del colectivo — evaluá tomar otra ruta o Transporte Alternativo.";
     } else if (rotondaLive.stage === 'denso') {
       criticalRouteWarning =
-        "Rotonda McDonald's muy congestionada: esto puede demorar el paso del colectivo — contemplá ruta alternativa.";
+        "Rotonda McDonald's muy congestionada: esto puede retrasar el paso del colectivo — contemplá ruta alternativa.";
     } else if (criticalMapEvent) {
       const place = criticalMapEvent.streetAddress ? ` en ${criticalMapEvent.streetAddress}` : '';
-      criticalRouteWarning = `${criticalMapEvent.title || 'Inconveniente en corredor'}${place}: puede afectar o retrasar el recorrido del colectivo — evaluá otra vía.`;
+      criticalRouteWarning = `${criticalMapEvent.title || 'Evento activo en corredor'}${place}: puede entorpecer o retrasar el colectivo — evaluá otra vía.`;
     }
 
     let rainProviderReassurance: string | null = null;
@@ -650,15 +653,18 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
         ? `Llueve ahora (${weather.temperatureC}°C)`
         : `Probabilidad alta de lluvia ${weather.rainProbability}% (${weather.temperatureC}°C)`;
       if (totalProvidersAvailable > 0) {
-        rainProviderReassurance = `${weatherHeadline}: hay ${activeAutoCount} Auto Taxi y ${activeMotoCount} Moto Taxi activos dando servicio para tu tranquilidad.`;
+        rainProviderReassurance = `${weatherHeadline}: resguardate y evitá esperas — hay ${activeAutoCount} Auto Taxi y ${activeMotoCount} Moto Taxi reales activos para trasladarte seguro.`;
       } else {
-        rainProviderReassurance = `${weatherHeadline}: sin prestadores libres visibles ahora — podés emitir solicitud prioritaria en Taxis & Motos.`;
+        rainProviderReassurance = `${weatherHeadline}: buscá resguardo bajo techo; sin prestadores libres visibles ahora, podés emitir solicitud en Taxis & Motos.`;
       }
     }
 
     const segments: BannerNewsSegment[] = [];
 
-    // 1. CRÍTICO: Rotonda McDonald's / cortes / accidentes / falla mecánica en el colectivo
+    // 1. CRÍTICO: Rotonda McDonald's / cortes / accidentes / patrón de obstrucción real
+    const obstructionPattern = clusterAnalysis.hiddenPatterns.find(
+      (p) => p.kind === 'obstruction_cluster_pattern'
+    );
     if (criticalRouteWarning) {
       segments.push({
         id: 'route-critical',
@@ -668,6 +674,13 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
             ? 'URGENTE · RUTA'
             : 'TRÁNSITO DENSO',
         text: criticalRouteWarning,
+      });
+    } else if (obstructionPattern) {
+      segments.push({
+        id: 'cluster-obstruction',
+        kind: obstructionPattern.severity === 'critical' ? 'critical' : 'alert',
+        tag: obstructionPattern.tag,
+        text: `${obstructionPattern.headline} — ${obstructionPattern.guidanceText}`,
       });
     } else if (
       liveChat.latestTransportNews?.severity === 'critical' ||
@@ -686,33 +699,34 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
       });
     }
 
-    // 2. CLIMA + PRESTADORES DANDO SERVICIO (sin obligar al usuario a explorar toda la app)
+    // 2. CLIMA + RESGUARDO + AUTO TAXI / MOTO TAXI REALES
     if (rainProviderReassurance) {
       segments.push({
         id: 'weather-providers',
         kind: weather?.isRaining || totalProvidersAvailable === 0 ? 'critical' : 'weather',
         tag: weather?.isRaining
-          ? 'LLUVIA EN VIVO'
-          : `LLUVIA ${weather?.rainProbability ?? 0}%`,
+          ? 'LLUVIA · RESGUARDO'
+          : `LLUVIA ${weather?.rainProbability ?? 0}% · RESGUARDO`,
         text: rainProviderReassurance,
       });
     }
 
-    // 3. VIAJE COMPARTIDO — SOLO DESTINOS (privacidad garantizada: cero datos personales)
-    if (sharedWorkContext.sharedDestinations.length > 0) {
+    // 3. DESTINOS REALES VIGENTES DE VIAJE COMPARTIDO (SOLO SI EXISTEN EN PLATAFORMA, CERO INVENCIÓN)
+    if (clusterAnalysis.sharedDestinationClusters.length > 0) {
+      const destList = clusterAnalysis.sharedDestinationClusters
+        .slice(0, 3)
+        .map((c) => (c.count > 1 ? `${c.destination} (${c.count})` : c.destination));
       segments.push({
         id: 'shared-dests',
         kind: 'shared',
         tag: 'VIAJE COMPARTIDO',
-        text: `Para ahorrar en tu viaje · Destino publicado: ${sharedWorkContext.sharedDestinations
-          .slice(0, 3)
-          .join(' · ')} — Explorá la sección Viaje Compartido`,
+        text: `Destino real publicado: ${destList.join(' · ')} — Explorá Viaje Compartido para ahorrar`,
       });
     }
 
-    // 4. VIAJES LABORALES — DESTINO LABORAL PUBLICADO
-    if (sharedWorkContext.workTrips.length > 0) {
-      const workLabels = sharedWorkContext.workTrips.slice(0, 2).map((w) =>
+    // 4. DESTINOS LABORALES REALES VIGENTES (SOLO SI EXISTEN EN PLATAFORMA, CERO INVENCIÓN)
+    if (clusterAnalysis.workDestinationClusters.length > 0) {
+      const workLabels = clusterAnalysis.workDestinationClusters.slice(0, 2).map((w) =>
         w.empresaDestino && w.destino && w.empresaDestino !== w.destino
           ? `${w.empresaDestino} (${w.destino})`
           : w.empresaDestino || w.destino
@@ -721,11 +735,24 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
         id: 'work-dests',
         kind: 'work',
         tag: 'VIAJE LABORAL',
-        text: `Destino laboral publicado: ${workLabels.join(' · ')} — Sumate en Viaje Compartido`,
+        text: `Destino laboral real publicado: ${workLabels.join(' · ')} — Sumate en Viaje Compartido`,
       });
     }
 
-    // 5. ROTONDA MODERADO / FLUIDO (cuando no salió arriba como crítico)
+    // 5. NOTAS REALES DE USUARIOS (SOLO SI EXISTEN)
+    if (clusterAnalysis.realUserNotes.length > 0) {
+      segments.push({
+        id: 'user-notes-real',
+        kind: 'info',
+        tag: 'NOTAS USUARIOS',
+        text: clusterAnalysis.realUserNotes
+          .slice(0, 2)
+          .map((n) => `"${n}"`)
+          .join(' · '),
+      });
+    }
+
+    // 6. ROTONDA MODERADO / FLUIDO (si hay señales reales)
     if (!criticalRouteWarning && hasRotondaSignal) {
       segments.push({
         id: 'rotonda-status',
@@ -735,17 +762,17 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
       });
     }
 
-    // 6. PRESTADORES DISPONIBLES (cuando no hay alerta de lluvia, igual brinda tranquilidad rápida)
+    // 7. PRESTADORES REALES ACTIVOS (tranquilidad sin lluvia)
     if (!rainProviderReassurance && totalProvidersAvailable > 0) {
       segments.push({
         id: 'providers-ready',
         kind: 'positive',
-        tag: 'PRESTADORES',
-        text: `${activeAutoCount} Auto Taxi y ${activeMotoCount} Moto Taxi activos en servicio ahora`,
+        tag: 'PRESTADORES ACTIVOS',
+        text: `Para tu tranquilidad: ${activeAutoCount} Auto Taxi y ${activeMotoCount} Moto Taxi reales dando servicio ahora`,
       });
     }
 
-    // 7. REPORTES DEL CHAT COMUNITARIO, DEMORAS POR SENTIDO, SUBE, TARIFA Y GPS
+    // 8. REPORTES REALES DEL CHAT COMUNITARIO, DEMORAS POR SENTIDO, SUBE, TARIFA Y GPS REAL
     if (liveChat.hasRealData) {
       if (liveChat.delaysByDirection.haciaZarate) {
         segments.push({
@@ -811,14 +838,14 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
       segments.push({
         id: 'quiet-corridor',
         kind: 'info',
-        tag: 'EN VIVO',
-        text: `Monitoreo activo en ${corridorMeta.corridorTitle}. Sin demoras reportadas — marcá la ubicación del colectivo abajo.`,
+        tag: 'MONITOREO ACTIVO',
+        text: `Sin incidentes ni demoras reportadas en ${corridorMeta.corridorTitle} en este instante.`,
       });
     }
 
     if (avgSpeedKmH !== null || etaMinutes !== null) {
       const gpsBits: string[] = [];
-      if (avgSpeedKmH !== null) gpsBits.push(`Velocidad ${avgSpeedKmH} km/h`);
+      if (avgSpeedKmH !== null) gpsBits.push(`Velocidad real ${avgSpeedKmH} km/h`);
       if (etaMinutes !== null) gpsBits.push(`Arribo est. ~${etaMinutes} min`);
       segments.push({
         id: 'bus-gps',
@@ -833,7 +860,7 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
         id: 'pending-reqs',
         kind: 'info',
         tag: 'RED ACTIVA',
-        text: `${pendingRequestsCount} solicitud(es) de traslado en curso`,
+        text: `${pendingRequestsCount} solicitud(es) reales en curso`,
       });
     }
 
@@ -852,6 +879,9 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
     return {
       liveChat,
       rotondaLive,
+      clusterAnalysis,
+      activeAutoCount,
+      activeMotoCount,
       corridorChatMessages,
       recentEventsCount: recentEvents.length,
       delayMinutes,
@@ -873,11 +903,8 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
     corridorMeta.returnDestLabel,
     recentChatMessages,
     availableTaxis,
-    activeAutoCount,
-    activeMotoCount,
     viajesProgramados,
     activeRequests,
-    sharedWorkContext,
     weather,
     pendingRequestsCount,
     userLocation,
@@ -898,10 +925,11 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
     activeRequests,
     weather,
     rotondaStatus: corridorAiMetrics.rotondaLive,
+    clusterPatterns: corridorAiMetrics.clusterAnalysis.hiddenPatterns,
+    realUserNotes: corridorAiMetrics.clusterAnalysis.realUserNotes,
     enabled: isVisible,
   });
 
-  // Combinar segmento de Gemini IA (si ya respondió) al flujo de noticias semióticas
   const allBannerSegments = useMemo<BannerNewsSegment[]>(() => {
     const list = [...corridorAiMetrics.segments];
     if (geminiInsight?.bannerSummary) {
@@ -916,10 +944,9 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
       const geminiSeg: BannerNewsSegment = {
         id: 'gemini-headline',
         kind: gemKind,
-        tag: gemKind === 'critical' ? 'IA URGENTE' : 'BOLETÍN IA',
+        tag: gemKind === 'critical' ? 'GUÍA URGENTE' : 'GUÍA 24/7',
         text: geminiInsight.bannerSummary,
       };
-      // Colocar tras la alerta crítica de ruta (o al inicio si no hay una local crítica)
       const firstNonCriticalIdx = list.findIndex((s) => s.kind !== 'critical');
       if (firstNonCriticalIdx === -1) {
         list.push(geminiSeg);
@@ -953,32 +980,38 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
     ? 'border-[#B7F36B]/55 bg-[#101114]/95'
     : 'border-white/15 bg-[#101114]/95';
 
+  // Etiqueta solicitada: "INFO 24/7" (reemplaza "IA AHORRO") con semiótica cromática de noticias
   const newsLeadBadge = overallCritical
     ? {
-        label: 'URGENTE',
+        mainLabel: 'INFO 24/7',
+        subLabel: 'URGENTE',
         cls: 'bg-rose-600 text-white border-rose-300 shadow-[0_0_12px_rgba(244,63,94,0.65)]',
         pulse: true,
       }
     : overallAlert
     ? {
-        label: 'ALERTA',
+        mainLabel: 'INFO 24/7',
+        subLabel: 'ALERTA',
         cls: 'bg-amber-400 text-[#101114] border-amber-200',
         pulse: false,
       }
     : hasSharedOrWorkOpportunity
     ? {
-        label: 'AHORRO',
+        mainLabel: 'INFO 24/7',
+        subLabel: '',
         cls: 'bg-cyan-400 text-[#101114] border-cyan-200',
         pulse: false,
       }
     : corridorAiMetrics.liveChat.tone === 'positivo'
     ? {
-        label: 'FLUIDO',
+        mainLabel: 'INFO 24/7',
+        subLabel: 'FLUIDO',
         cls: 'bg-[#B7F36B] text-[#101114] border-white/75',
         pulse: false,
       }
     : {
-        label: 'EN VIVO',
+        mainLabel: 'INFO 24/7',
+        subLabel: '',
         cls: 'bg-[#202329] text-white border-white/25',
         pulse: false,
       };
@@ -988,9 +1021,9 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
     overallAlert ||
     corridorAiMetrics.liveChat.aiMobilityAdvisory.hasDisruption ||
     Boolean(geminiInsight?.suggestAlternativeTransport) ||
-    hasSharedOrWorkOpportunity;
+    hasSharedOrWorkOpportunity ||
+    corridorAiMetrics.clusterAnalysis.hiddenPatterns.length > 0;
 
-  // Sub-línea contextual inmediata debajo del ticker (organizada según prioridad)
   const contextualStrip = useMemo(() => {
     if (corridorAiMetrics.criticalRouteWarning) {
       return {
@@ -1003,27 +1036,29 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
       return {
         tone: 'weather' as const,
         label: corridorAiMetrics.rainProviderReassurance,
-        cta: isAiDetailsOpen ? 'Ocultar' : 'Ver respaldo',
+        cta: isAiDetailsOpen ? 'Ocultar' : 'Ver resguardo',
       };
     }
-    if (sharedWorkContext.sharedDestinations.length > 0) {
+    if (corridorAiMetrics.clusterAnalysis.sharedDestinationClusters.length > 0) {
+      const topDest = corridorAiMetrics.clusterAnalysis.sharedDestinationClusters
+        .slice(0, 2)
+        .map((c) => c.destination)
+        .join(' · ');
       return {
         tone: 'shared' as const,
-        label: `Viaje Compartido hacia: ${sharedWorkContext.sharedDestinations
-          .slice(0, 2)
-          .join(' · ')} · Explorá para ahorrar`,
+        label: `Destino real compartido: ${topDest} · Explorá Viaje Compartido`,
         cta: isAiDetailsOpen ? 'Ocultar' : 'Ver destinos',
       };
     }
-    if (sharedWorkContext.workTrips.length > 0) {
-      const workFirst = sharedWorkContext.workTrips[0];
+    if (corridorAiMetrics.clusterAnalysis.workDestinationClusters.length > 0) {
+      const workFirst = corridorAiMetrics.clusterAnalysis.workDestinationClusters[0];
       const label =
         workFirst.empresaDestino && workFirst.destino && workFirst.empresaDestino !== workFirst.destino
           ? `${workFirst.empresaDestino} (${workFirst.destino})`
           : workFirst.empresaDestino || workFirst.destino;
       return {
         tone: 'work' as const,
-        label: `Destino laboral publicado: ${label} · Ver en Viaje Compartido`,
+        label: `Destino laboral real: ${label} · Ver en Viaje Compartido`,
         cta: isAiDetailsOpen ? 'Ocultar' : 'Ver laboral',
       };
     }
@@ -1034,14 +1069,23 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
         cta: isAiDetailsOpen ? 'Ocultar' : 'Analizar',
       };
     }
+    if (corridorAiMetrics.clusterAnalysis.hiddenPatterns.length > 0) {
+      const pat = corridorAiMetrics.clusterAnalysis.hiddenPatterns[0];
+      return {
+        tone: 'work' as const,
+        label: pat.headline,
+        cta: isAiDetailsOpen ? 'Ocultar' : 'Ver guía',
+      };
+    }
     return null;
   }, [
     corridorAiMetrics.criticalRouteWarning,
     corridorAiMetrics.rainProviderReassurance,
+    corridorAiMetrics.clusterAnalysis.sharedDestinationClusters,
+    corridorAiMetrics.clusterAnalysis.workDestinationClusters,
+    corridorAiMetrics.clusterAnalysis.hiddenPatterns,
     corridorAiMetrics.liveChat.aiMobilityAdvisory.hasDisruption,
     corridorAiMetrics.liveChat.aiMobilityAdvisory.disruptionTitle,
-    sharedWorkContext.sharedDestinations,
-    sharedWorkContext.workTrips,
     isAiDetailsOpen,
   ]);
 
@@ -1051,20 +1095,22 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
       weather,
       sharedDestinations: sharedWorkContext.sharedDestinations,
       workTrips: sharedWorkContext.workTrips,
-      activeAutoCount,
-      activeMotoCount,
+      activeAutoCount: corridorAiMetrics.activeAutoCount,
+      activeMotoCount: corridorAiMetrics.activeMotoCount,
       criticalRouteWarning: corridorAiMetrics.criticalRouteWarning,
       rainProviderReassurance: corridorAiMetrics.rainProviderReassurance,
+      clusterAnalysis: corridorAiMetrics.clusterAnalysis,
     }),
     [
       corridorAiMetrics.rotondaLive,
       corridorAiMetrics.criticalRouteWarning,
       corridorAiMetrics.rainProviderReassurance,
+      corridorAiMetrics.clusterAnalysis,
+      corridorAiMetrics.activeAutoCount,
+      corridorAiMetrics.activeMotoCount,
       weather,
       sharedWorkContext.sharedDestinations,
       sharedWorkContext.workTrips,
-      activeAutoCount,
-      activeMotoCount,
     ]
   );
 
@@ -1106,7 +1152,7 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
           <div
             className={`uppa-glass-ios rounded-2xl border-2 ${corridorMeta.accentBorder} shadow-[0_10px_28px_rgba(0,0,0,0.78)] p-2 sm:p-2.5 space-y-1.5 max-h-full flex flex-col`}
           >
-            {/* Cabecera compacta con icono del colectivo + resumen en vivo del recorrido */}
+            {/* Cabecera compacta del corredor de colectivos */}
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <div
@@ -1182,7 +1228,7 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
               </div>
             </div>
 
-            {/* Panel de iconos meteorológicos */}
+            {/* Panel meteorológico */}
             {weather && (
               <WeatherDynamicBadge
                 weather={weather}
@@ -1193,7 +1239,7 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
               />
             )}
 
-            {/* Día, Fecha y Hora en vivo de una sola mirada */}
+            {/* Día, Fecha y Hora en vivo */}
             <div
               className="flex items-center justify-between gap-2 px-2.5 py-1 rounded-xl bg-[#101114]/75 border border-white/10 text-[10px] sm:text-[10.5px] tabular-nums"
               title={liveDateTime.fullLabel}
@@ -1210,7 +1256,7 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
               </span>
             </div>
 
-            {/* Banner Noticiero IA en vivo (Montserrat ampliado + semiótica de noticias multiffuente) */}
+            {/* Banner INFO 24/7 en vivo (Montserrat ampliado + semiótica de noticias + clustering real) */}
             <div className={`rounded-xl border transition-colors flex flex-col min-h-0 ${tickerContainerClass}`}>
               <button
                 type="button"
@@ -1223,22 +1269,22 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
                   });
                 }}
                 className="w-full px-2 py-2 flex items-center gap-2 overflow-hidden cursor-pointer group text-left"
-                title={`Boletín IA ${corridorMeta.corridorTitle}: ${displayMarqueeLine}`}
+                title={`INFO 24/7 ${corridorMeta.corridorTitle}: ${displayMarqueeLine}`}
               >
-                {/* Zócalo fijo de noticiero: IA + estado semiótico */}
+                {/* Zócalo fijo INFO 24/7 */}
                 <span
                   className={`font-news-banner inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[10px] sm:text-[10.5px] font-black uppercase tracking-wider shrink-0 ${newsLeadBadge.cls}`}
                 >
                   {newsLeadBadge.pulse ? (
                     <Radio className="w-3 h-3 shrink-0 animate-pulse" />
                   ) : (
-                    <Sparkles className="w-3 h-3 shrink-0" />
+                    <ShieldCheck className="w-3 h-3 shrink-0" />
                   )}
-                  <span>IA</span>
-                  <span>· {newsLeadBadge.label}</span>
+                  <span>{newsLeadBadge.mainLabel}</span>
+                  {newsLeadBadge.subLabel && <span>· {newsLeadBadge.subLabel}</span>}
                 </span>
 
-                {/* Cinta deslizante de noticias en Montserrat ampliada con jerarquía cromática */}
+                {/* Cinta deslizante de noticias reales en Montserrat ampliada */}
                 <div className="flex-1 min-w-0 overflow-hidden [mask-image:linear-gradient(to_right,transparent,black_3%,black_97%,transparent)]">
                   <div className="animate-ai-micro-banner font-news-banner text-[12.5px] sm:text-[13.5px] font-bold tracking-tight whitespace-nowrap leading-none">
                     {[0, 1].map((dupIdx) => (
@@ -1291,7 +1337,7 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
                       return next;
                     });
                   }}
-                  title="Tocá para abrir el análisis contextual completo"
+                  title="Tocá para abrir la guía contextual INFO 24/7 completa"
                   className={`w-full px-2.5 py-1.5 flex items-center justify-between gap-2 border-t border-white/10 text-left transition-colors cursor-pointer ${
                     contextualStrip.tone === 'critical'
                       ? 'bg-rose-950/75 hover:bg-rose-900/80'
@@ -1394,12 +1440,12 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
                         ? 'Ir al formulario de Viaje Compartido'
                         : !isPasajeroProfile
                         ? 'Ver viajes compartidos y pedidos en Taxis & Motos'
-                        : activeAutoCount > 0
+                        : corridorAiMetrics.activeAutoCount > 0
                         ? 'Ir al formulario de Auto Taxi con Viaje Compartido'
                         : 'Viaje Compartido requiere prestadores con Auto Taxi activos'
                     }
                     className={`min-h-[34px] px-2.5 py-1 rounded-xl border-2 font-black text-[10px] sm:text-[11px] flex items-center justify-between gap-1.5 active:scale-95 transition-all cursor-pointer shadow-sm ${
-                      isViajanteProfile || activeAutoCount > 0
+                      isViajanteProfile || corridorAiMetrics.activeAutoCount > 0
                         ? 'bg-gradient-to-r from-[#B7F36B] to-emerald-400 hover:brightness-105 text-[#101114] border-white/80'
                         : 'bg-[#181B20] hover:border-amber-400/70 text-white/85 border-white/20'
                     }`}
@@ -1408,7 +1454,7 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
                       <Users className="w-3.5 h-3.5 shrink-0" />
                       <span className="truncate">Viaje Compartido</span>
                     </span>
-                    {isPasajeroProfile && activeAutoCount === 0 && (
+                    {isPasajeroProfile && corridorAiMetrics.activeAutoCount === 0 && (
                       <Lock className="w-3 h-3 text-amber-300 shrink-0" />
                     )}
                   </button>
@@ -1421,19 +1467,19 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
                       playMicroSound('ui_tap');
                       onOpenTaxis();
                     }}
-                    title={`Prestadores activos: ${activeAutoCount} Auto Taxi · ${activeMotoCount} Moto Taxi`}
-                    aria-label={`Prestadores: ${activeAutoCount} Auto Taxi y ${activeMotoCount} Moto Taxi`}
+                    title={`Prestadores activos: ${corridorAiMetrics.activeAutoCount} Auto Taxi · ${corridorAiMetrics.activeMotoCount} Moto Taxi`}
+                    aria-label={`Prestadores: ${corridorAiMetrics.activeAutoCount} Auto Taxi y ${corridorAiMetrics.activeMotoCount} Moto Taxi`}
                     className="min-h-[34px] px-2.5 py-1 rounded-xl border border-white/20 bg-[#181B20]/90 hover:border-[#FFF19A] text-white font-black text-[10px] sm:text-[11px] flex items-center justify-between gap-1.5 active:scale-95 transition-all cursor-pointer shadow-sm"
                   >
                     <span className="truncate text-[#FFF19A]">Prestadores</span>
                     <span className="flex items-center gap-2 shrink-0 font-mono tabular-nums text-[10.5px]">
                       <span className="inline-flex items-center gap-0.5 text-[#B7F36B]">
                         <Car className="w-3.5 h-3.5 shrink-0" />
-                        <span>{activeAutoCount}</span>
+                        <span>{corridorAiMetrics.activeAutoCount}</span>
                       </span>
                       <span className="inline-flex items-center gap-0.5 text-[#FFF19A]">
                         <Bike className="w-3.5 h-3.5 shrink-0" />
-                        <span>{activeMotoCount}</span>
+                        <span>{corridorAiMetrics.activeMotoCount}</span>
                       </span>
                     </span>
                   </button>

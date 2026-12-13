@@ -76,10 +76,19 @@ interface RotondaTrafficInput {
   chatSignalsCount?: number;
 }
 
+interface ClusterPatternInput {
+  tag?: string;
+  headline?: string;
+  guidanceText?: string;
+  clusterSize?: number;
+}
+
 interface MobilityInsightRequestBody {
   corridorTitle?: string;
   recentMessages?: ChatMessageInput[];
   activeEvents?: ActiveEventInput[];
+  userNotes?: string[];
+  clusterPatterns?: ClusterPatternInput[];
   weatherSummary?: WeatherInsightInput | null;
   rotondaTraffic?: RotondaTrafficInput | null;
   providersSummary?: {
@@ -795,12 +804,15 @@ async function createApp() {
     const providers = body.providersSummary || {};
     const shared = body.sharedRideSummary || {};
 
+    const userNotes = Array.isArray(body.userNotes) ? body.userNotes.slice(0, 6) : [];
+    const clusterPatterns = Array.isArray(body.clusterPatterns) ? body.clusterPatterns.slice(0, 5) : [];
+
     const sampleText = Array.isArray(providers.sampleProviders) && providers.sampleProviders.length > 0
       ? providers.sampleProviders
           .slice(0, 4)
           .map(
             (p) =>
-              `- ${p.name || 'Prestador'} (${p.vehicleType === 'moto' ? 'Moto' : 'Auto'} ${p.vehicleModel || ''}, ${p.seats || (p.vehicleType === 'moto' ? 1 : 4)} plazas, ${p.safetyIndex ?? 95}% seguridad, zona ${p.zone || corridorTitle})`
+              `- ${p.name || 'Prestador'} (${p.vehicleType === 'moto' ? 'Moto' : 'Auto'} ${p.vehicleModel || ''}, ${p.seats || (p.vehicleType === 'moto' ? 1 : 4)} plazas${typeof p.safetyIndex === 'number' ? `, ${p.safetyIndex}% seguridad` : ''}, zona ${p.zone || corridorTitle})`
           )
           .join('\n')
       : 'Sin prestadores habilitados libres en este instante.';
@@ -818,6 +830,21 @@ async function createApp() {
             .map((e) => `- ${e.type || 'evento'}: ${e.title || ''}${e.streetAddress ? ` en ${e.streetAddress}` : ''}`)
             .join('\n')
         : 'Sin incidentes activos en el mapa.';
+
+    const notesText =
+      userNotes.length > 0
+        ? userNotes.map((n) => `- "${String(n).slice(0, 140)}"`).join('\n')
+        : 'Sin notas adicionales de usuarios.';
+
+    const clustersText =
+      clusterPatterns.length > 0
+        ? clusterPatterns
+            .map(
+              (c) =>
+                `- [${c.tag || 'PATRÓN'}] (${Number(c.clusterSize || 1)} señales) ${c.headline || ''}: ${c.guidanceText || ''}`
+            )
+            .join('\n')
+        : 'Sin patrones compuestos detectados aún.';
 
     const weatherText = weather
       ? `Temperatura ${weather.temperatureC ?? '--'}°C · Condición: ${weather.conditionLabel || 'N/D'} · Prob. lluvia: ${weather.rainProbability ?? 0}% · Llueve ahora: ${weather.isRaining ? 'SÍ' : 'NO'} · Riesgo alto lluvia: ${weather.isHighRainRisk ? 'SÍ' : 'NO'}${typeof weather.windSpeedKmH === 'number' ? ` · Viento ${weather.windSpeedKmH} km/h` : ''}`
@@ -838,20 +865,22 @@ async function createApp() {
       : [];
 
     const prompt = [
-      `Corredor analizado: ${corridorTitle}`,
+      `Corredor de colectivos analizado (SOLO colectivos, no mezclar trenes): ${corridorTitle}`,
       `Clima en tiempo real:\n${weatherText}`,
       `Tránsito Circuito Colectora / Rotonda McDonald's:\n${rotondaText}`,
+      `Patrones ocultos detectados por el algoritmo de clustering:\n${clustersText}`,
+      `Notas reales de usuarios en la plataforma:\n${notesText}`,
       `Mensajes recientes del chat comunitario:\n${messagesText}`,
       `Eventos activos en el mapa:\n${eventsText}`,
       `Registro en tiempo real de prestadores habilitados:`,
       `- Total habilitados en servicio: ${Number(providers.totalActive || 0)}`,
       `- Disponibles (desocupados) ahora: ${Number(providers.availableCount || 0)} (${Number(providers.autoCount || 0)} autos, ${Number(providers.motoCount || 0)} motos)`,
       `Detalle de prestadores disponibles:\n${sampleText}`,
-      `Ecosistema de Viaje Compartido y Viajes Laborales (SOLO DESTINOS, SIN DATOS PERSONALES):`,
+      `Ecosistema REAL de Viaje Compartido y Viajes Laborales (SOLO DESTINOS VIGENTES, SIN DATOS PERSONALES):`,
       `- Viajes programados de Viajantes activos: ${Number(shared.activeViajantesCount || 0)}`,
       `- Solicitudes de Pasajeros abiertas en Viaje Compartido: ${Number(shared.openSharedRequestsCount || 0)}`,
-      `- Destinos publicados en Viaje Compartido: ${sharedDestinationsList.length > 0 ? sharedDestinationsList.join(' | ') : 'Ninguno en este momento'}`,
-      `- Destinos laborales publicados: ${workTripsList.length > 0 ? workTripsList.join(' | ') : 'Ninguno en este momento'}`,
+      `- Destinos publicados en Viaje Compartido: ${sharedDestinationsList.length > 0 ? sharedDestinationsList.join(' | ') : 'NINGUNO'}`,
+      `- Destinos laborales publicados: ${workTripsList.length > 0 ? workTripsList.join(' | ') : 'NINGUNO'}`,
     ].join('\n\n');
 
     try {
@@ -861,7 +890,7 @@ async function createApp() {
         config: {
           thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
           systemInstruction:
-            'Eres UPPA IA, el boletín informativo inteligente de movilidad y seguridad en español rioplatense para usuarios en Zárate, Campana, Escobar, Luján y Once. Analizá TODAS las fuentes juntas: (1) Clima y probabilidad de lluvia: si la probabilidad de lluvia es alta (>=50%) o está lloviendo, tranquilizá al usuario indicando de inmediato si hay prestadores activos (Auto Taxi / Moto Taxi) dando servicio para que no tenga que buscar por toda la app. (2) Eventos y tránsito (especialmente Rotonda McDonald\'s / Colectora): si está denso/severo o hay corte/inundación/choque, advertí con tono periodístico claro que puede retrasar el colectivo y recomendá evaluar ruta alternativa. (3) Viaje Compartido y Viajes Laborales: si hay destinos publicados, mencioná ÚNICAMENTE el destino (o empresa/destino laboral) — NUNCA nombres ni teléfonos de usuarios — invitando a explorar la sección Viaje Compartido para ahorrar o sumarse. (4) Chat comunitario: detectá fallas mecánicas, atrasos o interrupciones. Sé conciso, preciso y nunca inventes datos.',
+            'Eres INFO 24/7 de UPPA, la guía amigable y segura de movilidad en tiempo real para pasajeros de colectivos. REGLA ESTRICTA DE VERACIDAD: JAMÁS simules, inventes, supongas ni completes destinos, empresas, notas, incidentes, nombres ni cantidades que no figuren literalmente en los datos reales recibidos (si los destinos dicen NINGUNO, NO menciones ningún destino específico). Utilizá los patrones detectados por clustering entre chat, eventos, notas de usuarios, prestadores, viajes compartidos y clima para brindar tranquilidad y resguardo en todo momento: (1) Si hay alta probabilidad de lluvia o lluvia en curso, recomendá cuidado, resguardo bajo techo y utilizar el respaldo real de Auto Taxi o Moto Taxi activos (solo si figuran en los datos). (2) Si existen eventos o congestión que puedan entorpecer o retrasar (ej. Rotonda McDonald\'s o cortes), advertilo con claridad. (3) Si hay destinos reales publicados de Viaje Compartido o Viaje Laboral, mencioná únicamente el destino/empresa real sin datos personales. Nunca mezcles información de trenes aquí.',
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
@@ -885,32 +914,32 @@ async function createApp() {
               bannerSummary: {
                 type: Type.STRING,
                 description:
-                  'Titular periodístico corto (máximo 155 caracteres) sintetizando lo más crítico o útil: tránsito/rotonda, lluvia + prestadores activos o destinos de viaje compartido/laboral.',
+                  'Titular informativo breve y veraz (máximo 155 caracteres) basado estrictamente en los datos reales recibidos, sin inventar destinos ni hechos.',
               },
               safetyRecommendation: {
                 type: Type.STRING,
                 description:
-                  'Consejo empático y práctico (1-2 oraciones) combinando estado del corredor, clima y respaldo de prestadores activos.',
+                  'Guía amigable de cuidado y resguardo (1-2 oraciones) con respaldo real de Auto Taxi / Moto Taxi si existen.',
               },
               combinedPlanTip: {
                 type: Type.STRING,
                 description:
-                  'Recomendación accionable sobre Viaje Compartido / Laboral (solo destinos, sin datos personales) y prestadores activos.',
+                  'Consejo práctico basado únicamente en los destinos reales publicados o disponibilidad real de prestadores.',
               },
               weatherAdvisory: {
                 type: Type.STRING,
                 description:
-                  'Aviso breve sobre probabilidad de lluvia/clima vinculado con la disponibilidad real de Auto Taxi / Moto Taxi.',
+                  'Aviso breve sobre lluvia/resguardo vinculado con Auto Taxi / Moto Taxi disponibles reales.',
               },
               trafficRouteAdvice: {
                 type: Type.STRING,
                 description:
-                  'Aviso de afectación al recorrido (ej. congestión en Rotonda McDonald\'s o cortes) indicando demora esperada o ruta alternativa.',
+                  'Aviso de afectación real al recorrido (ej. Rotonda McDonald\'s o eventos reales) sin inventar.',
               },
               sharedOpportunityTip: {
                 type: Type.STRING,
                 description:
-                  'Mención exclusiva de destino(s) de Viaje Compartido o destino laboral disponible para ahorrar tarifa, sin datos personales.',
+                  'Si existen destinos reales publicados, mencionar solo el destino real; si no existen, indicar honestamente que no hay destinos publicados en este instante.',
               },
               suggestAlternativeTransport: {
                 type: Type.BOOLEAN,

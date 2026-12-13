@@ -489,22 +489,22 @@ export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> =
                 title={`IA Trenes Mitre: ${trainLiveIntel.marqueeLine}`}
               >
                 <span
-                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[9px] font-black shrink-0 ${trainLiveIntel.badgeToneClass}`}
+                  className={`font-news-banner inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[9.5px] sm:text-[10px] font-black uppercase tracking-wider shrink-0 ${trainLiveIntel.badgeToneClass}`}
                 >
-                  <Sparkles className="w-2.5 h-2.5 shrink-0" />
-                  <span>IA</span>
+                  <TrainFront className="w-3 h-3 shrink-0" />
+                  <span>TRENES</span>
                   <span className="font-bold">· {trainLiveIntel.statusBadge}</span>
                 </span>
 
                 <div className="flex-1 min-w-0 overflow-hidden [mask-image:linear-gradient(to_right,transparent,black_4%,black_96%,transparent)]">
-                  <div className="animate-ai-micro-banner-slow text-[10px] font-semibold text-white/95 whitespace-nowrap">
+                  <div className="animate-ai-micro-banner-slow font-news-banner text-[12px] sm:text-[13px] font-bold tracking-tight text-white/95 whitespace-nowrap">
                     <span className="inline-flex items-center shrink-0 pr-10">
                       <span>{trainLiveIntel.marqueeLine}</span>
-                      <span className="mx-2 text-sky-400/70">•</span>
+                      <span className="mx-2 text-sky-400/70">///</span>
                     </span>
                     <span className="inline-flex items-center shrink-0 pr-10" aria-hidden="true">
                       <span>{trainLiveIntel.marqueeLine}</span>
-                      <span className="mx-2 text-sky-400/70">•</span>
+                      <span className="mx-2 text-sky-400/70">///</span>
                     </span>
                   </div>
                 </div>

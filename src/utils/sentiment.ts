@@ -8,7 +8,12 @@ import {
   ViajeProgramadoFirestore,
 } from '../types';
 import { LINEA_228_STOPS } from '../data/linea228Stops';
-import { getMessageTimestampMs, isRealChatMessage } from '../services/realtimeFirebaseService';
+import {
+  getMessageTimestampMs,
+  isRealChatMessage,
+  isSolicitudExpired,
+  isViajeProgramadoExpired,
+} from '../services/realtimeFirebaseService';
 import { isMapEventExpired } from './eventExpiration';
 
 export interface SentimentAnalysis {
@@ -57,7 +62,7 @@ export interface AiMobilityAdvisory {
     vehicleType: 'auto' | 'moto';
     vehicleModel: string;
     seats: number;
-    safetyIndex: number;
+    safetyIndex: number | null;
     zone: string;
   } | null;
   activeViajantesCount: number;
@@ -1088,14 +1093,18 @@ export function analyzeLiveCommunityChat(
   const topProvider = sortedProviders[0] || null;
 
   const activeViajantesCount = (mobilityContext?.viajesProgramados || []).filter(
-    (v) => v.estado === 'activo'
+    (v) =>
+      v.estado === 'activo' &&
+      !v.solicitudVinculadaId &&
+      !isViajeProgramadoExpired(v, nowTs)
   ).length;
   const openSharedRequestsCount = (mobilityContext?.activeRequests || []).filter(
     (s) =>
       s.estado === 'pendiente' &&
       s.tipoVehiculoRequerido === 'auto' &&
       Boolean(s.viajeCompartido) &&
-      !s.viajanteId
+      !s.viajanteId &&
+      !isSolicitudExpired(s, nowTs)
   ).length;
 
   const hasAutoTaxiForSharing = activeAutos.length > 0;
@@ -1179,7 +1188,7 @@ export function analyzeLiveCommunityChat(
           vehicleType: topProvider.vehicleType,
           vehicleModel: topProvider.vehicleModel,
           seats: topProvider.asientos || (topProvider.vehicleType === 'moto' ? 1 : 4),
-          safetyIndex: typeof topProvider.indiceSeguridad === 'number' ? topProvider.indiceSeguridad : 94,
+          safetyIndex: typeof topProvider.indiceSeguridad === 'number' ? topProvider.indiceSeguridad : null,
           zone: topProvider.zone,
         }
       : null,

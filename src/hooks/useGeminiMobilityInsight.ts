@@ -8,6 +8,7 @@ import {
   ViajeProgramadoFirestore,
 } from '../types';
 import { ColectoraTrafficStatus } from '../utils/colectoraTraffic';
+import { DetectedHiddenPattern } from '../utils/mobilityClusterEngine';
 import {
   buildMobilityFingerprint,
   extractAnonymizedSharedAndWorkContext,
@@ -24,6 +25,8 @@ interface UseGeminiMobilityInsightParams {
   activeRequests: SolicitudTransporteFirestore[];
   weather?: GpsWeatherData | null;
   rotondaStatus?: ColectoraTrafficStatus | null;
+  clusterPatterns?: DetectedHiddenPattern[];
+  realUserNotes?: string[];
   enabled: boolean;
 }
 
@@ -36,6 +39,8 @@ export function useGeminiMobilityInsight({
   activeRequests,
   weather = null,
   rotondaStatus = null,
+  clusterPatterns = [],
+  realUserNotes = [],
   enabled,
 }: UseGeminiMobilityInsightParams) {
   const [geminiInsight, setGeminiInsight] = useState<GeminiMobilityInsightData | null>(null);
@@ -52,7 +57,12 @@ export function useGeminiMobilityInsight({
       t.isOnline !== false
   ).length;
 
-  const sharedContext = extractAnonymizedSharedAndWorkContext(viajesProgramados, activeRequests);
+  const sharedContext = extractAnonymizedSharedAndWorkContext(
+    viajesProgramados,
+    activeRequests,
+    nowTs
+  );
+  const combinedNotesCount = new Set([...realUserNotes, ...sharedContext.userNotes]).size;
 
   const fingerprint = buildMobilityFingerprint({
     corridorTitle,
@@ -65,6 +75,8 @@ export function useGeminiMobilityInsight({
     rotondaStage: rotondaStatus?.stage || 'fluido',
     sharedDestinationsCount: sharedContext.sharedDestinations.length,
     workTripsCount: sharedContext.workTrips.length,
+    userNotesCount: combinedNotesCount,
+    clusterPatternsCount: clusterPatterns.length,
   });
 
   const hasWeatherAlert = Boolean(
@@ -74,14 +86,17 @@ export function useGeminiMobilityInsight({
     rotondaStatus && (rotondaStatus.stage === 'denso' || rotondaStatus.stage === 'severa')
   );
   const hasSharedOrWorkSignal =
-    sharedContext.sharedDestinations.length > 0 || sharedContext.workTrips.length > 0;
+    sharedContext.sharedDestinations.length > 0 ||
+    sharedContext.workTrips.length > 0 ||
+    combinedNotesCount > 0;
 
   const hasContentToAnalyze =
     recentMessages.length > 0 ||
     activeEvents.length > 0 ||
     hasWeatherAlert ||
     hasRotondaAlert ||
-    hasSharedOrWorkSignal;
+    hasSharedOrWorkSignal ||
+    clusterPatterns.length > 0;
 
   useEffect(() => {
     if (!enabled || !hasContentToAnalyze) {
@@ -102,6 +117,9 @@ export function useGeminiMobilityInsight({
         activeRequests,
         weather,
         rotondaStatus,
+        clusterPatterns,
+        realUserNotes,
+        nowTs: Date.now(),
       });
       if (cancelled) return;
       setGeminiLoading(false);

@@ -7,6 +7,11 @@ import {
   SolicitudTransporteFirestore,
 } from '../types';
 import { ColectoraTrafficStatus } from '../utils/colectoraTraffic';
+import { DetectedHiddenPattern } from '../utils/mobilityClusterEngine';
+import {
+  isSolicitudExpired,
+  isViajeProgramadoExpired,
+} from './realtimeFirebaseService';
 import { formatRelativeAgeLabel, getMessageTimestampSafe } from './aiMobilityHelpers';
 
 export interface GeminiMobilityInsightData {
@@ -42,30 +47,53 @@ export interface AnonymizedWorkTrip {
 export interface AnonymizedSharedAndWorkContext {
   sharedDestinations: string[];
   workTrips: AnonymizedWorkTrip[];
+  userNotes: string[];
   activeViajantesCount: number;
   openSharedRequestsCount: number;
 }
 
+function isDummyOrSimulatedValue(raw?: string | null): boolean {
+  const norm = String(raw || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
+  if (!norm) return true;
+  return (
+    norm.includes('mock') ||
+    norm.includes('demo') ||
+    norm.includes('simulado') ||
+    norm === 'test' ||
+    norm.includes('prueba test')
+  );
+}
+
 function cleanShortDestination(raw?: string | null): string {
-  return String(raw || '')
+  const cleaned = String(raw || '')
+    .replace(/\b(?:\+?54\s*9?\s*)?\d{8,13}\b/g, '')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 72);
+  return isDummyOrSimulatedValue(cleaned) ? '' : cleaned;
 }
 
 /**
- * Extrae exclusivamente destinos de Viaje Compartido y Viajes Laborales
- * sin exponer nombres ni teléfonos personales para que los usuarios puedan explorar la sección.
+ * Extrae exclusivamente destinos vigentes y notas reales de Viaje Compartido y Viajes Laborales
+ * generados en la plataforma (descarta vencidos, cancelados, vinculados o simulados, y omite PII).
  */
 export function extractAnonymizedSharedAndWorkContext(
   viajesProgramados: ViajeProgramadoFirestore[] = [],
-  activeRequests: SolicitudTransporteFirestore[] = []
+  activeRequests: SolicitudTransporteFirestore[] = [],
+  nowTs: number = Date.now()
 ): AnonymizedSharedAndWorkContext {
   const sharedSeen = new Set<string>();
   const sharedDestinations: string[] = [];
 
   const workSeen = new Set<string>();
   const workTrips: AnonymizedWorkTrip[] = [];
+
+  const noteSeen = new Set<string>();
+  const userNotes: string[] = [];
 
   const pushSharedDest = (raw?: string | null) => {
     const clean = cleanShortDestination(raw);
@@ -89,7 +117,22 @@ export function extractAnonymizedSharedAndWorkContext(
     });
   };
 
-  const activeViajes = viajesProgramados.filter((v) => v.estado === 'activo');
+  const pushNote = (raw?: string | null) => {
+    const clean = cleanShortDestination(raw);
+    if (!clean || clean.length < 4) return;
+    const key = clean.toLowerCase();
+    if (noteSeen.has(key)) return;
+    noteSeen.add(key);
+    userNotes.push(clean);
+  };
+
+  const activeViajes = viajesProgramados.filter(
+    (v) =>
+      v.estado === 'activo' &&
+      !v.solicitudVinculadaId &&
+      !isViajeProgramadoExpired(v, nowTs)
+  );
+
   for (const v of activeViajes) {
     if (v.viajeCompartido !== false) {
       pushSharedDest(v.destino);
@@ -100,11 +143,19 @@ export function extractAnonymizedSharedAndWorkContext(
     if (v.propuestaViajeLaboral || v.propuestaEmpresaDestino) {
       pushWorkTrip(v.propuestaEmpresaDestino, v.propuestaViajanteDestino || v.destino);
     }
+    if (v.notas) {
+      pushNote(v.notas);
+    }
   }
 
   const openSharedRequests = activeRequests.filter(
-    (s) => s.estado === 'pendiente' && Boolean(s.viajeCompartido) && !s.viajanteId
+    (s) =>
+      s.estado === 'pendiente' &&
+      Boolean(s.viajeCompartido) &&
+      !s.viajanteId &&
+      !isSolicitudExpired(s, nowTs)
   );
+
   for (const s of openSharedRequests) {
     pushSharedDest(s.destino);
     if (s.viajeLaboral || s.empresaDestino) {
@@ -115,6 +166,7 @@ export function extractAnonymizedSharedAndWorkContext(
   return {
     sharedDestinations: sharedDestinations.slice(0, 5),
     workTrips: workTrips.slice(0, 4),
+    userNotes: userNotes.slice(0, 4),
     activeViajantesCount: activeViajes.length,
     openSharedRequestsCount: openSharedRequests.length,
   };
@@ -135,6 +187,8 @@ export function buildMobilityFingerprint(params: {
   rotondaStage?: string;
   sharedDestinationsCount?: number;
   workTripsCount?: number;
+  userNotesCount?: number;
+  clusterPatternsCount?: number;
 }): string {
   const topMsgIds = params.recentMessages
     .slice(0, 5)
@@ -152,7 +206,7 @@ export function buildMobilityFingerprint(params: {
     params.isRaining ? 'w' : ''
   }::rot${params.rotondaStage || 'fluido'}::sd${params.sharedDestinationsCount || 0}::wt${
     params.workTripsCount || 0
-  }`;
+  }::un${params.userNotesCount || 0}::cp${params.clusterPatternsCount || 0}`;
 }
 
 export async function fetchGeminiMobilityInsight(params: {
@@ -164,6 +218,8 @@ export async function fetchGeminiMobilityInsight(params: {
   activeRequests: SolicitudTransporteFirestore[];
   weather?: GpsWeatherData | null;
   rotondaStatus?: ColectoraTrafficStatus | null;
+  clusterPatterns?: DetectedHiddenPattern[];
+  realUserNotes?: string[];
   nowTs?: number;
 }): Promise<GeminiMobilityInsightResult> {
   const nowTs = params.nowTs || Date.now();
@@ -180,8 +236,13 @@ export async function fetchGeminiMobilityInsight(params: {
 
   const sharedContext = extractAnonymizedSharedAndWorkContext(
     params.viajesProgramados,
-    params.activeRequests
+    params.activeRequests,
+    nowTs
   );
+  const combinedNotes = Array.from(
+    new Set([...(params.realUserNotes || []), ...sharedContext.userNotes])
+  ).slice(0, 5);
+  const clusterPatterns = params.clusterPatterns || [];
 
   const fingerprint = buildMobilityFingerprint({
     corridorTitle: params.corridorTitle,
@@ -194,6 +255,8 @@ export async function fetchGeminiMobilityInsight(params: {
     rotondaStage: params.rotondaStatus?.stage || 'fluido',
     sharedDestinationsCount: sharedContext.sharedDestinations.length,
     workTripsCount: sharedContext.workTrips.length,
+    userNotesCount: combinedNotes.length,
+    clusterPatternsCount: clusterPatterns.length,
   });
 
   const cached = insightCache.get(fingerprint);
@@ -223,6 +286,13 @@ export async function fetchGeminiMobilityInsight(params: {
             type: e.type,
             title: e.title,
             streetAddress: e.streetAddress,
+          })),
+          userNotes: combinedNotes,
+          clusterPatterns: clusterPatterns.slice(0, 4).map((p) => ({
+            tag: p.tag,
+            headline: p.headline,
+            guidanceText: p.guidanceText,
+            clusterSize: p.clusterSize,
           })),
           weatherSummary: params.weather
             ? {
@@ -256,7 +326,9 @@ export async function fetchGeminiMobilityInsight(params: {
               vehicleType: t.vehicleType,
               vehicleModel: t.vehicleModel,
               seats: t.asientos || (t.vehicleType === 'moto' ? 1 : 4),
-              safetyIndex: typeof t.indiceSeguridad === 'number' ? t.indiceSeguridad : 94,
+              ...(typeof t.indiceSeguridad === 'number'
+                ? { safetyIndex: t.indiceSeguridad }
+                : {}),
               zone: t.zone,
             })),
           },
