@@ -1122,6 +1122,113 @@ export default function App() {
   );
   const isDriverOnline = driverDisponibilidad !== 'en_pausa';
 
+  // Ícono y contornos iluminados del perfil sincronizados con el rol activo seleccionado
+  const activeProfileRoleVisual = useMemo(() => {
+    const isAdminActive =
+      (isOfficialAdminUser ||
+        currentUser.role === 'admin' ||
+        currentUser.rol === 'administrador' ||
+        isFirebaseAdmin) &&
+      sessionModeOverride === null;
+    const isMotoActive =
+      isDriverUser &&
+      (currentUser.rol === 'chofer_moto' || currentUser.tipoVehiculo === 'moto');
+
+    if (isDriverUser) {
+      const IconComponent = isMotoActive ? Bike : Car;
+      const roleShortName = isMotoActive ? 'Moto Taxi' : 'Auto Taxi';
+
+      if (isDriverHabilitado) {
+        if (driverDisponibilidad === 'ocupado') {
+          return {
+            Icon: IconComponent,
+            roleLabel: `${roleShortName} (Ocupado)`,
+            buttonClass:
+              'bg-[#FFF19A]/15 border-[#FFF19A] text-[#FFF19A] shadow-[0_0_16px_rgba(255,241,154,0.48),inset_0_0_8px_rgba(255,241,154,0.18)] hover:bg-[#FFF19A]/20',
+            iconBoxClass:
+              'bg-[#FFF19A]/20 border-[#FFF19A] text-[#FFF19A] shadow-[0_0_12px_rgba(255,241,154,0.78),inset_0_0_6px_rgba(255,241,154,0.32)]',
+            iconGlowClass: 'drop-shadow-[0_0_6px_rgba(255,241,154,0.95)]',
+          };
+        }
+        if (driverDisponibilidad === 'en_pausa') {
+          return {
+            Icon: IconComponent,
+            roleLabel: `${roleShortName} (En Pausa)`,
+            buttonClass:
+              'bg-white/[0.08] border-slate-300/75 text-slate-200 shadow-[0_0_14px_rgba(226,232,240,0.32),inset_0_0_8px_rgba(226,232,240,0.14)] hover:bg-white/12',
+            iconBoxClass:
+              'bg-white/15 border-slate-200/85 text-white shadow-[0_0_10px_rgba(226,232,240,0.58),inset_0_0_5px_rgba(255,255,255,0.22)]',
+            iconGlowClass: 'drop-shadow-[0_0_5px_rgba(226,232,240,0.85)]',
+          };
+        }
+        return {
+          Icon: IconComponent,
+          roleLabel: `${roleShortName} (Disponible)`,
+          buttonClass:
+            'bg-[#B7F36B]/15 border-[#B7F36B] text-[#B7F36B] shadow-[0_0_18px_rgba(183,243,107,0.5),inset_0_0_8px_rgba(183,243,107,0.2)] hover:bg-[#B7F36B]/20',
+          iconBoxClass:
+            'bg-[#B7F36B]/20 border-[#B7F36B] text-[#B7F36B] shadow-[0_0_12px_rgba(183,243,107,0.82),inset_0_0_6px_rgba(183,243,107,0.35)]',
+          iconGlowClass: 'drop-shadow-[0_0_6px_rgba(183,243,107,0.95)]',
+        };
+      }
+
+      return {
+        Icon: IconComponent,
+        roleLabel: `${roleShortName} (Pendiente)`,
+        buttonClass:
+          'bg-[#FFF19A]/12 border-[#FFF19A]/90 text-[#FFF19A] shadow-[0_0_15px_rgba(255,241,154,0.42),inset_0_0_8px_rgba(255,241,154,0.16)] hover:bg-[#FFF19A]/20',
+        iconBoxClass:
+          'bg-[#FFF19A]/18 border-[#FFF19A] text-[#FFF19A] shadow-[0_0_12px_rgba(255,241,154,0.75),inset_0_0_6px_rgba(255,241,154,0.3)]',
+        iconGlowClass: 'drop-shadow-[0_0_6px_rgba(255,241,154,0.9)]',
+      };
+    }
+
+    if (isViajanteProfile) {
+      return {
+        Icon: Users,
+        roleLabel: 'Viajante',
+        buttonClass:
+          'bg-sky-400/15 border-sky-400 text-sky-200 shadow-[0_0_18px_rgba(56,189,248,0.48),inset_0_0_8px_rgba(56,189,248,0.2)] hover:bg-sky-400/20',
+        iconBoxClass:
+          'bg-sky-400/20 border-sky-300 text-sky-300 shadow-[0_0_12px_rgba(56,189,248,0.82),inset_0_0_6px_rgba(56,189,248,0.35)]',
+        iconGlowClass: 'drop-shadow-[0_0_6px_rgba(56,189,248,0.95)]',
+      };
+    }
+
+    if (isAdminActive) {
+      return {
+        Icon: Shield,
+        roleLabel: 'Administrador UPPA',
+        buttonClass:
+          'bg-[#B7F36B]/14 border-[#B7F36B] text-[#B7F36B] shadow-[0_0_18px_rgba(183,243,107,0.48),inset_0_0_8px_rgba(183,243,107,0.2)] hover:bg-[#B7F36B]/20',
+        iconBoxClass:
+          'bg-[#B7F36B]/20 border-[#B7F36B] text-[#B7F36B] shadow-[0_0_12px_rgba(183,243,107,0.8),inset_0_0_6px_rgba(183,243,107,0.35)]',
+        iconGlowClass: 'drop-shadow-[0_0_6px_rgba(183,243,107,0.95)]',
+      };
+    }
+
+    return {
+      Icon: UserIcon,
+      roleLabel: 'Pasajero',
+      buttonClass:
+        'bg-[#FFF19A]/12 border-[#FFF19A]/90 text-[#FFF19A] shadow-[0_0_16px_rgba(255,241,154,0.42),inset_0_0_8px_rgba(255,241,154,0.16)] hover:bg-[#FFF19A]/20',
+      iconBoxClass:
+        'bg-[#FFF19A]/20 border-[#FFF19A] text-[#FFF19A] shadow-[0_0_12px_rgba(255,241,154,0.75),inset_0_0_6px_rgba(255,241,154,0.32)]',
+      iconGlowClass: 'drop-shadow-[0_0_6px_rgba(255,241,154,0.95)]',
+    };
+  }, [
+    isOfficialAdminUser,
+    currentUser.role,
+    currentUser.rol,
+    currentUser.tipoVehiculo,
+    isFirebaseAdmin,
+    sessionModeOverride,
+    isDriverUser,
+    isDriverHabilitado,
+    driverDisponibilidad,
+    isViajanteProfile,
+  ]);
+
   useEffect(() => {
     const unsub = subscribeToDriversDisponibilidad((map) => {
       setDriversDisponibilidadMap(map);
@@ -5039,109 +5146,89 @@ export default function App() {
 
           {isLoggedIn ? (
             <div className="relative" ref={profileDropdownRef}>
-              <button
-                onClick={() => {
-                  setIsHeaderMenuOpen(false);
-                  setIsHeaderMenuHovered(false);
-                  setIsProfileDropdownOpen((prev) => !prev);
-                }}
-                className={`relative min-h-[44px] px-2 sm:px-3 py-1.5 rounded-xl text-xs cursor-pointer flex items-center gap-1 sm:gap-2 transition-all border backdrop-blur-md shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] ${
-                  isDriverUser && isDriverHabilitado
-                    ? driverDisponibilidad === 'ocupado'
-                      ? 'bg-[#FFF19A]/15 border-[#FFF19A] text-[#FFF19A]'
-                      : driverDisponibilidad === 'en_pausa'
-                      ? 'bg-white/[0.08] border-[#9299A5]/60 text-[#D0D5DD]'
-                      : 'bg-[#B7F36B]/15 border-[#B7F36B] text-[#B7F36B]'
-                    : 'bg-white/[0.06] border-white/20 hover:border-white/40 hover:bg-white/12 text-white'
-                }`}
-                title={
-                  isDriverUser
-                    ? isDriverHabilitado
-                      ? driverDisponibilidad === 'ocupado'
-                        ? 'Mi Perfil (Ocupado)'
-                        : driverDisponibilidad === 'en_pausa'
-                        ? 'Mi Perfil (En Pausa)'
-                        : 'Mi Perfil (Disponible)'
-                      : 'Mi Perfil (Pendiente)'
-                    : 'Mi Perfil'
-                }
-              >
-                {/* Indicador: SOLO para prestador de servicio habilitado */}
-                {isDriverUser && isDriverHabilitado ? (
-                  driverDisponibilidad === 'ocupado' ? (
-                    <span className="relative flex h-2.5 w-2.5">
-                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#FFF19A] opacity-80" />
-                      <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-[#FFF19A]" />
+              {(() => {
+                const ActiveRoleIcon = activeProfileRoleVisual.Icon;
+                return (
+                  <button
+                    onClick={() => {
+                      setIsHeaderMenuOpen(false);
+                      setIsHeaderMenuHovered(false);
+                      setIsProfileDropdownOpen((prev) => !prev);
+                    }}
+                    className={`relative min-h-[44px] px-2 sm:px-3 py-1.5 rounded-xl text-xs cursor-pointer flex items-center gap-1.5 sm:gap-2 transition-all border backdrop-blur-md whitespace-nowrap shrink-0 ${activeProfileRoleVisual.buttonClass}`}
+                    title={`Mi Perfil · Rol activo: ${activeProfileRoleVisual.roleLabel}`}
+                    aria-label={`Mi Perfil · Rol activo: ${activeProfileRoleVisual.roleLabel}`}
+                  >
+                    {/* Ícono del rol elegido con contornos iluminados */}
+                    <span
+                      className={`relative w-7 h-7 rounded-lg border flex items-center justify-center shrink-0 transition-all ${activeProfileRoleVisual.iconBoxClass}`}
+                    >
+                      <ActiveRoleIcon
+                        className={`w-4 h-4 stroke-[2.3] ${activeProfileRoleVisual.iconGlowClass}`}
+                      />
+                      {isDriverUser && isDriverHabilitado && driverDisponibilidad === 'ocupado' && (
+                        <span
+                          className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-[#FFF19A] border border-[#101114] shadow-[0_0_8px_rgba(255,241,154,0.95)]"
+                          aria-hidden="true"
+                        />
+                      )}
                     </span>
-                  ) : driverDisponibilidad === 'en_pausa' ? (
-                    <span className="w-2.5 h-2.5 rounded-full bg-[#9299A5]" />
-                  ) : (
-                    <span className="w-2.5 h-2.5 rounded-full bg-[#B7F36B]" />
-                  )
-                ) : (
-                  <span className="text-sm">
-                    {isViajanteProfile
-                      ? '🤝'
-                      : currentUser.role === 'admin' || isFirebaseAdmin || currentUser.rol === 'administrador'
-                      ? '🛡️'
-                      : currentUser.role === 'driver' || driverSession
-                      ? '🚕'
-                      : '👤'}
-                  </span>
-                )}
 
-                <span className="text-xs font-extrabold text-white max-w-[110px] truncate hidden md:inline">
-                  {currentUser.name}
-                </span>
-
-                {/* Badge en el botón del perfil */}
-                {isViajanteProfile && !isDriverUser && (
-                  <span className="text-[10px] font-black uppercase tracking-wider text-[#101114] hidden sm:inline px-2 py-0.5 rounded-md bg-sky-300">
-                    VIAJANTE
-                  </span>
-                )}
-
-                {isDriverUser && isDriverHabilitado && (
-                  driverDisponibilidad === 'ocupado' ? (
-                    <span className="text-[10px] font-black uppercase tracking-wider text-[#101114] hidden sm:inline px-2 py-0.5 rounded-md bg-[#FFF19A]">
-                      OCUPADO
+                    <span className="text-xs font-extrabold text-white max-w-[110px] truncate hidden md:inline">
+                      {currentUser.name}
                     </span>
-                  ) : driverDisponibilidad === 'en_pausa' ? (
-                    <span className="text-[10px] font-black uppercase tracking-wider text-white hidden sm:inline px-2 py-0.5 rounded-md bg-[#2A2E37] border border-white/25">
-                      EN PAUSA
-                    </span>
-                  ) : (
-                    <span className="text-[10px] font-black uppercase tracking-wider text-[#101114] hidden sm:inline px-2 py-0.5 rounded-md bg-[#B7F36B]">
-                      DISPONIBLE
-                    </span>
-                  )
-                )}
 
-                {isDriverUser && !isDriverHabilitado && (
-                  <span className="text-[10px] font-bold text-[#FFF19A] hidden sm:inline px-1.5 py-0.5 rounded bg-[#101114] border border-[#FFF19A]/40">
-                    Pendiente
-                  </span>
-                )}
+                    {/* Badge en el botón del perfil */}
+                    {isViajanteProfile && !isDriverUser && (
+                      <span className="text-[10px] font-black uppercase tracking-wider text-[#101114] hidden sm:inline px-2 py-0.5 rounded-md bg-sky-300">
+                        VIAJANTE
+                      </span>
+                    )}
 
-                <ChevronDown className={`w-3.5 h-3.5 text-[#9299A5] shrink-0 transition-transform duration-200 ${isProfileDropdownOpen ? 'rotate-180' : ''}`} />
-              </button>
+                    {isDriverUser && isDriverHabilitado && (
+                      driverDisponibilidad === 'ocupado' ? (
+                        <span className="text-[10px] font-black uppercase tracking-wider text-[#101114] hidden sm:inline px-2 py-0.5 rounded-md bg-[#FFF19A]">
+                          OCUPADO
+                        </span>
+                      ) : driverDisponibilidad === 'en_pausa' ? (
+                        <span className="text-[10px] font-black uppercase tracking-wider text-white hidden sm:inline px-2 py-0.5 rounded-md bg-[#2A2E37] border border-white/25">
+                          EN PAUSA
+                        </span>
+                      ) : (
+                        <span className="text-[10px] font-black uppercase tracking-wider text-[#101114] hidden sm:inline px-2 py-0.5 rounded-md bg-[#B7F36B]">
+                          DISPONIBLE
+                        </span>
+                      )
+                    )}
+
+                    {isDriverUser && !isDriverHabilitado && (
+                      <span className="text-[10px] font-bold text-[#FFF19A] hidden sm:inline px-1.5 py-0.5 rounded bg-[#101114] border border-[#FFF19A]/40">
+                        Pendiente
+                      </span>
+                    )}
+
+                    <ChevronDown className={`w-3.5 h-3.5 opacity-85 shrink-0 transition-transform duration-200 ${isProfileDropdownOpen ? 'rotate-180' : ''}`} />
+                  </button>
+                );
+              })()}
 
               {/* Menú Desplegable del Perfil */}
               {isProfileDropdownOpen && (
                 <div className="absolute right-0 top-full mt-2 w-72 sm:w-80 rounded-2xl uppa-glass-ios p-3.5 z-50 uppa-blur-pop space-y-3">
                   {/* Encabezado con datos del usuario */}
                   <div className="flex items-center gap-3 pb-3 border-b border-white/10">
-                    <div className="w-10 h-10 rounded-xl bg-[#101114] border border-white/15 flex items-center justify-center text-lg shrink-0">
-                      {isViajanteProfile
-                        ? '🤝'
-                        : isDriverUser
-                        ? currentUser.tipoVehiculo === 'moto'
-                          ? '🏍️'
-                          : '🚕'
-                        : currentUser.role === 'admin'
-                        ? '🛡️'
-                        : '👤'}
-                    </div>
+                    {(() => {
+                      const ActiveRoleIcon = activeProfileRoleVisual.Icon;
+                      return (
+                        <div
+                          className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 transition-all ${activeProfileRoleVisual.iconBoxClass}`}
+                        >
+                          <ActiveRoleIcon
+                            className={`w-5 h-5 stroke-[2.25] ${activeProfileRoleVisual.iconGlowClass}`}
+                          />
+                        </div>
+                      );
+                    })()}
                     <div className="min-w-0 flex-1">
                       <p className="text-xs font-extrabold text-white truncate">
                         {currentUser.name || 'Mi Perfil'}
