@@ -731,6 +731,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
   const [areCardsVisible, setAreCardsVisible] = useState(true);
   const [isHoveringCards, setIsHoveringCards] = useState(false);
   const [isLiveCardExpanded, setIsLiveCardExpanded] = useState(false);
+  const [isLiveCardShowing, setIsLiveCardShowing] = useState(true);
   const hideTimerRef = useRef<NodeJS.Timeout | null>(null);
 
   const isHoveringCardsRef = useRef(false);
@@ -818,27 +819,37 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       const custom = e as CustomEvent<{ expanded?: boolean }>;
       setIsLiveCardExpanded(Boolean(custom.detail?.expanded));
     };
+    const handleLiveCardVisibility = (e: Event) => {
+      const custom = e as CustomEvent<{ visible?: boolean }>;
+      setIsLiveCardShowing(Boolean(custom.detail?.visible));
+    };
     window.addEventListener('uppa-map-show-controls', handleShowControls);
     window.addEventListener('uppa-map-hide-controls', handleHideControls);
     window.addEventListener('uppa-map-hover-controls', handleHoverControls);
     window.addEventListener('uppa-live-card-expanded', handleLiveCardExpanded);
+    window.addEventListener('uppa-linea228-visibility', handleLiveCardVisibility);
     return () => {
       window.removeEventListener('uppa-map-show-controls', handleShowControls);
       window.removeEventListener('uppa-map-hide-controls', handleHideControls);
       window.removeEventListener('uppa-map-hover-controls', handleHoverControls);
       window.removeEventListener('uppa-live-card-expanded', handleLiveCardExpanded);
+      window.removeEventListener('uppa-linea228-visibility', handleLiveCardVisibility);
     };
   }, []);
 
   const effectiveLiveCardExpanded = isLiveCardExpanded || Boolean(isLiveCardExpandedProp);
+  const shouldHideMapCornerButtons =
+    effectiveLiveCardExpanded ||
+    Boolean(isProfileMenuOpenProp) ||
+    Boolean(hasAdBannerOffset && isLiveCardShowing);
 
   useEffect(() => {
-    if (effectiveLiveCardExpanded) {
+    if (shouldHideMapCornerButtons) {
       setIsEventsPanelOpen(false);
       setIsEventFilterPanelOpen(false);
       setIsStopsPanelOpen(false);
     }
-  }, [effectiveLiveCardExpanded]);
+  }, [shouldHideMapCornerButtons]);
 
   const getEventCategoryKey = (type: any): string => {
     switch (type) {
@@ -4641,8 +4652,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
         </div>
       )}
 
-      {/* Botones Fijos del Mapa en Esquina Superior Derecha: desaparecen al desplegarse la tarjeta informativa o el menú de perfil */}
-      {!effectiveLiveCardExpanded && !isProfileMenuOpenProp && (
+      {/* Botones Fijos del Mapa en Esquina Superior Derecha: desaparecen al desplegarse la tarjeta informativa, el menú de perfil o con publicidad + tarjeta activas */}
+      {!shouldHideMapCornerButtons && (
         <div className="absolute top-3 right-3 z-[44] flex flex-col gap-1.5 transition-all duration-200">
           <button
             type="button"

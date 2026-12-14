@@ -6427,7 +6427,7 @@ export default function App() {
                   : 'top-12 sm:top-14 z-30'
               } ${
                 isAdBannerEnabled
-                  ? 'bottom-[244px] sm:bottom-[272px] lg:bottom-[288px]'
+                  ? 'bottom-[264px] sm:bottom-[304px] lg:bottom-[328px]'
                   : 'bottom-[72px] sm:bottom-[78px]'
               }`}
             >

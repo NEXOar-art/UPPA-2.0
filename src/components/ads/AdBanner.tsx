@@ -94,7 +94,7 @@ export const AdBanner: React.FC<AdBannerProps> = ({
       aria-label="Publicidad destacada"
       onMouseEnter={() => setIsPaused(true)}
       onMouseLeave={() => setIsPaused(false)}
-      className="w-full h-[236px] sm:h-[264px] lg:h-[280px] relative overflow-hidden bg-[#101114] border-t-2 border-[#FFF19A]/45 z-20 select-none shadow-[0_-10px_28px_rgba(0,0,0,0.65)]"
+      className="w-full h-[256px] sm:h-[296px] lg:h-[320px] relative overflow-hidden bg-[#101114] border-t-2 border-[#FFF19A]/45 z-20 select-none shadow-[0_-10px_28px_rgba(0,0,0,0.65)]"
     >
       {/* Video decorativo de fondo en loop infinito continuo detrás de todo el carrusel */}
       <div
@@ -135,7 +135,7 @@ export const AdBanner: React.FC<AdBannerProps> = ({
         </div>
       )}
 
-      {/* Carrusel animado edge-to-edge sobre el video de fondo */}
+      {/* Carrusel animado con imágenes anchas edge-to-edge en mobile y formato panorámico en pantallas grandes */}
       <div className="relative z-10 w-full h-full overflow-hidden">
         {carouselOffsets.map((offset) => {
           const virtualIndex = step + offset;
@@ -157,26 +157,30 @@ export const AdBanner: React.FC<AdBannerProps> = ({
           const zIndex = isCenter ? 20 : Math.abs(offset) === 1 ? 15 : 5;
 
           const cardInner = (
-            <div className="relative w-full h-full overflow-hidden bg-transparent">
+            <div className="relative w-full h-full flex items-center justify-center px-2 py-1.5 sm:px-4 sm:py-0 overflow-hidden bg-transparent">
               {imgSrc ? (
-                <>
-                  {/* Imagen protagonista centrada ocupando todo el alto con efecto de alejamiento sobre el video */}
-                  <div className="relative z-10 w-full h-full flex items-center justify-center overflow-hidden">
-                    <img
-                      src={imgSrc}
-                      alt={`Publicidad ${ad.businessName}`}
-                      referrerPolicy="no-referrer"
-                      onLoad={(e) => handleImageLoad(ad, e)}
-                      onError={() => handleImageError(ad)}
-                      className={`w-full h-full object-contain block select-none drop-shadow-[0_14px_34px_rgba(0,0,0,0.88)] ${
-                        isCenter
-                          ? orientation === 'portrait'
-                            ? 'uppa-ad-kenburns-portrait'
-                            : 'uppa-ad-kenburns-landscape'
-                          : ''
-                      }`}
-                    />
-                  </div>
+                <div className="relative z-10 w-full sm:w-[92%] md:w-[82%] lg:w-[70%] max-w-2xl h-full sm:h-[94%] flex items-start justify-center overflow-hidden rounded-xl sm:rounded-2xl border border-white/15 sm:border-white/20 shadow-[0_14px_38px_rgba(0,0,0,0.88)] bg-[#101114]/40">
+                  <img
+                    src={imgSrc}
+                    alt={`Publicidad ${ad.businessName}`}
+                    referrerPolicy="no-referrer"
+                    onLoad={(e) => handleImageLoad(ad, e)}
+                    onError={() => handleImageError(ad)}
+                    style={
+                      isCenter
+                        ? { animationPlayState: isPaused ? 'paused' : 'running' }
+                        : undefined
+                    }
+                    className={
+                      orientation === 'portrait'
+                        ? `w-full h-auto min-h-full block select-none ${
+                            isCenter ? 'uppa-ad-portrait-pan' : ''
+                          }`
+                        : `w-full h-full object-cover object-center block select-none ${
+                            isCenter ? 'uppa-ad-kenburns-landscape' : ''
+                          }`
+                    }
+                  />
 
                   {/* Destello lumínico sutil de lado a lado */}
                   {isCenter && (
@@ -185,9 +189,9 @@ export const AdBanner: React.FC<AdBannerProps> = ({
                       className="uppa-ad-sheen-sweep pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/15 to-transparent skew-x-[-18deg] z-20"
                     />
                   )}
-                </>
+                </div>
               ) : (
-                <div className="w-full h-full bg-[#101114]/65 backdrop-blur-sm flex flex-col items-center justify-center gap-2 text-[#FFF19A] p-4 text-center">
+                <div className="w-full sm:w-[92%] md:w-[82%] lg:w-[70%] max-w-2xl h-full sm:h-[94%] rounded-xl sm:rounded-2xl border border-white/15 sm:border-white/20 bg-[#101114]/65 backdrop-blur-sm flex flex-col items-center justify-center gap-2 text-[#FFF19A] p-4 text-center">
                   <Megaphone className="w-8 h-8" />
                   <span className="text-sm font-black tracking-tight text-white">
                     {ad.businessName}

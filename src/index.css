@@ -1171,9 +1171,24 @@ button:not(:disabled):active,
   }
 }
 
+@keyframes uppa-ad-portrait-pan {
+  0% {
+    transform: translate3d(0, 0%, 0);
+  }
+  16% {
+    transform: translate3d(0, 0%, 0);
+  }
+  84% {
+    transform: translate3d(0, -44%, 0);
+  }
+  100% {
+    transform: translate3d(0, -44%, 0);
+  }
+}
+
 @keyframes uppa-ad-kenburns-landscape {
   0% {
-    transform: translate3d(0, 0, 0) scale(1.32);
+    transform: translate3d(0, 0, 0) scale(1.16);
   }
   74% {
     transform: translate3d(0, 0, 0) scale(1);
@@ -1223,6 +1238,11 @@ button:not(:disabled):active,
   will-change: transform;
 }
 
+.uppa-ad-portrait-pan {
+  animation: uppa-ad-portrait-pan 5.4s cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards;
+  will-change: transform;
+}
+
 .uppa-ad-kenburns-landscape {
   animation: uppa-ad-kenburns-landscape 5.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
   will-change: transform;
@@ -1268,6 +1288,7 @@ button:not(:disabled):active,
   .uppa-publicidad-sutil-glow,
   .uppa-publicidad-texto-luminico,
   .uppa-ad-kenburns-portrait,
+  .uppa-ad-portrait-pan,
   .uppa-ad-kenburns-landscape,
   .uppa-ad-backdrop-drift,
   .uppa-ad-sheen-sweep,
