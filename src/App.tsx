@@ -610,6 +610,9 @@ export default function App() {
     )
   );
   const [isAdBannerEnabled, setIsAdBannerEnabled] = useState<boolean>(false);
+  const [idleSpotlightAd, setIdleSpotlightAd] = useState<AdListing | null>(null);
+  const lastIdleAdIdRef = useRef<string | null>(null);
+  const isAdBannerShowing = isAdBannerEnabled || Boolean(idleSpotlightAd);
 
   // User & Driver Geolocation state
   const [userLocation, setUserLocation] = useState<UserLocation | null>(null);
@@ -1504,6 +1507,115 @@ export default function App() {
   const [isContactAdOpen, setIsContactAdOpen] = useState(false);
   const [isApiModalOpen, setIsApiModalOpen] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+
+  // Modo reposo: tras 20s sin explorar la app, muestra 1 imagen aleatoria del carrusel por 3.5s y desaparece
+  useEffect(() => {
+    if (isAdBannerEnabled) {
+      setIdleSpotlightAd(null);
+      return;
+    }
+    if (showSplash || idleSpotlightAd) return;
+
+    const isModalBlockingIdle =
+      isAuthModalOpen ||
+      isLocationModalOpen ||
+      isPublishTaxiOpen ||
+      isPedirTransporteOpen ||
+      isContactAdOpen ||
+      isReportModalOpen ||
+      isApiModalOpen;
+    if (isModalBlockingIdle) return;
+
+    const activeAdsPool = ads.filter((a) => a.isActive);
+    if (activeAdsPool.length === 0) return;
+
+    let idleTimer: number | null = null;
+    let lastResetAt = 0;
+
+    const scheduleIdleSpotlight = () => {
+      if (idleTimer !== null) {
+        window.clearTimeout(idleTimer);
+      }
+      idleTimer = window.setTimeout(() => {
+        const candidates =
+          activeAdsPool.length > 1 && lastIdleAdIdRef.current
+            ? activeAdsPool.filter((a) => a.id !== lastIdleAdIdRef.current)
+            : activeAdsPool;
+        const chosen =
+          candidates[Math.floor(Math.random() * candidates.length)] || activeAdsPool[0];
+        if (chosen) {
+          lastIdleAdIdRef.current = chosen.id;
+          setIdleSpotlightAd(chosen);
+        }
+      }, 20000);
+    };
+
+    const handleActivity = () => {
+      const now = Date.now();
+      if (now - lastResetAt < 250) return;
+      lastResetAt = now;
+      scheduleIdleSpotlight();
+    };
+
+    scheduleIdleSpotlight();
+
+    window.addEventListener('pointerdown', handleActivity, { passive: true, capture: true });
+    window.addEventListener('pointermove', handleActivity, { passive: true, capture: true });
+    window.addEventListener('touchstart', handleActivity, { passive: true, capture: true });
+    window.addEventListener('keydown', handleActivity, { passive: true, capture: true });
+    window.addEventListener('wheel', handleActivity, { passive: true, capture: true });
+    window.addEventListener('scroll', handleActivity, { passive: true, capture: true });
+
+    return () => {
+      if (idleTimer !== null) {
+        window.clearTimeout(idleTimer);
+      }
+      window.removeEventListener('pointerdown', handleActivity, true);
+      window.removeEventListener('pointermove', handleActivity, true);
+      window.removeEventListener('touchstart', handleActivity, true);
+      window.removeEventListener('keydown', handleActivity, true);
+      window.removeEventListener('wheel', handleActivity, true);
+      window.removeEventListener('scroll', handleActivity, true);
+    };
+  }, [
+    isAdBannerEnabled,
+    showSplash,
+    idleSpotlightAd,
+    ads,
+    isAuthModalOpen,
+    isLocationModalOpen,
+    isPublishTaxiOpen,
+    isPedirTransporteOpen,
+    isContactAdOpen,
+    isReportModalOpen,
+    isApiModalOpen,
+  ]);
+
+  // Ocultar automáticamente la imagen aleatoria tras 3.5 segundos (o al volver a explorar fuera del banner)
+  useEffect(() => {
+    if (!idleSpotlightAd || isAdBannerEnabled) return;
+
+    const autoHideTimer = window.setTimeout(() => {
+      setIdleSpotlightAd(null);
+    }, 3500);
+
+    const handleResumeOutsideBanner = (e: Event) => {
+      const target = e.target as HTMLElement | null;
+      if (target && typeof target.closest === 'function' && target.closest('[data-uppa-ad-banner="true"]')) {
+        return;
+      }
+      setIdleSpotlightAd(null);
+    };
+
+    window.addEventListener('pointerdown', handleResumeOutsideBanner, { passive: true, capture: true });
+    window.addEventListener('keydown', handleResumeOutsideBanner, { passive: true, capture: true });
+
+    return () => {
+      window.clearTimeout(autoHideTimer);
+      window.removeEventListener('pointerdown', handleResumeOutsideBanner, true);
+      window.removeEventListener('keydown', handleResumeOutsideBanner, true);
+    };
+  }, [idleSpotlightAd, isAdBannerEnabled]);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [contextEventForChat, setContextEventForChat] = useState<MapEvent | null>(null);
   const [communityChatList, setCommunityChatList] = useState<MensajeChatFirestore[]>([]);
@@ -6163,7 +6275,7 @@ export default function App() {
                 onRequestActivateGps={() => setIsLocationModalOpen(true)}
                 recentChatMessages={communityChatList}
                 hasTranslucentBottomDock={activeTab === 'map'}
-                hasAdBannerOffset={isAdBannerEnabled}
+                hasAdBannerOffset={isAdBannerShowing}
                 mitreOfficialState={mitreOfficialState}
                 isLiveCardExpandedProp={isMapLiveCardExpanded}
                 isProfileMenuOpenProp={isProfileDropdownOpen}
@@ -6426,7 +6538,7 @@ export default function App() {
                   ? 'top-2 sm:top-3 z-[48]'
                   : 'top-12 sm:top-14 z-30'
               } ${
-                isAdBannerEnabled
+                isAdBannerShowing
                   ? 'bottom-[264px] sm:bottom-[304px] lg:bottom-[328px]'
                   : 'bottom-[72px] sm:bottom-[78px]'
               }`}
@@ -6655,8 +6767,8 @@ export default function App() {
       {activeTab !== 'chat' && activeTab !== 'taxi' && latestCommunityMessage && latestCommunityMessage.id !== dismissedChatMsgId && (
         <div
           className={`fixed right-3 sm:right-5 max-w-[calc(100vw-24px)] sm:max-w-sm z-[46] uppa-blur-sheet ${
-            isAdBannerEnabled
-              ? 'bottom-[248px] sm:bottom-[276px] lg:bottom-[292px]'
+            isAdBannerShowing
+              ? 'bottom-[264px] sm:bottom-[304px] lg:bottom-[328px]'
               : activeTab === 'map'
               ? 'bottom-36 lg:bottom-24'
               : 'bottom-24 sm:bottom-28'
@@ -6713,16 +6825,24 @@ export default function App() {
             : 'shrink-0 z-40 flex flex-col'
         }
       >
-        {/* Footer Advertising Banner (sin barra inferior gris; íconos de acción flotando sobre la imagen) */}
-        {isAdBannerEnabled ? (
-          <div className="pointer-events-auto">
+        {/* Footer Advertising Banner: carrusel completo manual o destello aleatorio 3.5s en reposo */}
+        {isAdBannerShowing ? (
+          <div className="pointer-events-auto animate-in fade-in slide-in-from-bottom-2 duration-200">
             <AdBanner
               ads={ads}
+              spotlightAd={isAdBannerEnabled ? null : idleSpotlightAd}
+              spotlightDurationMs={3500}
               onHideAds={() => {
-                setIsAdBannerEnabled(false);
-                showToast('Publicidad deshabilitada · Menú de navegación restaurado');
+                if (isAdBannerEnabled) {
+                  setIsAdBannerEnabled(false);
+                  showToast('Publicidad deshabilitada · Menú de navegación restaurado');
+                }
+                setIdleSpotlightAd(null);
               }}
-              onOpenAuspicio={() => setIsContactAdOpen(true)}
+              onOpenAuspicio={() => {
+                setIdleSpotlightAd(null);
+                setIsContactAdOpen(true);
+              }}
             />
           </div>
         ) : (
@@ -7071,6 +7191,7 @@ export default function App() {
               type="button"
               onClick={() => {
                 playMicroSound('ui_tap');
+                setIdleSpotlightAd(null);
                 const next = !isAdBannerEnabled;
                 setIsAdBannerEnabled(next);
                 showToast(

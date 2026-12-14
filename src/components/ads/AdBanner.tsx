@@ -8,6 +8,8 @@ interface AdBannerProps {
   ads: AdListing[];
   onHideAds: () => void;
   onOpenAuspicio: () => void;
+  spotlightAd?: AdListing | null;
+  spotlightDurationMs?: number;
 }
 
 const SLIDE_DURATION_MS = 5400;
@@ -30,13 +32,24 @@ export const AdBanner: React.FC<AdBannerProps> = ({
   ads,
   onHideAds,
   onOpenAuspicio,
+  spotlightAd = null,
+  spotlightDurationMs = 3500,
 }) => {
-  const activeAds = useMemo(() => ads.filter((a) => a.isActive), [ads]);
+  const isSpotlightMode = Boolean(spotlightAd);
+  const activeAds = useMemo(
+    () => (spotlightAd ? [spotlightAd] : ads.filter((a) => a.isActive)),
+    [ads, spotlightAd]
+  );
+  const slideDurationMs = isSpotlightMode ? spotlightDurationMs : SLIDE_DURATION_MS;
   const [step, setStep] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
   const [failedSrcs, setFailedSrcs] = useState<Record<string, boolean>>({});
   const [orientations, setOrientations] = useState<Record<string, 'portrait' | 'landscape'>>({});
   const bgVideoRef = useRef<HTMLVideoElement | null>(null);
+
+  useEffect(() => {
+    setStep(0);
+  }, [spotlightAd?.id]);
 
   useEffect(() => {
     const video = bgVideoRef.current;
@@ -47,12 +60,12 @@ export const AdBanner: React.FC<AdBannerProps> = ({
   }, []);
 
   useEffect(() => {
-    if (activeAds.length <= 1 || isPaused) return;
+    if (isSpotlightMode || activeAds.length <= 1 || isPaused) return;
     const timer = window.setInterval(() => {
       setStep((prev) => prev + 1);
     }, SLIDE_DURATION_MS);
     return () => window.clearInterval(timer);
-  }, [activeAds.length, isPaused]);
+  }, [isSpotlightMode, activeAds.length, isPaused]);
 
   if (activeAds.length === 0) return null;
 
@@ -91,9 +104,14 @@ export const AdBanner: React.FC<AdBannerProps> = ({
 
   return (
     <section
+      data-uppa-ad-banner="true"
       aria-label="Publicidad destacada"
-      onMouseEnter={() => setIsPaused(true)}
-      onMouseLeave={() => setIsPaused(false)}
+      onMouseEnter={() => {
+        if (!isSpotlightMode) setIsPaused(true);
+      }}
+      onMouseLeave={() => {
+        if (!isSpotlightMode) setIsPaused(false);
+      }}
       className="w-full h-[256px] sm:h-[296px] lg:h-[320px] relative overflow-hidden bg-[#101114] border-t-2 border-[#FFF19A]/45 z-20 select-none shadow-[0_-10px_28px_rgba(0,0,0,0.65)]"
     >
       {/* Video decorativo de fondo en loop infinito continuo detrás de todo el carrusel */}
@@ -118,18 +136,18 @@ export const AdBanner: React.FC<AdBannerProps> = ({
         <div className="absolute inset-0 bg-gradient-to-t from-[#101114]/45 via-[#101114]/15 to-[#101114]/30" />
       </div>
 
-      {/* Barra superior ultra fina de progreso automático del carrusel (sin flechas ni textos) */}
-      {total > 1 && (
+      {/* Barra superior ultra fina de progreso automático (carrusel o destello de reposo 2.5s) */}
+      {(total > 1 || isSpotlightMode) && (
         <div
           aria-hidden="true"
           className="absolute inset-x-0 top-0 h-[2px] bg-white/10 z-30 pointer-events-none overflow-hidden"
         >
           <div
-            key={`progress-${centerAd.id}-${step}`}
+            key={`progress-${centerAd.id}-${step}-${isSpotlightMode ? 'spot' : 'full'}`}
             className="h-full bg-gradient-to-r from-[#FFF19A] to-[#B7F36B] uppa-ad-progress-fill"
             style={{
-              animationDuration: `${SLIDE_DURATION_MS}ms`,
-              animationPlayState: isPaused ? 'paused' : 'running',
+              animationDuration: `${slideDurationMs}ms`,
+              animationPlayState: !isSpotlightMode && isPaused ? 'paused' : 'running',
             }}
           />
         </div>
@@ -168,7 +186,11 @@ export const AdBanner: React.FC<AdBannerProps> = ({
                     onError={() => handleImageError(ad)}
                     style={
                       isCenter
-                        ? { animationPlayState: isPaused ? 'paused' : 'running' }
+                        ? {
+                            animationDuration: `${slideDurationMs}ms`,
+                            animationPlayState:
+                              !isSpotlightMode && isPaused ? 'paused' : 'running',
+                          }
                         : undefined
                     }
                     className={
