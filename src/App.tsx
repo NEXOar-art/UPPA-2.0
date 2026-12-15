@@ -67,6 +67,7 @@ import { ZARATE_LUJAN_ROUTE_ID, isZarateLujanEvent } from './data/zarateLujanRou
 import { ZARATE_ESCOBAR_ROUTE_ID, isZarateEscobarEvent } from './data/zarateEscobarRoute';
 import { LINEA_194_ROUTE_ID, isLinea194Event } from './data/linea194Route';
 import { LINEA_204_ROUTE_ID, isLinea204Event } from './data/linea204Route';
+import { LIMA_ZARATE_ROUTE_ID, isLimaZarateEvent } from './data/limaZarateRoute';
 import { isColectoraMapEvent } from './utils/colectoraTraffic';
 
 const TaxiMarketplace = lazy(() =>
@@ -1456,6 +1457,8 @@ export default function App() {
       ? 'linea-194'
       : selectedRouteId === LINEA_204_ROUTE_ID
       ? 'linea-204'
+      : selectedRouteId === LIMA_ZARATE_ROUTE_ID
+      ? 'lima-zarate'
       : 'zarate-campana';
   const gpsWeather = useGpsWeather(userLocation, activeCorridor);
   const mitreOfficialState = useMitreOfficialInfo();
@@ -1469,6 +1472,8 @@ export default function App() {
         ? LINEA_194_ROUTE_ID
         : corridor === 'linea-204'
         ? LINEA_204_ROUTE_ID
+        : corridor === 'lima-zarate'
+        ? LIMA_ZARATE_ROUTE_ID
         : 'route-zarate-malvinas'
     );
     setSelectedEvent((prev) => {
@@ -1481,6 +1486,8 @@ export default function App() {
         ? 'linea-194'
         : isLinea204Event(prev)
         ? 'linea-204'
+        : isLimaZarateEvent(prev)
+        ? 'lima-zarate'
         : 'zarate-campana';
       return evCorridor !== corridor ? null : prev;
     });
@@ -2172,6 +2179,7 @@ export default function App() {
             const isZe = !isZl && (r.ruta === 'zarate-escobar' || r.sentido === 'hacia_escobar');
             const is194 = !isZl && !isZe && (r.ruta === 'linea-194' || r.sentido === 'hacia_once');
             const is204 = !isZl && !isZe && !is194 && (r.ruta === 'linea-204' || r.sentido === 'hacia_escobar_204');
+            const isLz = !isZl && !isZe && !is194 && !is204 && (r.ruta === 'lima-zarate' || r.sentido === 'hacia_lima');
             const direction: BusDirection =
               r.sentido ||
               (r.ruta === 'campana-zarate'
@@ -2184,6 +2192,8 @@ export default function App() {
                 ? 'hacia_once'
                 : is204
                 ? 'hacia_escobar_204'
+                : isLz
+                ? 'hacia_lima'
                 : 'hacia_malvinas');
 
             const dirTitle = isZl
@@ -2202,6 +2212,10 @@ export default function App() {
               ? direction === 'hacia_zarate'
                 ? 'Línea 204 · De Escobar hacia Zárate'
                 : 'Línea 204 · De Zárate hacia Escobar'
+              : isLz
+              ? direction === 'hacia_zarate'
+                ? 'De Lima hacia Zárate'
+                : 'De Zárate hacia Lima'
               : direction === 'hacia_zarate'
               ? 'De Campana hacia Zárate'
               : 'De Zárate hacia Malvinas';
@@ -2218,6 +2232,8 @@ export default function App() {
                       ? 'Línea 194 · Zárate ↔ Once'
                       : is204
                       ? 'Línea 204 · Zárate ↔ Escobar'
+                      : isLz
+                      ? 'Lima ↔ Zárate'
                       : r.ruta || 'Zárate ↔ Campana'
                   }`;
 
@@ -2231,6 +2247,8 @@ export default function App() {
                 ? LINEA_194_ROUTE_ID
                 : is204
                 ? LINEA_204_ROUTE_ID
+                : isLz
+                ? LIMA_ZARATE_ROUTE_ID
                 : r.ruta === 'vigalondo-mcdonalds'
                 ? 'route-vigalondo-mcdonalds'
                 : 'route-zarate-malvinas',
@@ -3088,6 +3106,7 @@ export default function App() {
     const isZe = !isZl && isZarateEscobarEvent(newEventData);
     const is194 = !isZl && !isZe && isLinea194Event(newEventData);
     const is204 = !isZl && !isZe && !is194 && isLinea204Event(newEventData);
+    const isLz = !isZl && !isZe && !is194 && !is204 && isLimaZarateEvent(newEventData);
     const resolvedCorridor: CorridorId = isZl
       ? 'zarate-lujan'
       : isZe
@@ -3096,6 +3115,8 @@ export default function App() {
       ? 'linea-194'
       : is204
       ? 'linea-204'
+      : isLz
+      ? 'lima-zarate'
       : 'zarate-campana';
     const resolvedDir: BusDirection =
       newEventData.direction === 'hacia_zarate'
@@ -3108,6 +3129,8 @@ export default function App() {
         ? 'hacia_once'
         : is204
         ? 'hacia_escobar_204'
+        : isLz
+        ? 'hacia_lima'
         : 'hacia_malvinas';
 
     if (newEventData.type === 'bus_location') {
@@ -3127,6 +3150,10 @@ export default function App() {
         ? resolvedDir === 'hacia_zarate'
           ? 'Línea 204 · De Escobar hacia Zárate'
           : 'Línea 204 · De Zárate hacia Escobar'
+        : isLz
+        ? resolvedDir === 'hacia_zarate'
+          ? 'De Lima hacia Zárate'
+          : 'De Zárate hacia Lima'
         : resolvedDir === 'hacia_zarate'
         ? 'De Campana hacia Zárate'
         : 'De Zárate hacia Malvinas';
@@ -3180,6 +3207,8 @@ export default function App() {
         ? 'linea-194'
         : is204
         ? 'linea-204'
+        : isLz
+        ? 'lima-zarate'
         : newEventData.routeId === 'route-vigalondo-mcdonalds'
         ? 'vigalondo-mcdonalds'
         : 'campana-zarate',
@@ -3242,6 +3271,10 @@ export default function App() {
       ? resolvedDir === 'hacia_zarate'
         ? '➡️ Línea 204 · De Escobar hacia Zárate'
         : '⬅️ Línea 204 · De Zárate hacia Escobar'
+      : isLz
+      ? resolvedDir === 'hacia_zarate'
+        ? '➡️ De Lima hacia Zárate'
+        : '⬅️ De Zárate hacia Lima'
       : resolvedDir === 'hacia_zarate'
       ? '➡️ De Campana hacia Zárate'
       : '⬅️ De Zárate hacia Malvinas';
@@ -3256,11 +3289,13 @@ export default function App() {
       ? ' [Línea 194 · Zárate ↔ Once]'
       : is204
       ? ' [Línea 204 · Zárate ↔ Escobar]'
+      : isLz
+      ? ' [Lima ↔ Zárate]'
       : '';
     const eventChatText =
       newEventData.type === 'bus_location'
         ? `📍 [UBICACIÓN COLECTIVO AHORA]${corridorChatTag} Colectivo reportado por ${currentUser.name}: ${busDirChatLabel}${streetChatPart}${newEventData.velocidadKmH ? ` · Velocidad: ${newEventData.velocidadKmH} km/h` : ''}. Visible en el mapa.`
-        : `📢 [EVENTO EN VIVO]${corridorChatTag} ${created.title}${descChatPart}${streetChatPart}. Reportado por ${currentUser.name}. Actualiza Rotonda, Chat y banners de Líneas 228, 194 y 204.`;
+        : `📢 [EVENTO EN VIVO]${corridorChatTag} ${created.title}${descChatPart}${streetChatPart}. Reportado por ${currentUser.name}. Actualiza Rotonda, Chat y banners de Líneas 228, 194, 204 y Lima–Zárate.`;
 
     const targetChatRoom = isZl
       ? 'zarate-lujan'
@@ -3270,6 +3305,8 @@ export default function App() {
       ? 'linea-194'
       : is204
       ? 'linea-204'
+      : isLz
+      ? 'lima-zarate'
       : resolvedDir === 'hacia_zarate'
       ? 'campana-zarate'
       : 'zarate-campana';
@@ -4981,6 +5018,14 @@ export default function App() {
                 routeLabel: 'Zárate ↔ Escobar',
                 dotClass: 'bg-[#6366f1] shadow-[0_0_10px_rgba(99,102,241,0.95)]',
                 routeTextClass: 'text-[#818cf8]',
+              }
+            : activeCorridor === 'lima-zarate'
+            ? {
+                key: 'lima-zarate',
+                lineLabel: 'Colectivos',
+                routeLabel: 'Lima ↔ Zárate',
+                dotClass: 'bg-[#f43f5e] shadow-[0_0_10px_rgba(244,63,94,0.95)]',
+                routeTextClass: 'text-[#fb7185]',
               }
             : activeCorridor === 'zarate-lujan'
             ? {
@@ -6878,6 +6923,8 @@ export default function App() {
                       ? 'Mapa activo: 🟠 Línea 194 · Zárate ↔ Once'
                       : activeCorridor === 'linea-204'
                       ? 'Mapa activo: 🟣 Línea 204 · Zárate ↔ Escobar'
+                      : activeCorridor === 'lima-zarate'
+                      ? 'Mapa activo: 🌹 Lima ↔ Zárate'
                       : 'Mapa activo: Zárate ↔ Campana'
                   );
                   return;
@@ -6893,7 +6940,7 @@ export default function App() {
                   showToast('Recorrido cambiado a: Zárate ↔ Campana');
                   return;
                 }
-                if (activeCorridor === 'linea-204') {
+                if (activeCorridor === 'lima-zarate') {
                   setIsTrainCorridorActive(true);
                   setTimeout(() => {
                     window.dispatchEvent(new CustomEvent('uppa-map-fit-route'));
@@ -6910,7 +6957,9 @@ export default function App() {
                     ? 'zarate-escobar'
                     : activeCorridor === 'zarate-escobar'
                     ? 'linea-194'
-                    : 'linea-204';
+                    : activeCorridor === 'linea-194'
+                    ? 'linea-204'
+                    : 'lima-zarate';
                 handleChangeCorridor(nextCorridor);
                 setTimeout(() => {
                   window.dispatchEvent(new CustomEvent('uppa-map-fit-route'));
@@ -6924,7 +6973,9 @@ export default function App() {
                     ? 'Recorrido cambiado a: Zárate ↔ Escobar'
                     : nextCorridor === 'linea-194'
                     ? 'Recorrido cambiado a: 🟠 Línea 194 (Zárate ↔ Once)'
-                    : 'Recorrido cambiado a: 🟣 Línea 204 (Zárate ↔ Escobar)'
+                    : nextCorridor === 'linea-204'
+                    ? 'Recorrido cambiado a: 🟣 Línea 204 (Zárate ↔ Escobar)'
+                    : 'Recorrido cambiado a: 🌹 Lima ↔ Zárate'
                 );
               }}
               data-tooltip="Ir al mapa o tocar nuevamente para cambiar de recorrido (incluye Estaciones de Trenes)"

@@ -13,6 +13,7 @@ import { isZarateLujanEvent } from '../../data/zarateLujanRoute';
 import { isZarateEscobarEvent } from '../../data/zarateEscobarRoute';
 import { isLinea194Event } from '../../data/linea194Route';
 import { isLinea204Event } from '../../data/linea204Route';
+import { isLimaZarateEvent } from '../../data/limaZarateRoute';
 import {
   subscribeToChat,
   enviarMensajeChat,
@@ -73,6 +74,7 @@ export type ChannelType =
   | 'zarate-escobar'
   | 'linea-194'
   | 'linea-204'
+  | 'lima-zarate'
   | 'general';
 export type RoleFilter = 'todos' | 'choferes' | 'pasajeros' | 'colectivos';
 
@@ -151,6 +153,15 @@ export const CHANNEL_OPTIONS: ChannelOptionConfig[] = [
     badgeClass: 'bg-indigo-500/15 text-indigo-300 border-indigo-400/45',
   },
   {
+    id: 'lima-zarate',
+    label: 'Lima ↔ Zárate',
+    shortLabel: 'Lima ↔ Zárate',
+    icon: '🌹',
+    desc: 'Estación Lima, Rotonda Lima, Colectora Norte, Av. Antártida Arg. y Terminal Zárate',
+    activePillClass: 'bg-rose-500 text-white border-[#101114]',
+    badgeClass: 'bg-rose-500/15 text-rose-300 border-rose-400/45',
+  },
+  {
     id: 'general',
     label: 'General & Avisos',
     shortLabel: 'General',
@@ -175,6 +186,7 @@ function resolveDefaultChannelForCorridor(corridor?: CorridorId): ChannelType {
   if (corridor === 'zarate-escobar') return 'zarate-escobar';
   if (corridor === 'linea-194') return 'linea-194';
   if (corridor === 'linea-204') return 'linea-204';
+  if (corridor === 'lima-zarate') return 'lima-zarate';
   return 'todos';
 }
 
@@ -336,6 +348,8 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
         setSelectedChannel('linea-194');
       } else if (isLinea204Event(activeContextEvent)) {
         setSelectedChannel('linea-204');
+      } else if (isLimaZarateEvent(activeContextEvent)) {
+        setSelectedChannel('lima-zarate');
       } else if (activeContextEvent.direction === 'hacia_zarate') {
         setSelectedChannel('campana-zarate');
       } else if (activeContextEvent.direction === 'hacia_malvinas') {

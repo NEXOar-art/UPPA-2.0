@@ -9,6 +9,7 @@ const CORRIDOR_ANCHOR_COORDS: Record<CorridorId, { lat: number; lng: number }> =
   'zarate-escobar': { lat: -34.245, lng: -58.925 },
   'linea-194': { lat: -34.345, lng: -58.795 },
   'linea-204': { lat: -34.235, lng: -58.91 },
+  'lima-zarate': { lat: -34.095, lng: -59.135 },
 };
 
 const WEATHER_REFRESH_INTERVAL_MS = 5 * 60 * 1000;

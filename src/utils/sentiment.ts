@@ -95,6 +95,7 @@ export interface ExtractedChatInsight {
     | 'hacia_escobar'
     | 'hacia_once'
     | 'hacia_escobar_204'
+    | 'hacia_lima'
     | 'general';
   severity: 'positive' | 'info' | 'warning' | 'critical';
   source: 'chat' | 'event';
@@ -273,13 +274,21 @@ function detectChatDirection(
   | 'hacia_escobar'
   | 'hacia_once'
   | 'hacia_escobar_204'
+  | 'hacia_lima'
   | undefined {
   const zaratePatterns = [
     /(?:hacia|para|rumbo a|sentido|yendo a|va a|a|hasta)\s+(?:la\s+)?(?:ciudad\s+de\s+)?(?:terminal\s+de\s+)?zarate/,
-    /(?:campana|malvinas|lujan|escobar|once)\s*(?:->|a|hacia)\s*zarate/,
+    /(?:campana|malvinas|lujan|escobar|once|lima)\s*(?:->|a|hacia)\s*zarate/,
     /\bhacia zarate\b/,
     /\ba zarate\b/,
     /\bpara zarate\b/,
+  ];
+  const limaPatterns = [
+    /(?:hacia|para|rumbo a|sentido|yendo a|va a|a|hasta)\s+(?:la\s+)?(?:estacion\s+(?:de\s+)?)?lima/,
+    /zarate\s*(?:->|a|hacia)\s*lima/,
+    /\bhacia lima\b/,
+    /\ba lima\b/,
+    /\bpara lima\b/,
   ];
   const lujanPatterns = [
     /(?:hacia|para|rumbo a|sentido|yendo a|va a|a|hasta)\s+(?:la\s+)?(?:terminal\s+de\s+)?lujan/,
@@ -316,12 +325,14 @@ function detectChatDirection(
   ];
 
   const hitsZarate = zaratePatterns.some((re) => re.test(normText));
+  const hitsLima = limaPatterns.some((re) => re.test(normText));
   const hitsLujan = lujanPatterns.some((re) => re.test(normText));
   const hitsEscobar = escobarPatterns.some((re) => re.test(normText));
   const hitsOnce = oncePatterns.some((re) => re.test(normText));
   const hitsMalvinas = malvinasPatterns.some((re) => re.test(normText));
 
-  if (hitsZarate && !hitsLujan && !hitsEscobar && !hitsOnce && !hitsMalvinas) return 'hacia_zarate';
+  if (hitsZarate && !hitsLima && !hitsLujan && !hitsEscobar && !hitsOnce && !hitsMalvinas) return 'hacia_zarate';
+  if (hitsLima && !hitsZarate) return 'hacia_lima';
   if (hitsLujan && !hitsZarate) return 'hacia_lujan';
   if (hitsOnce && !hitsZarate) return 'hacia_once';
   if (hitsEscobar && !hitsZarate) {
@@ -330,6 +341,7 @@ function detectChatDirection(
   if (hitsMalvinas && !hitsZarate) return 'hacia_malvinas';
   if (salaId === 'campana-zarate') return 'hacia_zarate';
   if (salaId === 'zarate-campana') return 'hacia_malvinas';
+  if (corridor === 'lima-zarate' && hitsLima) return 'hacia_lima';
   if (corridor === 'zarate-lujan' && hitsLujan) return 'hacia_lujan';
   if (corridor === 'zarate-escobar' && hitsEscobar) return 'hacia_escobar';
   if (corridor === 'linea-204' && hitsEscobar) return 'hacia_escobar_204';
@@ -345,15 +357,18 @@ function formatDirectionLabel(
     | 'hacia_escobar'
     | 'hacia_once'
     | 'hacia_escobar_204'
+    | 'hacia_lima'
     | undefined,
   corridor?: CorridorId
 ): string {
   if (dir === 'hacia_zarate') return 'Hacia Zárate';
+  if (dir === 'hacia_lima') return 'Hacia Lima';
   if (dir === 'hacia_lujan') return 'Hacia Luján';
   if (dir === 'hacia_escobar') return 'Hacia Escobar';
   if (dir === 'hacia_once') return 'Hacia Once';
   if (dir === 'hacia_escobar_204') return 'Hacia Escobar (204)';
   if (dir === 'hacia_malvinas') return 'Hacia Malvinas / Campana';
+  if (corridor === 'lima-zarate') return 'Lima ↔ Zárate';
   if (corridor === 'zarate-lujan') return 'Zárate ↔ Luján';
   if (corridor === 'zarate-escobar') return 'Zárate ↔ Escobar';
   if (corridor === 'linea-194') return 'Línea 194 · Zárate ↔ Once';
@@ -369,9 +384,11 @@ function formatShortDestArrow(
     | 'hacia_escobar'
     | 'hacia_once'
     | 'hacia_escobar_204'
+    | 'hacia_lima'
     | undefined
 ): string {
   if (dir === 'hacia_zarate') return ' (→ Zárate)';
+  if (dir === 'hacia_lima') return ' (→ Lima)';
   if (dir === 'hacia_lujan') return ' (→ Luján)';
   if (dir === 'hacia_escobar' || dir === 'hacia_escobar_204') return ' (→ Escobar)';
   if (dir === 'hacia_once') return ' (→ Once)';
@@ -682,7 +699,8 @@ export function analyzeLiveCommunityChat(
           direction === 'hacia_lujan' ||
           direction === 'hacia_escobar' ||
           direction === 'hacia_once' ||
-          direction === 'hacia_escobar_204') &&
+          direction === 'hacia_escobar_204' ||
+          direction === 'hacia_lima') &&
         !delayMalvinas
       ) {
         delayMalvinas = insight;
@@ -846,13 +864,15 @@ export function analyzeLiveCommunityChat(
       | 'hacia_escobar'
       | 'hacia_once'
       | 'hacia_escobar_204'
+      | 'hacia_lima'
       | 'general' =
       ev.direction === 'hacia_zarate' ||
       ev.direction === 'hacia_malvinas' ||
       ev.direction === 'hacia_lujan' ||
       ev.direction === 'hacia_escobar' ||
       ev.direction === 'hacia_once' ||
-      ev.direction === 'hacia_escobar_204'
+      ev.direction === 'hacia_escobar_204' ||
+      ev.direction === 'hacia_lima'
         ? ev.direction
         : 'general';
     const dirLabel = formatDirectionLabel(evDir === 'general' ? undefined : evDir, corridor);
@@ -886,7 +906,8 @@ export function analyzeLiveCommunityChat(
           evDir === 'hacia_lujan' ||
           evDir === 'hacia_escobar' ||
           evDir === 'hacia_once' ||
-          evDir === 'hacia_escobar_204') &&
+          evDir === 'hacia_escobar_204' ||
+          evDir === 'hacia_lima') &&
         !delayMalvinas
       ) {
         delayMalvinas = insight;
@@ -1226,6 +1247,8 @@ export function analyzeLiveCommunityChat(
           ? 'Escobar'
           : corridor === 'linea-194'
           ? 'Once'
+          : corridor === 'lima-zarate'
+          ? 'Lima'
           : 'Malvinas';
       parts.push(`Retraso a ${returnDestName}: "${delayMalvinas.excerpt}" (${delayMalvinas.ageLabel})`);
     }

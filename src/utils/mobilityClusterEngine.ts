@@ -228,6 +228,11 @@ const ZONE_DEFINITIONS: Array<{ key: string; label: string; keywords: string[] }
     label: 'Corredor Once / 194',
     keywords: ['once', 'miserere', 'capital'],
   },
+  {
+    key: 'lima_corredor',
+    label: 'Corredor Lima / Antártida Arg.',
+    keywords: ['lima', 'las palmas', 'peaje lima', 'quilmes', 'isenbeck', 'tres arroyos', 'antartida argentina', 'favaloro', 'suipacha', 'marcos sastre'],
+  },
 ];
 
 const STOP_WORDS = new Set([

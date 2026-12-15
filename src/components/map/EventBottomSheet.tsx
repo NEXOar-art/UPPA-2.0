@@ -6,6 +6,7 @@ import { isZarateLujanEvent } from '../../data/zarateLujanRoute';
 import { isZarateEscobarEvent } from '../../data/zarateEscobarRoute';
 import { isLinea194Event } from '../../data/linea194Route';
 import { isLinea204Event } from '../../data/linea204Route';
+import { isLimaZarateEvent } from '../../data/limaZarateRoute';
 
 interface EventBottomSheetProps {
   event: MapEvent | null;
@@ -63,6 +64,7 @@ export const EventBottomSheet: React.FC<EventBottomSheetProps> = ({
   const isZeEvent = !isZlEvent && isZarateEscobarEvent(event);
   const is194Event = !isZlEvent && !isZeEvent && isLinea194Event(event);
   const is204Event = !isZlEvent && !isZeEvent && !is194Event && isLinea204Event(event);
+  const isLzEvent = !isZlEvent && !isZeEvent && !is194Event && !is204Event && isLimaZarateEvent(event);
   const dirLabel = isZlEvent
     ? event.direction === 'hacia_zarate' || event.sentido === 'hacia_zarate'
       ? '➡️ De Luján hacia Zárate'
@@ -79,6 +81,10 @@ export const EventBottomSheet: React.FC<EventBottomSheetProps> = ({
     ? event.direction === 'hacia_zarate' || event.sentido === 'hacia_zarate'
       ? '➡️ Línea 204 · De Escobar hacia Zárate'
       : '⬅️ Línea 204 · De Zárate hacia Escobar'
+    : isLzEvent
+    ? event.direction === 'hacia_zarate' || event.sentido === 'hacia_zarate'
+      ? '➡️ De Lima hacia Zárate'
+      : '⬅️ De Zárate hacia Lima'
     : event.direction === 'hacia_zarate' || event.sentido === 'hacia_zarate'
     ? '➡️ De Campana hacia Zárate'
     : '⬅️ De Zárate hacia Malvinas';
@@ -108,6 +114,8 @@ export const EventBottomSheet: React.FC<EventBottomSheetProps> = ({
                       ? 'bg-orange-500/20 text-orange-200 border-orange-400/50'
                       : is204Event
                       ? 'bg-indigo-500/20 text-indigo-200 border-indigo-400/50'
+                      : isLzEvent
+                      ? 'bg-rose-500/20 text-rose-200 border-rose-400/50'
                       : 'bg-cyan-500/15 text-cyan-200 border-cyan-400/40'
                   }`}
                 >
@@ -119,6 +127,8 @@ export const EventBottomSheet: React.FC<EventBottomSheetProps> = ({
                     ? 'Línea 194 · Zárate ↔ Once'
                     : is204Event
                     ? 'Línea 204 · Zárate ↔ Escobar'
+                    : isLzEvent
+                    ? 'Lima ↔ Zárate'
                     : 'Zárate ↔ Campana'}
                 </span>
                 <span className="text-[11px] text-[#9299A5] font-mono">{event.reportedAt}</span>
@@ -150,6 +160,8 @@ export const EventBottomSheet: React.FC<EventBottomSheetProps> = ({
                 ? 'border-orange-400/55'
                 : is204Event
                 ? 'border-indigo-400/55'
+                : isLzEvent
+                ? 'border-rose-400/55'
                 : 'border-[#FFF19A]/45'
             }`}
           >
@@ -166,6 +178,8 @@ export const EventBottomSheet: React.FC<EventBottomSheetProps> = ({
                       ? 'bg-orange-500 text-[#101114]'
                       : is204Event
                       ? 'bg-indigo-500 text-white'
+                      : isLzEvent
+                      ? 'bg-rose-500 text-white'
                       : 'bg-[#FFF19A] text-[#101114]'
                   }`}
                 >

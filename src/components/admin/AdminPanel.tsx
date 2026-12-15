@@ -126,7 +126,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [metricas, setMetricas] = useState<AnalyticsSummary | null>(null);
 
   const [activeChatChannel, setActiveChatChannel] = useState<
-    'todos' | 'campana-zarate' | 'zarate-campana' | 'zarate-lujan' | 'zarate-escobar' | 'general'
+    'todos' | 'campana-zarate' | 'zarate-campana' | 'zarate-lujan' | 'zarate-escobar' | 'lima-zarate' | 'general'
   >('todos');
   const [searchFilter, setSearchFilter] = useState('');
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -1819,7 +1819,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             </h3>
             <div className="flex items-center gap-1.5 flex-wrap">
               {(
-                ['todos', 'campana-zarate', 'zarate-campana', 'zarate-lujan', 'zarate-escobar', 'general'] as const
+                [
+                  'todos',
+                  'campana-zarate',
+                  'zarate-campana',
+                  'zarate-lujan',
+                  'zarate-escobar',
+                  'lima-zarate',
+                  'general',
+                ] as const
               ).map((channel) => (
                 <button
                   key={channel}
@@ -1842,6 +1850,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     ? 'Zárate ↔ Luján'
                     : channel === 'zarate-escobar'
                     ? 'Zárate ↔ Escobar'
+                    : channel === 'lima-zarate'
+                    ? 'Lima ↔ Zárate'
                     : 'General'}
                 </button>
               ))}

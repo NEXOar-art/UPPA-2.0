@@ -22,6 +22,7 @@ import { ZARATE_LUJAN_STOPS, isZarateLujanEvent } from '../../data/zarateLujanRo
 import { ZARATE_ESCOBAR_STOPS, isZarateEscobarEvent } from '../../data/zarateEscobarRoute';
 import { LINEA_194_STOPS, isLinea194Event } from '../../data/linea194Route';
 import { LINEA_204_STOPS, isLinea204Event } from '../../data/linea204Route';
+import { LIMA_ZARATE_STOPS, isLimaZarateEvent } from '../../data/limaZarateRoute';
 import { playMicroSound } from '../../utils/soundEffects';
 import { isMapEventExpired } from '../../utils/eventExpiration';
 import {
@@ -160,6 +161,7 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
   const isZarateEscobar = activeCorridor === 'zarate-escobar';
   const isLinea194 = activeCorridor === 'linea-194';
   const isLinea204 = activeCorridor === 'linea-204';
+  const isLimaZarate = activeCorridor === 'lima-zarate';
 
   const [isVisible, setIsVisible] = useState(true);
   const [isAiDetailsOpen, setIsAiDetailsOpen] = useState(false);
@@ -261,6 +263,8 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
       ? 'linea-194'
       : isLinea204Event(ev)
       ? 'linea-204'
+      : isLimaZarateEvent(ev)
+      ? 'lima-zarate'
       : 'zarate-campana';
 
   const corridorBusEvents = useMemo(
@@ -296,10 +300,12 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
             ? e.direction === 'hacia_once'
             : isLinea204
             ? e.direction === 'hacia_escobar_204'
+            : isLimaZarate
+            ? e.direction === 'hacia_lima'
             : e.direction === 'hacia_malvinas') &&
           nowTs - (e.createdAtMs || 0) < 60000
       ).length,
-    [corridorBusEvents, nowTs, isZarateLujan, isZarateEscobar, isLinea194, isLinea204]
+    [corridorBusEvents, nowTs, isZarateLujan, isZarateEscobar, isLinea194, isLinea204, isLimaZarate]
   );
 
   const corridorMeta = useMemo(() => {
@@ -379,6 +385,25 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
           'bg-gradient-to-r from-violet-500 to-violet-600 hover:brightness-110 text-white border-violet-300/80',
       };
     }
+    if (isLimaZarate) {
+      return {
+        lineTitle: 'Colectivos',
+        corridorTitle: 'Lima ↔ Zárate',
+        stopsCount: LIMA_ZARATE_STOPS.length,
+        toZarateShort: 'Lima-Zárate 📍',
+        toReturnShort: 'Zárate-Lima 📍',
+        toZarateFull: 'Colectivo de Lima hacia Zárate',
+        toReturnFull: 'Colectivo de Zárate hacia Lima',
+        returnDirection: 'hacia_lima' as BusDirection,
+        returnDestLabel: 'Lima',
+        accentBorder: 'border-rose-400/60',
+        iconBox: 'bg-rose-500 text-white border-rose-300/75',
+        zarateBtnClass:
+          'bg-gradient-to-r from-rose-500 to-rose-600 hover:brightness-110 text-white border-rose-300/80',
+        returnBtnClass:
+          'bg-gradient-to-r from-pink-500 to-pink-600 hover:brightness-110 text-white border-pink-300/80',
+      };
+    }
     return {
       lineTitle: 'Línea 228',
       corridorTitle: 'Zárate ↔ Campana',
@@ -396,7 +421,7 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
       returnBtnClass:
         'bg-[#B7F36B] hover:brightness-95 text-[#101114] border-[#101114]',
     };
-  }, [isZarateLujan, isZarateEscobar, isLinea194, isLinea204]);
+  }, [isZarateLujan, isZarateEscobar, isLinea194, isLinea204, isLimaZarate]);
 
   const sharedWorkContext = useMemo(
     () => extractAnonymizedSharedAndWorkContext(viajesProgramados, activeRequests, nowTs),
@@ -418,7 +443,8 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
           sala === 'zarate-campana' ||
           sala === 'zarate-escobar' ||
           sala === 'linea-194' ||
-          sala === 'linea-204'
+          sala === 'linea-204' ||
+          sala === 'lima-zarate'
         ) {
           return false;
         }
@@ -426,7 +452,8 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
           txt.includes('[Zárate ↔ Escobar]') ||
           txt.includes('[Zárate ↔ Campana]') ||
           txt.includes('[Línea 194') ||
-          txt.includes('[Línea 204')
+          txt.includes('[Línea 204') ||
+          txt.includes('[Lima ↔ Zárate]')
         ) {
           return false;
         }
@@ -439,7 +466,8 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
           sala === 'zarate-campana' ||
           sala === 'zarate-lujan' ||
           sala === 'linea-194' ||
-          sala === 'linea-204'
+          sala === 'linea-204' ||
+          sala === 'lima-zarate'
         ) {
           return false;
         }
@@ -447,7 +475,8 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
           txt.includes('[Zárate ↔ Luján]') ||
           txt.includes('[Zárate ↔ Campana]') ||
           txt.includes('[Línea 194') ||
-          txt.includes('[Línea 204')
+          txt.includes('[Línea 204') ||
+          txt.includes('[Lima ↔ Zárate]')
         ) {
           return false;
         }
@@ -460,7 +489,8 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
           sala === 'zarate-campana' ||
           sala === 'zarate-lujan' ||
           sala === 'zarate-escobar' ||
-          sala === 'linea-204'
+          sala === 'linea-204' ||
+          sala === 'lima-zarate'
         ) {
           return false;
         }
@@ -468,7 +498,8 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
           txt.includes('[Zárate ↔ Luján]') ||
           txt.includes('[Zárate ↔ Escobar]') ||
           txt.includes('[Zárate ↔ Campana]') ||
-          txt.includes('[Línea 204')
+          txt.includes('[Línea 204') ||
+          txt.includes('[Lima ↔ Zárate]')
         ) {
           return false;
         }
@@ -481,7 +512,8 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
           sala === 'zarate-campana' ||
           sala === 'zarate-lujan' ||
           sala === 'zarate-escobar' ||
-          sala === 'linea-194'
+          sala === 'linea-194' ||
+          sala === 'lima-zarate'
         ) {
           return false;
         }
@@ -489,17 +521,42 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
           txt.includes('[Zárate ↔ Luján]') ||
           txt.includes('[Zárate ↔ Escobar]') ||
           txt.includes('[Zárate ↔ Campana]') ||
-          txt.includes('[Línea 194')
+          txt.includes('[Línea 194') ||
+          txt.includes('[Lima ↔ Zárate]')
         ) {
           return false;
         }
         return sala === 'general' || sala === 'todos' || txt.includes('[Línea 204');
       }
+      if (activeCorridor === 'lima-zarate') {
+        if (sala === 'lima-zarate') return true;
+        if (
+          sala === 'campana-zarate' ||
+          sala === 'zarate-campana' ||
+          sala === 'zarate-lujan' ||
+          sala === 'zarate-escobar' ||
+          sala === 'linea-194' ||
+          sala === 'linea-204'
+        ) {
+          return false;
+        }
+        if (
+          txt.includes('[Zárate ↔ Luján]') ||
+          txt.includes('[Zárate ↔ Escobar]') ||
+          txt.includes('[Zárate ↔ Campana]') ||
+          txt.includes('[Línea 194') ||
+          txt.includes('[Línea 204')
+        ) {
+          return false;
+        }
+        return sala === 'general' || sala === 'todos' || txt.includes('[Lima ↔ Zárate]');
+      }
       if (
         sala === 'zarate-lujan' ||
         sala === 'zarate-escobar' ||
         sala === 'linea-194' ||
-        sala === 'linea-204'
+        sala === 'linea-204' ||
+        sala === 'lima-zarate'
       ) {
         return false;
       }
@@ -507,7 +564,8 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
         txt.includes('[Zárate ↔ Luján]') ||
         txt.includes('[Zárate ↔ Escobar]') ||
         txt.includes('[Línea 194') ||
-        txt.includes('[Línea 204')
+        txt.includes('[Línea 204') ||
+        txt.includes('[Lima ↔ Zárate]')
       ) {
         return false;
       }

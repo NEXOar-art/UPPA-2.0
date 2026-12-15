@@ -117,6 +117,15 @@ import {
   isLinea204Event,
 } from '../../data/linea204Route';
 import {
+  LIMA_ZARATE_STOPS,
+  LIMA_ZARATE_COORDINATES,
+  LIMA_ZARATE_ROUTE_COLOR,
+  LIMA_ZARATE_ROUTE_GLOW_COLOR,
+  LIMA_ZARATE_FLOW_COLOR,
+  LIMA_ZARATE_ROUTE_ID,
+  isLimaZarateEvent,
+} from '../../data/limaZarateRoute';
+import {
   COLECTORA_CIRCUIT_COORDINATES,
   COLECTORA_CIRCUIT_CENTROID,
   COLECTORA_CIRCUIT_INDICATOR_ANCHOR,
@@ -407,6 +416,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       ? 'linea-194'
       : selectedRouteId === LINEA_204_ROUTE_ID
       ? 'linea-204'
+      : selectedRouteId === LIMA_ZARATE_ROUTE_ID
+      ? 'lima-zarate'
       : 'zarate-campana');
 
   const mapContainerRef = useRef<HTMLDivElement>(null);
@@ -434,6 +445,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
   const zarateEscobarLayerRef = useRef<L.LayerGroup | null>(null);
   const linea194LayerRef = useRef<L.LayerGroup | null>(null);
   const linea204LayerRef = useRef<L.LayerGroup | null>(null);
+  const limaZarateLayerRef = useRef<L.LayerGroup | null>(null);
   const colectoraLayerRef = useRef<L.LayerGroup | null>(null);
   const rotondaBadgeLayerRef = useRef<L.LayerGroup | null>(null);
 
@@ -457,6 +469,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
   const [showZarateEscobarRoute, setShowZarateEscobarRoute] = useState(currentCorridor === 'zarate-escobar');
   const [showLinea194Route, setShowLinea194Route] = useState(currentCorridor === 'linea-194');
   const [showLinea204Route, setShowLinea204Route] = useState(currentCorridor === 'linea-204');
+  const [showLimaZarateRoute, setShowLimaZarateRoute] = useState(currentCorridor === 'lima-zarate');
 
   useEffect(() => {
     if (isTrainCorridorActive) {
@@ -466,6 +479,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       setShowZarateEscobarRoute(false);
       setShowLinea194Route(false);
       setShowLinea204Route(false);
+      setShowLimaZarateRoute(false);
       return;
     }
     setShowTrainStations(false);
@@ -474,24 +488,35 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       setShowZarateEscobarRoute(false);
       setShowLinea194Route(false);
       setShowLinea204Route(false);
+      setShowLimaZarateRoute(false);
       setShowStops(false);
     } else if (currentCorridor === 'zarate-escobar') {
       setShowZarateEscobarRoute(true);
       setShowZarateLujanRoute(false);
       setShowLinea194Route(false);
       setShowLinea204Route(false);
+      setShowLimaZarateRoute(false);
       setShowStops(false);
     } else if (currentCorridor === 'linea-194') {
       setShowLinea194Route(true);
       setShowZarateLujanRoute(false);
       setShowZarateEscobarRoute(false);
       setShowLinea204Route(false);
+      setShowLimaZarateRoute(false);
       setShowStops(false);
     } else if (currentCorridor === 'linea-204') {
       setShowLinea204Route(true);
       setShowZarateLujanRoute(false);
       setShowZarateEscobarRoute(false);
       setShowLinea194Route(false);
+      setShowLimaZarateRoute(false);
+      setShowStops(false);
+    } else if (currentCorridor === 'lima-zarate') {
+      setShowLimaZarateRoute(true);
+      setShowZarateLujanRoute(false);
+      setShowZarateEscobarRoute(false);
+      setShowLinea194Route(false);
+      setShowLinea204Route(false);
       setShowStops(false);
     } else {
       setShowStops(true);
@@ -499,6 +524,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       setShowZarateEscobarRoute(false);
       setShowLinea194Route(false);
       setShowLinea204Route(false);
+      setShowLimaZarateRoute(false);
     }
   }, [currentCorridor, isTrainCorridorActive]);
 
@@ -917,6 +943,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
     const isTargetZe = targetCorridor === 'zarate-escobar';
     const isTarget194 = targetCorridor === 'linea-194';
     const isTarget204 = targetCorridor === 'linea-204';
+    const isTargetLz = targetCorridor === 'lima-zarate';
     const isColectoraQuickReport = Boolean(evOpt.isColectoraReport);
 
     const currentLoc = userLocationRef.current;
@@ -948,6 +975,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
         ? 'linea-194'
         : isLinea204Event(e)
         ? 'linea-204'
+        : isLimaZarateEvent(e)
+        ? 'lima-zarate'
         : 'zarate-campana';
       if (evCorridor !== targetCorridor) return false;
       if (!e.createdAtMs || Date.now() - e.createdAtMs >= 360000) return false;
@@ -1075,6 +1104,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
             ? 'hacia_once'
             : isTarget204
             ? 'hacia_escobar_204'
+            : isTargetLz
+            ? 'hacia_lima'
             : 'hacia_malvinas'));
 
     const directionToUse: BusDirection = isTargetZl
@@ -1093,6 +1124,10 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       ? rawDirection === 'hacia_zarate'
         ? 'hacia_zarate'
         : 'hacia_escobar_204'
+      : isTargetLz
+      ? rawDirection === 'hacia_zarate'
+        ? 'hacia_zarate'
+        : 'hacia_lima'
       : rawDirection === 'hacia_zarate'
       ? 'hacia_zarate'
       : 'hacia_malvinas';
@@ -1113,6 +1148,10 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       ? directionToUse === 'hacia_zarate'
         ? 'Línea 204 de Escobar hacia Zárate'
         : 'Línea 204 de Zárate hacia Escobar'
+      : isTargetLz
+      ? directionToUse === 'hacia_zarate'
+        ? 'de Lima hacia Zárate'
+        : 'de Zárate hacia Lima'
       : directionToUse === 'hacia_zarate'
       ? 'de Campana hacia Zárate'
       : 'de Zárate hacia Malvinas';
@@ -1133,6 +1172,10 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       ? directionToUse === 'hacia_zarate'
         ? 'Línea 204 · De Escobar hacia Zárate'
         : 'Línea 204 · De Zárate hacia Escobar'
+      : isTargetLz
+      ? directionToUse === 'hacia_zarate'
+        ? 'De Lima hacia Zárate'
+        : 'De Zárate hacia Lima'
       : directionToUse === 'hacia_zarate'
       ? 'De Campana hacia Zárate'
       : 'De Zárate hacia Malvinas';
@@ -1152,6 +1195,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
             ? 'Línea 194 · Zárate–Once'
             : isTarget204
             ? 'Línea 204 · Zárate–Escobar'
+            : isTargetLz
+            ? 'Lima–Zárate'
             : 'Zárate–Campana'
         })`;
 
@@ -1163,11 +1208,14 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       ? LINEA_194_ROUTE_ID
       : isTarget204
       ? LINEA_204_ROUTE_ID
+      : isTargetLz
+      ? LIMA_ZARATE_ROUTE_ID
       : selectedRouteId &&
         selectedRouteId !== ZARATE_LUJAN_ROUTE_ID &&
         selectedRouteId !== ZARATE_ESCOBAR_ROUTE_ID &&
         selectedRouteId !== LINEA_194_ROUTE_ID &&
-        selectedRouteId !== LINEA_204_ROUTE_ID
+        selectedRouteId !== LINEA_204_ROUTE_ID &&
+        selectedRouteId !== LIMA_ZARATE_ROUTE_ID
       ? selectedRouteId
       : 'route-zarate-malvinas';
 
@@ -1181,6 +1229,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
         ? 'linea-194'
         : isTarget204
         ? 'linea-204'
+        : isTargetLz
+        ? 'lima-zarate'
         : 'campana-zarate',
       type: evOpt.type,
       title,
@@ -1241,6 +1291,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                   ? 'Línea 194 Zárate Once'
                   : isTarget204
                   ? 'Línea 204 Zárate Escobar'
+                  : isTargetLz
+                  ? 'Lima Zárate'
                   : 'Zárate Campana'
               }: ${evOpt.label}`;
         const utterance = new SpeechSynthesisUtterance(speechText);
@@ -1329,6 +1381,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
     ? LINEA_194_STOPS
     : currentCorridor === 'linea-204'
     ? LINEA_204_STOPS
+    : currentCorridor === 'lima-zarate'
+    ? LIMA_ZARATE_STOPS
     : LINEA_228_STOPS;
   const corridorStopRoute: TransitRoute = isTrainCorridorActive
     ? {
@@ -1379,6 +1433,16 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
         color: LINEA_204_ROUTE_COLOR,
         coordinates: LINEA_204_COORDINATES,
         stops: LINEA_204_STOPS,
+      }
+    : currentCorridor === 'lima-zarate'
+    ? routes.find((r) => r.id === LIMA_ZARATE_ROUTE_ID) || {
+        ...totalRoute,
+        id: LIMA_ZARATE_ROUTE_ID,
+        name: 'Corredor Lima ↔ Zárate',
+        shortName: 'Lima ↔ Zárate',
+        color: LIMA_ZARATE_ROUTE_COLOR,
+        coordinates: LIMA_ZARATE_COORDINATES,
+        stops: LIMA_ZARATE_STOPS,
       }
     : totalRoute;
   const activeRoute = totalRoute;
@@ -1441,6 +1505,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
     zarateEscobarLayerRef.current = L.layerGroup().addTo(map);
     linea194LayerRef.current = L.layerGroup().addTo(map);
     linea204LayerRef.current = L.layerGroup().addTo(map);
+    limaZarateLayerRef.current = L.layerGroup().addTo(map);
     colectoraLayerRef.current = L.layerGroup().addTo(map);
     rotondaBadgeLayerRef.current = L.layerGroup().addTo(map);
 
@@ -2999,6 +3064,147 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
     });
   }, [showLinea204Route, routes]);
 
+  // Recorrido y Paradas Lima ↔ Terminal de Transferencia Zárate (Rosa Coral #f43f5e con efecto animado de recorrido)
+  useEffect(() => {
+    if (!mapInstanceRef.current || !limaZarateLayerRef.current) return;
+    const layer = limaZarateLayerRef.current;
+    layer.clearLayers();
+
+    if (!showLimaZarateRoute) return;
+
+    // 1. Glow exterior identificatorio Lima ↔ Zárate
+    L.polyline(LIMA_ZARATE_COORDINATES, {
+      color: LIMA_ZARATE_ROUTE_GLOW_COLOR,
+      weight: 13,
+      opacity: 0.4,
+      lineCap: 'round',
+      lineJoin: 'round',
+    }).addTo(layer);
+
+    // 2. Traza principal en Rosa Coral (#f43f5e) distinta a 228 (cian), Z-L (magenta), Z-E (esmeralda), 194 (naranja) y 204 (índigo)
+    const mainCorridorLine = L.polyline(LIMA_ZARATE_COORDINATES, {
+      color: LIMA_ZARATE_ROUTE_COLOR,
+      weight: 5.5,
+      opacity: 0.96,
+      lineCap: 'round',
+      lineJoin: 'round',
+    }).addTo(layer);
+
+    // 3. Efecto de recorrido animado con flujo direccional punteado
+    L.polyline(LIMA_ZARATE_COORDINATES, {
+      color: LIMA_ZARATE_FLOW_COLOR,
+      weight: 2.3,
+      opacity: 0.94,
+      dashArray: '10, 12',
+      className: 'leaflet-route-flow',
+      lineCap: 'round',
+      lineJoin: 'round',
+    }).addTo(layer);
+
+    mainCorridorLine.bindTooltip('🚌 Recorrido Lima ↔ Terminal de Transferencia Zárate', {
+      sticky: true,
+      className: 'uppa-map-tooltip',
+    });
+
+    // 4. Paradas oficiales de Lima ↔ Zárate (28 paradas exactas)
+    const limaZarateRouteObj: TransitRoute =
+      routes.find((r) => r.id === LIMA_ZARATE_ROUTE_ID) || {
+        id: LIMA_ZARATE_ROUTE_ID,
+        name: 'Corredor Lima ↔ Zárate',
+        shortName: 'Lima ↔ Zárate',
+        code: 'L-Z',
+        description: 'Estación Lima, Rotonda Lima, Colectora Norte, Av. Antártida Argentina y Terminal de Transferencia Zárate',
+        color: LIMA_ZARATE_ROUTE_COLOR,
+        status: 'normal',
+        frequencyMinutes: 20,
+        currentDelayMinutes: 0,
+        lastUpdated: 'En vivo',
+        coordinates: LIMA_ZARATE_COORDINATES,
+        stops: LIMA_ZARATE_STOPS,
+      };
+
+    LIMA_ZARATE_STOPS.forEach((stop) => {
+      const size = stop.isTerminal ? 24 : 21;
+      const anchor = size / 2;
+
+      const markerHtml = `
+        <div class="relative flex items-center justify-center cursor-pointer group" style="width:${size}px;height:${size}px;">
+          <div class="absolute -inset-2 rounded-full bg-rose-400/40 animate-pulse pointer-events-none"></div>
+          <div class="relative text-[10px] rounded-full ${
+            stop.isTerminal ? 'bg-rose-500 ring-2 ring-rose-200/85' : 'bg-rose-500'
+          } border-2 border-white text-white font-black flex items-center justify-center shadow-[0_0_16px_rgba(244,63,94,0.92)] z-10 transition-transform group-hover:scale-125" style="width:${size}px;height:${size}px;">
+            ${stop.isTerminal ? '🏁' : stop.sequence}
+          </div>
+          <div class="absolute -bottom-5 px-1.5 py-0.2 rounded-md bg-[#101114]/95 border border-rose-400/85 text-rose-200 text-[9px] font-black whitespace-nowrap shadow-md pointer-events-none">
+            #${stop.sequence} ${escapeHtml(stop.shortName)}
+          </div>
+        </div>
+      `;
+
+      const icon = L.divIcon({
+        className: 'custom-lima-zarate-stop-marker',
+        html: markerHtml,
+        iconSize: [size, size],
+        iconAnchor: [anchor, anchor],
+      });
+
+      const stopMarker = L.marker([stop.lat, stop.lng], {
+        icon,
+        zIndexOffset: stop.isTerminal ? 500 : 430 + stop.sequence,
+      });
+
+      stopMarker.bindTooltip(
+        `<div style="display:flex;align-items:center;gap:6px;">
+          <span style="background:rgba(244,63,94,0.28);color:#fecdd3;font-weight:900;padding:1px 5px;border-radius:4px;font-family:monospace;font-size:10px;">L-Z #${stop.sequence}</span>
+          <span style="font-weight:800;color:#ffffff;font-size:11px;">${escapeHtml(stop.name)}</span>
+        </div>`,
+        {
+          direction: 'top',
+          offset: [0, -anchor - 2],
+          opacity: 0.98,
+          className: 'uppa-stop-leaflet-tooltip',
+        }
+      );
+
+      stopMarker.bindPopup(
+        `
+        <div style="font-family: inherit; padding: 2px; color: #ffffff; max-width: 265px;">
+          <div style="font-size: 10px; color: #fecdd3; font-weight: 900; text-transform: uppercase; letter-spacing: 0.04em;">
+            🚌 Lima ↔ Zárate · Parada #${stop.sequence}
+          </div>
+          <div style="font-size: 13px; font-weight: 900; color: #ffffff; margin-top: 2px;">
+            ${escapeHtml(stop.name)}
+          </div>
+          <div style="font-size: 10.5px; color: #cbd5e1; margin-top: 2px;">
+            ${escapeHtml(stop.zone)} · ${escapeHtml(stop.description)}
+          </div>
+          <div style="margin-top: 6px; font-size: 10px; font-family: monospace; color: #fda4af;">
+            ${stop.lat.toFixed(6)}, ${stop.lng.toFixed(6)}
+          </div>
+          <a href="https://www.google.com/maps/dir/?api=1&destination=${stop.lat},${stop.lng}" target="_blank" rel="noopener noreferrer" style="display: block; margin-top: 8px; text-align: center; background: #f43f5e; color: #ffffff; font-size: 11px; font-weight: 900; padding: 6px 10px; border-radius: 8px; text-decoration: none;">
+            Llévame a esta Parada ➔
+          </a>
+        </div>
+        `,
+        {
+          autoPan: false,
+          offset: [0, -anchor],
+        }
+      );
+
+      stopMarker.on('click', () => {
+        resetHideTimer();
+        setSelectedStop({ stop, route: limaZarateRouteObj });
+        speakStopAnnouncement(stop, 'gps');
+        if (mapInstanceRef.current) {
+          mapInstanceRef.current.panTo([stop.lat, stop.lng], { animate: true });
+        }
+      });
+
+      stopMarker.addTo(layer);
+    });
+  }, [showLimaZarateRoute, routes]);
+
   // Circuito del Recorrido de la Colectora — SIEMPRE ACTIVO en todos los corredores, con color dinámico según reportes y sentimiento del chat
   useEffect(() => {
     if (!mapInstanceRef.current || !colectoraLayerRef.current) return;
@@ -3264,6 +3470,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       const evIsZe = !evIsZl && isZarateEscobarEvent(ev);
       const evIs194 = !evIsZl && !evIsZe && isLinea194Event(ev);
       const evIs204 = !evIsZl && !evIsZe && !evIs194 && isLinea204Event(ev);
+      const evIsLz = !evIsZl && !evIsZe && !evIs194 && !evIs204 && isLimaZarateEvent(ev);
       const evCorridor: CorridorId = evIsZl
         ? 'zarate-lujan'
         : evIsZe
@@ -3272,6 +3479,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
         ? 'linea-194'
         : evIs204
         ? 'linea-204'
+        : evIsLz
+        ? 'lima-zarate'
         : 'zarate-campana';
       if (evCorridor !== currentCorridor) return;
 
@@ -3308,6 +3517,10 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
           ? isZarateDir
             ? '204 · ➡️ A Zárate'
             : '204 · ⬅️ A Escobar'
+          : evIsLz
+          ? isZarateDir
+            ? 'L-Z · ➡️ A Zárate'
+            : 'L-Z · ⬅️ A Lima'
           : isZarateDir
           ? 'Z-C · ➡️ A Zárate'
           : 'Z-C · ⬅️ A Malvinas';
@@ -3329,6 +3542,10 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
           ? isZarateDir
             ? 'bg-indigo-600'
             : 'bg-violet-600'
+          : evIsLz
+          ? isZarateDir
+            ? 'bg-rose-600'
+            : 'bg-pink-600'
           : isZarateDir
           ? 'bg-red-600'
           : 'bg-blue-600';
@@ -3348,6 +3565,10 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
           ? isZarateDir
             ? 'shadow-[0_0_20px_rgba(79,70,229,0.92)]'
             : 'shadow-[0_0_20px_rgba(124,58,237,0.92)]'
+          : evIsLz
+          ? isZarateDir
+            ? 'shadow-[0_0_20px_rgba(244,63,94,0.92)]'
+            : 'shadow-[0_0_20px_rgba(236,72,153,0.92)]'
           : isZarateDir
           ? 'shadow-[0_0_20px_rgba(220,38,38,0.85)]'
           : 'shadow-[0_0_20px_rgba(37,99,235,0.85)]';
@@ -3367,6 +3588,10 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
           ? isZarateDir
             ? 'ring-indigo-300'
             : 'ring-violet-300'
+          : evIsLz
+          ? isZarateDir
+            ? 'ring-rose-300'
+            : 'ring-pink-300'
           : isZarateDir
           ? 'ring-red-300'
           : 'ring-blue-300';
@@ -3386,6 +3611,10 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
           ? isZarateDir
             ? 'bg-indigo-400'
             : 'bg-violet-400'
+          : evIsLz
+          ? isZarateDir
+            ? 'bg-rose-400'
+            : 'bg-pink-400'
           : isZarateDir
           ? 'bg-red-400'
           : 'bg-blue-400';
@@ -3405,6 +3634,10 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
           ? isZarateDir
             ? 'bg-indigo-200'
             : 'bg-violet-200'
+          : evIsLz
+          ? isZarateDir
+            ? 'bg-rose-200'
+            : 'bg-pink-200'
           : isZarateDir
           ? 'bg-red-300'
           : 'bg-blue-300';
@@ -3424,6 +3657,10 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
           ? isZarateDir
             ? 'border-indigo-400/85'
             : 'border-violet-400/85'
+          : evIsLz
+          ? isZarateDir
+            ? 'border-rose-400/85'
+            : 'border-pink-400/85'
           : isZarateDir
           ? 'border-red-400/80'
           : 'border-blue-400/80';
@@ -3443,6 +3680,10 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
           ? isZarateDir
             ? 'text-indigo-200'
             : 'text-violet-200'
+          : evIsLz
+          ? isZarateDir
+            ? 'text-rose-200'
+            : 'text-pink-200'
           : isZarateDir
           ? 'text-red-200'
           : 'text-blue-200';
@@ -3466,6 +3707,10 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
               ? isZarateDir
                 ? '#818cf8'
                 : '#a78bfa'
+              : evIsLz
+              ? isZarateDir
+                ? '#fb7185'
+                : '#f472b6'
               : isZarateDir
               ? '#f87171'
               : '#60a5fa',
@@ -3485,6 +3730,10 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
               ? isZarateDir
                 ? '#6366f1'
                 : '#8b5cf6'
+              : evIsLz
+              ? isZarateDir
+                ? '#f43f5e'
+                : '#ec4899'
               : isZarateDir
               ? '#ef4444'
               : '#3b82f6',
@@ -4358,6 +4607,12 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       return;
     }
 
+    if (currentCorridor === 'lima-zarate') {
+      const bounds = L.latLngBounds(LIMA_ZARATE_COORDINATES);
+      map.fitBounds(bounds, { padding: [38, 38], maxZoom: 12 });
+      return;
+    }
+
     if (activeRoute && activeRoute.coordinates.length > 0) {
       const bounds = L.latLngBounds(activeRoute.coordinates);
       map.fitBounds(bounds, { padding: [40, 40] });
@@ -4431,7 +4686,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
         dir === 'hacia_lujan' ||
         dir === 'hacia_escobar' ||
         dir === 'hacia_once' ||
-        dir === 'hacia_escobar_204'
+        dir === 'hacia_escobar_204' ||
+        dir === 'hacia_lima'
       ) {
         registerBusEventRef.current(dir, corridor);
       }
@@ -4525,6 +4781,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                         ? 'Paradas Línea 194'
                         : currentCorridor === 'linea-204'
                         ? 'Paradas Línea 204'
+                        : currentCorridor === 'lima-zarate'
+                        ? 'Paradas Lima ↔ Zárate'
                         : 'Paradas Línea 228'}
                     </h3>
                     <span className="px-1.5 py-0.5 rounded-md bg-[#101114] border border-white/15 text-[#FFF19A] text-[10px] font-mono font-bold tabular-nums">
@@ -4544,6 +4802,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                         ? 'Línea 194 · Zárate ↔ Once'
                         : currentCorridor === 'linea-204'
                         ? 'Línea 204 · Zárate ↔ Escobar'
+                        : currentCorridor === 'lima-zarate'
+                        ? 'Lima ↔ Zárate'
                         : 'Zárate ↔ Campana'}
                     </span>
                   </p>
@@ -4750,6 +5010,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                           ? 'bg-orange-500 text-[#101114]'
                           : currentCorridor === 'linea-204'
                           ? 'bg-indigo-500 text-white'
+                          : currentCorridor === 'lima-zarate'
+                          ? 'bg-rose-500 text-white'
                           : 'bg-[#B7F36B] text-[#101114]'
                       }`}
                     >
@@ -4761,6 +5023,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                         ? 'Línea 194 · Zárate ↔ Once'
                         : currentCorridor === 'linea-204'
                         ? 'Línea 204 · Zárate ↔ Escobar'
+                        : currentCorridor === 'lima-zarate'
+                        ? 'Lima ↔ Zárate'
                         : 'Zárate ↔ Campana'}
                     </span>
                   </h3>
@@ -4779,6 +5043,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                             ? 'Línea 194 (Zárate – Once)'
                             : currentCorridor === 'linea-204'
                             ? 'Línea 204 (Zárate – Escobar)'
+                            : currentCorridor === 'lima-zarate'
+                            ? 'Lima – Zárate'
                             : 'Línea 228 · 194 · 204'}
                         </strong>
                       </>
@@ -4860,6 +5126,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                         setShowZarateEscobarRoute(currentCorridor === 'zarate-escobar');
                         setShowLinea194Route(currentCorridor === 'linea-194');
                         setShowLinea204Route(currentCorridor === 'linea-204');
+                        setShowLimaZarateRoute(currentCorridor === 'lima-zarate');
                         setShowGasStations(true);
                         setShowSchools(true);
                         setShowHospitals(true);
@@ -4904,6 +5171,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                         setShowZarateEscobarRoute(false);
                         setShowLinea194Route(false);
                         setShowLinea204Route(false);
+                        setShowLimaZarateRoute(false);
                       } else {
                         setShowStops(!showStops);
                       }
@@ -4934,6 +5202,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                         setShowZarateEscobarRoute(false);
                         setShowLinea194Route(false);
                         setShowLinea204Route(false);
+                        setShowLimaZarateRoute(false);
                         setShowStops(false);
                         if (mapInstanceRef.current) {
                           const bounds = L.latLngBounds(ZARATE_LUJAN_COORDINATES);
@@ -4975,6 +5244,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                         setShowZarateLujanRoute(false);
                         setShowLinea194Route(false);
                         setShowLinea204Route(false);
+                        setShowLimaZarateRoute(false);
                         setShowStops(false);
                         if (mapInstanceRef.current) {
                           const bounds = L.latLngBounds(ZARATE_ESCOBAR_COORDINATES);
@@ -5014,6 +5284,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                         onSelectRouteId(LINEA_194_ROUTE_ID);
                         setShowLinea194Route(true);
                         setShowLinea204Route(false);
+                        setShowLimaZarateRoute(false);
                         setShowZarateLujanRoute(false);
                         setShowZarateEscobarRoute(false);
                         setShowStops(false);
@@ -5055,6 +5326,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                         onSelectRouteId(LINEA_204_ROUTE_ID);
                         setShowLinea204Route(true);
                         setShowLinea194Route(false);
+                        setShowLimaZarateRoute(false);
                         setShowZarateLujanRoute(false);
                         setShowZarateEscobarRoute(false);
                         setShowStops(false);
@@ -5084,6 +5356,48 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                   >
                     <span className="leading-none select-none font-mono">204</span>
                     <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-indigo-400 border border-[#101114]" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      resetHideTimer();
+                      if (isTrainCorridorActive || currentCorridor !== 'lima-zarate') {
+                        onSetTrainCorridorActive?.(false);
+                        onChangeCorridor?.('lima-zarate');
+                        onSelectRouteId(LIMA_ZARATE_ROUTE_ID);
+                        setShowLimaZarateRoute(true);
+                        setShowLinea204Route(false);
+                        setShowLinea194Route(false);
+                        setShowZarateLujanRoute(false);
+                        setShowZarateEscobarRoute(false);
+                        setShowStops(false);
+                        if (mapInstanceRef.current) {
+                          const bounds = L.latLngBounds(LIMA_ZARATE_COORDINATES);
+                          mapInstanceRef.current.fitBounds(bounds, { padding: [28, 28], maxZoom: 12 });
+                        }
+                      } else {
+                        const next = !showLimaZarateRoute;
+                        setShowLimaZarateRoute(next);
+                        if (next && mapInstanceRef.current) {
+                          const bounds = L.latLngBounds(LIMA_ZARATE_COORDINATES);
+                          mapInstanceRef.current.fitBounds(bounds, { padding: [28, 28], maxZoom: 12 });
+                        }
+                      }
+                    }}
+                    className={`relative w-10 h-10 rounded-xl flex items-center justify-center text-[11px] font-black border transition-all cursor-pointer active:scale-95 ${
+                      !isTrainCorridorActive && currentCorridor === 'lima-zarate' && showLimaZarateRoute
+                        ? 'bg-rose-500 text-white border-[#101114]'
+                        : 'bg-[#101114] text-rose-300 border-rose-400/40 opacity-60'
+                    }`}
+                    title={
+                      !isTrainCorridorActive && currentCorridor === 'lima-zarate' && showLimaZarateRoute
+                        ? 'Ocultar recorrido Lima – Zárate'
+                        : 'Mostrar recorrido Lima – Zárate'
+                    }
+                  >
+                    <span className="leading-none select-none font-mono">L-Z</span>
+                    <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-rose-400 border border-[#101114]" />
                   </button>
 
                   {!isDriverMode && (
@@ -5401,6 +5715,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                                 ? 'bg-orange-600 hover:bg-orange-500 border-orange-300/75'
                                 : currentCorridor === 'linea-204'
                                 ? 'bg-indigo-600 hover:bg-indigo-500 border-indigo-300/75'
+                                : currentCorridor === 'lima-zarate'
+                                ? 'bg-rose-600 hover:bg-rose-500 border-rose-300/75'
                                 : 'bg-red-600 hover:bg-red-500 border-red-300/70'
                             }`}
                             title={
@@ -5412,6 +5728,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                                 ? 'Colectivo Línea 194 de Once hacia Zárate'
                                 : currentCorridor === 'linea-204'
                                 ? 'Colectivo Línea 204 de Escobar hacia Zárate'
+                                : currentCorridor === 'lima-zarate'
+                                ? 'Colectivo de Lima hacia Zárate'
                                 : 'Colectivo de Campana hacia Zárate'
                             }
                           >
@@ -5425,6 +5743,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                                 ? 'Once-Zárate 📍'
                                 : currentCorridor === 'linea-204'
                                 ? 'Escobar-Zárate 📍'
+                                : currentCorridor === 'lima-zarate'
+                                ? 'Lima-Zárate 📍'
                                 : 'Campana-Zárate 📍'}
                             </span>
                           </button>
@@ -5442,6 +5762,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                                   ? 'hacia_once'
                                   : currentCorridor === 'linea-204'
                                   ? 'hacia_escobar_204'
+                                  : currentCorridor === 'lima-zarate'
+                                  ? 'hacia_lima'
                                   : 'hacia_malvinas',
                                 currentCorridor
                               )
@@ -5455,6 +5777,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                                 ? 'bg-amber-600 hover:bg-amber-500 border-amber-300/75'
                                 : currentCorridor === 'linea-204'
                                 ? 'bg-violet-600 hover:bg-violet-500 border-violet-300/75'
+                                : currentCorridor === 'lima-zarate'
+                                ? 'bg-pink-600 hover:bg-pink-500 border-pink-300/75'
                                 : 'bg-blue-600 hover:bg-blue-500 border-blue-300/70'
                             }`}
                             title={
@@ -5466,6 +5790,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                                 ? 'Colectivo Línea 194 de Zárate hacia Once'
                                 : currentCorridor === 'linea-204'
                                 ? 'Colectivo Línea 204 de Zárate hacia Escobar'
+                                : currentCorridor === 'lima-zarate'
+                                ? 'Colectivo de Zárate hacia Lima'
                                 : 'Colectivo de Zárate hacia Malvinas'
                             }
                           >
@@ -5479,6 +5805,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                                 ? 'Zárate-Once 📍'
                                 : currentCorridor === 'linea-204'
                                 ? 'Zárate-Escobar 📍'
+                                : currentCorridor === 'lima-zarate'
+                                ? 'Zárate-Lima 📍'
                                 : 'Zárate-Campana 📍'}
                             </span>
                           </button>

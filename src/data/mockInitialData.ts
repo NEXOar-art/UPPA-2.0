@@ -32,6 +32,12 @@ import {
   LINEA_204_STOPS,
   LINEA_204_COORDINATES,
 } from './linea204Route';
+import {
+  LIMA_ZARATE_ROUTE_ID,
+  LIMA_ZARATE_ROUTE_COLOR,
+  LIMA_ZARATE_STOPS,
+  LIMA_ZARATE_COORDINATES,
+} from './limaZarateRoute';
 
 export const INITIAL_USER: User = {
   id: 'usr-comunidad',
@@ -141,6 +147,20 @@ export const MOCK_ROUTES: TransitRoute[] = [
     lastUpdated: 'En vivo',
     coordinates: LINEA_204_COORDINATES,
     stops: LINEA_204_STOPS,
+  },
+  {
+    id: LIMA_ZARATE_ROUTE_ID,
+    name: 'Corredor Lima ↔ Zárate (Colectora / Antártida Arg.)',
+    shortName: 'Lima ↔ Zárate',
+    code: 'L-Z',
+    description: 'Recorrido completo desde Estación Lima por Calle 8/13/18/20/7, Rotonda Lima, Colectora Norte, Parque Industrial, Av. Antártida Argentina y Terminal de Transferencia Zárate.',
+    color: LIMA_ZARATE_ROUTE_COLOR,
+    status: 'normal',
+    frequencyMinutes: 20,
+    currentDelayMinutes: 0,
+    lastUpdated: 'En vivo',
+    coordinates: LIMA_ZARATE_COORDINATES,
+    stops: LIMA_ZARATE_STOPS,
   },
   {
     id: 'route-colectora-interurbano',
