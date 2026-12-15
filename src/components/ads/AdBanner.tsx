@@ -12,7 +12,7 @@ interface AdBannerProps {
   spotlightDurationMs?: number;
 }
 
-const SLIDE_DURATION_MS = 5400;
+const SLIDE_DURATION_MS = 9000;
 const BG_VIDEO_SRC = '/assets/aistudio/VIDEO_FONDO_2510a5f3.mp4';
 
 const isSafeExternalUrl = (raw?: string): string => {
@@ -44,12 +44,34 @@ export const AdBanner: React.FC<AdBannerProps> = ({
   const [step, setStep] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
   const [failedSrcs, setFailedSrcs] = useState<Record<string, boolean>>({});
-  const [orientations, setOrientations] = useState<Record<string, 'portrait' | 'landscape'>>({});
+  const [naturalDims, setNaturalDims] = useState<Record<string, { w: number; h: number }>>({});
+  const [viewportSize, setViewportSize] = useState<{ w: number; h: number }>({ w: 390, h: 256 });
+  const carouselRef = useRef<HTMLDivElement | null>(null);
   const bgVideoRef = useRef<HTMLVideoElement | null>(null);
 
   useEffect(() => {
     setStep(0);
   }, [spotlightAd?.id]);
+
+  useEffect(() => {
+    const el = carouselRef.current;
+    if (!el) return;
+    const updateSize = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        setViewportSize((prev) =>
+          Math.abs(prev.w - rect.width) < 2 && Math.abs(prev.h - rect.height) < 2
+            ? prev
+            : { w: rect.width, h: rect.height }
+        );
+      }
+    };
+    updateSize();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(updateSize);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     const video = bgVideoRef.current;
@@ -73,6 +95,22 @@ export const AdBanner: React.FC<AdBannerProps> = ({
   const modIndex = (idx: number) => ((idx % total) + total) % total;
   const centerAd = activeAds[modIndex(step)] || activeAds[0];
 
+  const cardBounds = (() => {
+    const { w, h } = viewportSize;
+    if (w < 640) {
+      return {
+        cardW: Math.max(200, w - 16),
+        cardH: Math.max(160, h - 12),
+      };
+    }
+    const innerW = Math.max(200, w - 32);
+    const pct = w >= 1024 ? 0.7 : w >= 768 ? 0.82 : 0.92;
+    return {
+      cardW: Math.min(672, innerW * pct),
+      cardH: Math.max(180, h * 0.94),
+    };
+  })();
+
   const resolvePreferredSrc = (ad: AdListing): string => {
     if (!failedSrcs[ad.id + ':flyer'] && ad.flyerUrl) return ad.flyerUrl;
     if (!failedSrcs[ad.id + ':image'] && ad.imageUrl) return ad.imageUrl;
@@ -93,10 +131,10 @@ export const AdBanner: React.FC<AdBannerProps> = ({
   ) => {
     const { naturalWidth, naturalHeight } = e.currentTarget;
     if (!naturalWidth || !naturalHeight) return;
-    const detected: 'portrait' | 'landscape' =
-      naturalHeight > naturalWidth * 1.05 ? 'portrait' : 'landscape';
-    setOrientations((prev) =>
-      prev[ad.id] === detected ? prev : { ...prev, [ad.id]: detected }
+    setNaturalDims((prev) =>
+      prev[ad.id]?.w === naturalWidth && prev[ad.id]?.h === naturalHeight
+        ? prev
+        : { ...prev, [ad.id]: { w: naturalWidth, h: naturalHeight } }
     );
   };
 
@@ -136,7 +174,7 @@ export const AdBanner: React.FC<AdBannerProps> = ({
         <div className="absolute inset-0 bg-gradient-to-t from-[#101114]/45 via-[#101114]/15 to-[#101114]/30" />
       </div>
 
-      {/* Barra superior ultra fina de progreso automático (carrusel o destello de reposo 2.5s) */}
+      {/* Barra superior ultra fina de progreso automático (6s expuesta + alejamiento contextual) */}
       {(total > 1 || isSpotlightMode) && (
         <div
           aria-hidden="true"
@@ -153,8 +191,8 @@ export const AdBanner: React.FC<AdBannerProps> = ({
         </div>
       )}
 
-      {/* Carrusel animado con imágenes anchas edge-to-edge en mobile y formato panorámico en pantallas grandes */}
-      <div className="relative z-10 w-full h-full overflow-hidden">
+      {/* Carrusel animado con imágenes anchas: 6s expuestas y luego alejamiento para ver el contexto completo */}
+      <div ref={carouselRef} className="relative z-10 w-full h-full overflow-hidden">
         {carouselOffsets.map((offset) => {
           const virtualIndex = step + offset;
           const ad = activeAds[modIndex(virtualIndex)];
@@ -162,7 +200,16 @@ export const AdBanner: React.FC<AdBannerProps> = ({
           const actionUrl = resolvePrimaryActionUrl(ad);
           const hasLink = actionUrl !== '#';
           const isCenter = offset === 0;
-          const orientation = orientations[ad.id] || 'portrait';
+          const dims = naturalDims[ad.id] || { w: 1024, h: 1536 };
+          const imgRatio = dims.w / dims.h;
+          const cardRatio = cardBounds.cardW / cardBounds.cardH;
+          const isTallerThanCard = imgRatio < cardRatio;
+
+          const zoomStart = isTallerThanCard ? 1 : 1.2;
+          const zoomEnd = isTallerThanCard
+            ? Math.max(0.24, Math.min(0.95, cardBounds.cardH / (cardBounds.cardW / imgRatio)))
+            : Math.max(0.5, Math.min(1, cardBounds.cardW / (cardBounds.cardH * imgRatio)));
+          const transformOrigin = isTallerThanCard ? '50% 0%' : '50% 50%';
 
           const targetX =
             offset === 0
@@ -174,34 +221,46 @@ export const AdBanner: React.FC<AdBannerProps> = ({
               : '200%';
           const zIndex = isCenter ? 20 : Math.abs(offset) === 1 ? 15 : 5;
 
+          const imgStyle: React.CSSProperties = isCenter
+            ? ({
+                '--ad-zoom-start': String(zoomStart),
+                '--ad-zoom-end': String(zoomEnd),
+                transformOrigin,
+                animationPlayState:
+                  !isSpotlightMode && isPaused ? 'paused' : 'running',
+              } as React.CSSProperties)
+            : {
+                transform: `scale(${offset < 0 ? zoomEnd : zoomStart})`,
+                transformOrigin,
+              };
+
           const cardInner = (
             <div className="relative w-full h-full flex items-center justify-center px-2 py-1.5 sm:px-4 sm:py-0 overflow-hidden bg-transparent">
               {imgSrc ? (
-                <div className="relative z-10 w-full sm:w-[92%] md:w-[82%] lg:w-[70%] max-w-2xl h-full sm:h-[94%] flex items-start justify-center overflow-hidden rounded-xl sm:rounded-2xl border border-white/15 sm:border-white/20 shadow-[0_14px_38px_rgba(0,0,0,0.88)] bg-[#101114]/40">
+                <div
+                  className={`relative z-10 w-full sm:w-[92%] md:w-[82%] lg:w-[70%] max-w-2xl h-full sm:h-[94%] flex ${
+                    isTallerThanCard ? 'items-start' : 'items-center'
+                  } justify-center overflow-hidden rounded-xl sm:rounded-2xl border border-white/15 sm:border-white/20 shadow-[0_14px_38px_rgba(0,0,0,0.88)] bg-[#101114]/65`}
+                >
+                  {/* Fondo ambiental difuminado para enmarcar suavemente los márgenes al alejarse */}
+                  <img
+                    src={imgSrc}
+                    alt=""
+                    aria-hidden="true"
+                    referrerPolicy="no-referrer"
+                    className="absolute inset-0 w-full h-full object-cover object-center blur-xl scale-110 opacity-45 brightness-75 pointer-events-none select-none"
+                  />
+
                   <img
                     src={imgSrc}
                     alt={`Publicidad ${ad.businessName}`}
                     referrerPolicy="no-referrer"
                     onLoad={(e) => handleImageLoad(ad, e)}
                     onError={() => handleImageError(ad)}
-                    style={
-                      isCenter
-                        ? {
-                            animationDuration: `${slideDurationMs}ms`,
-                            animationPlayState:
-                              !isSpotlightMode && isPaused ? 'paused' : 'running',
-                          }
-                        : undefined
-                    }
-                    className={
-                      orientation === 'portrait'
-                        ? `w-full h-auto min-h-full block select-none ${
-                            isCenter ? 'uppa-ad-portrait-pan' : ''
-                          }`
-                        : `w-full h-full object-cover object-center block select-none ${
-                            isCenter ? 'uppa-ad-kenburns-landscape' : ''
-                          }`
-                    }
+                    style={imgStyle}
+                    className={`relative z-10 block select-none ${
+                      isTallerThanCard ? 'w-full h-auto' : 'h-full w-auto max-w-none'
+                    } ${isCenter ? 'uppa-ad-zoom-out' : ''}`}
                   />
 
                   {/* Destello lumínico sutil de lado a lado */}
