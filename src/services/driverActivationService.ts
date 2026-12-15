@@ -1,4 +1,4 @@
-import { DriverActivationCode, TaxiListing, PaymentProof } from '../types';
+import { DriverActivationCode, TaxiListing, PaymentProof, PrestadorServiceType } from '../types';
 
 const CODES_STORAGE_KEY = 'UPPA_DRIVER_ACTIVATION_CODES';
 const SESSION_STORAGE_KEY = 'UPPA_ACTIVE_DRIVER_SESSION';
@@ -41,6 +41,11 @@ export interface ActiveDriverSession {
   driverId: string;
   driverName: string;
   vehicleType: 'auto' | 'moto';
+  serviceType?: PrestadorServiceType;
+  esFlete?: boolean;
+  tipoVehiculoFlete?: string;
+  tiposCargaFlete?: string;
+  serviciosAdicionalesFlete?: string;
   vehicleModel: string;
   patente?: string;
   whatsapp: string;

@@ -7,13 +7,17 @@ import {
   RotateCw,
   Bike,
   Car,
+  Package,
+  Truck,
 } from 'lucide-react';
+import { PrestadorServiceType } from '../../types';
 
 interface DriverConnectionBarProps {
   isOnline: boolean;
   onToggleOnline: () => void;
   driverName: string;
   vehicleType: 'auto' | 'moto';
+  serviceType?: PrestadorServiceType;
   endsAt?: number;
   activationCode?: string;
   disponibilidad?: 'desocupado' | 'ocupado' | 'en_pausa';
@@ -28,6 +32,7 @@ export const DriverConnectionBar: React.FC<DriverConnectionBarProps> = ({
   onToggleOnline,
   driverName,
   vehicleType,
+  serviceType,
   endsAt = 0,
   activationCode,
   disponibilidad = 'desocupado',
@@ -48,8 +53,10 @@ export const DriverConnectionBar: React.FC<DriverConnectionBarProps> = ({
     return () => clearInterval(interval);
   }, [endsAt]);
 
+  const resolvedService: PrestadorServiceType = serviceType || vehicleType;
+  const isDirectWhatsappService = resolvedService === 'delivery' || resolvedService === 'flete';
   const isLowTime = timerDisplay.totalSeconds < 1800 && !timerDisplay.isExpired;
-  const isLockedByRide = hasUnvalidatedRide || hasActiveRide;
+  const isLockedByRide = !isDirectWhatsappService && (hasUnvalidatedRide || hasActiveRide);
   const isPaused = !isOnline || disponibilidad === 'en_pausa';
 
   return (
@@ -74,7 +81,11 @@ export const DriverConnectionBar: React.FC<DriverConnectionBarProps> = ({
               : isLockedByRide
               ? 'Tenés un viaje activo en curso. Finalizalo primero (pasás automáticamente a DISPONIBLE) para poder pausar.'
               : !isPaused
-              ? 'Conductor en línea · Tocá para pasar a EN PAUSA (visible en toda la app)'
+              ? isDirectWhatsappService
+                ? 'Servicio en línea (WhatsApp directo) · Tocá para pasar a EN PAUSA'
+                : 'Conductor en línea · Tocá para pasar a EN PAUSA (visible en toda la app)'
+              : isDirectWhatsappService
+              ? 'Estás EN PAUSA · Tocá para activar DISPONIBLE (WhatsApp directo)'
               : 'Estás EN PAUSA · Tocá para activar CONDUCTOR EN LÍNEA (DISPONIBLE)'
           }
           className={`relative min-h-[32px] flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-lg font-black text-[10.5px] sm:text-[11px] transition-all border whitespace-nowrap shrink-0 ${
@@ -105,13 +116,21 @@ export const DriverConnectionBar: React.FC<DriverConnectionBarProps> = ({
             {timerDisplay.isExpired
               ? 'TIEMPO EXPIRADO'
               : !isPaused
-              ? 'CONDUCTOR EN LÍNEA'
+              ? resolvedService === 'delivery'
+                ? 'DELIVERY EN LÍNEA'
+                : resolvedService === 'flete'
+                ? 'FLETE EN LÍNEA'
+                : 'CONDUCTOR EN LÍNEA'
               : 'EN PAUSA · ACTIVAR'}
           </span>
         </button>
 
         <div className="hidden md:flex items-center gap-1 text-[#9299A5] min-w-0">
-          {vehicleType === 'moto' ? (
+          {resolvedService === 'delivery' ? (
+            <Package className="w-3.5 h-3.5 text-[#B7F36B] shrink-0" />
+          ) : resolvedService === 'flete' ? (
+            <Truck className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+          ) : resolvedService === 'moto' ? (
             <Bike className="w-3.5 h-3.5 text-[#FFF19A] shrink-0" />
           ) : (
             <Car className="w-3.5 h-3.5 text-[#B7F36B] shrink-0" />

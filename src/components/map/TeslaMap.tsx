@@ -3968,6 +3968,9 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       if (activeTrackingTaxi?.id === taxi.id) return;
 
       const isMoto = taxi.vehicleType === 'moto';
+      const isFlete = Boolean(taxi.esFlete || taxi.serviceType === 'flete');
+      const isDelivery = isMoto && Boolean(taxi.bolsoDelivery || taxi.serviceType === 'delivery');
+      const serviceEmoji = isFlete ? '🚚' : isDelivery ? '🛵' : isMoto ? '🏍️' : '🚕';
       const isOcupado = taxi.disponibilidad === 'ocupado';
       const isPaused = !isOcupado && (taxi.disponibilidad === 'en_pausa' || taxi.isOnline === false);
       const distKm = getExactDistanceKm(uLat, uLng, taxi.lat, taxi.lng);
@@ -3984,7 +3987,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                 ? 'bg-slate-700/50 border-2 border-slate-400 opacity-85'
                 : 'bg-emerald-600/30 border-2 border-emerald-400 shadow-[0_0_12px_rgba(16,185,129,0.6)]'
             } flex items-center justify-center text-xs hover:scale-115 transition-transform">
-              ${isMoto ? '🏍️' : '🚕'}
+              ${serviceEmoji}
               <span class="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full ${
                 isOcupado
                   ? 'bg-amber-400 animate-ping'
@@ -4005,7 +4008,13 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       const marker = L.marker([taxi.lat, taxi.lng], { icon: taxiIcon });
 
       const safeDriver = escapeHtml(taxi.driverName || 'Prestador UPPA');
-      const safeModel = escapeHtml(taxi.vehicleModel || (isMoto ? 'Moto Taxi' : 'Auto Taxi'));
+      const safeModel = escapeHtml(
+        isFlete
+          ? `Flete · ${taxi.tipoVehiculoFlete || taxi.vehicleModel || 'Flete'}`
+          : isDelivery
+          ? `Delivery · ${taxi.vehicleModel || 'Moto Delivery'}`
+          : taxi.vehicleModel || (isMoto ? 'Moto Taxi' : 'Auto Taxi')
+      );
       const safePatente = escapeHtml(taxi.patente || taxi.plate || '');
       const safeZone = escapeHtml(taxi.zone || 'Zárate ↔ Campana');
       const ratingLabel =
@@ -4022,7 +4031,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       marker.bindTooltip(
         `<div style="min-width:175px;max-width:240px;line-height:1.3;">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:4px;">
-            <span style="font-size:12px;font-weight:900;color:#FFFFFF;">${isMoto ? '🏍️' : '🚕'} ${safeDriver}</span>
+            <span style="font-size:12px;font-weight:900;color:#FFFFFF;">${serviceEmoji} ${safeDriver}</span>
             <span style="${badgeStyle}font-size:9px;font-weight:900;padding:1px 6px;border-radius:6px;flex-shrink:0;">
               ${badgeLabel}
             </span>
@@ -4199,7 +4208,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
             <div class="absolute -inset-2 rounded-full bg-emerald-500/60 animate-ping"></div>
             <!-- Core Vehicle Circle -->
             <div class="relative w-9 h-9 rounded-full bg-emerald-500 border-2 border-white flex items-center justify-center text-sm shadow-[0_0_25px_#10b981] z-10 font-bold">
-              ${activeTrackingTaxi.vehicleType === 'moto' ? '🏍️' : '🚕'}
+              ${activeTrackingTaxi.esFlete || activeTrackingTaxi.serviceType === 'flete' ? '🚚' : activeTrackingTaxi.bolsoDelivery || activeTrackingTaxi.serviceType === 'delivery' ? '🛵' : activeTrackingTaxi.vehicleType === 'moto' ? '🏍️' : '🚕'}
             </div>
             <!-- Punto A Tag -->
             <div class="absolute -bottom-6 bg-[#07090e]/95 text-emerald-300 font-mono text-[10px] font-bold px-2 py-0.5 rounded-full border border-emerald-400/80 shadow-2xl whitespace-nowrap z-20 flex items-center gap-1">
@@ -6000,7 +6009,13 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                   <div className="relative z-10 flex-1 pr-6 overflow-hidden">
                     <div className="w-full uppa-vehicle-approach-track">
                       <span className="text-sm leading-none inline-block" aria-hidden="true">
-                        {activeTrackingTaxi.vehicleType === 'moto' ? '🛵' : '🚗'}
+                        {activeTrackingTaxi.esFlete || activeTrackingTaxi.serviceType === 'flete'
+                          ? '🚚'
+                          : activeTrackingTaxi.bolsoDelivery || activeTrackingTaxi.serviceType === 'delivery'
+                          ? '🛵'
+                          : activeTrackingTaxi.vehicleType === 'moto'
+                          ? '🛵'
+                          : '🚗'}
                       </span>
                     </div>
                   </div>

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { User, SolicitudTransporteFirestore } from '../../types';
+import { User, PrestadorServiceType, SolicitudTransporteFirestore } from '../../types';
 import { useAuth } from '../../context/AuthContext';
 import { auth } from '../../config/firebase';
 import { updateUserDocument } from '../../services/firestoreService';
@@ -24,6 +24,8 @@ import {
   Send,
   Bike,
   Car,
+  Package,
+  Truck,
   LogOut,
   Zap,
   ChevronDown,
@@ -50,7 +52,7 @@ interface AuthModalProps {
   defaultMode?: 'register' | 'login' | 'profile';
   focusEmailVerificationTick?: number;
   isHabilitado?: boolean;
-  onOpenPublishTaxi?: (vehicleType?: 'auto' | 'moto') => void;
+  onOpenPublishTaxi?: (vehicleType?: PrestadorServiceType) => void;
   onOpenAdminPanel?: () => void;
 }
 
@@ -92,7 +94,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [regPhone, setRegPhone] = useState('');
   const [regSosPhone, setRegSosPhone] = useState('');
   const [regBarrio, setRegBarrio] = useState('');
-  const [regRole, setRegRole] = useState<'pasajero' | 'viajante' | 'chofer_moto' | 'chofer_auto'>('pasajero');
+  const [regRole, setRegRole] = useState<
+    'pasajero' | 'viajante' | 'chofer_moto' | 'chofer_auto' | 'chofer_delivery' | 'chofer_flete'
+  >('pasajero');
   const [showRegPassword, setShowRegPassword] = useState(false);
   const [regAceptaPoliticas, setRegAceptaPoliticas] = useState(false);
 
@@ -273,13 +277,30 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       (effectiveEsChofer ||
         currentRol === 'chofer_moto' ||
         currentRol === 'chofer_auto' ||
+        currentRol === 'chofer_delivery' ||
+        currentRol === 'chofer_flete' ||
         effectiveAppRole === 'driver' ||
         Boolean(activeDriverSession) ||
         isHabilitado)
   );
 
+  const effectiveServiceRole = (() => {
+    if (currentRol === 'chofer_delivery') return 'chofer_delivery';
+    if (currentRol === 'chofer_flete') return 'chofer_flete';
+    if (currentRol === 'chofer_moto') return 'chofer_moto';
+    if (currentRol === 'chofer_auto') return 'chofer_auto';
+    const svc =
+      authUser?.tipoServicioPrestador ||
+      currentUser?.tipoServicioPrestador ||
+      activeDriverSession?.serviceType;
+    if (svc === 'delivery') return 'chofer_delivery';
+    if (svc === 'flete' || activeDriverSession?.esFlete) return 'chofer_flete';
+    if (svc === 'moto' || currentUser?.tipoVehiculo === 'moto') return 'chofer_moto';
+    return 'chofer_auto';
+  })();
+
   const handleSelectRoleInProfile = async (
-    nextRol: 'pasajero' | 'viajante' | 'chofer_moto' | 'chofer_auto'
+    nextRol: 'pasajero' | 'viajante' | 'chofer_moto' | 'chofer_auto' | 'chofer_delivery' | 'chofer_flete'
   ) => {
     const currentlyViajante = currentRol === 'viajante' || effectiveAppRole === 'viajante';
     const currentlyPasajero =
@@ -287,13 +308,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       !currentlyViajante &&
       currentRol !== 'chofer_moto' &&
       currentRol !== 'chofer_auto' &&
+      currentRol !== 'chofer_delivery' &&
+      currentRol !== 'chofer_flete' &&
       effectiveAppRole !== 'driver';
     const alreadyInTargetMode =
       nextRol === 'pasajero'
         ? currentlyPasajero
         : nextRol === 'viajante'
         ? currentlyViajante
-        : currentRol === nextRol && effectiveEsChofer && effectiveAppRole === 'driver';
+        : isDriverUser && effectiveServiceRole === nextRol;
     if (alreadyInTargetMode || isSwitchingRole) return;
 
     if (activeRideRoleLock.isLocked) {
@@ -302,7 +325,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       return;
     }
 
-    const isChofer = nextRol === 'chofer_moto' || nextRol === 'chofer_auto';
+    const isChofer =
+      nextRol === 'chofer_moto' ||
+      nextRol === 'chofer_auto' ||
+      nextRol === 'chofer_delivery' ||
+      nextRol === 'chofer_flete';
 
     setIsSwitchingRole(true);
     setAuthError(null);
@@ -310,7 +337,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     try {
       const updated = await switchUserRole(nextRol);
       const tipoVehiculo: 'moto' | 'auto' | null =
-        nextRol === 'chofer_moto' ? 'moto' : nextRol === 'chofer_auto' ? 'auto' : null;
+        nextRol === 'chofer_moto' || nextRol === 'chofer_delivery'
+          ? 'moto'
+          : nextRol === 'chofer_auto' || nextRol === 'chofer_flete'
+          ? 'auto'
+          : null;
+      const tipoServicioPrestador: PrestadorServiceType | null =
+        nextRol === 'chofer_delivery'
+          ? 'delivery'
+          : nextRol === 'chofer_flete'
+          ? 'flete'
+          : nextRol === 'chofer_moto'
+          ? 'moto'
+          : nextRol === 'chofer_auto'
+          ? 'auto'
+          : null;
       const appRole = isChofer ? 'driver' : nextRol === 'viajante' ? 'viajante' : 'passenger';
       const mergedFallback: User = updated || {
         ...currentUser,
@@ -318,13 +359,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         role: appRole,
         esChofer: isChofer,
         tipoVehiculo,
+        tipoServicioPrestador,
       };
       onUpdateUser(mergedFallback);
       if (isChofer && !isHabilitado) {
         setIsHabilitacionCardExpanded(true);
-        if (onOpenPublishTaxi) {
+        if (onOpenPublishTaxi && tipoServicioPrestador) {
           onClose();
-          onOpenPublishTaxi(nextRol === 'chofer_moto' ? 'moto' : 'auto');
+          onOpenPublishTaxi(tipoServicioPrestador);
           return;
         }
       }
@@ -333,6 +375,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           ? '¡Rol cambiado a Pasajero sin cerrar sesión! Ya estás operando en modo usuario.'
           : nextRol === 'viajante'
           ? '¡Rol cambiado a Viajante! Ya podés ver viajes compartidos publicados, agendar en 2° plano y emparejar viajes.'
+          : nextRol === 'chofer_delivery'
+          ? '¡Rol cambiado a Delivery! Operás por WhatsApp directo sin proceso de viaje.'
+          : nextRol === 'chofer_flete'
+          ? '¡Rol cambiado a Flete! Operás por WhatsApp directo sin proceso de viaje.'
           : nextRol === 'chofer_moto'
           ? '¡Rol cambiado a Prestador (Moto Taxi)! Toda la lógica de chofer está activa sin salir de tu cuenta.'
           : '¡Rol cambiado a Prestador (Auto Taxi)! Toda la lógica de chofer está activa sin salir de tu cuenta.'
@@ -412,8 +458,27 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setIsSubmitting(true);
 
     try {
-      const isChofer = regRole === 'chofer_moto' || regRole === 'chofer_auto';
-      const tipoVehiculo = regRole === 'chofer_moto' ? 'moto' : regRole === 'chofer_auto' ? 'auto' : null;
+      const isChofer =
+        regRole === 'chofer_moto' ||
+        regRole === 'chofer_auto' ||
+        regRole === 'chofer_delivery' ||
+        regRole === 'chofer_flete';
+      const tipoVehiculo =
+        regRole === 'chofer_moto' || regRole === 'chofer_delivery'
+          ? 'moto'
+          : regRole === 'chofer_auto' || regRole === 'chofer_flete'
+          ? 'auto'
+          : null;
+      const tipoServicioPrestador: PrestadorServiceType | null =
+        regRole === 'chofer_delivery'
+          ? 'delivery'
+          : regRole === 'chofer_flete'
+          ? 'flete'
+          : regRole === 'chofer_moto'
+          ? 'moto'
+          : regRole === 'chofer_auto'
+          ? 'auto'
+          : null;
       const normalizedDriverSos = isChofer ? normalizeSosPhone(regSosPhone) : '';
       const acceptedAt = new Date().toISOString();
 
@@ -423,6 +488,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         barrio: regBarrio.trim(),
         esChofer: isChofer,
         tipoVehiculo: tipoVehiculo,
+        tipoServicioPrestador,
         aceptaPoliticas: true,
         fechaAceptacionPoliticas: acceptedAt,
         politicasVersion: UPPA_POLITICAS_VERSION,
@@ -932,7 +998,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 <label className="block text-xs font-bold text-white mb-1.5">
                   ¿Qué tipo de perfil deseas crear?
                 </label>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                   <button
                     type="button"
                     onClick={() => setRegRole('pasajero')}
@@ -969,6 +1035,23 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
                   <button
                     type="button"
+                    onClick={() => setRegRole('chofer_auto')}
+                    title="Crear perfil como Chofer de Auto Taxi"
+                    className={`p-2.5 rounded-xl border-2 text-left transition-all cursor-pointer ${
+                      regRole === 'chofer_auto'
+                        ? 'bg-[#FFF19A] border-white/25 text-[#101114]'
+                        : 'bg-[#101114] border-white/15 text-[#9299A5] hover:text-white'
+                    }`}
+                  >
+                    <Car className={`w-4 h-4 mb-1 ${regRole === 'chofer_auto' ? 'text-[#101114]' : 'text-[#FFF19A]'}`} />
+                    <div className="text-[11px] font-black">Auto Taxi</div>
+                    <div className={`text-[9.5px] ${regRole === 'chofer_auto' ? 'text-[#101114]/80' : 'text-[#9299A5]'}`}>
+                      Chofer de Auto
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={() => setRegRole('chofer_moto')}
                     title="Crear perfil como Chofer de Moto Taxi"
                     className={`p-2.5 rounded-xl border-2 text-left transition-all cursor-pointer ${
@@ -986,24 +1069,44 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
                   <button
                     type="button"
-                    onClick={() => setRegRole('chofer_auto')}
-                    title="Crear perfil como Chofer de Auto Taxi"
+                    onClick={() => setRegRole('chofer_delivery')}
+                    title="Crear perfil como Prestador de Delivery (WhatsApp directo)"
                     className={`p-2.5 rounded-xl border-2 text-left transition-all cursor-pointer ${
-                      regRole === 'chofer_auto'
-                        ? 'bg-[#FFF19A] border-white/25 text-[#101114]'
+                      regRole === 'chofer_delivery'
+                        ? 'bg-[#B7F36B] border-white/25 text-[#101114]'
                         : 'bg-[#101114] border-white/15 text-[#9299A5] hover:text-white'
                     }`}
                   >
-                    <Car className={`w-4 h-4 mb-1 ${regRole === 'chofer_auto' ? 'text-[#101114]' : 'text-[#FFF19A]'}`} />
-                    <div className="text-[11px] font-black">Auto Taxi</div>
-                    <div className={`text-[9.5px] ${regRole === 'chofer_auto' ? 'text-[#101114]/80' : 'text-[#9299A5]'}`}>
-                      Chofer de Auto
+                    <Package className={`w-4 h-4 mb-1 ${regRole === 'chofer_delivery' ? 'text-[#101114]' : 'text-[#B7F36B]'}`} />
+                    <div className="text-[11px] font-black">Delivery</div>
+                    <div className={`text-[9.5px] ${regRole === 'chofer_delivery' ? 'text-[#101114]/80' : 'text-[#9299A5]'}`}>
+                      Envíos WhatsApp
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setRegRole('chofer_flete')}
+                    title="Crear perfil como Prestador de Flete y mudanzas (WhatsApp directo)"
+                    className={`p-2.5 rounded-xl border-2 text-left transition-all cursor-pointer ${
+                      regRole === 'chofer_flete'
+                        ? 'bg-sky-300 border-white/25 text-[#101114]'
+                        : 'bg-[#101114] border-white/15 text-[#9299A5] hover:text-white'
+                    }`}
+                  >
+                    <Truck className={`w-4 h-4 mb-1 ${regRole === 'chofer_flete' ? 'text-[#101114]' : 'text-sky-300'}`} />
+                    <div className="text-[11px] font-black">Flete</div>
+                    <div className={`text-[9.5px] ${regRole === 'chofer_flete' ? 'text-[#101114]/80' : 'text-[#9299A5]'}`}>
+                      Cargas WhatsApp
                     </div>
                   </button>
                 </div>
               </div>
 
-              {(regRole === 'chofer_moto' || regRole === 'chofer_auto') && (
+              {(regRole === 'chofer_moto' ||
+                regRole === 'chofer_auto' ||
+                regRole === 'chofer_delivery' ||
+                regRole === 'chofer_flete') && (
                 <div className="p-3 rounded-xl bg-[#101114] border border-red-500/35 space-y-1.5">
                   <label className="text-xs font-bold text-white flex items-center gap-1.5 flex-wrap">
                     <Phone className="w-3.5 h-3.5 text-red-400 shrink-0" />
@@ -1358,10 +1461,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                         </span>
                       )}
                       <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-md bg-[#202329] border border-white/15 text-[#FFF19A]">
-                        {currentRol === 'chofer_auto'
-                          ? 'Auto Taxi'
-                          : currentRol === 'chofer_moto'
-                          ? 'Moto Taxi'
+                        {isDriverUser
+                          ? effectiveServiceRole === 'chofer_delivery'
+                            ? 'Delivery'
+                            : effectiveServiceRole === 'chofer_flete'
+                            ? 'Flete'
+                            : effectiveServiceRole === 'chofer_moto'
+                            ? 'Moto Taxi'
+                            : 'Auto Taxi'
                           : currentRol === 'viajante' || effectiveAppRole === 'viajante'
                           ? 'Viajante'
                           : 'Pasajero'}
@@ -1379,13 +1486,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   ) : (
                     <p className="text-[11px] text-[#9299A5] leading-snug">
                       Cambiá entre <strong className="text-white">Pasajero</strong>,{' '}
-                      <strong className="text-[#38BDF8]">Viajante</strong> (ver y emparejar viajes compartidos),{' '}
-                      <strong className="text-[#B7F36B]">Auto Taxi</strong> y{' '}
-                      <strong className="text-[#B7F36B]">Moto Taxi</strong> sin cerrar sesión.
+                      <strong className="text-[#38BDF8]">Viajante</strong> (viajes compartidos),{' '}
+                      <strong className="text-[#B7F36B]">Auto Taxi</strong>,{' '}
+                      <strong className="text-[#B7F36B]">Moto Taxi</strong>,{' '}
+                      <strong className="text-[#B7F36B]">Delivery</strong> y{' '}
+                      <strong className="text-sky-300">Flete</strong> sin cerrar sesión.
                     </p>
                   )}
 
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-0.5">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-0.5">
                     <button
                       type="button"
                       disabled={isSwitchingRole || activeRideRoleLock.isLocked}
@@ -1421,7 +1530,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       disabled={isSwitchingRole || activeRideRoleLock.isLocked}
                       onClick={() => handleSelectRoleInProfile('chofer_auto')}
                       className={`p-2.5 rounded-xl border-2 text-center flex flex-col items-center justify-center gap-1 transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer ${
-                        currentRol === 'chofer_auto'
+                        isDriverUser && effectiveServiceRole === 'chofer_auto'
                           ? 'bg-[#B7F36B] text-[#101114] border-[#101114] shadow-[0_0_0_2px_#B7F36B]'
                           : 'bg-[#202329] text-white border-white/15 hover:border-[#B7F36B]/60'
                       }`}
@@ -1429,7 +1538,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       <Car className="w-4 h-4" />
                       <span className="text-[11px] font-black leading-tight">Auto Taxi</span>
                       <span className="text-[9px] opacity-80 leading-tight">
-                        {currentRol === 'chofer_auto' ? 'Activo' : 'Habilitación'}
+                        {isDriverUser && effectiveServiceRole === 'chofer_auto' ? 'Activo' : 'Habilitación'}
                       </span>
                     </button>
 
@@ -1438,7 +1547,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       disabled={isSwitchingRole || activeRideRoleLock.isLocked}
                       onClick={() => handleSelectRoleInProfile('chofer_moto')}
                       className={`p-2.5 rounded-xl border-2 text-center flex flex-col items-center justify-center gap-1 transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer ${
-                        currentRol === 'chofer_moto'
+                        isDriverUser && effectiveServiceRole === 'chofer_moto'
                           ? 'bg-[#B7F36B] text-[#101114] border-[#101114] shadow-[0_0_0_2px_#B7F36B]'
                           : 'bg-[#202329] text-white border-white/15 hover:border-[#B7F36B]/60'
                       }`}
@@ -1446,7 +1555,41 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       <Bike className="w-4 h-4" />
                       <span className="text-[11px] font-black leading-tight">Moto Taxi</span>
                       <span className="text-[9px] opacity-80 leading-tight">
-                        {currentRol === 'chofer_moto' ? 'Activo' : 'Habilitación'}
+                        {isDriverUser && effectiveServiceRole === 'chofer_moto' ? 'Activo' : 'Habilitación'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={isSwitchingRole || activeRideRoleLock.isLocked}
+                      onClick={() => handleSelectRoleInProfile('chofer_delivery')}
+                      className={`p-2.5 rounded-xl border-2 text-center flex flex-col items-center justify-center gap-1 transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer ${
+                        isDriverUser && effectiveServiceRole === 'chofer_delivery'
+                          ? 'bg-[#B7F36B] text-[#101114] border-[#101114] shadow-[0_0_0_2px_#B7F36B]'
+                          : 'bg-[#202329] text-white border-white/15 hover:border-[#B7F36B]/60'
+                      }`}
+                    >
+                      <Package className="w-4 h-4" />
+                      <span className="text-[11px] font-black leading-tight">Delivery</span>
+                      <span className="text-[9px] opacity-80 leading-tight">
+                        {isDriverUser && effectiveServiceRole === 'chofer_delivery' ? 'Activo' : 'WhatsApp'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={isSwitchingRole || activeRideRoleLock.isLocked}
+                      onClick={() => handleSelectRoleInProfile('chofer_flete')}
+                      className={`p-2.5 rounded-xl border-2 text-center flex flex-col items-center justify-center gap-1 transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer ${
+                        isDriverUser && effectiveServiceRole === 'chofer_flete'
+                          ? 'bg-sky-300 text-[#101114] border-[#101114] shadow-[0_0_0_2px_#7dd3fc]'
+                          : 'bg-[#202329] text-white border-white/15 hover:border-sky-400/60'
+                      }`}
+                    >
+                      <Truck className="w-4 h-4" />
+                      <span className="text-[11px] font-black leading-tight">Flete</span>
+                      <span className="text-[9px] opacity-80 leading-tight">
+                        {isDriverUser && effectiveServiceRole === 'chofer_flete' ? 'Activo' : 'WhatsApp'}
                       </span>
                     </button>
                   </div>
@@ -1592,7 +1735,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       <div className="space-y-2.5 pt-2 border-t border-white/10 animate-in fade-in duration-200">
                         <div className="text-xs font-black text-[#FFF19A]">Habilitación por Administrador</div>
                         <p className="text-[11px] text-[#9299A5] leading-relaxed">
-                          Para figurar como <strong className="text-white">Habilitado</strong> en Taxis & Motos, el Administrador debe validar tu comprobante y activar tu unidad. En ese momento comenzará tu temporizador en vivo.
+                          Para figurar como <strong className="text-white">Habilitado</strong> en la red UPPA (Auto Taxi, Moto Taxi, Delivery o Flete), el Administrador debe validar tu comprobante y activar tu unidad. En ese momento comenzará tu temporizador en vivo.
                         </p>
 
                         {onOpenPublishTaxi && (
@@ -1600,7 +1743,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                             type="button"
                             onClick={() => {
                               onClose();
-                              onOpenPublishTaxi(currentRol === 'chofer_moto' ? 'moto' : 'auto');
+                              const svc: PrestadorServiceType =
+                                effectiveServiceRole === 'chofer_delivery'
+                                  ? 'delivery'
+                                  : effectiveServiceRole === 'chofer_flete'
+                                  ? 'flete'
+                                  : effectiveServiceRole === 'chofer_moto'
+                                  ? 'moto'
+                                  : 'auto';
+                              onOpenPublishTaxi(svc);
                             }}
                             className="w-full min-h-[42px] px-3 rounded-xl uppa-cta-yellow font-black text-xs flex items-center justify-center gap-2 cursor-pointer"
                           >
@@ -1633,7 +1784,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                         : 'bg-[#202329] text-white border-white/20'
                     }`}
                   >
-                    {currentRol}
+                    {currentRol === 'chofer_delivery'
+                      ? 'Delivery'
+                      : currentRol === 'chofer_flete'
+                      ? 'Flete'
+                      : currentRol === 'chofer_moto'
+                      ? 'Moto Taxi'
+                      : currentRol === 'chofer_auto'
+                      ? 'Auto Taxi'
+                      : currentRol}
                   </span>
                 </div>
 

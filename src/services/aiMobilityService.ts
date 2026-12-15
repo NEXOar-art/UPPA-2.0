@@ -5,6 +5,7 @@ import {
   TaxiListing,
   ViajeProgramadoFirestore,
   SolicitudTransporteFirestore,
+  resolveListingServiceType,
 } from '../types';
 import { ColectoraTrafficStatus } from '../utils/colectoraTraffic';
 import { DetectedHiddenPattern } from '../utils/mobilityClusterEngine';
@@ -235,8 +236,10 @@ export async function fetchGeminiMobilityInsight(params: {
       t.disponibilidad !== 'en_pausa' &&
       t.isOnline !== false
   );
-  const autoCount = availableNow.filter((t) => t.vehicleType === 'auto').length;
-  const motoCount = availableNow.filter((t) => t.vehicleType === 'moto').length;
+  const autoCount = availableNow.filter((t) => resolveListingServiceType(t) === 'auto').length;
+  const motoCount = availableNow.filter((t) => resolveListingServiceType(t) === 'moto').length;
+  const deliveryCount = availableNow.filter((t) => resolveListingServiceType(t) === 'delivery').length;
+  const fleteCount = availableNow.filter((t) => resolveListingServiceType(t) === 'flete').length;
 
   const sharedContext = extractAnonymizedSharedAndWorkContext(
     params.viajesProgramados,
@@ -330,9 +333,12 @@ export async function fetchGeminiMobilityInsight(params: {
             availableCount: availableNow.length,
             autoCount,
             motoCount,
+            deliveryCount,
+            fleteCount,
             sampleProviders: availableNow.slice(0, 4).map((t) => ({
               name: t.driverName,
               vehicleType: t.vehicleType,
+              serviceType: resolveListingServiceType(t),
               vehicleModel: t.vehicleModel,
               seats: t.asientos || (t.vehicleType === 'moto' ? 1 : 4),
               ...(typeof t.indiceSeguridad === 'number'

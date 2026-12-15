@@ -29,6 +29,7 @@ import {
   CorridorId,
   BusDirection,
   ReporteFirestore,
+  PrestadorServiceType,
 } from './types';
 import { computeLineSentiment } from './utils/sentiment';
 import {
@@ -210,6 +211,8 @@ import {
   EyeOff,
   Lock,
   PhoneCall,
+  Package,
+  Truck,
 } from 'lucide-react';
 
 function GlobalHoverTooltip() {
@@ -559,11 +562,24 @@ export default function App() {
           authUser.rol === 'pasajero' || authUser.rol === 'viajante'
             ? null
             : authUser.tipoVehiculo ??
-              (authUser.rol === 'chofer_moto'
+              (authUser.rol === 'chofer_moto' || authUser.rol === 'chofer_delivery'
+                ? 'moto'
+                : authUser.rol === 'chofer_auto' || authUser.rol === 'chofer_flete'
+                ? 'auto'
+                : currentUser.tipoVehiculo ?? null),
+        tipoServicioPrestador:
+          authUser.rol === 'pasajero' || authUser.rol === 'viajante'
+            ? null
+            : authUser.tipoServicioPrestador ??
+              (authUser.rol === 'chofer_delivery'
+                ? 'delivery'
+                : authUser.rol === 'chofer_flete'
+                ? 'flete'
+                : authUser.rol === 'chofer_moto'
                 ? 'moto'
                 : authUser.rol === 'chofer_auto'
                 ? 'auto'
-                : currentUser.tipoVehiculo ?? null),
+                : currentUser.tipoServicioPrestador ?? null),
         estado: authUser.estado,
         fechaRegistro: authUser.fechaRegistro,
         barrio: authUser.barrio || currentUser.barrio,
@@ -763,10 +779,46 @@ export default function App() {
       currentUser.esChofer ||
         currentUser.rol === 'chofer_moto' ||
         currentUser.rol === 'chofer_auto' ||
+        currentUser.rol === 'chofer_delivery' ||
+        currentUser.rol === 'chofer_flete' ||
         currentUser.role === 'driver'
     );
     return hasDriverRole || hasActiveAdminHabilitacion || hasActiveSession;
   }, [currentUser, userHabilitacionRecord, driverSession, manualPasajeroOverride, sessionModeOverride]);
+
+  const resolvedDriverServiceType: PrestadorServiceType = useMemo(() => {
+    if (currentUser.rol === 'chofer_delivery') return 'delivery';
+    if (currentUser.rol === 'chofer_flete') return 'flete';
+    if (currentUser.rol === 'chofer_moto') return 'moto';
+    if (currentUser.rol === 'chofer_auto') return 'auto';
+    if (currentUser.tipoServicioPrestador) return currentUser.tipoServicioPrestador;
+    if (userHabilitacionRecord?.serviceType) return userHabilitacionRecord.serviceType;
+    if (userHabilitacionRecord?.esFlete) return 'flete';
+    if (userHabilitacionRecord?.bolsoDelivery) return 'delivery';
+    if (driverSession?.serviceType) return driverSession.serviceType;
+    if (driverSession?.esFlete) return 'flete';
+    if (driverSession?.bolsoDelivery) return 'delivery';
+    if (
+      userHabilitacionRecord?.vehicleType === 'moto' ||
+      driverSession?.vehicleType === 'moto' ||
+      currentUser.tipoVehiculo === 'moto'
+    ) {
+      return 'moto';
+    }
+    return 'auto';
+  }, [
+    currentUser.rol,
+    currentUser.tipoServicioPrestador,
+    currentUser.tipoVehiculo,
+    userHabilitacionRecord?.serviceType,
+    userHabilitacionRecord?.esFlete,
+    userHabilitacionRecord?.bolsoDelivery,
+    userHabilitacionRecord?.vehicleType,
+    driverSession?.serviceType,
+    driverSession?.esFlete,
+    driverSession?.bolsoDelivery,
+    driverSession?.vehicleType,
+  ]);
 
   // Verifica si el usuario tiene actualmente un abono y habilitación vigente aprobada por Administración
   const hasActivePaidDriverHabilitacion = useMemo(() => {
@@ -802,6 +854,8 @@ export default function App() {
       !isViajanteProfile &&
       currentUser.rol !== 'chofer_auto' &&
       currentUser.rol !== 'chofer_moto' &&
+      currentUser.rol !== 'chofer_delivery' &&
+      currentUser.rol !== 'chofer_flete' &&
       currentUser.role !== 'driver');
 
   const isDriverRoleProfile =
@@ -809,6 +863,8 @@ export default function App() {
     (!sessionModeOverride &&
       (currentUser.rol === 'chofer_auto' ||
         currentUser.rol === 'chofer_moto' ||
+        currentUser.rol === 'chofer_delivery' ||
+        currentUser.rol === 'chofer_flete' ||
         currentUser.role === 'driver'));
 
   const handleRequestPedirTransporte = () => {
@@ -876,7 +932,9 @@ export default function App() {
       (t) =>
         t.status === 'active' &&
         (!t.endsAt || t.endsAt > nowCheck) &&
-        !String(t.vehicleType || '').toLowerCase().includes('moto')
+        !String(t.vehicleType || '').toLowerCase().includes('moto') &&
+        !t.esFlete &&
+        t.serviceType !== 'flete'
     );
     if (!hasActiveAuto) {
       setPedirTransportePreselectShared(false);
@@ -892,7 +950,7 @@ export default function App() {
 
   const handleRequestPrestarServicio = (
     tab: 'transfer' | 'enter-code' = 'transfer',
-    preferredVehicle?: 'auto' | 'moto'
+    preferredVehicle?: PrestadorServiceType
   ) => {
     if (activeRideRoleLock.isLocked || Boolean(myDriverActiveRide)) {
       showToast(
@@ -905,7 +963,7 @@ export default function App() {
 
     if (!isDriverRoleProfile) {
       showToast(
-        'Para prestar servicio de transporte tu perfil debe estar en "Auto Taxi" o "Moto Taxi". Elegí un rol en tu perfil para ir a Habilitación de Chofer.'
+        'Para prestar servicio elegí "Auto Taxi", "Moto Taxi", "Delivery" o "Flete" en tu perfil para ir a Habilitación de Chofer.'
       );
       if (isLoggedIn) {
         setIsProfileDropdownOpen(true);
@@ -915,17 +973,20 @@ export default function App() {
       return;
     }
     setPublishTaxiInitialTab(tab);
-    const vehicle: 'auto' | 'moto' =
-      preferredVehicle ||
-      (currentUser.rol === 'chofer_moto' || currentUser.tipoVehiculo === 'moto'
-        ? 'moto'
-        : 'auto');
+    const vehicle: PrestadorServiceType = preferredVehicle || resolvedDriverServiceType;
     setPublishTaxiInitialVehicle(vehicle);
     setIsPublishTaxiOpen(true);
   };
 
   const handleSwitchRoleInSession = async (
-    nextRol: 'pasajero' | 'viajante' | 'chofer_moto' | 'chofer_auto' | 'admin'
+    nextRol:
+      | 'pasajero'
+      | 'viajante'
+      | 'chofer_moto'
+      | 'chofer_auto'
+      | 'chofer_delivery'
+      | 'chofer_flete'
+      | 'admin'
   ) => {
     if (isSwitchingRole) return;
 
@@ -940,17 +1001,18 @@ export default function App() {
         isPasajeroProfile &&
         (!isAdminAccount || sessionModeOverride === 'pasajero')) ||
       (nextRol === 'admin' && isAdminAccount && sessionModeOverride === null) ||
-      (nextRol === 'chofer_auto' &&
-        isDriverUser &&
-        currentUser.rol !== 'chofer_moto' &&
-        currentUser.tipoVehiculo !== 'moto') ||
-      (nextRol === 'chofer_moto' &&
-        isDriverUser &&
-        (currentUser.rol === 'chofer_moto' || currentUser.tipoVehiculo === 'moto'));
+      (nextRol === 'chofer_auto' && isDriverUser && resolvedDriverServiceType === 'auto') ||
+      (nextRol === 'chofer_moto' && isDriverUser && resolvedDriverServiceType === 'moto') ||
+      (nextRol === 'chofer_delivery' && isDriverUser && resolvedDriverServiceType === 'delivery') ||
+      (nextRol === 'chofer_flete' && isDriverUser && resolvedDriverServiceType === 'flete');
 
     if (alreadyInTargetMode) {
       setIsProfileDropdownOpen(false);
-      if (nextRol === 'viajante') {
+      if (
+        nextRol === 'viajante' ||
+        nextRol === 'chofer_delivery' ||
+        nextRol === 'chofer_flete'
+      ) {
         setActiveTab('taxi');
       }
       return;
@@ -974,10 +1036,28 @@ export default function App() {
       return;
     }
 
-    const isChofer = nextRol === 'chofer_moto' || nextRol === 'chofer_auto';
+    const isChofer =
+      nextRol === 'chofer_moto' ||
+      nextRol === 'chofer_auto' ||
+      nextRol === 'chofer_delivery' ||
+      nextRol === 'chofer_flete';
     const isViajante = nextRol === 'viajante';
     const tipoVehiculo: 'moto' | 'auto' | null =
-      nextRol === 'chofer_moto' ? 'moto' : nextRol === 'chofer_auto' ? 'auto' : null;
+      nextRol === 'chofer_moto' || nextRol === 'chofer_delivery'
+        ? 'moto'
+        : nextRol === 'chofer_auto' || nextRol === 'chofer_flete'
+        ? 'auto'
+        : null;
+    const tipoServicioPrestador: PrestadorServiceType | null =
+      nextRol === 'chofer_delivery'
+        ? 'delivery'
+        : nextRol === 'chofer_flete'
+        ? 'flete'
+        : nextRol === 'chofer_moto'
+        ? 'moto'
+        : nextRol === 'chofer_auto'
+        ? 'auto'
+        : null;
 
     // Si es Administrador oficial, cambiar el modo operativo en sesión sin sobreescribir su rol Admin en Firestore
     if (isAdminAccount) {
@@ -1029,6 +1109,7 @@ export default function App() {
         role: isChofer ? 'driver' : isViajante ? 'viajante' : 'passenger',
         esChofer: isChofer,
         tipoVehiculo,
+        tipoServicioPrestador,
       };
       setCurrentUser(nextUser);
       if (isLoggedIn) {
@@ -1037,21 +1118,39 @@ export default function App() {
         } catch {}
       }
 
-      if (isChofer) {
-        const label = nextRol === 'chofer_moto' ? 'Moto Taxi' : 'Auto Taxi';
+      if (isChofer && tipoServicioPrestador) {
+        const label =
+          nextRol === 'chofer_delivery'
+            ? 'Delivery'
+            : nextRol === 'chofer_flete'
+            ? 'Flete'
+            : nextRol === 'chofer_moto'
+            ? 'Moto Taxi'
+            : 'Auto Taxi';
+        const isDirectWhatsapp =
+          nextRol === 'chofer_delivery' || nextRol === 'chofer_flete';
         setIsHabilitacionCardExpanded(true);
+        setActiveTab('taxi');
         if (!hasActivePaidDriverHabilitacion && !hasPendingPaidHabilitacion) {
           setPublishTaxiInitialTab('transfer');
-          setPublishTaxiInitialVehicle(nextRol === 'chofer_moto' ? 'moto' : 'auto');
+          setPublishTaxiInitialVehicle(tipoServicioPrestador);
           setIsProfileDropdownOpen(false);
           setIsPublishTaxiOpen(true);
           showToast(
-            `Completá el formulario de Habilitación de Chofer para ${label}.`
+            isDirectWhatsapp
+              ? `Completá el formulario de ${label} (contacto directo por WhatsApp).`
+              : `Completá el formulario de Habilitación de Chofer para ${label}.`
           );
         } else if (hasPendingPaidHabilitacion) {
+          setIsProfileDropdownOpen(false);
           showToast(`Rol cambiado a ${label} · Tu solicitud con comprobante ya fue enviada y está pendiente.`);
         } else {
-          showToast(`Rol cambiado a Prestador Habilitado (${label}) sin cerrar sesión`);
+          setIsProfileDropdownOpen(false);
+          showToast(
+            isDirectWhatsapp
+              ? `Rol cambiado a ${label} · Contacto directo por WhatsApp activo.`
+              : `Rol cambiado a Prestador Habilitado (${label}) sin cerrar sesión`
+          );
         }
       } else if (isViajante) {
         setIsProfileDropdownOpen(false);
@@ -1081,7 +1180,7 @@ export default function App() {
       userHabilitacionRecord?.vehicleType ||
       driverSession?.vehicleType ||
       currentUser.tipoVehiculo ||
-      (currentUser.rol === 'chofer_moto' ? 'moto' : 'auto');
+      (currentUser.rol === 'chofer_moto' || currentUser.rol === 'chofer_delivery' ? 'moto' : 'auto');
 
     return vehicle === 'moto' || vehicle === 'auto';
   }, [isDriverHabilitado, userHabilitacionRecord, driverSession, currentUser]);
@@ -1134,13 +1233,24 @@ export default function App() {
         currentUser.rol === 'administrador' ||
         isFirebaseAdmin) &&
       sessionModeOverride === null;
-    const isMotoActive =
-      isDriverUser &&
-      (currentUser.rol === 'chofer_moto' || currentUser.tipoVehiculo === 'moto');
 
     if (isDriverUser) {
-      const IconComponent = isMotoActive ? Bike : Car;
-      const roleShortName = isMotoActive ? 'Moto Taxi' : 'Auto Taxi';
+      const IconComponent =
+        resolvedDriverServiceType === 'delivery'
+          ? Package
+          : resolvedDriverServiceType === 'flete'
+          ? Truck
+          : resolvedDriverServiceType === 'moto'
+          ? Bike
+          : Car;
+      const roleShortName =
+        resolvedDriverServiceType === 'delivery'
+          ? 'Delivery'
+          : resolvedDriverServiceType === 'flete'
+          ? 'Flete'
+          : resolvedDriverServiceType === 'moto'
+          ? 'Moto Taxi'
+          : 'Auto Taxi';
 
       if (isDriverHabilitado) {
         if (driverDisponibilidad === 'ocupado') {
@@ -1165,6 +1275,17 @@ export default function App() {
             iconGlowClass: 'drop-shadow-[0_0_5px_rgba(226,232,240,0.85)]',
           };
         }
+        if (resolvedDriverServiceType === 'flete') {
+          return {
+            Icon: IconComponent,
+            roleLabel: `${roleShortName} (Disponible)`,
+            buttonClass:
+              'bg-sky-400/15 border-sky-400 text-sky-200 shadow-[0_0_18px_rgba(56,189,248,0.48),inset_0_0_8px_rgba(56,189,248,0.2)] hover:bg-sky-400/20',
+            iconBoxClass:
+              'bg-sky-400/20 border-sky-300 text-sky-300 shadow-[0_0_12px_rgba(56,189,248,0.82),inset_0_0_6px_rgba(56,189,248,0.35)]',
+            iconGlowClass: 'drop-shadow-[0_0_6px_rgba(56,189,248,0.95)]',
+          };
+        }
         return {
           Icon: IconComponent,
           roleLabel: `${roleShortName} (Disponible)`,
@@ -1173,6 +1294,18 @@ export default function App() {
           iconBoxClass:
             'bg-[#B7F36B]/20 border-[#B7F36B] text-[#B7F36B] shadow-[0_0_12px_rgba(183,243,107,0.82),inset_0_0_6px_rgba(183,243,107,0.35)]',
           iconGlowClass: 'drop-shadow-[0_0_6px_rgba(183,243,107,0.95)]',
+        };
+      }
+
+      if (resolvedDriverServiceType === 'flete') {
+        return {
+          Icon: IconComponent,
+          roleLabel: `${roleShortName} (Pendiente)`,
+          buttonClass:
+            'bg-sky-400/12 border-sky-400/90 text-sky-200 shadow-[0_0_15px_rgba(56,189,248,0.4),inset_0_0_8px_rgba(56,189,248,0.16)] hover:bg-sky-400/20',
+          iconBoxClass:
+            'bg-sky-400/18 border-sky-300 text-sky-300 shadow-[0_0_12px_rgba(56,189,248,0.72),inset_0_0_6px_rgba(56,189,248,0.3)]',
+          iconGlowClass: 'drop-shadow-[0_0_6px_rgba(56,189,248,0.9)]',
         };
       }
 
@@ -1224,10 +1357,10 @@ export default function App() {
     isOfficialAdminUser,
     currentUser.role,
     currentUser.rol,
-    currentUser.tipoVehiculo,
     isFirebaseAdmin,
     sessionModeOverride,
     isDriverUser,
+    resolvedDriverServiceType,
     isDriverHabilitado,
     driverDisponibilidad,
     isViajanteProfile,
@@ -1510,7 +1643,7 @@ export default function App() {
   const [pedirTransportePreselectShared, setPedirTransportePreselectShared] = useState(false);
   const [isPublishTaxiOpen, setIsPublishTaxiOpen] = useState(false);
   const [publishTaxiInitialTab, setPublishTaxiInitialTab] = useState<'transfer' | 'enter-code'>('transfer');
-  const [publishTaxiInitialVehicle, setPublishTaxiInitialVehicle] = useState<'auto' | 'moto'>('auto');
+  const [publishTaxiInitialVehicle, setPublishTaxiInitialVehicle] = useState<PrestadorServiceType>('auto');
   const [isContactAdOpen, setIsContactAdOpen] = useState(false);
   const [isApiModalOpen, setIsApiModalOpen] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
@@ -2337,6 +2470,13 @@ export default function App() {
           aceptaMascotas: h.aceptaMascotas,
           cascoExtra: h.cascoExtra,
           bolsoDelivery: h.bolsoDelivery,
+          ...(h.serviceType ? { serviceType: h.serviceType } : {}),
+          ...(h.esFlete ? { esFlete: true } : {}),
+          ...(h.tipoVehiculoFlete ? { tipoVehiculoFlete: h.tipoVehiculoFlete } : {}),
+          ...(h.tiposCargaFlete ? { tiposCargaFlete: h.tiposCargaFlete } : {}),
+          ...(h.serviciosAdicionalesFlete
+            ? { serviciosAdicionalesFlete: h.serviciosAdicionalesFlete }
+            : {}),
         }));
         setTaxis(habTaxis);
       } else {
@@ -2894,12 +3034,21 @@ export default function App() {
   // Sync Driver GPS to Marketplace with activation code and countdown timer
   useEffect(() => {
     if (isPrestandoServicioTaxi && isDriverOnline) {
-      const activeId = driverSession?.driverId || `tx-driver-${currentUser.id}`;
-      const activeName = driverSession?.driverName || currentUser.nombre || currentUser.name;
-      const activeType = ((driverSession?.vehicleType || currentUser.tipoVehiculo || (currentUser.rol === 'chofer_moto' ? 'moto' : 'auto')) === 'moto' ? 'moto' : 'auto') as 'auto' | 'moto';
+      const activeId = driverSession?.driverId || currentUser.uid || currentUser.id;
+      const activeName = driverSession?.driverName || currentUser.name;
+      const activeService: PrestadorServiceType = resolvedDriverServiceType;
+      const activeType: 'auto' | 'moto' =
+        activeService === 'moto' || activeService === 'delivery' ? 'moto' : 'auto';
       const activeModel =
         driverSession?.vehicleModel ||
-        (activeType === 'moto' ? 'Moto Taxi en Línea' : 'Auto Taxi en Línea');
+        userHabilitacionRecord?.vehicleModel ||
+        (activeService === 'flete'
+          ? driverSession?.tipoVehiculoFlete || 'Flete en Línea'
+          : activeService === 'delivery'
+          ? 'Delivery en Línea'
+          : activeType === 'moto'
+          ? 'Moto Taxi en Línea'
+          : 'Auto Taxi en Línea');
       const activeWhatsapp =
         driverSession?.whatsapp ||
         (currentUser.phone ? currentUser.phone.replace(/\D/g, '') : '5493487552190');
@@ -2918,12 +3067,30 @@ export default function App() {
         const existingIdx = prev.findIndex(
           (t) => t.userId === activeId || (driverSession && t.activationCode === driverSession.activationCode)
         );
+        const fleteFields =
+          activeService === 'flete'
+            ? {
+                esFlete: true,
+                tipoVehiculoFlete:
+                  driverSession?.tipoVehiculoFlete || userHabilitacionRecord?.tipoVehiculoFlete,
+                tiposCargaFlete:
+                  driverSession?.tiposCargaFlete || userHabilitacionRecord?.tiposCargaFlete,
+                serviciosAdicionalesFlete:
+                  driverSession?.serviciosAdicionalesFlete ||
+                  userHabilitacionRecord?.serviciosAdicionalesFlete,
+              }
+            : { esFlete: false };
+        const deliveryFields = { bolsoDelivery: activeService === 'delivery' };
+
         if (existingIdx >= 0) {
           const copy = [...prev];
           copy[existingIdx] = {
             ...copy[existingIdx],
             driverName: activeName,
             vehicleType: activeType,
+            serviceType: activeService,
+            ...fleteFields,
+            ...deliveryFields,
             vehicleModel: activeModel,
             whatsapp: activeWhatsapp,
             lat: activeLat,
@@ -2943,6 +3110,9 @@ export default function App() {
             userId: activeId,
             driverName: activeName,
             vehicleType: activeType,
+            serviceType: activeService,
+            ...fleteFields,
+            ...deliveryFields,
             vehicleModel: activeModel,
             whatsapp: activeWhatsapp,
             ciudad: activeCiudad,
@@ -2963,7 +3133,7 @@ export default function App() {
         }
       });
     }
-  }, [userLocation, currentUser, driverSession, isDriverOnline, driverDisponibilidad, userHabilitacionRecord, isPrestandoServicioTaxi]);
+  }, [userLocation, currentUser, driverSession, isDriverOnline, driverDisponibilidad, userHabilitacionRecord, isPrestandoServicioTaxi, resolvedDriverServiceType]);
 
   const handleLocationGranted = (loc: UserLocation) => {
     setUserLocation(loc);
@@ -3451,6 +3621,13 @@ export default function App() {
           aceptaMascotas: hab.aceptaMascotas,
           cascoExtra: hab.cascoExtra,
           bolsoDelivery: hab.bolsoDelivery,
+          ...(hab.serviceType ? { serviceType: hab.serviceType } : {}),
+          ...(hab.esFlete ? { esFlete: true } : {}),
+          ...(hab.tipoVehiculoFlete ? { tipoVehiculoFlete: hab.tipoVehiculoFlete } : {}),
+          ...(hab.tiposCargaFlete ? { tiposCargaFlete: hab.tiposCargaFlete } : {}),
+          ...(hab.serviciosAdicionalesFlete
+            ? { serviciosAdicionalesFlete: hab.serviciosAdicionalesFlete }
+            : {}),
         });
       }
     });
@@ -3517,6 +3694,17 @@ export default function App() {
           aceptaMascotas: (driverSession as any).aceptaMascotas,
           cascoExtra: (driverSession as any).cascoExtra,
           bolsoDelivery: (driverSession as any).bolsoDelivery,
+          ...(driverSession.serviceType ? { serviceType: driverSession.serviceType } : {}),
+          ...(driverSession.esFlete ? { esFlete: true } : {}),
+          ...(driverSession.tipoVehiculoFlete
+            ? { tipoVehiculoFlete: driverSession.tipoVehiculoFlete }
+            : {}),
+          ...(driverSession.tiposCargaFlete
+            ? { tiposCargaFlete: driverSession.tiposCargaFlete }
+            : {}),
+          ...(driverSession.serviciosAdicionalesFlete
+            ? { serviciosAdicionalesFlete: driverSession.serviciosAdicionalesFlete }
+            : {}),
         });
       }
     }
@@ -3677,14 +3865,17 @@ export default function App() {
           myDriverActiveRide?.choferSosTelefono
       );
       if (!driverSosPhone) return null;
-      const resolvedDriverVehicleType =
-        userHabilitacionRecord?.vehicleType ||
-        driverSession?.vehicleType ||
-        currentUser.tipoVehiculo ||
-        (currentUser.rol === 'chofer_moto' ? 'moto' : 'auto');
+      const sosServiceLabel =
+        resolvedDriverServiceType === 'delivery'
+          ? 'Prestador Delivery'
+          : resolvedDriverServiceType === 'flete'
+          ? 'Prestador Flete'
+          : resolvedDriverServiceType === 'moto'
+          ? 'Prestador Moto'
+          : 'Prestador Auto';
       return buildSosWhatsAppUrl(driverSosPhone, {
         userName,
-        roleLabel: resolvedDriverVehicleType === 'moto' ? 'Prestador Moto' : 'Prestador Auto',
+        roleLabel: sosServiceLabel,
         userLocation,
         solicitud: myDriverActiveRide,
       });
@@ -3818,13 +4009,24 @@ export default function App() {
   ]);
 
   // Solicitudes pendientes activas para alarma global en todas las secciones para prestadores disponibles
-  // El Viaje Compartido y Viajante <-> Viajante son EXCLUSIVOS de Auto Taxi (nunca Moto Taxi)
+  // Delivery y Flete funcionan por WhatsApp directo sin proceso de viaje (nunca disparan alarmas de pedidos).
+  // El Viaje Compartido y Viajante <-> Viajante son EXCLUSIVOS de Auto Taxi (nunca Moto Taxi).
   const activePendingTransportRequests = useMemo(() => {
+    if (
+      isDriverUser &&
+      (resolvedDriverServiceType === 'delivery' || resolvedDriverServiceType === 'flete')
+    ) {
+      return [];
+    }
     const resolvedVehicleType =
-      userHabilitacionRecord?.vehicleType ||
-      driverSession?.vehicleType ||
-      currentUser.tipoVehiculo ||
-      (currentUser.rol === 'chofer_moto' ? 'moto' : 'auto');
+      resolvedDriverServiceType === 'moto'
+        ? 'moto'
+        : resolvedDriverServiceType === 'auto'
+        ? 'auto'
+        : userHabilitacionRecord?.vehicleType ||
+          driverSession?.vehicleType ||
+          currentUser.tipoVehiculo ||
+          (currentUser.rol === 'chofer_moto' ? 'moto' : 'auto');
     return solicitudesList.filter((sol) => {
       if (sol.estado !== 'pendiente' || isSolicitudExpired(sol, requestNowTick)) return false;
       if (
@@ -3840,6 +4042,7 @@ export default function App() {
     solicitudesList,
     requestNowTick,
     isDriverUser,
+    resolvedDriverServiceType,
     userHabilitacionRecord?.vehicleType,
     driverSession?.vehicleType,
     currentUser.tipoVehiculo,
@@ -4005,7 +4208,9 @@ export default function App() {
       (t) =>
         t.status === 'active' &&
         (!t.endsAt || t.endsAt > requestNowTick) &&
-        !String(t.vehicleType || '').toLowerCase().includes('moto')
+        !String(t.vehicleType || '').toLowerCase().includes('moto') &&
+        !t.esFlete &&
+        t.serviceType !== 'flete'
     ).length;
   }, [marketplaceTaxis, requestNowTick]);
 
@@ -4536,8 +4741,23 @@ export default function App() {
       return;
     }
 
-    const nextRol: 'chofer_moto' | 'chofer_auto' =
-      listingData.vehicleType === 'moto' ? 'chofer_moto' : 'chofer_auto';
+    const resolvedSvc: PrestadorServiceType =
+      listingData.serviceType ||
+      (listingData.esFlete
+        ? 'flete'
+        : listingData.vehicleType === 'moto' && listingData.bolsoDelivery
+        ? 'delivery'
+        : listingData.vehicleType === 'moto'
+        ? 'moto'
+        : 'auto');
+    const nextRol: 'chofer_moto' | 'chofer_auto' | 'chofer_delivery' | 'chofer_flete' =
+      resolvedSvc === 'delivery'
+        ? 'chofer_delivery'
+        : resolvedSvc === 'flete'
+        ? 'chofer_flete'
+        : resolvedSvc === 'moto'
+        ? 'chofer_moto'
+        : 'chofer_auto';
     setManualPasajeroOverride(false);
     setSessionModeOverride(null);
     try {
@@ -4560,6 +4780,7 @@ export default function App() {
                 role: 'driver',
                 esChofer: true,
                 tipoVehiculo: listingData.vehicleType,
+                tipoServicioPrestador: resolvedSvc,
                 ...(listingData.sosTelefono ? { sosTelefono: listingData.sosTelefono } : {}),
               }
             : {
@@ -4568,6 +4789,7 @@ export default function App() {
                 role: 'driver',
                 esChofer: true,
                 tipoVehiculo: listingData.vehicleType,
+                tipoServicioPrestador: resolvedSvc,
                 name: listingData.driverName || prev.name,
                 phone: listingData.whatsapp || prev.phone,
                 ...(listingData.sosTelefono ? { sosTelefono: listingData.sosTelefono } : {}),
@@ -5411,12 +5633,25 @@ export default function App() {
                         >
                           {isDriverUser
                             ? isDriverHabilitado
-                              ? driverDisponibilidad === 'ocupado'
+                              ? resolvedDriverServiceType === 'delivery' ||
+                                resolvedDriverServiceType === 'flete'
+                                ? `${resolvedDriverServiceType === 'flete' ? 'Flete' : 'Delivery'} · WhatsApp (${
+                                    driverDisponibilidad === 'en_pausa' ? 'En Pausa' : 'Disponible'
+                                  })`
+                                : driverDisponibilidad === 'ocupado'
                                 ? 'OCUPADO (En Viaje)'
                                 : driverDisponibilidad === 'en_pausa'
                                 ? 'Habilitado (En Pausa)'
                                 : 'Habilitado (Disponible)'
-                              : 'Chofer Pendiente'
+                              : `${
+                                  resolvedDriverServiceType === 'delivery'
+                                    ? 'Delivery'
+                                    : resolvedDriverServiceType === 'flete'
+                                    ? 'Flete'
+                                    : resolvedDriverServiceType === 'moto'
+                                    ? 'Moto Taxi'
+                                    : 'Auto Taxi'
+                                } · Pendiente`
                             : isViajanteProfile
                             ? 'Viajante · Viaje Compartido'
                             : isOfficialAdminUser && sessionModeOverride === null
@@ -5488,7 +5723,7 @@ export default function App() {
                             onClick={() => handleSwitchRoleInSession('chofer_auto')}
                             title={activeRideRoleLock.isLocked ? activeRideRoleLock.message : 'Cambiar a Auto Taxi'}
                             className={`py-2 px-1.5 rounded-lg border text-[10.5px] font-black flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
-                              isDriverUser && currentUser.rol !== 'chofer_moto' && currentUser.tipoVehiculo !== 'moto'
+                              isDriverUser && resolvedDriverServiceType === 'auto'
                                 ? 'bg-[#B7F36B] text-[#101114] border-[#101114]'
                                 : 'bg-[#202329] text-white border-white/15 hover:border-[#B7F36B]/60'
                             }`}
@@ -5502,13 +5737,49 @@ export default function App() {
                             onClick={() => handleSwitchRoleInSession('chofer_moto')}
                             title={activeRideRoleLock.isLocked ? activeRideRoleLock.message : 'Cambiar a Moto Taxi'}
                             className={`py-2 px-1.5 rounded-lg border text-[10.5px] font-black flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
-                              isDriverUser && (currentUser.rol === 'chofer_moto' || currentUser.tipoVehiculo === 'moto')
+                              isDriverUser && resolvedDriverServiceType === 'moto'
                                 ? 'bg-[#B7F36B] text-[#101114] border-[#101114]'
                                 : 'bg-[#202329] text-white border-white/15 hover:border-[#B7F36B]/60'
                             }`}
                           >
                             <Bike className="w-3.5 h-3.5" />
                             <span>Moto Taxi</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isSwitchingRole || activeRideRoleLock.isLocked}
+                            onClick={() => handleSwitchRoleInSession('chofer_delivery')}
+                            title={
+                              activeRideRoleLock.isLocked
+                                ? activeRideRoleLock.message
+                                : 'Cambiar a Prestador de Delivery (WhatsApp directo)'
+                            }
+                            className={`py-2 px-1.5 rounded-lg border text-[10.5px] font-black flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                              isDriverUser && resolvedDriverServiceType === 'delivery'
+                                ? 'bg-[#B7F36B] text-[#101114] border-[#101114]'
+                                : 'bg-[#202329] text-white border-white/15 hover:border-[#B7F36B]/60'
+                            }`}
+                          >
+                            <Package className="w-3.5 h-3.5" />
+                            <span>Delivery</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isSwitchingRole || activeRideRoleLock.isLocked}
+                            onClick={() => handleSwitchRoleInSession('chofer_flete')}
+                            title={
+                              activeRideRoleLock.isLocked
+                                ? activeRideRoleLock.message
+                                : 'Cambiar a Prestador de Flete y mudanzas (WhatsApp directo)'
+                            }
+                            className={`py-2 px-1.5 rounded-lg border text-[10.5px] font-black flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                              isDriverUser && resolvedDriverServiceType === 'flete'
+                                ? 'bg-sky-300 text-[#101114] border-[#101114]'
+                                : 'bg-[#202329] text-white border-white/15 hover:border-sky-400/60'
+                            }`}
+                          >
+                            <Truck className="w-3.5 h-3.5" />
+                            <span>Flete</span>
                           </button>
                         </>
                       ) : (
@@ -5545,7 +5816,7 @@ export default function App() {
                           </>
                         ) : isPasajeroProfile ? (
                           <>
-                            Elegí <strong className="text-sky-300">Viajante</strong> para compartir gastos{!isOfficialAdminUser ? <>, o <strong className="text-white">Auto/Moto Taxi</strong> para <strong className="text-[#B7F36B]">Habilitación</strong></> : null}.
+                            Elegí <strong className="text-sky-300">Viajante</strong> para compartir gastos{!isOfficialAdminUser ? <>, o <strong className="text-white">Auto/Moto/Delivery/Flete</strong> para <strong className="text-[#B7F36B]">Habilitación</strong></> : null}.
                           </>
                         ) : (
                           <>
@@ -5600,12 +5871,7 @@ export default function App() {
                               type="button"
                               onClick={() => {
                                 setIsProfileDropdownOpen(false);
-                                handleRequestPrestarServicio(
-                                  'transfer',
-                                  currentUser.rol === 'chofer_moto' || currentUser.tipoVehiculo === 'moto'
-                                    ? 'moto'
-                                    : 'auto'
-                                );
+                                handleRequestPrestarServicio('transfer', resolvedDriverServiceType);
                               }}
                               className="w-full min-h-[42px] py-2 px-3 rounded-xl uppa-cta-yellow font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer"
                             >
@@ -6206,14 +6472,15 @@ export default function App() {
           isOnline={isDriverOnline}
           onToggleOnline={handleToggleDriverOnline}
           driverName={userHabilitacionRecord?.driverName || driverSession?.driverName || currentUser.nombre || currentUser.name}
-          vehicleType={((userHabilitacionRecord?.vehicleType || driverSession?.vehicleType || currentUser.tipoVehiculo || (currentUser.rol === 'chofer_moto' ? 'moto' : 'auto')) === 'moto' ? 'moto' : 'auto')}
+          vehicleType={((userHabilitacionRecord?.vehicleType || driverSession?.vehicleType || currentUser.tipoVehiculo || (currentUser.rol === 'chofer_moto' || currentUser.rol === 'chofer_delivery' ? 'moto' : 'auto')) === 'moto' ? 'moto' : 'auto')}
+          serviceType={resolvedDriverServiceType}
           endsAt={driverPaidEndsAt}
           activationCode={userHabilitacionRecord?.activationCode || driverSession?.activationCode}
           disponibilidad={driverDisponibilidad}
           hasUnvalidatedRide={myUnvalidatedDriverRide}
           hasActiveRide={Boolean(myDriverActiveRide)}
           onToggleDisponibilidad={handleToggleDriverDisponibilidad}
-          onOpenRenewModal={() => handleRequestPrestarServicio('transfer')}
+          onOpenRenewModal={() => handleRequestPrestarServicio('transfer', resolvedDriverServiceType)}
         />
       )}
 
@@ -6661,11 +6928,13 @@ export default function App() {
                 currentUserPhone={currentUser.phone}
                 currentUserRole={
                   isDriverUser
-                    ? currentUser.rol === 'chofer_moto' || currentUser.rol === 'chofer_auto'
-                      ? currentUser.rol
-                      : currentUser.tipoVehiculo === 'moto'
+                    ? resolvedDriverServiceType === 'delivery'
+                      ? 'chofer_delivery'
+                      : resolvedDriverServiceType === 'flete'
+                      ? 'chofer_flete'
+                      : resolvedDriverServiceType === 'moto'
                       ? 'chofer_moto'
-                      : 'driver'
+                      : 'chofer_auto'
                     : isViajanteProfile
                     ? 'viajante'
                     : isPasajeroProfile
@@ -7405,12 +7674,30 @@ export default function App() {
               setDriverSession(session);
               setDriverDisponibilidadState('desocupado');
               setCurrentUser((prev) => {
+                const resolvedSessSvc: PrestadorServiceType =
+                  session.serviceType ||
+                  (session.esFlete
+                    ? 'flete'
+                    : session.bolsoDelivery
+                    ? 'delivery'
+                    : session.vehicleType === 'moto'
+                    ? 'moto'
+                    : 'auto');
+                const resolvedSessRol: 'chofer_moto' | 'chofer_auto' | 'chofer_delivery' | 'chofer_flete' =
+                  resolvedSessSvc === 'delivery'
+                    ? 'chofer_delivery'
+                    : resolvedSessSvc === 'flete'
+                    ? 'chofer_flete'
+                    : resolvedSessSvc === 'moto'
+                    ? 'chofer_moto'
+                    : 'chofer_auto';
                 const updatedUser: User = {
                   ...prev,
                   role: 'driver',
-                  rol: session.vehicleType === 'moto' ? 'chofer_moto' : 'chofer_auto',
+                  rol: resolvedSessRol,
                   esChofer: true,
                   tipoVehiculo: session.vehicleType,
+                  tipoServicioPrestador: resolvedSessSvc,
                   name: session.driverName,
                   nombre: session.driverName,
                   phone: session.whatsapp,
@@ -7433,7 +7720,13 @@ export default function App() {
               activateKeys.forEach((k) => setDriverDisponibilidad(k, 'desocupado'));
               syncDriverDisponibilidadToFirestore(activateKeys, 'desocupado').catch(() => {});
               setActiveTab('taxi');
-              showToast(`¡Servicio de Chofer Habilitado! Temporizador de ${session.hoursPaid}h activo y estado Disponible.`);
+              showToast(
+                session.serviceType === 'flete' || session.esFlete
+                  ? `¡Servicio de Flete Habilitado! Temporizador de ${session.hoursPaid}h activo y WhatsApp directo disponible.`
+                  : session.serviceType === 'delivery' || session.bolsoDelivery
+                  ? `¡Servicio de Delivery Habilitado! Temporizador de ${session.hoursPaid}h activo y WhatsApp directo disponible.`
+                  : `¡Servicio de Chofer Habilitado! Temporizador de ${session.hoursPaid}h activo y estado Disponible.`
+              );
             }}
             currentUserId={currentUser.id}
             currentUserName={currentUser.name}
@@ -7588,6 +7881,8 @@ export default function App() {
                 updated.esChofer ||
                 updated.rol === 'chofer_moto' ||
                 updated.rol === 'chofer_auto' ||
+                updated.rol === 'chofer_delivery' ||
+                updated.rol === 'chofer_flete' ||
                 updated.role === 'driver' ||
                 updated.role === 'admin'
               ) {
@@ -7600,12 +7895,25 @@ export default function App() {
               }
               setCurrentUser(updated);
               if (roleChanged && !userLocation) setIsLocationModalOpen(true);
-              if (updated.rol === 'viajante' || updated.role === 'viajante') {
+              if (
+                updated.rol === 'viajante' ||
+                updated.role === 'viajante' ||
+                updated.rol === 'chofer_delivery' ||
+                updated.rol === 'chofer_flete'
+              ) {
                 setActiveTab('taxi');
               }
+              const updatedSvcLabel =
+                updated.rol === 'chofer_delivery' || updated.tipoServicioPrestador === 'delivery'
+                  ? 'Delivery (WhatsApp)'
+                  : updated.rol === 'chofer_flete' || updated.tipoServicioPrestador === 'flete'
+                  ? 'Flete (WhatsApp)'
+                  : updated.rol === 'chofer_moto' || updated.tipoVehiculo === 'moto'
+                  ? 'Moto Taxi'
+                  : 'Auto Taxi';
               showToast(
                 updated.esChofer || updated.rol?.includes('chofer')
-                  ? `Rol activo: Prestador (${updated.tipoVehiculo === 'moto' ? 'Moto Taxi' : 'Auto Taxi'})`
+                  ? `Rol activo: Prestador (${updatedSvcLabel})`
                   : updated.rol === 'viajante' || updated.role === 'viajante'
                   ? 'Rol activo: Viajante · Viaje Compartido'
                   : updated.role === 'admin'

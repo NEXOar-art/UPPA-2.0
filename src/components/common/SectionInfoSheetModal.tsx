@@ -144,9 +144,9 @@ const BASE_SECTIONS: SectionConfig[] = [
     headerIcon: <Car className="w-5 h-5 text-[#B7F36B]" />,
     features: [
       {
-        title: 'Ficha Completa con Logos Auto Taxi y Moto Taxi',
+        title: 'Disponibilidad de Servicios (Auto, Moto, Delivery & Flete)',
         description:
-          'Cambiá entre Auto Taxi y Moto Taxi desde los botones superiores, tocá el logo del vehículo para recorrer las unidades activas y consultá patente, confort, cercanía GPS y calificación.',
+          'Tanto Pasajeros como Viajantes pueden cambiar entre Auto Taxi, Moto Taxi, Delivery y Flete desde la tarjeta "Disponibilidad de Servicios", recorrer las unidades activas y pedir Delivery o Flete directo por WhatsApp.',
         icon: <Car className="w-4 h-4 text-[#B7F36B]" />,
       },
       {

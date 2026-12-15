@@ -1,6 +1,11 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import { SolicitudTransporteFirestore, TaxiListing, ViajeProgramadoFirestore } from '../../types';
+import {
+  SolicitudTransporteFirestore,
+  TaxiListing,
+  ViajeProgramadoFirestore,
+  resolveListingServiceType,
+} from '../../types';
 import {
   crearSolicitudTransporte,
   subscribeToViajesProgramados,
@@ -94,7 +99,7 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
         (!t.endsAt || t.endsAt > nowTs) &&
         t.disponibilidad !== 'en_pausa' &&
         t.isOnline !== false &&
-        !String(t.vehicleType || '').toLowerCase().includes('moto')
+        resolveListingServiceType(t) === 'auto'
     ).length;
   }, [availableTaxis]);
 
@@ -111,15 +116,19 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
   }, [availableTaxis]);
 
   const liveAutoProvidersCount = useMemo(
-    () => liveAvailableProviders.filter((t) => t.vehicleType === 'auto').length,
+    () => liveAvailableProviders.filter((t) => resolveListingServiceType(t) === 'auto').length,
     [liveAvailableProviders]
   );
   const liveMotoProvidersCount = useMemo(
-    () => liveAvailableProviders.filter((t) => t.vehicleType === 'moto' && !t.bolsoDelivery).length,
+    () => liveAvailableProviders.filter((t) => resolveListingServiceType(t) === 'moto').length,
     [liveAvailableProviders]
   );
   const liveMotoDeliveryCount = useMemo(
-    () => liveAvailableProviders.filter((t) => t.vehicleType === 'moto' && Boolean(t.bolsoDelivery)).length,
+    () => liveAvailableProviders.filter((t) => resolveListingServiceType(t) === 'delivery').length,
+    [liveAvailableProviders]
+  );
+  const liveFleteCount = useMemo(
+    () => liveAvailableProviders.filter((t) => resolveListingServiceType(t) === 'flete').length,
     [liveAvailableProviders]
   );
   const liveActiveCitiesLabel = useMemo(() => {
@@ -399,20 +408,33 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
             </div>
 
             {liveAvailableProviders.length > 0 && (
-              <div className="p-2.5 rounded-2xl bg-[#B7F36B]/10 border border-[#B7F36B]/45 flex items-center justify-between gap-2 text-[11px]">
+              <div className="p-2.5 rounded-2xl bg-[#B7F36B]/10 border border-[#B7F36B]/45 flex items-center justify-between gap-2 text-[11px] flex-wrap">
                 <span className="font-bold text-[#B7F36B] flex items-center gap-1.5 min-w-0 flex-1">
                   <ShieldCheck className="w-4 h-4 shrink-0" />
                   <span className="leading-snug">
                     {liveAutoProvidersCount + liveMotoProvidersCount} prestador(es) de viaje disponibles ahora ({liveAutoProvidersCount} Auto · {liveMotoProvidersCount} Moto Taxi)
-                    {liveMotoDeliveryCount > 0
-                      ? ` · ${liveMotoDeliveryCount} Moto Delivery (solo WhatsApp en Taxis & Motos)`
+                    {liveMotoDeliveryCount > 0 || liveFleteCount > 0
+                      ? ` · ${liveMotoDeliveryCount} Delivery · ${liveFleteCount} Flete (WhatsApp en Disponibilidad de Servicios)`
                       : ''}
                     {liveActiveCitiesLabel ? ` · 📍 ${liveActiveCitiesLabel}` : ''}
                   </span>
                 </span>
-                <span className="px-2 py-0.5 rounded-md bg-[#101114] text-[#FFF19A] font-black text-[9.5px] shrink-0">
-                  Listos
-                </span>
+                {onOpenTaxiTab && (liveMotoDeliveryCount > 0 || liveFleteCount > 0) ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenTaxiTab();
+                    }}
+                    className="px-2 py-1 rounded-lg bg-[#101114] border border-[#B7F36B]/50 text-[#B7F36B] hover:bg-[#B7F36B] hover:text-[#101114] font-black text-[9.5px] shrink-0 cursor-pointer transition-colors"
+                  >
+                    Ver Delivery / Flete
+                  </button>
+                ) : (
+                  <span className="px-2 py-0.5 rounded-md bg-[#101114] text-[#FFF19A] font-black text-[9.5px] shrink-0">
+                    Listos
+                  </span>
+                )}
               </div>
             )}
 

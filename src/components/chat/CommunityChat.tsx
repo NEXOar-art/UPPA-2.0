@@ -50,6 +50,8 @@ import {
   RotateCcw,
   Info,
   AlertTriangle,
+  Package,
+  Truck,
 } from 'lucide-react';
 
 interface CommunityChatProps {
@@ -379,7 +381,14 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
     }
 
     if (roleFilter === 'choferes') {
-      list = list.filter((m) => m.rol === 'chofer_moto' || m.rol === 'chofer_auto' || m.rol === 'driver');
+      list = list.filter(
+        (m) =>
+          m.rol === 'chofer_moto' ||
+          m.rol === 'chofer_auto' ||
+          m.rol === 'chofer_delivery' ||
+          m.rol === 'chofer_flete' ||
+          m.rol === 'driver'
+      );
     } else if (roleFilter === 'colectivos') {
       list = list.filter((m) => m.rol === 'chofer_micro');
     } else if (roleFilter === 'pasajeros') {
@@ -419,7 +428,17 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
     const tempId = `msg_local_${now}_${Math.random().toString(36).substring(2, 7)}`;
     const userRole =
       currentUser.rol ||
-      (currentUser.role === 'admin' ? 'administrador' : currentUser.role === 'driver' ? 'chofer_auto' : 'pasajero');
+      (currentUser.role === 'admin'
+        ? 'administrador'
+        : currentUser.role === 'driver'
+        ? currentUser.tipoServicioPrestador === 'delivery'
+          ? 'chofer_delivery'
+          : currentUser.tipoServicioPrestador === 'flete'
+          ? 'chofer_flete'
+          : currentUser.tipoServicioPrestador === 'moto'
+          ? 'chofer_moto'
+          : 'chofer_auto'
+        : 'pasajero');
     const senderName = currentUser.name?.trim() || currentUser.email?.split('@')[0] || 'Vecino UPPA';
 
     const optimisticMessage: MensajeChatFirestore = {
@@ -541,6 +560,10 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
         return { label: 'Admin', bg: 'bg-[#FFF19A]/15 text-[#FFF19A] border-[#FFF19A]/45', icon: Shield };
       case 'chofer_moto':
         return { label: 'Moto Taxi', bg: 'bg-[#B7F36B]/15 text-[#B7F36B] border-[#B7F36B]/45', icon: Bike };
+      case 'chofer_delivery':
+        return { label: 'Delivery', bg: 'bg-[#B7F36B]/15 text-[#B7F36B] border-[#B7F36B]/45', icon: Package };
+      case 'chofer_flete':
+        return { label: 'Flete', bg: 'bg-sky-400/15 text-sky-300 border-sky-400/45', icon: Truck };
       case 'chofer_auto':
       case 'driver':
         return { label: 'Auto Taxi', bg: 'bg-[#FFF19A]/15 text-[#FFF19A] border-[#FFF19A]/45', icon: Car };
@@ -951,7 +974,12 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
             );
             const roleInfo = getRoleBadge(msg.rol);
             const RoleIcon = roleInfo.icon;
-            const isDriver = msg.rol === 'chofer_moto' || msg.rol === 'chofer_auto' || msg.rol === 'driver';
+            const isDriver =
+              msg.rol === 'chofer_moto' ||
+              msg.rol === 'chofer_auto' ||
+              msg.rol === 'chofer_delivery' ||
+              msg.rol === 'chofer_flete' ||
+              msg.rol === 'driver';
             const cleanDriverPhone = (msg.telefonoContacto || '').replace(/\D/g, '');
             const msgBursts = reactionBursts.filter((b) => b.msgId === msg.id);
 

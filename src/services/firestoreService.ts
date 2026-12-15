@@ -30,6 +30,7 @@ export interface UserProfile {
   emailVerificado?: boolean;
   esChofer?: boolean;
   tipoVehiculo?: 'moto' | 'auto' | 'micro' | null;
+  tipoServicioPrestador?: 'auto' | 'moto' | 'delivery' | 'flete' | null;
   aceptaPoliticas?: boolean;
   fechaAceptacionPoliticas?: string;
   politicasVersion?: string;
@@ -60,6 +61,7 @@ export async function getUserDocument(uid: string): Promise<UserProfile | null> 
         emailVerificado: data.emailVerificado ?? false,
         esChofer: data.esChofer ?? false,
         tipoVehiculo: data.tipoVehiculo || null,
+        tipoServicioPrestador: data.tipoServicioPrestador ?? null,
         aceptaPoliticas: data.aceptaPoliticas ?? undefined,
         fechaAceptacionPoliticas: data.fechaAceptacionPoliticas ?? undefined,
         politicasVersion: data.politicasVersion ?? undefined,
@@ -105,19 +107,41 @@ export async function createUserDocument(
       emailVerificado: data.emailVerificado ?? false,
       esChofer: data.esChofer ?? false,
       tipoVehiculo: (data.tipoVehiculo as any) || null,
+      ...(data.tipoServicioPrestador ? { tipoServicioPrestador: data.tipoServicioPrestador } : {}),
       ...(data.aceptaPoliticas !== undefined ? { aceptaPoliticas: data.aceptaPoliticas } : {}),
       ...(data.fechaAceptacionPoliticas ? { fechaAceptacionPoliticas: data.fechaAceptacionPoliticas } : {}),
       ...(data.politicasVersion ? { politicasVersion: data.politicasVersion } : {}),
     };
 
     // Save in 'usuarios' (spec schema)
+    const resolvedTipoVehiculo =
+      data.tipoVehiculo ??
+      ((data.rol as any) === 'chofer_moto' || (data.rol as any) === 'chofer_delivery'
+        ? 'moto'
+        : (data.rol as any) === 'chofer_auto' || (data.rol as any) === 'chofer_flete'
+        ? 'auto'
+        : (data.rol as any) === 'chofer_micro'
+        ? 'micro'
+        : null);
+    const resolvedTipoServicio =
+      data.tipoServicioPrestador ??
+      ((data.rol as any) === 'chofer_delivery'
+        ? 'delivery'
+        : (data.rol as any) === 'chofer_flete'
+        ? 'flete'
+        : (data.rol as any) === 'chofer_moto'
+        ? 'moto'
+        : (data.rol as any) === 'chofer_auto'
+        ? 'auto'
+        : null);
     const usuarioPayload = {
       uid,
       nombre: data.nombre,
       email: data.email,
       rol: (data.rol as any) || 'pasajero',
       esChofer: data.esChofer ?? ((data.rol as any)?.startsWith?.('chofer') || false),
-      tipoVehiculo: data.tipoVehiculo ?? ((data.rol as any) === 'chofer_moto' ? 'moto' : (data.rol as any) === 'chofer_auto' ? 'auto' : (data.rol as any) === 'chofer_micro' ? 'micro' : null),
+      tipoVehiculo: resolvedTipoVehiculo,
+      ...(resolvedTipoServicio ? { tipoServicioPrestador: resolvedTipoServicio } : {}),
       activo: data.estado !== 'suspendido',
       emailVerificado: data.emailVerificado ?? false,
       fotoPerfil: fullProfile.avatarUrl,
@@ -199,6 +223,9 @@ export async function updateUserDocument(
       if (partial.rol !== undefined) uPatch.rol = partial.rol;
       if (partial.esChofer !== undefined) uPatch.esChofer = partial.esChofer;
       if (partial.tipoVehiculo !== undefined) uPatch.tipoVehiculo = partial.tipoVehiculo;
+      if (partial.tipoServicioPrestador !== undefined) {
+        uPatch.tipoServicioPrestador = partial.tipoServicioPrestador;
+      }
       if (partial.aceptaPoliticas !== undefined) uPatch.aceptaPoliticas = partial.aceptaPoliticas;
       if (partial.fechaAceptacionPoliticas !== undefined) {
         uPatch.fechaAceptacionPoliticas = partial.fechaAceptacionPoliticas;

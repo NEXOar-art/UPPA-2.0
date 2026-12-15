@@ -38,6 +38,7 @@ import {
   CalificacionChoferFirestore,
   BusDirection,
   CorridorId,
+  PrestadorServiceType,
 } from '../types';
 import {
   saveActiveDriverSession,
@@ -529,10 +530,29 @@ export async function actualizarRolUsuario(
   try {
     const docRef = doc(db, COL_USUARIOS, uid);
     const esChofer = rol.startsWith('chofer');
+    const tipoVehiculo =
+      rol === 'chofer_moto' || rol === 'chofer_delivery'
+        ? 'moto'
+        : rol === 'chofer_auto' || rol === 'chofer_flete'
+        ? 'auto'
+        : rol === 'chofer_micro'
+        ? 'micro'
+        : null;
+    const tipoServicioPrestador =
+      rol === 'chofer_delivery'
+        ? 'delivery'
+        : rol === 'chofer_flete'
+        ? 'flete'
+        : rol === 'chofer_moto'
+        ? 'moto'
+        : rol === 'chofer_auto'
+        ? 'auto'
+        : null;
     await updateDoc(docRef, {
       rol,
       esChofer,
-      tipoVehiculo: rol === 'chofer_moto' ? 'moto' : rol === 'chofer_auto' ? 'auto' : rol === 'chofer_micro' ? 'micro' : null,
+      tipoVehiculo,
+      tipoServicioPrestador,
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
@@ -3554,6 +3574,11 @@ export async function solicitarHabilitacionChofer(data: {
   aceptaMascotas?: boolean;
   cascoExtra?: boolean;
   bolsoDelivery?: boolean;
+  serviceType?: PrestadorServiceType;
+  esFlete?: boolean;
+  tipoVehiculoFlete?: string;
+  tiposCargaFlete?: string;
+  serviciosAdicionalesFlete?: string;
   indiceSeguridad?: number;
 }): Promise<HabilitacionChofer> {
   const effectiveDriverId = (data.driverId || '').trim() || `drv-${Date.now()}`;
@@ -3629,19 +3654,37 @@ export async function solicitarHabilitacionChofer(data: {
   const cleanPoliza = (data.numeroPoliza || '').trim().toUpperCase().slice(0, 60);
 
   // Calcular índice de seguridad real según ítems cargados
-  const isAuto = data.vehicleType === 'auto';
-  const resolvedAsientos = isAuto ? (data.asientos || 4) : 1;
+  const isFlete = Boolean(data.esFlete || data.serviceType === 'flete');
+  const isAuto = data.vehicleType === 'auto' && !isFlete;
+  const resolvedServiceType: PrestadorServiceType =
+    data.serviceType ||
+    (isFlete
+      ? 'flete'
+      : data.vehicleType === 'moto' && data.bolsoDelivery
+      ? 'delivery'
+      : data.vehicleType === 'moto'
+      ? 'moto'
+      : 'auto');
+  const cleanTipoVehiculoFlete = (data.tipoVehiculoFlete || '').trim().slice(0, 60);
+  const cleanTiposCargaFlete = (data.tiposCargaFlete || '').trim().slice(0, 120);
+  const cleanServiciosAdicionalesFlete = (data.serviciosAdicionalesFlete || '').trim().slice(0, 160);
+  const resolvedAsientos = isAuto ? (data.asientos || 4) : isFlete ? 0 : 1;
   const resolvedAire = isAuto ? (data.aireAcondicionado ?? true) : false;
-  const resolvedBaul = data.baul ?? true;
+  const resolvedBaul = isFlete ? false : (data.baul ?? true);
   const resolvedMascotas = isAuto ? Boolean(data.aceptaMascotas) : false;
-  const resolvedCasco = !isAuto ? (data.cascoExtra ?? true) : false;
-  const resolvedBolsoDelivery = !isAuto ? Boolean(data.bolsoDelivery) : false;
+  const resolvedCasco = !isAuto && !isFlete ? (data.cascoExtra ?? true) : false;
+  const resolvedBolsoDelivery = !isAuto && !isFlete ? Boolean(data.bolsoDelivery || resolvedServiceType === 'delivery') : false;
 
   const indiceSeguridad =
     typeof data.indiceSeguridad === 'number'
       ? data.indiceSeguridad
       : calculateDriverSafetyIndex({
           vehicleType: data.vehicleType,
+          serviceType: resolvedServiceType,
+          esFlete: isFlete,
+          tipoVehiculoFlete: cleanTipoVehiculoFlete,
+          tiposCargaFlete: cleanTiposCargaFlete,
+          serviciosAdicionalesFlete: cleanServiciosAdicionalesFlete,
           patente: cleanPatente,
           empresaAseguradora: cleanAseguradora,
           numeroPoliza: cleanPoliza,
@@ -3657,13 +3700,29 @@ export async function solicitarHabilitacionChofer(data: {
   const cleanDni = normalizeDni(data.dni);
   const cleanSosTelefono = normalizeSosPhone(data.sosTelefono);
   const cleanCiudad = (data.ciudad || '').trim().slice(0, 80);
+  const resolvedVehicleModel =
+    (data.vehicleModel || '').trim() ||
+    (isFlete
+      ? cleanTipoVehiculoFlete || 'Flete UPPA'
+      : data.vehicleType === 'moto'
+      ? resolvedBolsoDelivery
+        ? 'Delivery UPPA'
+        : 'Moto Taxi UPPA'
+      : 'Auto Taxi UPPA');
   const newHab: HabilitacionChofer = {
     id: localId,
     driverId: effectiveDriverId,
     driverName: safeDriverName,
     ...(cleanDni ? { dni: cleanDni } : {}),
     vehicleType: data.vehicleType,
-    vehicleModel: (data.vehicleModel || '').trim() || (data.vehicleType === 'moto' ? 'Moto Taxi UPPA' : 'Auto Taxi UPPA'),
+    serviceType: resolvedServiceType,
+    ...(isFlete ? { esFlete: true } : {}),
+    ...(cleanTipoVehiculoFlete ? { tipoVehiculoFlete: cleanTipoVehiculoFlete } : {}),
+    ...(cleanTiposCargaFlete ? { tiposCargaFlete: cleanTiposCargaFlete } : {}),
+    ...(cleanServiciosAdicionalesFlete
+      ? { serviciosAdicionalesFlete: cleanServiciosAdicionalesFlete }
+      : {}),
+    vehicleModel: resolvedVehicleModel,
     patente: cleanPatente,
     ...(cleanAseguradora ? { empresaAseguradora: cleanAseguradora } : {}),
     ...(cleanPoliza ? { numeroPoliza: cleanPoliza } : {}),
@@ -3714,10 +3773,17 @@ export async function solicitarHabilitacionChofer(data: {
   notifyHabilitacionesListeners(updated);
 
   // 2. Disparar notificación push interna para alertar a la administración
+  const adminVehicleLabel = isFlete
+    ? 'Flete'
+    : resolvedBolsoDelivery
+    ? 'Delivery'
+    : data.vehicleType === 'moto'
+    ? 'Moto Taxi'
+    : 'Auto Taxi';
   try {
     triggerInAppPushNotification(
       '📋 Nueva Solicitud de Chofer Pendiente',
-      `${safeDriverName} envió solicitud para prestar servicio (${data.vehicleType === 'moto' ? 'Moto' : 'Auto'}) por ${newHab.horas}h en Administración UPPA.`,
+      `${safeDriverName} envió solicitud para prestar servicio (${adminVehicleLabel}) por ${newHab.horas}h en Administración UPPA.`,
       'admin',
       { habilitacionId: localId }
     );
@@ -3890,6 +3956,13 @@ export async function habilitarChoferConClaveAdmin(
       aceptaMascotas: docData.aceptaMascotas,
       cascoExtra: docData.cascoExtra,
       bolsoDelivery: docData.bolsoDelivery,
+      ...(docData.serviceType ? { serviceType: docData.serviceType } : {}),
+      ...(docData.esFlete ? { esFlete: true } : {}),
+      ...(docData.tipoVehiculoFlete ? { tipoVehiculoFlete: docData.tipoVehiculoFlete } : {}),
+      ...(docData.tiposCargaFlete ? { tiposCargaFlete: docData.tiposCargaFlete } : {}),
+      ...(docData.serviciosAdicionalesFlete
+        ? { serviciosAdicionalesFlete: docData.serviciosAdicionalesFlete }
+        : {}),
     };
 
     saveActiveDriverSession(session);
@@ -3943,6 +4016,11 @@ export async function activarHabilitacionInmediataChofer(params: {
   aceptaMascotas?: boolean;
   cascoExtra?: boolean;
   bolsoDelivery?: boolean;
+  serviceType?: PrestadorServiceType;
+  esFlete?: boolean;
+  tipoVehiculoFlete?: string;
+  tiposCargaFlete?: string;
+  serviciosAdicionalesFlete?: string;
   indiceSeguridad?: number;
 }): Promise<{ success: boolean; session: ActiveDriverSession; habilitacion: HabilitacionChofer; message: string }> {
   const cachedList = getCached<HabilitacionChofer[]>('habilitaciones', MOCK_INITIAL_HABILITACIONES);
@@ -4009,6 +4087,11 @@ export async function activarHabilitacionInmediataChofer(params: {
     habilitadoPor: habilitadoPorLabel,
     disponibilidad: 'desocupado' as const,
     adminNotes: adminNotesText,
+    ...(params.serviceType || baseData.serviceType
+      ? { serviceType: params.serviceType || baseData.serviceType }
+      : {}),
+    ...(params.esFlete || baseData.esFlete ? { esFlete: true } : {}),
+    ...(params.bolsoDelivery !== undefined ? { bolsoDelivery: params.bolsoDelivery } : {}),
     ...(resolvedSosTelefono ? { sosTelefono: resolvedSosTelefono } : {}),
     actualizadoEn: serverTimestamp(),
   };
@@ -4057,6 +4140,19 @@ export async function activarHabilitacionInmediataChofer(params: {
           aceptaMascotas: baseData.aceptaMascotas ?? params.aceptaMascotas,
           cascoExtra: baseData.cascoExtra ?? params.cascoExtra,
           bolsoDelivery: baseData.bolsoDelivery ?? params.bolsoDelivery,
+          ...((baseData.serviceType || params.serviceType)
+            ? { serviceType: baseData.serviceType || params.serviceType }
+            : {}),
+          ...((baseData.esFlete ?? params.esFlete) ? { esFlete: true } : {}),
+          ...((baseData.tipoVehiculoFlete || params.tipoVehiculoFlete)
+            ? { tipoVehiculoFlete: baseData.tipoVehiculoFlete || params.tipoVehiculoFlete }
+            : {}),
+          ...((baseData.tiposCargaFlete || params.tiposCargaFlete)
+            ? { tiposCargaFlete: baseData.tiposCargaFlete || params.tiposCargaFlete }
+            : {}),
+          ...((baseData.serviciosAdicionalesFlete || params.serviciosAdicionalesFlete)
+            ? { serviciosAdicionalesFlete: baseData.serviciosAdicionalesFlete || params.serviciosAdicionalesFlete }
+            : {}),
           indiceSeguridad: baseData.indiceSeguridad ?? params.indiceSeguridad,
           alias: baseData.alias || 'luciaveronicag',
           cvu: baseData.cvu || '0000003100020253501840',
@@ -4073,16 +4169,43 @@ export async function activarHabilitacionInmediataChofer(params: {
     reportFirestorePermissionIssue(e, OperationType.UPDATE, path);
   }
 
+  const resolvedEsFlete = Boolean(
+    baseData.esFlete ?? params.esFlete ?? (baseData.serviceType || params.serviceType) === 'flete'
+  );
+  const resolvedServiceType: PrestadorServiceType =
+    baseData.serviceType ||
+    params.serviceType ||
+    (resolvedEsFlete
+      ? 'flete'
+      : resolvedVehicleType === 'moto' && (baseData.bolsoDelivery ?? params.bolsoDelivery)
+      ? 'delivery'
+      : resolvedVehicleType);
+  const resolvedTipoVehiculoFlete = baseData.tipoVehiculoFlete || params.tipoVehiculoFlete;
+  const resolvedTiposCargaFlete = baseData.tiposCargaFlete || params.tiposCargaFlete;
+  const resolvedServiciosAdicionalesFlete =
+    baseData.serviciosAdicionalesFlete || params.serviciosAdicionalesFlete;
+
   const resolvedHab: HabilitacionChofer = {
     ...(baseData as HabilitacionChofer),
     id: targetId,
     driverId: resolvedDriverId,
     driverName: resolvedDriverName,
     vehicleType: resolvedVehicleType,
+    serviceType: resolvedServiceType,
+    ...(resolvedEsFlete ? { esFlete: true } : {}),
+    ...(resolvedTipoVehiculoFlete ? { tipoVehiculoFlete: resolvedTipoVehiculoFlete } : {}),
+    ...(resolvedTiposCargaFlete ? { tiposCargaFlete: resolvedTiposCargaFlete } : {}),
+    ...(resolvedServiciosAdicionalesFlete
+      ? { serviciosAdicionalesFlete: resolvedServiciosAdicionalesFlete }
+      : {}),
     vehicleModel:
       baseData.vehicleModel ||
       params.vehicleModel ||
-      (resolvedVehicleType === 'moto' ? 'Moto Taxi UPPA' : 'Auto Taxi UPPA'),
+      (resolvedEsFlete
+        ? resolvedTipoVehiculoFlete || 'Flete UPPA'
+        : resolvedVehicleType === 'moto'
+        ? 'Moto Taxi UPPA'
+        : 'Auto Taxi UPPA'),
     patente: (baseData.patente || params.patente || '').trim().toUpperCase(),
     whatsapp: resolvedWhatsapp,
     ...(resolvedSosTelefono ? { sosTelefono: resolvedSosTelefono } : {}),
@@ -4118,6 +4241,13 @@ export async function activarHabilitacionInmediataChofer(params: {
     driverId: resolvedDriverId,
     driverName: resolvedDriverName,
     vehicleType: resolvedVehicleType,
+    serviceType: resolvedServiceType,
+    ...(resolvedEsFlete ? { esFlete: true } : {}),
+    ...(resolvedTipoVehiculoFlete ? { tipoVehiculoFlete: resolvedTipoVehiculoFlete } : {}),
+    ...(resolvedTiposCargaFlete ? { tiposCargaFlete: resolvedTiposCargaFlete } : {}),
+    ...(resolvedServiciosAdicionalesFlete
+      ? { serviciosAdicionalesFlete: resolvedServiciosAdicionalesFlete }
+      : {}),
     vehicleModel: resolvedHab.vehicleModel,
     patente: resolvedHab.patente || '',
     whatsapp: resolvedWhatsapp,

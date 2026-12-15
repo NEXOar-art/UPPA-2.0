@@ -6,6 +6,9 @@ import {
   SolicitudTransporteFirestore,
   TaxiListing,
   ViajeProgramadoFirestore,
+  PrestadorServiceType,
+  resolveListingServiceType,
+  formatProvidersBreakdown,
 } from '../types';
 import { LINEA_228_STOPS } from '../data/linea228Stops';
 import {
@@ -56,10 +59,13 @@ export interface AiMobilityAdvisory {
   availableProvidersCount: number;
   availableAutoCount: number;
   availableMotoCount: number;
+  availableDeliveryCount: number;
+  availableFleteCount: number;
   featuredProvider: {
     id: string;
     name: string;
     vehicleType: 'auto' | 'moto';
+    serviceType: PrestadorServiceType;
     vehicleModel: string;
     seats: number;
     safetyIndex: number | null;
@@ -1101,14 +1107,27 @@ export function analyzeLiveCommunityChat(
       t.disponibilidad !== 'en_pausa' &&
       t.isOnline !== false
   );
-  const activeAutos = activeProviders.filter((t) => t.vehicleType === 'auto');
+  const activeAutos = activeProviders.filter((t) => resolveListingServiceType(t) === 'auto');
   const availableProviders = activeProviders.filter((t) => t.disponibilidad !== 'ocupado');
-  const availableAutos = availableProviders.filter((t) => t.vehicleType === 'auto');
-  const availableMotos = availableProviders.filter((t) => t.vehicleType === 'moto');
+  const availableAutos = availableProviders.filter((t) => resolveListingServiceType(t) === 'auto');
+  const availableMotos = availableProviders.filter((t) => resolveListingServiceType(t) === 'moto');
+  const availableDeliveries = availableProviders.filter(
+    (t) => resolveListingServiceType(t) === 'delivery'
+  );
+  const availableFletes = availableProviders.filter(
+    (t) => resolveListingServiceType(t) === 'flete'
+  );
 
+  const svcRank = (t: TaxiListing): number => {
+    const svc = resolveListingServiceType(t);
+    if (svc === 'auto') return 4;
+    if (svc === 'moto') return 3;
+    if (svc === 'delivery') return 2;
+    return 1;
+  };
   const sortedProviders = [...availableProviders].sort((a, b) => {
-    if (a.vehicleType === 'auto' && b.vehicleType !== 'auto') return -1;
-    if (a.vehicleType !== 'auto' && b.vehicleType === 'auto') return 1;
+    const rDiff = svcRank(b) - svcRank(a);
+    if (rDiff !== 0) return rDiff;
     return (b.indiceSeguridad ?? 90) - (a.indiceSeguridad ?? 90);
   });
   const topProvider = sortedProviders[0] || null;
@@ -1162,9 +1181,16 @@ export function analyzeLiveCommunityChat(
       ? 'Demora o inconveniente detectado en el recorrido'
       : 'Acompañamiento preventivo IA activo';
 
+  const availableBreakdownText = formatProvidersBreakdown({
+    auto: availableAutos.length,
+    moto: availableMotos.length,
+    delivery: availableDeliveries.length,
+    flete: availableFletes.length,
+  });
+
   const providersSummaryText =
     availableProviders.length > 0
-      ? `Hay ${availableProviders.length} prestador${availableProviders.length === 1 ? '' : 'es'} habilitado${availableProviders.length === 1 ? '' : 's'} disponible${availableProviders.length === 1 ? '' : 's'} ahora (${availableAutos.length} Auto${availableAutos.length === 1 ? '' : 's'} · ${availableMotos.length} Moto${availableMotos.length === 1 ? '' : 's'}).`
+      ? `Hay ${availableProviders.length} prestador${availableProviders.length === 1 ? '' : 'es'} habilitado${availableProviders.length === 1 ? '' : 's'} disponible${availableProviders.length === 1 ? '' : 's'} ahora (${availableBreakdownText}).`
       : activeProviders.length > 0
       ? `Hay ${activeProviders.length} prestador(es) en servicio activo en la zona; podés emitir tu solicitud prioritaria en Taxis & Motos.`
       : 'Podés emitir tu solicitud de Transporte Alternativo para alertar al instante a los prestadores habilitados.';
@@ -1182,7 +1208,7 @@ export function analyzeLiveCommunityChat(
   const combinedRidePlanText =
     hasAutoTaxiForSharing && availableAutos.length > 0
       ? `Con ${activeAutos.length} Auto Taxi habilitado(s) (${
-          topProvider && topProvider.vehicleType === 'auto'
+          topProvider && resolveListingServiceType(topProvider) === 'auto'
             ? `${topProvider.driverName} · ${topProvider.vehicleModel}`
             : 'unidades verificadas'
         }), generás el pedido de Auto Taxi como Pasajero con Viaje Compartido para sumar a un Viajante y reducir la tarifa.`
@@ -1202,11 +1228,14 @@ export function analyzeLiveCommunityChat(
     availableProvidersCount: availableProviders.length,
     availableAutoCount: availableAutos.length,
     availableMotoCount: availableMotos.length,
+    availableDeliveryCount: availableDeliveries.length,
+    availableFleteCount: availableFletes.length,
     featuredProvider: topProvider
       ? {
           id: topProvider.id,
           name: topProvider.driverName,
           vehicleType: topProvider.vehicleType,
+          serviceType: resolveListingServiceType(topProvider),
           vehicleModel: topProvider.vehicleModel,
           seats: topProvider.asientos || (topProvider.vehicleType === 'moto' ? 1 : 4),
           safetyIndex: typeof topProvider.indiceSeguridad === 'number' ? topProvider.indiceSeguridad : null,
@@ -1284,7 +1313,7 @@ export function analyzeLiveCommunityChat(
     if (hasDisruption) {
       if (availableProviders.length > 0) {
         parts.push(
-          `🚕 Sugerencia IA: ${availableProviders.length} prestador(es) disponible(s) (${availableAutos.length} Auto · ${availableMotos.length} Moto)`
+          `🚕 Sugerencia IA: ${availableProviders.length} prestador(es) disponible(s) (${availableBreakdownText})`
         );
       } else {
         parts.push('🚕 Sugerencia IA: Pedí Transporte Alternativo seguro');

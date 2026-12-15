@@ -12,9 +12,19 @@ export interface ApiUserRecord {
   uid: string;
   nombre: string;
   email: string;
-  rol: 'pasajero' | 'viajante' | 'chofer_micro' | 'chofer_moto' | 'chofer_auto' | 'administrador' | string;
+  rol:
+    | 'pasajero'
+    | 'viajante'
+    | 'chofer_micro'
+    | 'chofer_moto'
+    | 'chofer_auto'
+    | 'chofer_delivery'
+    | 'chofer_flete'
+    | 'administrador'
+    | string;
   esChofer: boolean;
   tipoVehiculo: 'moto' | 'auto' | 'micro' | null;
+  tipoServicioPrestador?: 'auto' | 'moto' | 'delivery' | 'flete' | null;
   activo: boolean;
   telefono?: string;
   barrio?: string;

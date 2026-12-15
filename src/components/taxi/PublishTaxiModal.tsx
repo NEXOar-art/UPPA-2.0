@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { TaxiListing, PaymentProof } from '../../types';
+import { TaxiListing, PaymentProof, PrestadorServiceType } from '../../types';
 import {
   generateActivationCode,
   ActiveDriverSession,
@@ -26,6 +26,8 @@ import {
   Upload,
   Car,
   Bike,
+  Truck,
+  Package,
   ShieldCheck,
   ShieldAlert,
   AlertCircle,
@@ -42,12 +44,13 @@ import {
   PhoneCall,
   MapPin,
   Info,
+  MessageCircle,
 } from 'lucide-react';
 
 interface PublishTaxiModalProps {
   isOpen: boolean;
   initialTab?: 'transfer' | 'enter-code';
-  initialVehicleType?: 'auto' | 'moto';
+  initialVehicleType?: PrestadorServiceType;
   initialCity?: string;
   onClose: () => void;
   onSubmit: (
@@ -62,6 +65,32 @@ interface PublishTaxiModalProps {
   activePaidEndsAt?: number;
   hasPendingHabilitacion?: boolean;
 }
+
+const FLETE_VEHICLE_TYPES = [
+  'Camioneta',
+  'Utilitario',
+  'Camión pequeño',
+  'Camión grande',
+] as const;
+
+const FLETE_CARGA_TYPES = [
+  'Muebles',
+  'Electrodomésticos',
+  'Materiales de construcción',
+  'Mercadería comercial',
+  'Mudanzas completas',
+  'Motos o bicicletas',
+  'Otros',
+] as const;
+
+const FLETE_ADDITIONAL_SERVICES = [
+  'Carga y descarga',
+  'Ayudante incluido',
+  'Embalaje',
+  'Desarme y armado de muebles',
+  'Subida por escalera',
+  'Servicio urgente',
+] as const;
 
 const MAX_PROOF_IMAGE_BYTES = 80 * 1024; // 80 KB máximo para guardar en base de datos
 
@@ -177,8 +206,11 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
   const [driverDni, setDriverDni] = useState('');
   const [whatsapp, setWhatsapp] = useState('');
   const [sosWhatsapp, setSosWhatsapp] = useState('');
-  const [vehicleType, setVehicleType] = useState<'auto' | 'moto'>('auto');
+  const [serviceMode, setServiceMode] = useState<PrestadorServiceType>('auto');
   const [vehicleModel, setVehicleModel] = useState('');
+  const [tipoVehiculoFlete, setTipoVehiculoFlete] = useState<string>('');
+  const [tiposCargaFlete, setTiposCargaFlete] = useState<string>('');
+  const [serviciosAdicionalesFlete, setServiciosAdicionalesFlete] = useState<string>('');
   const [patente, setPatente] = useState('');
   const [empresaAseguradora, setEmpresaAseguradora] = useState('');
   const [numeroPoliza, setNumeroPoliza] = useState('');
@@ -196,6 +228,13 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
   const [aceptaMascotas, setAceptaMascotas] = useState<boolean>(false);
   const [cascoExtra, setCascoExtra] = useState<boolean>(true);
   const [bolsoDelivery, setBolsoDelivery] = useState<boolean>(false);
+
+  // Tipo de vehículo subyacente compatible con reglas de base de datos ('auto' | 'moto')
+  const vehicleType: 'auto' | 'moto' =
+    serviceMode === 'moto' || serviceMode === 'delivery' ? 'moto' : 'auto';
+  const isFleteMode = serviceMode === 'flete';
+  const isDeliveryMode = serviceMode === 'delivery';
+  const isDirectWhatsappOnly = isFleteMode || isDeliveryMode;
 
   // Generated code & step state
   const [formStep, setFormStep] = useState<'form' | 'review-payment' | 'submitted'>('form');
@@ -254,8 +293,18 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
       setDriverDni('');
       setWhatsapp(currentUserPhone || '');
       setSosWhatsapp(currentUserSosPhone || '');
-      setVehicleType(initialVehicleType || 'auto');
+      const resolvedInitMode: PrestadorServiceType =
+        initialVehicleType === 'flete' ||
+        initialVehicleType === 'delivery' ||
+        initialVehicleType === 'moto' ||
+        initialVehicleType === 'auto'
+          ? initialVehicleType
+          : 'auto';
+      setServiceMode(resolvedInitMode);
       setVehicleModel('');
+      setTipoVehiculoFlete('');
+      setTiposCargaFlete('');
+      setServiciosAdicionalesFlete('');
       setPatente('');
       setEmpresaAseguradora('');
       setNumeroPoliza('');
@@ -266,13 +315,43 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
       setAireAcondicionado(true);
       setBaul(true);
       setAceptaMascotas(false);
-      setCascoExtra(true);
-      setBolsoDelivery(false);
+      setCascoExtra(resolvedInitMode === 'moto');
+      setBolsoDelivery(resolvedInitMode === 'delivery');
       setAceptaPoliticas(false);
     }
   }, [isOpen, initialVehicleType, initialCity, currentUserName, currentUserPhone, currentUserSosPhone]);
 
   if (!isOpen) return null;
+
+  const handleSelectServiceMode = (mode: PrestadorServiceType) => {
+    playMicroSound('ui_tap');
+    setServiceMode(mode);
+    setErrorMsg('');
+    if (mode === 'auto') {
+      setBolsoDelivery(false);
+    } else if (mode === 'moto') {
+      setBolsoDelivery(false);
+      setCascoExtra(true);
+    } else if (mode === 'delivery') {
+      setBolsoDelivery(true);
+      setCascoExtra(false);
+    } else if (mode === 'flete') {
+      setBolsoDelivery(false);
+    }
+  };
+
+  const serviceDisplayLabel =
+    serviceMode === 'flete'
+      ? 'Flete'
+      : serviceMode === 'delivery'
+      ? 'Delivery'
+      : serviceMode === 'moto'
+      ? 'Moto Taxi'
+      : 'Auto Taxi';
+
+  const resolvedVehicleDisplay = isFleteMode
+    ? tipoVehiculoFlete || 'Flete'
+    : vehicleModel.trim();
 
   const remainingActiveMs = activePaidEndsAt > nowTs ? activePaidEndsAt - nowTs : 0;
   const isTimerActiveLock = remainingActiveMs > 0;
@@ -292,6 +371,11 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
   // Cálculo real del índice de seguridad del vehículo según ítems completados
   const currentSafetyIndex = calculateDriverSafetyIndex({
     vehicleType,
+    serviceType: serviceMode,
+    esFlete: isFleteMode,
+    tipoVehiculoFlete,
+    tiposCargaFlete,
+    serviciosAdicionalesFlete,
     patente,
     empresaAseguradora,
     numeroPoliza,
@@ -300,7 +384,7 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
     baul,
     aceptaMascotas,
     cascoExtra,
-    bolsoDelivery: vehicleType === 'moto' ? bolsoDelivery : false,
+    bolsoDelivery: serviceMode === 'delivery' ? true : false,
     whatsapp,
   }).percentage;
 
@@ -375,8 +459,19 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
       setErrorMsg('Ingresá un número de WhatsApp válido (mínimo 8 dígitos, ej: 3487 55-2190).');
       return;
     }
-    if (!vehicleModel.trim()) {
-      setErrorMsg('Detallá tu vehículo (ej: Chevrolet Corsa Gris o Moto Honda Titan).');
+    if (isFleteMode) {
+      if (!tipoVehiculoFlete.trim()) {
+        setErrorMsg('Seleccioná el Tipo de vehículo para tu servicio de Flete.');
+        return;
+      }
+    } else if (!vehicleModel.trim()) {
+      setErrorMsg(
+        isDeliveryMode
+          ? 'Detallá tu vehículo para Delivery (ej: Honda Wave 110 / Bicicleta).'
+          : vehicleType === 'moto'
+          ? 'Detallá tu vehículo (ej: Moto Honda Titan 150 Roja).'
+          : 'Detallá tu vehículo (ej: Chevrolet Corsa Gris 2012).'
+      );
       return;
     }
     if (!patente.trim()) {
@@ -390,6 +485,16 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
     if (!numeroPoliza.trim()) {
       setErrorMsg('Ingresá el Número de Póliza del seguro del vehículo.');
       return;
+    }
+    if (isFleteMode) {
+      if (!tiposCargaFlete.trim()) {
+        setErrorMsg('Seleccioná el Tipo de carga que realizás en Flete.');
+        return;
+      }
+      if (!serviciosAdicionalesFlete.trim()) {
+        setErrorMsg('Seleccioná los Servicios adicionales incluidos o disponibles en tu Flete.');
+        return;
+      }
     }
     if (!ciudad.trim()) {
       setErrorMsg('Ingresá la ciudad donde prestás servicio (ej: Campana, Zárate, Escobar).');
@@ -438,13 +543,20 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
     const cleanZona = zone.trim() || cleanCiudad || 'Zárate ↔ Campana';
     const formattedWhatsapp = cleanWhatsapp.startsWith('54') ? cleanWhatsapp : `549${cleanWhatsapp}`;
 
+    const finalVehicleModel = isFleteMode
+      ? tipoVehiculoFlete.trim() || 'Flete'
+      : vehicleModel.trim();
+    const isAutoTaxi = serviceMode === 'auto';
+    const isMotoTaxi = serviceMode === 'moto';
+    const isDeliveryService = serviceMode === 'delivery';
+
     setIsSubmitting(true);
     try {
       // 1. Generate unique Activation Code
       const generatedCodeObj = generateActivationCode({
         driverName: driverName.trim(),
         vehicleType,
-        vehicleModel: vehicleModel.trim(),
+        vehicleModel: finalVehicleModel,
         whatsapp: cleanWhatsapp,
         hours: selectedHours,
       });
@@ -456,7 +568,16 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
         driverName: driverName.trim(),
         dni: normalizeDni(driverDni),
         vehicleType,
-        vehicleModel: vehicleModel.trim(),
+        serviceType: serviceMode,
+        esFlete: isFleteMode,
+        ...(isFleteMode
+          ? {
+              tipoVehiculoFlete: tipoVehiculoFlete.trim(),
+              tiposCargaFlete: tiposCargaFlete.trim(),
+              serviciosAdicionalesFlete: serviciosAdicionalesFlete.trim(),
+            }
+          : {}),
+        vehicleModel: finalVehicleModel,
         patente: cleanPatente,
         empresaAseguradora: cleanAseguradora,
         numeroPoliza: cleanPoliza,
@@ -468,12 +589,12 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
         comprobanteUrl: proofDataUrl,
         comprobanteFileName: finalProofName,
         comprobanteSizeBytes: proofSizeBytes || undefined,
-        asientos: vehicleType === 'auto' ? asientos : 1,
-        aireAcondicionado: vehicleType === 'auto' ? aireAcondicionado : false,
-        baul,
-        aceptaMascotas: vehicleType === 'auto' ? aceptaMascotas : false,
-        cascoExtra: vehicleType === 'moto' ? cascoExtra : false,
-        bolsoDelivery: vehicleType === 'moto' ? bolsoDelivery : false,
+        asientos: isAutoTaxi ? asientos : isFleteMode ? 0 : 1,
+        aireAcondicionado: isAutoTaxi ? aireAcondicionado : false,
+        baul: isFleteMode ? false : baul,
+        aceptaMascotas: isAutoTaxi ? aceptaMascotas : false,
+        cascoExtra: isMotoTaxi ? cascoExtra : false,
+        bolsoDelivery: isDeliveryService ? true : false,
         indiceSeguridad: currentSafetyIndex,
       });
       if (createdHab?.id) setCreatedHabId(createdHab.id);
@@ -484,7 +605,16 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
           userId: currentUserId,
           driverName: driverName.trim(),
           vehicleType,
-          vehicleModel: vehicleModel.trim(),
+          serviceType: serviceMode,
+          ...(isFleteMode
+            ? {
+                esFlete: true,
+                tipoVehiculoFlete: tipoVehiculoFlete.trim(),
+                tiposCargaFlete: tiposCargaFlete.trim(),
+                serviciosAdicionalesFlete: serviciosAdicionalesFlete.trim(),
+              }
+            : {}),
+          vehicleModel: finalVehicleModel,
           patente: cleanPatente,
           empresaAseguradora: cleanAseguradora,
           numeroPoliza: cleanPoliza,
@@ -496,12 +626,12 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
           lng: -58.965 + (Math.random() - 0.5) * 0.03,
           hoursPaid: selectedHours,
           activationCode: generatedCodeObj.code,
-          asientos: vehicleType === 'auto' ? asientos : 1,
-          aireAcondicionado: vehicleType === 'auto' ? aireAcondicionado : false,
-          baul,
-          aceptaMascotas: vehicleType === 'auto' ? aceptaMascotas : false,
-          cascoExtra: vehicleType === 'moto' ? cascoExtra : false,
-          bolsoDelivery: vehicleType === 'moto' ? bolsoDelivery : false,
+          asientos: isAutoTaxi ? asientos : isFleteMode ? 0 : 1,
+          aireAcondicionado: isAutoTaxi ? aireAcondicionado : false,
+          baul: isFleteMode ? false : baul,
+          aceptaMascotas: isAutoTaxi ? aceptaMascotas : false,
+          cascoExtra: isMotoTaxi ? cascoExtra : false,
+          bolsoDelivery: isDeliveryService ? true : false,
           indiceSeguridad: currentSafetyIndex,
         },
         {
@@ -509,7 +639,7 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
           userName: driverName.trim(),
           whatsapp: cleanWhatsapp,
           vehicleType,
-          vehicleModel: vehicleModel.trim(),
+          vehicleModel: finalVehicleModel,
           zone: cleanZona,
           amount: totalAmount,
           hours: selectedHours,
@@ -539,6 +669,12 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
     const cleanWhatsapp = whatsapp.replace(/\D/g, '');
     const normalizedSosPhone = normalizeSosPhone(sosWhatsapp);
     const formattedWhatsapp = cleanWhatsapp.startsWith('54') ? cleanWhatsapp : `549${cleanWhatsapp}`;
+    const finalVehicleModel = isFleteMode
+      ? tipoVehiculoFlete.trim() || 'Flete'
+      : vehicleModel.trim();
+    const isAutoTaxi = serviceMode === 'auto';
+    const isMotoTaxi = serviceMode === 'moto';
+    const isDeliveryService = serviceMode === 'delivery';
     try {
       const result = await activarHabilitacionInmediataChofer({
         habilitacionId: createdHabId,
@@ -546,7 +682,16 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
         driverName: driverName.trim() || 'Chofer UPPA',
         dni: normalizeDni(driverDni),
         vehicleType,
-        vehicleModel: vehicleModel.trim(),
+        serviceType: serviceMode,
+        esFlete: isFleteMode,
+        ...(isFleteMode
+          ? {
+              tipoVehiculoFlete: tipoVehiculoFlete.trim(),
+              tiposCargaFlete: tiposCargaFlete.trim(),
+              serviciosAdicionalesFlete: serviciosAdicionalesFlete.trim(),
+            }
+          : {}),
+        vehicleModel: finalVehicleModel,
         patente: patente.trim().toUpperCase(),
         empresaAseguradora: empresaAseguradora.trim(),
         numeroPoliza: numeroPoliza.trim().toUpperCase(),
@@ -559,12 +704,12 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
         comprobanteUrl: proofDataUrl || undefined,
         comprobanteFileName: proofFileName || 'comprobante_transferencia.jpg',
         comprobanteSizeBytes: proofSizeBytes || undefined,
-        asientos: vehicleType === 'auto' ? asientos : 1,
-        aireAcondicionado: vehicleType === 'auto' ? aireAcondicionado : false,
-        baul,
-        aceptaMascotas: vehicleType === 'auto' ? aceptaMascotas : false,
-        cascoExtra: vehicleType === 'moto' ? cascoExtra : false,
-        bolsoDelivery: vehicleType === 'moto' ? bolsoDelivery : false,
+        asientos: isAutoTaxi ? asientos : isFleteMode ? 0 : 1,
+        aireAcondicionado: isAutoTaxi ? aireAcondicionado : false,
+        baul: isFleteMode ? false : baul,
+        aceptaMascotas: isAutoTaxi ? aceptaMascotas : false,
+        cascoExtra: isMotoTaxi ? cascoExtra : false,
+        bolsoDelivery: isDeliveryService ? true : false,
         indiceSeguridad: currentSafetyIndex,
       });
       onActivateDriverSession?.(result.session);
@@ -584,7 +729,15 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
         <div className="flex items-center justify-between pb-3 border-b border-white/10 shrink-0 gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#101114] border-2 border-[#B7F36B]/50 flex items-center justify-center text-[#B7F36B] shrink-0">
-              {vehicleType === 'moto' ? <Bike className="w-5 h-5" /> : <Car className="w-5 h-5" />}
+              {isFleteMode ? (
+                <Truck className="w-5 h-5" />
+              ) : isDeliveryMode ? (
+                <Package className="w-5 h-5" />
+              ) : vehicleType === 'moto' ? (
+                <Bike className="w-5 h-5" />
+              ) : (
+                <Car className="w-5 h-5" />
+              )}
             </div>
             <div className="min-w-0">
               <h2 className="text-sm sm:text-base font-black text-white font-display leading-tight truncate tracking-tight">
@@ -737,7 +890,7 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
                   ¡Datos y Comprobante Guardados en Base de Datos!
                 </h3>
                 <p className="text-xs text-[#9299A5] mt-1 max-w-sm mx-auto leading-relaxed">
-                  Tu ficha y la imagen del comprobante ya quedaron registrados para <strong className="text-white">Administración UPPA</strong>. Presioná <strong className="text-[#B7F36B]">Entendido / Cerrar</strong> para habilitar tu servicio al instante y comenzar a ver solicitudes de pasajeros.
+                  Tu ficha y la imagen del comprobante ya quedaron registrados para <strong className="text-white">Administración UPPA</strong>. Presioná <strong className="text-[#B7F36B]">Entendido / Cerrar</strong> para habilitar tu servicio al instante{isDirectWhatsappOnly ? ' y comenzar a recibir contactos directos por WhatsApp (sin proceso de viaje).' : ' y comenzar a ver solicitudes de pasajeros.'}
                 </p>
               </div>
 
@@ -751,17 +904,24 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
                   <span className="text-[#9299A5]">DNI (privado):</span>
                   <span className="font-mono font-bold text-[#FFF19A]">{normalizeDni(driverDni)}</span>
                 </div>
-                <div className="flex justify-between text-white">
-                  <span className="text-[#9299A5]">Vehículo:</span>
-                  <span className="font-bold text-[#B7F36B]">
-                    {vehicleType === 'moto'
-                      ? bolsoDelivery
-                        ? 'Moto Taxi/Delivery (Modo Delivery)'
-                        : 'Moto Taxi/Delivery'
-                      : 'Auto Taxi'}{' '}
-                    ({vehicleModel})
+                <div className="flex justify-between text-white gap-2">
+                  <span className="text-[#9299A5] shrink-0">Servicio y Vehículo:</span>
+                  <span className="font-bold text-[#B7F36B] text-right">
+                    {serviceDisplayLabel} ({resolvedVehicleDisplay})
                   </span>
                 </div>
+                {isFleteMode && (
+                  <>
+                    <div className="flex justify-between text-white gap-2">
+                      <span className="text-[#9299A5] shrink-0">Tipos de carga:</span>
+                      <span className="font-bold text-white text-right">{tiposCargaFlete}</span>
+                    </div>
+                    <div className="flex justify-between text-white gap-2">
+                      <span className="text-[#9299A5] shrink-0">Servicios adicionales:</span>
+                      <span className="font-bold text-[#FFF19A] text-right">{serviciosAdicionalesFlete}</span>
+                    </div>
+                  </>
+                )}
                 <div className="flex justify-between text-white items-center">
                   <span className="text-[#9299A5]">Patente / Matrícula:</span>
                   <span className="font-mono font-black text-[#101114] uppercase bg-white px-2 py-0.5 rounded border border-[#9299A5]">
@@ -782,7 +942,7 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
                 <div className="flex justify-between text-white">
                   <span className="text-[#9299A5]">Índice de Seguridad / Confort:</span>
                   <span className="font-black text-[#B7F36B] font-mono">
-                    {currentSafetyIndex}%{vehicleType === 'moto' && bolsoDelivery ? ' · Delivery' : ''}
+                    {currentSafetyIndex}%{isDeliveryMode ? ' · Delivery' : isFleteMode ? ' · Flete' : ''}
                   </span>
                 </div>
                 <div className="flex justify-between text-white">
@@ -844,7 +1004,11 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
                   <span>Activación Rápida + Ficha Visible en Admin UPPA</span>
                 </div>
                 <p className="text-[#9299A5] text-[11px] leading-relaxed">
-                  Al tocar <strong className="text-white">Entendido / Cerrar</strong> quedarás habilitado de inmediato como <strong className="text-[#B7F36B]">Disponible</strong> para aceptar solicitudes de pasajeros, mientras tu ficha y comprobante quedan visibles en <strong className="text-white">Administración UPPA</strong>.
+                  Al tocar <strong className="text-white">Entendido / Cerrar</strong> quedarás habilitado de inmediato como <strong className="text-[#B7F36B]">Disponible</strong>{' '}
+                  {isDirectWhatsappOnly
+                    ? 'con comunicación directa por WhatsApp (sin proceso de viaje),'
+                    : 'para aceptar solicitudes de pasajeros,'}{' '}
+                  mientras tu ficha y comprobante quedan visibles en <strong className="text-white">Administración UPPA</strong>.
                 </p>
               </div>
 
@@ -952,12 +1116,7 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
                   <div className="p-2 rounded-xl bg-[#202329] border border-white/5">
                     <span className="text-[#9299A5] block text-[10px]">Servicio y Vehículo</span>
                     <strong className="text-[#B7F36B]">
-                      {vehicleType === 'moto'
-                        ? bolsoDelivery
-                          ? 'Moto Delivery'
-                          : 'Moto Taxi/Delivery'
-                        : 'Auto Taxi'}{' '}
-                      · {vehicleModel.trim()}
+                      {serviceDisplayLabel} · {resolvedVehicleDisplay}
                     </strong>
                   </div>
                   <div className="p-2 rounded-xl bg-[#202329] border border-white/5">
@@ -972,6 +1131,18 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
                     <span className="text-[#9299A5] block text-[10px]">Número de Póliza</span>
                     <strong className="font-mono uppercase text-[#B7F36B]">{numeroPoliza.trim().toUpperCase()}</strong>
                   </div>
+                  {isFleteMode && (
+                    <>
+                      <div className="p-2 rounded-xl bg-[#202329] border border-[#B7F36B]/30">
+                        <span className="text-[#B7F36B] block text-[10px]">Tipos de carga</span>
+                        <strong className="text-white">{tiposCargaFlete}</strong>
+                      </div>
+                      <div className="p-2 rounded-xl bg-[#202329] border border-[#FFF19A]/30">
+                        <span className="text-[#FFF19A] block text-[10px]">Servicios adicionales</span>
+                        <strong className="text-white">{serviciosAdicionalesFlete}</strong>
+                      </div>
+                    </>
+                  )}
                   <div className="p-2 rounded-xl bg-[#202329] border border-[#FFF19A]/30">
                     <span className="text-[#FFF19A] block text-[10px]">Ciudad del Servicio</span>
                     <strong className="text-white">{normalizeCityName(ciudad) || ciudad.trim()}</strong>
@@ -989,7 +1160,21 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
                 </div>
 
                 <div className="px-2.5 py-1.5 rounded-xl bg-[#202329]/80 border border-white/5 text-[10.5px] text-[#9299A5] flex flex-wrap gap-x-3 gap-y-1">
-                  {vehicleType === 'auto' ? (
+                  {isFleteMode ? (
+                    <>
+                      <span className="text-[#B7F36B] font-black">🚚 Flete directo por WhatsApp (sin proceso de viaje)</span>
+                      <span>Vehículo: <strong className="text-white">{tipoVehiculoFlete}</strong></span>
+                      <span>Carga: <strong className="text-white">{tiposCargaFlete}</strong></span>
+                      <span>Adicional: <strong className="text-white">{serviciosAdicionalesFlete}</strong></span>
+                    </>
+                  ) : isDeliveryMode ? (
+                    <>
+                      <span className="text-[#B7F36B] font-black">
+                        🎒 Bolso/Mochila Delivery: Sí (+40% · Directo por WhatsApp, sin proceso de viaje)
+                      </span>
+                      <span>Baúl/Portaequipaje: <strong className="text-white">{baul ? 'Sí' : 'No'}</strong></span>
+                    </>
+                  ) : serviceMode === 'auto' ? (
                     <>
                       <span>Asientos: <strong className="text-white">{asientos}</strong></span>
                       <span>Aire: <strong className="text-white">{aireAcondicionado ? 'Sí' : 'No'}</strong></span>
@@ -998,11 +1183,6 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
                     </>
                   ) : (
                     <>
-                      {bolsoDelivery && (
-                        <span className="text-[#B7F36B] font-black">
-                          🎒 Bolso/Mochila Delivery: Sí (+40% · Total {currentSafetyIndex}%)
-                        </span>
-                      )}
                       <span>Casco extra: <strong className="text-white">{cascoExtra ? 'Sí' : 'No'}</strong></span>
                       <span>Baúl/Portaequipaje: <strong className="text-white">{baul ? 'Sí' : 'No'}</strong></span>
                     </>
@@ -1100,40 +1280,78 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
             </div>
           ) : (
             <form onSubmit={handleProceedToPaymentAndReview} noValidate className="space-y-3.5">
-              {/* Vehicle Type Choice */}
+              {/* Vehicle / Service Type Choice (4 servicios explícitos) */}
               <div>
                 <label className="block text-[11px] font-bold text-[#9299A5] mb-1.5 uppercase tracking-wider">
                   Tipo de Servicio a Prestar
                 </label>
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   <button
                     type="button"
-                    onClick={() => setVehicleType('auto')}
-                    title="Seleccionar servicio Auto Taxi"
-                    className={`min-h-[44px] p-2.5 rounded-xl border-2 text-center font-black text-xs flex items-center justify-center gap-2 transition-all cursor-pointer ${
-                      vehicleType === 'auto'
+                    onClick={() => handleSelectServiceMode('auto')}
+                    title="Seleccionar servicio Auto Taxi (con proceso de viaje)"
+                    className={`min-h-[44px] px-2.5 py-2 rounded-xl border-2 text-center font-black text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                      serviceMode === 'auto'
                         ? 'bg-[#FFF19A] border-[#FFF19A] text-[#101114] shadow-[3px_3px_0px_rgba(0,0,0,0.5)]'
                         : 'bg-[#101114] border-white/10 text-[#9299A5] hover:text-white hover:border-white/25'
                     }`}
                   >
-                    <Car className="w-4 h-4" />
+                    <Car className="w-4 h-4 shrink-0" />
                     <span>Auto Taxi</span>
                   </button>
 
                   <button
                     type="button"
-                    onClick={() => setVehicleType('moto')}
-                    title="Seleccionar servicio Moto Taxi/Delivery"
-                    className={`min-h-[44px] p-2.5 rounded-xl border-2 text-center font-black text-xs flex items-center justify-center gap-2 transition-all cursor-pointer ${
-                      vehicleType === 'moto'
+                    onClick={() => handleSelectServiceMode('moto')}
+                    title="Seleccionar servicio Moto Taxi (con proceso de viaje)"
+                    className={`min-h-[44px] px-2.5 py-2 rounded-xl border-2 text-center font-black text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                      serviceMode === 'moto'
                         ? 'bg-[#FFF19A] border-[#FFF19A] text-[#101114] shadow-[3px_3px_0px_rgba(0,0,0,0.5)]'
                         : 'bg-[#101114] border-white/10 text-[#9299A5] hover:text-white hover:border-white/25'
                     }`}
                   >
                     <Bike className="w-4 h-4 shrink-0" />
-                    <span>{vehicleType === 'moto' ? 'Moto Taxi/Delivery' : 'Moto Taxi'}</span>
+                    <span>Moto Taxi</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleSelectServiceMode('delivery')}
+                    title="Seleccionar servicio Delivery (contacto directo por WhatsApp)"
+                    className={`min-h-[44px] px-2.5 py-2 rounded-xl border-2 text-center font-black text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                      serviceMode === 'delivery'
+                        ? 'bg-[#B7F36B] border-[#B7F36B] text-[#101114] shadow-[3px_3px_0px_rgba(0,0,0,0.5)]'
+                        : 'bg-[#101114] border-white/10 text-[#9299A5] hover:text-white hover:border-white/25'
+                    }`}
+                  >
+                    <Package className="w-4 h-4 shrink-0" />
+                    <span>Delivery</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleSelectServiceMode('flete')}
+                    title="Seleccionar servicio Flete (contacto directo por WhatsApp)"
+                    className={`min-h-[44px] px-2.5 py-2 rounded-xl border-2 text-center font-black text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                      serviceMode === 'flete'
+                        ? 'bg-[#B7F36B] border-[#B7F36B] text-[#101114] shadow-[3px_3px_0px_rgba(0,0,0,0.5)]'
+                        : 'bg-[#101114] border-white/10 text-[#9299A5] hover:text-white hover:border-white/25'
+                    }`}
+                  >
+                    <Truck className="w-4 h-4 shrink-0" />
+                    <span>Flete</span>
                   </button>
                 </div>
+
+                {isDirectWhatsappOnly && (
+                  <div className="mt-2 p-2.5 rounded-xl bg-[#B7F36B]/10 border border-[#B7F36B]/45 flex items-center gap-2 text-[11px] text-[#B7F36B]">
+                    <MessageCircle className="w-4 h-4 shrink-0" />
+                    <span>
+                      <strong className="text-white">{isFleteMode ? 'Servicio de Flete:' : 'Servicio de Delivery:'}</strong>{' '}
+                      no utiliza proceso de viaje; los usuarios se comunican directamente con vos por WhatsApp.
+                    </span>
+                  </div>
+                )}
               </div>
 
               {/* Hours Duration and Price */}
@@ -1206,17 +1424,51 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
                   />
                 </div>
 
-                <div>
-                  <label className="block text-[11px] font-bold text-white mb-1">Modelo de Vehículo *</label>
-                  <input
-                    type="text"
-                    required
-                    value={vehicleModel}
-                    onChange={(e) => setVehicleModel(e.target.value)}
-                    placeholder={vehicleType === 'moto' ? 'Ej: Honda Titan 150 Roja' : 'Ej: Chevrolet Corsa Gris 2012'}
-                    className="w-full min-h-[42px] bg-[#101114] border-2 border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder-[#9299A5] focus:outline-none focus:border-[#FFF19A]"
-                  />
-                </div>
+                {isFleteMode ? (
+                  <div>
+                    <label
+                      htmlFor="flete-tipo-vehiculo-select"
+                      className="block text-[11px] font-bold text-white mb-1"
+                    >
+                      Tipo de vehículo *
+                    </label>
+                    <select
+                      id="flete-tipo-vehiculo-select"
+                      required
+                      value={tipoVehiculoFlete}
+                      onChange={(e) => {
+                        playMicroSound('ui_tap');
+                        setTipoVehiculoFlete(e.target.value);
+                      }}
+                      className="w-full min-h-[42px] bg-[#101114] border-2 border-[#B7F36B]/40 focus:border-[#FFF19A] rounded-xl px-3 py-2 text-xs text-white font-bold focus:outline-none cursor-pointer"
+                    >
+                      <option value="">Seleccionar tipo de vehículo...</option>
+                      {FLETE_VEHICLE_TYPES.map((typeOption) => (
+                        <option key={typeOption} value={typeOption}>
+                          {typeOption}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ) : (
+                  <div>
+                    <label className="block text-[11px] font-bold text-white mb-1">Modelo de Vehículo *</label>
+                    <input
+                      type="text"
+                      required
+                      value={vehicleModel}
+                      onChange={(e) => setVehicleModel(e.target.value)}
+                      placeholder={
+                        isDeliveryMode
+                          ? 'Ej: Honda Wave 110 / Bicicleta / Moto Delivery'
+                          : vehicleType === 'moto'
+                          ? 'Ej: Honda Titan 150 Roja'
+                          : 'Ej: Chevrolet Corsa Gris 2012'
+                      }
+                      className="w-full min-h-[42px] bg-[#101114] border-2 border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder-[#9299A5] focus:outline-none focus:border-[#FFF19A]"
+                    />
+                  </div>
+                )}
 
                 <div>
                   <label className="block text-[11px] font-bold text-white mb-1">
@@ -1348,7 +1600,9 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
                     <Sparkles className="w-3.5 h-3.5 text-[#FFF19A]" />
                     <span>Confort y Capacidad del Servicio</span>
                   </label>
-                  <span className="text-[10px] text-[#B7F36B] font-bold">Visible para pasajeros</span>
+                  <span className="text-[10px] text-[#B7F36B] font-bold">
+                    {isFleteMode ? 'Detalle de Flete' : 'Visible para pasajeros'}
+                  </span>
                 </div>
 
                 {/* Banner de Índice de Seguridad del Vehículo calculado en vivo */}
@@ -1356,22 +1610,28 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
                   <div className="flex items-center gap-1.5 font-bold text-white">
                     <ShieldCheck className="w-4 h-4 text-[#B7F36B] shrink-0" />
                     <span>
-                      {vehicleType === 'moto' && bolsoDelivery
+                      {isDeliveryMode
                         ? 'Confort y Capacidad (Delivery):'
+                        : isFleteMode
+                        ? 'Respaldo y Capacidad (Flete):'
                         : 'Índice de Seguridad:'}{' '}
                       <span className="font-mono text-[#B7F36B] text-sm font-black">{currentSafetyIndex}%</span>
                     </span>
                   </div>
                   <span
                     className={`text-[10px] font-bold ${
-                      vehicleType === 'moto' && bolsoDelivery
+                      isDeliveryMode || isFleteMode
                         ? currentSafetyIndex === 100
                           ? 'px-2 py-0.5 rounded-md bg-[#B7F36B]/15 border border-[#B7F36B]/50 text-[#B7F36B]'
                           : 'px-2 py-0.5 rounded-md bg-[#FFF19A]/15 border border-[#FFF19A]/45 text-[#FFF19A]'
                         : 'text-[#9299A5] font-medium'
                     }`}
                   >
-                    {vehicleType === 'moto' && bolsoDelivery
+                    {isFleteMode
+                      ? currentSafetyIndex === 100
+                        ? '🚚 Flete verificado · 100% · Directo WhatsApp'
+                        : '🚚 Completá seguro, póliza, carga y servicios adicionales'
+                      : isDeliveryMode
                       ? currentSafetyIndex === 100
                         ? '🛵 Delivery completo · 100%'
                         : '🛵 Bolso +40% · Completá patente y seguro para 100%'
@@ -1384,7 +1644,7 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[10.5px] font-black text-[#FFF19A] uppercase tracking-wide flex items-center gap-1.5">
                       <ShieldCheck className="w-3.5 h-3.5 text-[#B7F36B]" />
-                      <span>Seguro del Vehículo (Suma al %)</span>
+                      <span>Seguro del Vehículo</span>
                     </span>
                     <span
                       className={`px-1.5 py-0.5 rounded text-[9.5px] font-black ${
@@ -1428,7 +1688,111 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
                   </div>
                 </div>
 
-                {vehicleType === 'auto' ? (
+                {isFleteMode ? (
+                  <div className="space-y-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                      <div>
+                        <label
+                          htmlFor="flete-tipos-carga-select"
+                          className="block text-[10.5px] font-bold text-white mb-1"
+                        >
+                          Tipos de carga *
+                        </label>
+                        <select
+                          id="flete-tipos-carga-select"
+                          required
+                          value={tiposCargaFlete}
+                          onChange={(e) => {
+                            playMicroSound('ui_tap');
+                            setTiposCargaFlete(e.target.value);
+                          }}
+                          className="w-full min-h-[42px] bg-[#202329] border-2 border-[#FFF19A]/35 focus:border-[#FFF19A] rounded-xl px-3 py-2 text-xs text-white font-bold focus:outline-none cursor-pointer"
+                        >
+                          <option value="">Seleccionar tipo de carga...</option>
+                          {FLETE_CARGA_TYPES.map((cargaOption) => (
+                            <option key={cargaOption} value={cargaOption}>
+                              {cargaOption}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="flete-servicios-adicionales-select"
+                          className="block text-[10.5px] font-bold text-white mb-1"
+                        >
+                          Servicios adicionales *
+                        </label>
+                        <select
+                          id="flete-servicios-adicionales-select"
+                          required
+                          value={serviciosAdicionalesFlete}
+                          onChange={(e) => {
+                            playMicroSound('ui_tap');
+                            setServiciosAdicionalesFlete(e.target.value);
+                          }}
+                          className="w-full min-h-[42px] bg-[#202329] border-2 border-[#B7F36B]/35 focus:border-[#B7F36B] rounded-xl px-3 py-2 text-xs text-white font-bold focus:outline-none cursor-pointer"
+                        >
+                          <option value="">Seleccionar servicio adicional...</option>
+                          {FLETE_ADDITIONAL_SERVICES.map((servOption) => (
+                            <option key={servOption} value={servOption}>
+                              {servOption}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="p-2.5 rounded-xl bg-[#202329] border border-[#B7F36B]/40 flex items-center gap-2 text-[11px] text-[#B7F36B]">
+                      <MessageCircle className="w-4 h-4 shrink-0" />
+                      <span>
+                        Comunicación directa por <strong className="text-white">WhatsApp</strong>: el servicio de Flete no pasa por solicitud de viaje en la app.
+                      </span>
+                    </div>
+                  </div>
+                ) : isDeliveryMode ? (
+                  <div className="space-y-2">
+                    <div className="w-full min-h-[50px] p-2.5 rounded-xl border-2 bg-[#B7F36B]/15 border-[#B7F36B] text-white text-left text-xs font-bold flex items-center justify-between gap-2">
+                      <span className="flex items-center gap-2 min-w-0">
+                        <span className="text-base shrink-0">🎒</span>
+                        <div className="min-w-0">
+                          <span className="block font-black">Bolso/Mochila para delivery</span>
+                          <span className="text-[10px] text-[#9299A5] block font-normal">
+                            Activo para Delivery (+40% · Contacto directo por WhatsApp, sin proceso de viaje)
+                          </span>
+                        </div>
+                      </span>
+                      <span className="px-2 py-0.5 rounded-md bg-[#B7F36B] text-[#101114] text-[10px] font-black shrink-0">
+                        +40% DELIVERY
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setBaul(!baul)}
+                      title="Indicar si cuenta con baúl o portaequipaje adicional"
+                      className={`w-full min-h-[46px] p-2.5 rounded-xl border-2 text-left text-xs font-bold flex items-center justify-between gap-2 transition-all cursor-pointer ${
+                        baul
+                          ? 'bg-[#B7F36B]/15 border-[#B7F36B] text-white'
+                          : 'bg-[#202329] border-white/10 text-[#9299A5]'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2">
+                        <span className="text-base">📦</span>
+                        <div>
+                          <span className="block font-black">Baúl / Portaequipaje</span>
+                          <span className="text-[10px] text-[#9299A5] block font-normal">Capacidad adicional para paquetes</span>
+                        </div>
+                      </span>
+                      <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-black shrink-0 ${
+                        baul ? 'bg-[#B7F36B] text-[#101114]' : 'bg-[#101114] text-[#9299A5]'
+                      }`}>
+                        {baul ? '✓' : '×'}
+                      </span>
+                    </button>
+                  </div>
+                ) : serviceMode === 'auto' ? (
                   <div className="space-y-2.5">
                     <div>
                       <span className="text-[10px] text-[#9299A5] block mb-1.5 font-bold uppercase">Cantidad de Asientos para Pasajeros:</span>
@@ -1558,48 +1922,6 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
                         </span>
                       </button>
                     </div>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const next = !bolsoDelivery;
-                        setBolsoDelivery(next);
-                        if (next) {
-                          setCascoExtra(false);
-                          setBaul(false);
-                        }
-                      }}
-                      title="Activar servicio de Delivery con Bolso o Mochila (suma +40%)"
-                      className={`w-full min-h-[50px] p-2.5 rounded-xl border-2 text-left text-xs font-bold flex items-center justify-between gap-2 transition-all cursor-pointer ${
-                        bolsoDelivery
-                          ? 'bg-[#B7F36B]/15 border-[#B7F36B] text-white shadow-[0_0_0_1px_rgba(183,243,107,0.3)]'
-                          : 'bg-[#202329] border-white/10 text-[#9299A5] hover:border-white/25'
-                      }`}
-                    >
-                      <span className="flex items-center gap-2 min-w-0">
-                        <span className="text-base shrink-0">🎒</span>
-                        <div className="min-w-0">
-                          <span className="block font-black">Bolso/Mochila para delivery</span>
-                          <span className="text-[10px] text-[#9299A5] block font-normal">
-                            {bolsoDelivery
-                              ? 'Suma +40% · Llegás al 100% con patente, aseguradora, póliza y contacto'
-                              : 'Servicio de Delivery (+40% · Se completa al 100% con patente y seguro)'}
-                          </span>
-                        </div>
-                      </span>
-                      <div className="flex items-center gap-2 shrink-0">
-                        {bolsoDelivery && (
-                          <span className="px-2 py-0.5 rounded-md bg-[#B7F36B] text-[#101114] text-[10px] font-black">
-                            +40% DELIVERY
-                          </span>
-                        )}
-                        <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-black shrink-0 ${
-                          bolsoDelivery ? 'bg-[#B7F36B] text-[#101114]' : 'bg-[#101114] text-[#9299A5]'
-                        }`}>
-                          {bolsoDelivery ? '✓' : '×'}
-                        </span>
-                      </div>
-                    </button>
                   </div>
                 )}
               </div>

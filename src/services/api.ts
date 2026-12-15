@@ -192,7 +192,13 @@ async function executeLocalSimulator<T>(
       }
 
       const uid = `usr_${now}_${Math.random().toString(36).substring(2, 7)}`;
-      const isChofer = rol === 'chofer_moto' || rol === 'chofer_auto' || rol === 'chofer_micro' || !!tipoVehiculo;
+      const isChofer =
+        rol === 'chofer_moto' ||
+        rol === 'chofer_auto' ||
+        rol === 'chofer_delivery' ||
+        rol === 'chofer_flete' ||
+        rol === 'chofer_micro' ||
+        !!tipoVehiculo;
       const newUser = {
         uid,
         nombre: nombre || cleanEmail.split('@')[0],
@@ -200,7 +206,23 @@ async function executeLocalSimulator<T>(
         password: password,
         rol: rol || 'pasajero',
         esChofer: isChofer,
-        tipoVehiculo: tipoVehiculo || (rol === 'chofer_moto' ? 'moto' : rol === 'chofer_auto' ? 'auto' : null),
+        tipoVehiculo:
+          tipoVehiculo ||
+          (rol === 'chofer_moto' || rol === 'chofer_delivery'
+            ? 'moto'
+            : rol === 'chofer_auto' || rol === 'chofer_flete'
+            ? 'auto'
+            : null),
+        tipoServicioPrestador:
+          rol === 'chofer_delivery'
+            ? 'delivery'
+            : rol === 'chofer_flete'
+            ? 'flete'
+            : rol === 'chofer_moto'
+            ? 'moto'
+            : rol === 'chofer_auto'
+            ? 'auto'
+            : null,
         activo: true,
         telefono: phone || '',
         barrio: barrio || 'Campana Centro',
@@ -389,7 +411,13 @@ async function executeLocalSimulator<T>(
       const users = getSheetData<any>('USUARIOS', []);
       const idx = users.findIndex((u) => u.email.toLowerCase() === cleanEmail || (uid && u.uid === uid));
       const computedIsChofer = Boolean(
-        esChofer || rol === 'chofer_moto' || rol === 'chofer_auto' || rol === 'chofer_micro' || tipoVehiculo
+        esChofer ||
+          rol === 'chofer_moto' ||
+          rol === 'chofer_auto' ||
+          rol === 'chofer_delivery' ||
+          rol === 'chofer_flete' ||
+          rol === 'chofer_micro' ||
+          tipoVehiculo
       );
       if (idx >= 0) {
         users[idx] = {

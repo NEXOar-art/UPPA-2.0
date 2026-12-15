@@ -24,7 +24,13 @@ const UNLOCKED_STATE: ActiveRideLockInfo = {
 export function mapAppRoleToRideRole(
   rol: string | null | undefined
 ): ActiveRideParticipantRole | 'admin' {
-  if (rol === 'chofer_auto' || rol === 'chofer_moto' || rol === 'driver') {
+  if (
+    rol === 'chofer_auto' ||
+    rol === 'chofer_moto' ||
+    rol === 'chofer_delivery' ||
+    rol === 'chofer_flete' ||
+    rol === 'driver'
+  ) {
     return 'chofer';
   }
   if (rol === 'viajante') {

@@ -10,6 +10,7 @@ import {
   MensajeChatFirestore,
   AnalyticsSummary,
   User,
+  PrestadorServiceType,
 } from '../../types';
 import {
   ADMIN_MASTER_PIN,
@@ -52,6 +53,8 @@ import {
   Clock,
   Car,
   Bike,
+  Truck,
+  Package,
   Users,
   MessageSquare,
   BarChart3,
@@ -942,12 +945,24 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex items-center gap-2.5">
                           <div className="w-10 h-10 rounded-xl bg-[#101114] border border-[#FFF19A]/45 flex items-center justify-center text-[#FFF19A]">
-                            {hab.vehicleType === 'moto' ? <Bike className="w-5 h-5" /> : <Car className="w-5 h-5" />}
+                            {hab.esFlete || hab.serviceType === 'flete' ? (
+                              <Truck className="w-5 h-5" />
+                            ) : hab.bolsoDelivery || hab.serviceType === 'delivery' ? (
+                              <Package className="w-5 h-5" />
+                            ) : hab.vehicleType === 'moto' ? (
+                              <Bike className="w-5 h-5" />
+                            ) : (
+                              <Car className="w-5 h-5" />
+                            )}
                           </div>
                           <div>
                             <h4 className="text-sm font-black text-white">{hab.driverName}</h4>
                             <span className="text-[11px] text-[#9299A5] block">
-                              {hab.vehicleModel} · {hab.vehicleType.toUpperCase()}
+                              {hab.esFlete || hab.serviceType === 'flete'
+                                ? `${hab.tipoVehiculoFlete || hab.vehicleModel} · FLETE`
+                                : hab.bolsoDelivery || hab.serviceType === 'delivery'
+                                ? `${hab.vehicleModel} · DELIVERY`
+                                : `${hab.vehicleModel} · ${hab.vehicleType.toUpperCase()}`}
                             </span>
                           </div>
                         </div>
@@ -993,7 +1008,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         <div className="flex justify-between gap-2">
                           <span className="text-[#9299A5]">Confort / Capacidad:</span>
                           <span className="text-[#B7F36B] font-semibold text-right">
-                            {hab.vehicleType === 'moto'
+                            {hab.esFlete || hab.serviceType === 'flete'
+                              ? `🚚 Flete (${hab.tipoVehiculoFlete || hab.vehicleModel}) · 📦 ${hab.tiposCargaFlete || 'Carga general'}${hab.serviciosAdicionalesFlete ? ` · ${hab.serviciosAdicionalesFlete}` : ''} · Solo WhatsApp`
+                              : hab.vehicleType === 'moto'
                               ? `${hab.bolsoDelivery ? '🎒 Bolso/Mochila Delivery (+40%) · ' : ''}${hab.cascoExtra ? '🪖 Casco extra' : 'Sin casco'}${hab.baul ? ' · 📦 Baúl' : ''}`
                               : `${hab.asientos || 4} asientos${hab.aireAcondicionado !== false ? ' · ❄️ Aire' : ''}${hab.baul !== false ? ' · 🧳 Baúl' : ''}${hab.aceptaMascotas ? ' · 🐾 Mascotas' : ''}`}
                           </span>
@@ -1331,12 +1348,24 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex items-center gap-2.5">
                           <div className="w-10 h-10 rounded-xl bg-[#101114] border border-[#B7F36B]/45 flex items-center justify-center text-[#B7F36B]">
-                            {hab.vehicleType === 'moto' ? <Bike className="w-5 h-5" /> : <Car className="w-5 h-5" />}
+                            {hab.esFlete || hab.serviceType === 'flete' ? (
+                              <Truck className="w-5 h-5" />
+                            ) : hab.bolsoDelivery || hab.serviceType === 'delivery' ? (
+                              <Package className="w-5 h-5" />
+                            ) : hab.vehicleType === 'moto' ? (
+                              <Bike className="w-5 h-5" />
+                            ) : (
+                              <Car className="w-5 h-5" />
+                            )}
                           </div>
                           <div>
                             <h4 className="text-sm font-black text-white">{hab.driverName}</h4>
                             <span className="text-[11px] text-[#9299A5]">
-                              {hab.vehicleModel} · {hab.vehicleType.toUpperCase()}
+                              {hab.esFlete || hab.serviceType === 'flete'
+                                ? `${hab.tipoVehiculoFlete || hab.vehicleModel} · FLETE`
+                                : hab.bolsoDelivery || hab.serviceType === 'delivery'
+                                ? `${hab.vehicleModel} · DELIVERY`
+                                : `${hab.vehicleModel} · ${hab.vehicleType.toUpperCase()}`}
                             </span>
                           </div>
                         </div>
@@ -1406,7 +1435,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         <div className="flex justify-between gap-2">
                           <span className="text-[#9299A5]">Confort / Capacidad:</span>
                           <span className="text-[#B7F36B] font-medium text-right">
-                            {hab.vehicleType === 'moto'
+                            {hab.esFlete || hab.serviceType === 'flete'
+                              ? `🚚 Flete (${hab.tipoVehiculoFlete || hab.vehicleModel}) · 📦 ${hab.tiposCargaFlete || 'Carga general'}${hab.serviciosAdicionalesFlete ? ` · ${hab.serviciosAdicionalesFlete}` : ''} · Solo WhatsApp`
+                              : hab.vehicleType === 'moto'
                               ? `${hab.bolsoDelivery ? '🎒 Bolso/Mochila Delivery (+40%) · ' : ''}${hab.cascoExtra ? '🪖 Casco extra' : 'Sin casco'}${hab.baul ? ' · 📦 Baúl' : ''}`
                               : `${hab.asientos || 4} asientos${hab.aireAcondicionado !== false ? ' · ❄️ Aire' : ''}${hab.baul !== false ? ' · 🧳 Baúl' : ''}${hab.aceptaMascotas ? ' · 🐾 Mascotas' : ''}`}
                           </span>
@@ -1586,17 +1617,43 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                             onChange={async (e) => {
                               const nextRole = e.target.value as any;
                               await actualizarRolUsuario(user.uid, nextRole);
-                              if (nextRole === 'chofer_moto' || nextRole === 'chofer_auto') {
-                                const vType: 'moto' | 'auto' = nextRole === 'chofer_moto' ? 'moto' : 'auto';
+                              if (
+                                nextRole === 'chofer_moto' ||
+                                nextRole === 'chofer_auto' ||
+                                nextRole === 'chofer_delivery' ||
+                                nextRole === 'chofer_flete'
+                              ) {
+                                const vType: 'moto' | 'auto' =
+                                  nextRole === 'chofer_moto' || nextRole === 'chofer_delivery'
+                                    ? 'moto'
+                                    : 'auto';
+                                const svcType: PrestadorServiceType =
+                                  nextRole === 'chofer_delivery'
+                                    ? 'delivery'
+                                    : nextRole === 'chofer_flete'
+                                    ? 'flete'
+                                    : nextRole === 'chofer_moto'
+                                    ? 'moto'
+                                    : 'auto';
                                 await solicitarHabilitacionChofer({
                                   driverId: user.uid,
                                   driverName: user.nombre,
                                   vehicleType: vType,
-                                  vehicleModel: vType === 'moto' ? 'Moto Taxi UPPA' : 'Auto Taxi UPPA',
+                                  serviceType: svcType,
+                                  esFlete: svcType === 'flete',
+                                  bolsoDelivery: svcType === 'delivery',
+                                  vehicleModel:
+                                    svcType === 'delivery'
+                                      ? 'Delivery UPPA'
+                                      : svcType === 'flete'
+                                      ? 'Flete UPPA'
+                                      : vType === 'moto'
+                                      ? 'Moto Taxi UPPA'
+                                      : 'Auto Taxi UPPA',
                                   whatsapp: user.telefono || (user as any).phone || '54900000000',
                                   zone: user.barrio || 'Zárate ↔ Campana',
                                   horas: 12,
-                                  comprobanteFileName: 'Registro inicial de chofer (asignado por Admin)',
+                                  comprobanteFileName: 'Registro inicial de prestador (asignado por Admin)',
                                 }).catch(() => {});
                               }
                               showSuccessBanner(`Rol actualizado a ${nextRole} para ${user.nombre}`);
@@ -1608,6 +1665,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                             <option value="viajante">Viajante</option>
                             <option value="chofer_moto">Chofer Moto</option>
                             <option value="chofer_auto">Chofer Auto</option>
+                            <option value="chofer_delivery">Delivery</option>
+                            <option value="chofer_flete">Flete</option>
                             <option value="chofer_micro">Chofer Micro</option>
                             <option value="administrador">Administrador</option>
                           </select>

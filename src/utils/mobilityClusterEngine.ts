@@ -6,6 +6,8 @@ import {
   SolicitudTransporteFirestore,
   TaxiListing,
   ViajeProgramadoFirestore,
+  resolveListingServiceType,
+  formatProvidersBreakdown,
 } from '../types';
 import { ColectoraTrafficStatus } from './colectoraTraffic';
 import {
@@ -122,8 +124,12 @@ export interface MobilityClusterAnalysis {
   activeProvidersCount: number;
   activeAutoCount: number;
   activeMotoCount: number;
+  activeDeliveryCount: number;
+  activeFleteCount: number;
   availableAutoCount: number;
   availableMotoCount: number;
+  availableDeliveryCount: number;
+  availableFleteCount: number;
   sharedDestinationClusters: RealSharedDestinationCluster[];
   workDestinationClusters: RealWorkDestinationCluster[];
   realUserNotes: string[];
@@ -617,16 +623,28 @@ export function analyzeMobilityClusters(params: {
   const availableProviders = activeProviders.filter((t) => t.disponibilidad !== 'ocupado');
 
   const activeAutoCount = activeProviders.filter(
-    (t) => !String(t.vehicleType || '').toLowerCase().includes('moto')
+    (t) => resolveListingServiceType(t) === 'auto'
   ).length;
-  const activeMotoCount = activeProviders.filter((t) =>
-    String(t.vehicleType || '').toLowerCase().includes('moto')
+  const activeMotoCount = activeProviders.filter(
+    (t) => resolveListingServiceType(t) === 'moto'
+  ).length;
+  const activeDeliveryCount = activeProviders.filter(
+    (t) => resolveListingServiceType(t) === 'delivery'
+  ).length;
+  const activeFleteCount = activeProviders.filter(
+    (t) => resolveListingServiceType(t) === 'flete'
   ).length;
   const availableAutoCount = availableProviders.filter(
-    (t) => !String(t.vehicleType || '').toLowerCase().includes('moto')
+    (t) => resolveListingServiceType(t) === 'auto'
   ).length;
-  const availableMotoCount = availableProviders.filter((t) =>
-    String(t.vehicleType || '').toLowerCase().includes('moto')
+  const availableMotoCount = availableProviders.filter(
+    (t) => resolveListingServiceType(t) === 'moto'
+  ).length;
+  const availableDeliveryCount = availableProviders.filter(
+    (t) => resolveListingServiceType(t) === 'delivery'
+  ).length;
+  const availableFleteCount = availableProviders.filter(
+    (t) => resolveListingServiceType(t) === 'flete'
   ).length;
 
   // 2. Construir átomos de señal con clasificación semiótica + zona
@@ -1097,9 +1115,23 @@ export function analyzeMobilityClusters(params: {
     );
 
     if (isCriticalWeather) {
+      const passengerRideBreakdown = formatProvidersBreakdown({
+        auto: activeAutoCount,
+        moto: activeMotoCount,
+        delivery: 0,
+        flete: 0,
+      });
+      const directSvcBreakdown = formatProvidersBreakdown({
+        auto: 0,
+        moto: 0,
+        delivery: activeDeliveryCount,
+        flete: activeFleteCount,
+      });
       const backupMsg =
         activeAutoCount + activeMotoCount > 0
-          ? `Resguardate bajo techo: hay ${activeAutoCount} Auto Taxi y ${activeMotoCount} Moto Taxi reales activos.`
+          ? `Resguardate bajo techo: hay ${passengerRideBreakdown} reales activos.`
+          : activeDeliveryCount + activeFleteCount > 0
+          ? `Buscá resguardo bajo techo; sin Auto/Moto Taxi libres para traslado (activos por WhatsApp: ${directSvcBreakdown}).`
           : 'Buscá resguardo bajo techo y consultá disponibilidad prioritaria en Taxis & Motos.';
       activeBannerSignals.push({
         id: 'banner_weather_rojo',
@@ -1117,9 +1149,23 @@ export function analyzeMobilityClusters(params: {
         isUserEvent: false,
       });
     } else if (isCautionWeather) {
+      const passengerRideBreakdown = formatProvidersBreakdown({
+        auto: activeAutoCount,
+        moto: activeMotoCount,
+        delivery: 0,
+        flete: 0,
+      });
+      const directSvcBreakdown = formatProvidersBreakdown({
+        auto: 0,
+        moto: 0,
+        delivery: activeDeliveryCount,
+        flete: activeFleteCount,
+      });
       const backupMsg =
         activeAutoCount + activeMotoCount > 0
-          ? `Para tu tranquilidad, hay ${activeAutoCount} Auto Taxi y ${activeMotoCount} Moto Taxi reales listos.`
+          ? `Para tu tranquilidad, hay ${passengerRideBreakdown} reales listos.`
+          : activeDeliveryCount + activeFleteCount > 0
+          ? `Prevé resguardo ante posible lluvia (activos por WhatsApp: ${directSvcBreakdown}).`
           : 'Prevé resguardo o traslado alternativo ante posible lluvia.';
       activeBannerSignals.push({
         id: 'banner_weather_amarillo',
@@ -1202,7 +1248,12 @@ export function analyzeMobilityClusters(params: {
 
     const backupNote =
       activeAutoCount + activeMotoCount > 0
-        ? ` Si necesitás evitar esperas, hay ${activeAutoCount} Auto Taxi y ${activeMotoCount} Moto Taxi activos.`
+        ? ` Si necesitás evitar esperas, hay ${formatProvidersBreakdown({
+            auto: activeAutoCount,
+            moto: activeMotoCount,
+            delivery: 0,
+            flete: 0,
+          })} activos.`
         : '';
 
     const isRed =
@@ -1253,7 +1304,19 @@ export function analyzeMobilityClusters(params: {
 
     const serviceGuidance =
       activeAutoCount + activeMotoCount > 0
-        ? `Quedate tranquilo: tenés ${activeAutoCount} Auto Taxi y ${activeMotoCount} Moto Taxi en servicio activo para trasladarte bajo resguardo.`
+        ? `Quedate tranquilo: tenés ${formatProvidersBreakdown({
+            auto: activeAutoCount,
+            moto: activeMotoCount,
+            delivery: 0,
+            flete: 0,
+          })} en servicio activo para trasladarte bajo resguardo.`
+        : activeDeliveryCount + activeFleteCount > 0
+        ? `No hay Auto Taxi ni Moto Taxi libres visibles para traslado de pasajeros (activos por WhatsApp: ${formatProvidersBreakdown({
+            auto: 0,
+            moto: 0,
+            delivery: activeDeliveryCount,
+            flete: activeFleteCount,
+          })}); buscá resguardo o emití una solicitud en Taxis & Motos.`
         : 'Por ahora no hay prestadores libres visibles; buscá resguardo y emití una solicitud prioritaria en Taxis & Motos.';
 
     hiddenPatterns.push({
@@ -1368,7 +1431,12 @@ export function analyzeMobilityClusters(params: {
     hiddenPatterns.length > 0
       ? hiddenPatterns[0].headline
       : activeProviders.length > 0
-      ? `Corredor normal · ${activeAutoCount} Auto Taxi y ${activeMotoCount} Moto Taxi disponibles para acompañarte`
+      ? `Corredor normal · ${formatProvidersBreakdown({
+          auto: activeAutoCount,
+          moto: activeMotoCount,
+          delivery: activeDeliveryCount,
+          flete: activeFleteCount,
+        })} en servicio activo`
       : `Guía 24/7 conectada a ${totalAccumulatedSignals} fuente(s) reales del corredor`;
 
   return {
@@ -1382,8 +1450,12 @@ export function analyzeMobilityClusters(params: {
     activeProvidersCount: activeProviders.length,
     activeAutoCount,
     activeMotoCount,
+    activeDeliveryCount,
+    activeFleteCount,
     availableAutoCount,
     availableMotoCount,
+    availableDeliveryCount,
+    availableFleteCount,
     sharedDestinationClusters,
     workDestinationClusters,
     realUserNotes: realUserNotes.slice(0, 4),

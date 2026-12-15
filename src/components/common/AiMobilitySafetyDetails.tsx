@@ -3,6 +3,8 @@ import {
   ShieldCheck,
   Car,
   Bike,
+  Package,
+  Truck,
   Users,
   Sparkles,
   MessageSquare,
@@ -17,7 +19,7 @@ import {
   History,
   Clock,
 } from 'lucide-react';
-import { GpsWeatherData } from '../../types';
+import { GpsWeatherData, formatProvidersBreakdown } from '../../types';
 import { LiveCommunitySentimentReport } from '../../utils/sentiment';
 import { ColectoraTrafficStatus } from '../../utils/colectoraTraffic';
 import {
@@ -36,6 +38,8 @@ export interface ContextualNewsSnapshot {
   workTrips: AnonymizedWorkTrip[];
   activeAutoCount: number;
   activeMotoCount: number;
+  activeDeliveryCount?: number;
+  activeFleteCount?: number;
   criticalRouteWarning: string | null;
   rainProviderReassurance: string | null;
   clusterAnalysis?: MobilityClusterAnalysis;
@@ -81,7 +85,12 @@ export const AiMobilitySafetyDetails: React.FC<AiMobilitySafetyDetailsProps> = (
   const topSemaforo: TrafficLightColor = clusterAnalysis?.topSemaforo ?? 'verde';
   const activeAutoCount = contextualSnapshot?.activeAutoCount ?? advisory.availableAutoCount;
   const activeMotoCount = contextualSnapshot?.activeMotoCount ?? advisory.availableMotoCount;
-  const totalActiveProviders = activeAutoCount + activeMotoCount;
+  const activeDeliveryCount =
+    contextualSnapshot?.activeDeliveryCount ?? advisory.availableDeliveryCount ?? 0;
+  const activeFleteCount =
+    contextualSnapshot?.activeFleteCount ?? advisory.availableFleteCount ?? 0;
+  const totalActiveProviders =
+    activeAutoCount + activeMotoCount + activeDeliveryCount + activeFleteCount;
 
   const isRotondaImpacted =
     rotondaLive?.stage === 'severa' || rotondaLive?.stage === 'denso';
@@ -393,27 +402,44 @@ export const AiMobilitySafetyDetails: React.FC<AiMobilitySafetyDetailsProps> = (
             <p className="text-[10.5px] text-white/90 leading-snug">
               {effectiveWeatherAdvice ||
                 (totalActiveProviders > 0
-                  ? `Para tu tranquilidad, hay ${activeAutoCount} Auto Taxi y ${activeMotoCount} Moto Taxi reales activos en servicio en la red.`
+                  ? `Para tu tranquilidad, hay ${formatProvidersBreakdown({
+                      auto: activeAutoCount,
+                      moto: activeMotoCount,
+                      delivery: activeDeliveryCount,
+                      flete: activeFleteCount,
+                    })} reales activos en servicio en la red.`
                   : 'En este instante no hay prestadores desocupados visibles; podés emitir tu solicitud prioritaria en Taxis & Motos.')}
             </p>
           </div>
         </div>
 
-        {/* Contadores reales de Auto, Moto y Viajantes vigentes */}
-        <div className="grid grid-cols-3 gap-1.5 text-[10px] tabular-nums">
+        {/* Contadores reales de Auto Taxi, Moto Taxi, Delivery, Flete y Viajantes vigentes */}
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 text-[10px] tabular-nums">
           <div className="px-2 py-1.5 rounded-lg bg-[#101114]/90 border border-white/10 flex items-center gap-1.5">
-            <Car className="w-3.5 h-3.5 text-[#B7F36B] shrink-0" />
+            <Car className="w-3.5 h-3.5 text-[#FFF19A] shrink-0" />
             <span className="truncate font-bold text-white">
-              {activeAutoCount} Auto{activeAutoCount === 1 ? '' : 's'}
+              {activeAutoCount} Auto Taxi
             </span>
           </div>
           <div className="px-2 py-1.5 rounded-lg bg-[#101114]/90 border border-white/10 flex items-center gap-1.5">
-            <Bike className="w-3.5 h-3.5 text-[#FFF19A] shrink-0" />
+            <Bike className="w-3.5 h-3.5 text-[#B7F36B] shrink-0" />
             <span className="truncate font-bold text-white">
-              {activeMotoCount} Moto{activeMotoCount === 1 ? '' : 's'}
+              {activeMotoCount} Moto Taxi
             </span>
           </div>
-          <div className="px-2 py-1.5 rounded-lg bg-[#101114]/90 border border-sky-400/30 flex items-center gap-1.5">
+          <div className="px-2 py-1.5 rounded-lg bg-[#101114]/90 border border-emerald-400/25 flex items-center gap-1.5">
+            <Package className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+            <span className="truncate font-bold text-emerald-200">
+              {activeDeliveryCount} Delivery
+            </span>
+          </div>
+          <div className="px-2 py-1.5 rounded-lg bg-[#101114]/90 border border-sky-400/25 flex items-center gap-1.5">
+            <Truck className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+            <span className="truncate font-bold text-sky-200">
+              {activeFleteCount} Flete
+            </span>
+          </div>
+          <div className="col-span-2 sm:col-span-1 px-2 py-1.5 rounded-lg bg-[#101114]/90 border border-sky-400/30 flex items-center gap-1.5">
             <Users className="w-3.5 h-3.5 text-sky-300 shrink-0" />
             <span className="truncate font-bold text-sky-200">
               {advisory.activeViajantesCount} Viajante{advisory.activeViajantesCount === 1 ? '' : 's'}
@@ -424,10 +450,19 @@ export const AiMobilitySafetyDetails: React.FC<AiMobilitySafetyDetailsProps> = (
         {advisory.featuredProvider && (
           <div className="px-2 py-1 rounded-lg bg-[#101114]/80 border border-[#B7F36B]/30 flex items-center justify-between gap-2 text-[10px]">
             <span className="text-[#B7F36B] font-bold truncate">
-              Disponible: {advisory.featuredProvider.name} · {advisory.featuredProvider.vehicleModel}
+              Disponible ({advisory.featuredProvider.serviceType === 'flete'
+                ? 'Flete'
+                : advisory.featuredProvider.serviceType === 'delivery'
+                ? 'Delivery'
+                : advisory.featuredProvider.serviceType === 'moto'
+                ? 'Moto Taxi'
+                : 'Auto Taxi'}): {advisory.featuredProvider.name} · {advisory.featuredProvider.vehicleModel}
             </span>
             <span className="font-mono font-black text-white/90 shrink-0">
-              {advisory.featuredProvider.seats} pl.
+              {advisory.featuredProvider.serviceType === 'flete' ||
+              advisory.featuredProvider.serviceType === 'delivery'
+                ? 'WhatsApp directo'
+                : `${advisory.featuredProvider.seats} pl.`}
               {advisory.featuredProvider.safetyIndex !== null
                 ? ` · ${advisory.featuredProvider.safetyIndex}% seg.`
                 : ''}

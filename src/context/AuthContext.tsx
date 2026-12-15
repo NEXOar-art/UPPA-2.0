@@ -27,6 +27,7 @@ interface RegisterExtraData {
   sosTelefono?: string;
   barrio?: string;
   tipoVehiculo?: 'moto' | 'auto' | 'micro' | null;
+  tipoServicioPrestador?: 'auto' | 'moto' | 'delivery' | 'flete' | null;
   esChofer?: boolean;
   aceptaPoliticas?: boolean;
   fechaAceptacionPoliticas?: string;
@@ -69,7 +70,9 @@ interface AuthContextType {
   sendVerificationEmail: () => Promise<boolean>;
   reloadAuthUser: () => Promise<boolean>;
   updateProfileData: (data: Partial<User>) => Promise<void>;
-  switchUserRole: (nextRol: 'pasajero' | 'viajante' | 'chofer_moto' | 'chofer_auto') => Promise<User | null>;
+  switchUserRole: (
+    nextRol: 'pasajero' | 'viajante' | 'chofer_moto' | 'chofer_auto' | 'chofer_delivery' | 'chofer_flete'
+  ) => Promise<User | null>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -209,6 +212,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 rol: effectiveRol,
                 esChofer: Boolean(fsDoc.esChofer),
                 tipoVehiculo: fsDoc.tipoVehiculo ?? null,
+                tipoServicioPrestador:
+                  fsDoc.tipoServicioPrestador ??
+                  (effectiveRol === 'chofer_delivery'
+                    ? 'delivery'
+                    : effectiveRol === 'chofer_flete'
+                    ? 'flete'
+                    : effectiveRol === 'chofer_moto'
+                    ? 'moto'
+                    : effectiveRol === 'chofer_auto'
+                    ? 'auto'
+                    : null),
                 phone: fsDoc.phone || '',
                 sosTelefono: fsDoc.sosTelefono || '',
                 barrio: fsDoc.barrio || 'Campana Centro',
@@ -247,6 +261,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                   (stored.esChofer ||
                     defaultRol === 'chofer_moto' ||
                     defaultRol === 'chofer_auto' ||
+                    defaultRol === 'chofer_delivery' ||
+                    defaultRol === 'chofer_flete' ||
                     defaultRol === 'chofer_micro')
               );
 
@@ -374,17 +390,31 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       extraData?.esChofer ||
       requestedRole === 'chofer_moto' ||
       requestedRole === 'chofer_auto' ||
+      requestedRole === 'chofer_delivery' ||
+      requestedRole === 'chofer_flete' ||
       requestedRole === 'chofer_micro' ||
       requestedRole === 'driver';
 
     const tipoVehiculo =
       extraData?.tipoVehiculo ||
-      (requestedRole === 'chofer_moto'
+      (requestedRole === 'chofer_moto' || requestedRole === 'chofer_delivery'
         ? 'moto'
-        : requestedRole === 'chofer_auto'
+        : requestedRole === 'chofer_auto' || requestedRole === 'chofer_flete'
         ? 'auto'
         : requestedRole === 'chofer_micro'
         ? 'micro'
+        : null);
+
+    const tipoServicioPrestador: 'auto' | 'moto' | 'delivery' | 'flete' | null =
+      extraData?.tipoServicioPrestador ??
+      (requestedRole === 'chofer_delivery'
+        ? 'delivery'
+        : requestedRole === 'chofer_flete'
+        ? 'flete'
+        : requestedRole === 'chofer_moto'
+        ? 'moto'
+        : requestedRole === 'chofer_auto'
+        ? 'auto'
         : null);
 
     try {
@@ -486,6 +516,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           rol: selectedRol,
           esChofer: isChofer,
           tipoVehiculo,
+          tipoServicioPrestador,
           phone: extraData?.phone || registered.phone || '',
           sosTelefono: extraData?.sosTelefono || '',
           barrio: extraData?.barrio || registered.barrio || 'Campana Centro',
@@ -506,19 +537,42 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           barrio: finalUser.barrio,
           esChofer: isChofer,
           tipoVehiculo,
+          tipoServicioPrestador,
           emailVerificado: true,
           aceptaPoliticas: acceptedPoliciesFlag,
           fechaAceptacionPoliticas: acceptedPoliciesAt,
           politicasVersion: acceptedPoliciesVersion,
         }).catch(() => {});
 
-        if (selectedRol === 'chofer_moto' || selectedRol === 'chofer_auto') {
-          const vehicleType: 'moto' | 'auto' = selectedRol === 'chofer_moto' ? 'moto' : 'auto';
+        if (
+          selectedRol === 'chofer_moto' ||
+          selectedRol === 'chofer_auto' ||
+          selectedRol === 'chofer_delivery' ||
+          selectedRol === 'chofer_flete'
+        ) {
+          const vehicleType: 'moto' | 'auto' =
+            selectedRol === 'chofer_moto' || selectedRol === 'chofer_delivery' ? 'moto' : 'auto';
+          const serviceType =
+            selectedRol === 'chofer_delivery'
+              ? 'delivery'
+              : selectedRol === 'chofer_flete'
+              ? 'flete'
+              : vehicleType;
           await solicitarHabilitacionChofer({
             driverId: effectiveUid,
             driverName: cleanName,
             vehicleType,
-            vehicleModel: vehicleType === 'moto' ? 'Moto Taxi UPPA (Completar datos)' : 'Auto Taxi UPPA (Completar datos)',
+            serviceType,
+            ...(serviceType === 'flete' ? { esFlete: true } : {}),
+            ...(serviceType === 'delivery' ? { bolsoDelivery: true } : {}),
+            vehicleModel:
+              serviceType === 'flete'
+                ? 'Flete UPPA (Completar datos)'
+                : serviceType === 'delivery'
+                ? 'Delivery UPPA (Completar datos)'
+                : vehicleType === 'moto'
+                ? 'Moto Taxi UPPA (Completar datos)'
+                : 'Auto Taxi UPPA (Completar datos)',
             whatsapp: finalUser.phone || '54900000000',
             ...(finalUser.sosTelefono ? { sosTelefono: finalUser.sosTelefono } : {}),
             zone: finalUser.barrio || 'Zárate ↔ Campana',
@@ -558,6 +612,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         rol: selectedRol,
         esChofer: isChofer,
         tipoVehiculo,
+        tipoServicioPrestador,
         phone: extraData?.phone || '',
         sosTelefono: extraData?.sosTelefono || '',
         barrio: extraData?.barrio || 'Campana Centro',
@@ -582,19 +637,42 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         barrio: finalUser.barrio,
         esChofer: isChofer,
         tipoVehiculo,
+        tipoServicioPrestador,
         emailVerificado: fbVerified,
         aceptaPoliticas: acceptedPoliciesFlag,
         fechaAceptacionPoliticas: acceptedPoliciesAt,
         politicasVersion: acceptedPoliciesVersion,
       }).catch(() => {});
 
-      if (selectedRol === 'chofer_moto' || selectedRol === 'chofer_auto') {
-        const vehicleType: 'moto' | 'auto' = selectedRol === 'chofer_moto' ? 'moto' : 'auto';
+      if (
+        selectedRol === 'chofer_moto' ||
+        selectedRol === 'chofer_auto' ||
+        selectedRol === 'chofer_delivery' ||
+        selectedRol === 'chofer_flete'
+      ) {
+        const vehicleType: 'moto' | 'auto' =
+          selectedRol === 'chofer_moto' || selectedRol === 'chofer_delivery' ? 'moto' : 'auto';
+        const serviceType =
+          selectedRol === 'chofer_delivery'
+            ? 'delivery'
+            : selectedRol === 'chofer_flete'
+            ? 'flete'
+            : vehicleType;
         await solicitarHabilitacionChofer({
           driverId: fbUid,
           driverName: cleanName,
           vehicleType,
-          vehicleModel: vehicleType === 'moto' ? 'Moto Taxi UPPA (Completar datos)' : 'Auto Taxi UPPA (Completar datos)',
+          serviceType,
+          ...(serviceType === 'flete' ? { esFlete: true } : {}),
+          ...(serviceType === 'delivery' ? { bolsoDelivery: true } : {}),
+          vehicleModel:
+            serviceType === 'flete'
+              ? 'Flete UPPA (Completar datos)'
+              : serviceType === 'delivery'
+              ? 'Delivery UPPA (Completar datos)'
+              : vehicleType === 'moto'
+              ? 'Moto Taxi UPPA (Completar datos)'
+              : 'Auto Taxi UPPA (Completar datos)',
           whatsapp: finalUser.phone || '54900000000',
           ...(finalUser.sosTelefono ? { sosTelefono: finalUser.sosTelefono } : {}),
           zone: finalUser.barrio || 'Zárate ↔ Campana',
@@ -712,7 +790,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const isChofer = Boolean(
         fsDoc?.esChofer ??
           syncedLocal?.esChofer ??
-          (effectiveRol === 'chofer_moto' || effectiveRol === 'chofer_auto' || effectiveRol === 'chofer_micro')
+          (effectiveRol === 'chofer_moto' ||
+            effectiveRol === 'chofer_auto' ||
+            effectiveRol === 'chofer_delivery' ||
+            effectiveRol === 'chofer_flete' ||
+            effectiveRol === 'chofer_micro')
       );
       const resolvedName =
         fsDoc?.nombre || fbDisplayName || syncedLocal?.name || cleanEmail.split('@')[0] || 'Usuario UPPA';
@@ -744,6 +826,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         rol: effectiveRol,
         esChofer: isChofer,
         tipoVehiculo: fsDoc?.tipoVehiculo ?? syncedLocal?.tipoVehiculo ?? null,
+        tipoServicioPrestador:
+          fsDoc?.tipoServicioPrestador ??
+          (effectiveRol === 'chofer_delivery'
+            ? 'delivery'
+            : effectiveRol === 'chofer_flete'
+            ? 'flete'
+            : effectiveRol === 'chofer_moto'
+            ? 'moto'
+            : effectiveRol === 'chofer_auto'
+            ? 'auto'
+            : null),
         phone: fsDoc?.phone || syncedLocal?.phone || '',
         barrio: fsDoc?.barrio || syncedLocal?.barrio || 'Campana Centro',
         avatarUrl:
@@ -858,7 +951,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const isChofer = Boolean(
         existingFsDoc?.esChofer ??
           logged.esChofer ??
-          (effectiveRol === 'chofer_moto' || effectiveRol === 'chofer_auto' || effectiveRol === 'chofer_micro')
+          (effectiveRol === 'chofer_moto' ||
+            effectiveRol === 'chofer_auto' ||
+            effectiveRol === 'chofer_delivery' ||
+            effectiveRol === 'chofer_flete' ||
+            effectiveRol === 'chofer_micro')
       );
       const resolvedName = existingFsDoc?.nombre || fbName || logged.name || fbEmail.split('@')[0] || 'Usuario Google';
       const resolvedAceptaPoliticas =
@@ -931,6 +1028,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         rol: effectiveRol,
         esChofer: isChofer,
         tipoVehiculo: existingFsDoc?.tipoVehiculo ?? logged.tipoVehiculo ?? null,
+        tipoServicioPrestador:
+          existingFsDoc?.tipoServicioPrestador ??
+          (effectiveRol === 'chofer_delivery'
+            ? 'delivery'
+            : effectiveRol === 'chofer_flete'
+            ? 'flete'
+            : effectiveRol === 'chofer_moto'
+            ? 'moto'
+            : effectiveRol === 'chofer_auto'
+            ? 'auto'
+            : null),
         phone: existingFsDoc?.phone || logged.phone || '',
         barrio: existingFsDoc?.barrio || logged.barrio || 'Campana Centro',
         avatarUrl: fbPhoto || existingFsDoc?.avatarUrl || logged.avatarUrl,
@@ -1109,32 +1217,52 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         rol: data.rol,
         esChofer: data.esChofer,
         tipoVehiculo: data.tipoVehiculo,
+        tipoServicioPrestador: data.tipoServicioPrestador,
       }).catch(() => {});
     }
   };
 
   const switchUserRole = async (
-    nextRol: 'pasajero' | 'viajante' | 'chofer_moto' | 'chofer_auto'
+    nextRol: 'pasajero' | 'viajante' | 'chofer_moto' | 'chofer_auto' | 'chofer_delivery' | 'chofer_flete'
   ): Promise<User | null> => {
     if (!user) return null;
     if (user.role === 'admin' || user.rol === 'administrador') {
       return user;
     }
 
-    const isChofer = nextRol === 'chofer_moto' || nextRol === 'chofer_auto';
+    const isChofer =
+      nextRol === 'chofer_moto' ||
+      nextRol === 'chofer_auto' ||
+      nextRol === 'chofer_delivery' ||
+      nextRol === 'chofer_flete';
     const appRole: 'driver' | 'passenger' | 'viajante' = isChofer
       ? 'driver'
       : nextRol === 'viajante'
       ? 'viajante'
       : 'passenger';
     const tipoVehiculo: 'moto' | 'auto' | null =
-      nextRol === 'chofer_moto' ? 'moto' : nextRol === 'chofer_auto' ? 'auto' : null;
+      nextRol === 'chofer_moto' || nextRol === 'chofer_delivery'
+        ? 'moto'
+        : nextRol === 'chofer_auto' || nextRol === 'chofer_flete'
+        ? 'auto'
+        : null;
+    const tipoServicioPrestador: 'auto' | 'moto' | 'delivery' | 'flete' | null =
+      nextRol === 'chofer_delivery'
+        ? 'delivery'
+        : nextRol === 'chofer_flete'
+        ? 'flete'
+        : nextRol === 'chofer_moto'
+        ? 'moto'
+        : nextRol === 'chofer_auto'
+        ? 'auto'
+        : null;
 
     const patch: Partial<User> = {
       rol: nextRol,
       role: appRole,
       esChofer: isChofer,
       tipoVehiculo,
+      tipoServicioPrestador,
     };
 
     const merged: User = { ...user, ...patch };
@@ -1153,6 +1281,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         rol: nextRol,
         esChofer: isChofer,
         tipoVehiculo,
+        tipoServicioPrestador,
       }).catch(() => {});
     }
 

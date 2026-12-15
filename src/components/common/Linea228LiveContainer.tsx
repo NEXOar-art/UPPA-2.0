@@ -9,6 +9,8 @@ import {
   Users,
   Car,
   Bike,
+  Package,
+  Truck,
   Lock,
   CalendarDays,
   Clock,
@@ -34,6 +36,7 @@ import {
   SolicitudTransporteFirestore,
   TaxiListing,
   ViajeProgramadoFirestore,
+  formatProvidersBreakdown,
 } from '../../types';
 import { calculateRealBusSpeed } from '../../utils/busSpeedEstimator';
 import { getExactDistanceKm } from '../../utils/geolocation';
@@ -604,6 +607,8 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
 
     const activeAutoCount = clusterAnalysis.activeAutoCount;
     const activeMotoCount = clusterAnalysis.activeMotoCount;
+    const activeDeliveryCount = clusterAnalysis.activeDeliveryCount;
+    const activeFleteCount = clusterAnalysis.activeFleteCount;
     const totalProvidersAvailable = clusterAnalysis.activeProvidersCount;
 
     // Eventos vigentes dentro de la ventana de exposición de 10 minutos y no desplazados por noticia positiva
@@ -737,8 +742,22 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
           : weather.isRaining
           ? `Llueve ahora (${weather.temperatureC}°C)`
           : `Probabilidad alta de lluvia ${weather.rainProbability}% (${weather.temperatureC}°C)`;
-      if (totalProvidersAvailable > 0) {
-        rainProviderReassurance = `${weatherHeadline}: resguardate y evitá esperas — hay ${activeAutoCount} Auto Taxi y ${activeMotoCount} Moto Taxi reales activos para trasladarte seguro.`;
+      if (activeAutoCount + activeMotoCount > 0) {
+        const passengerSummary = formatProvidersBreakdown({
+          auto: activeAutoCount,
+          moto: activeMotoCount,
+          delivery: 0,
+          flete: 0,
+        });
+        rainProviderReassurance = `${weatherHeadline}: resguardate y evitá esperas — hay ${passengerSummary} reales activos para trasladarte seguro.`;
+      } else if (activeDeliveryCount + activeFleteCount > 0) {
+        const directSummary = formatProvidersBreakdown({
+          auto: 0,
+          moto: 0,
+          delivery: activeDeliveryCount,
+          flete: activeFleteCount,
+        });
+        rainProviderReassurance = `${weatherHeadline}: buscá resguardo bajo techo; sin Auto/Moto Taxi libres para traslado (activos por WhatsApp: ${directSummary}).`;
       } else {
         rainProviderReassurance = `${weatherHeadline}: buscá resguardo bajo techo; sin prestadores libres visibles ahora, podés emitir solicitud en Taxis & Motos.`;
       }
@@ -844,13 +863,21 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
       });
     }
 
-    // 6. PRESTADORES REALES ACTIVOS (tranquilidad / normalidad -> VERDE)
+    // 6. PRESTADORES REALES ACTIVOS (tranquilidad / normalidad -> VERDE, diferenciando exactamente cada servicio)
     if (!rainProviderReassurance && totalProvidersAvailable > 0) {
+      const providersBreakdown = formatProvidersBreakdown({
+        auto: activeAutoCount,
+        moto: activeMotoCount,
+        delivery: activeDeliveryCount,
+        flete: activeFleteCount,
+      });
       pushSegment({
         id: 'providers-ready',
         semaforo: 'verde',
         tag: 'NORMAL · PRESTADORES',
-        text: `Para tu tranquilidad: ${activeAutoCount} Auto Taxi y ${activeMotoCount} Moto Taxi reales dando servicio ahora`,
+        text: `Para tu tranquilidad: ${providersBreakdown} ${
+          totalProvidersAvailable === 1 ? 'real activo' : 'reales activos'
+        } dando servicio ahora`,
         timestampMs: nowTs - 4000,
       });
     }
@@ -993,6 +1020,8 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
       bannerWindowEvents,
       activeAutoCount,
       activeMotoCount,
+      activeDeliveryCount,
+      activeFleteCount,
       corridorChatMessages,
       recentEventsCount: bannerWindowEvents.length,
       delayMinutes,
@@ -1238,6 +1267,8 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
       workTrips: sharedWorkContext.workTrips,
       activeAutoCount: corridorAiMetrics.activeAutoCount,
       activeMotoCount: corridorAiMetrics.activeMotoCount,
+      activeDeliveryCount: corridorAiMetrics.activeDeliveryCount,
+      activeFleteCount: corridorAiMetrics.activeFleteCount,
       criticalRouteWarning: corridorAiMetrics.criticalRouteWarning,
       rainProviderReassurance: corridorAiMetrics.rainProviderReassurance,
       clusterAnalysis: corridorAiMetrics.clusterAnalysis,
@@ -1249,6 +1280,8 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
       corridorAiMetrics.clusterAnalysis,
       corridorAiMetrics.activeAutoCount,
       corridorAiMetrics.activeMotoCount,
+      corridorAiMetrics.activeDeliveryCount,
+      corridorAiMetrics.activeFleteCount,
       weather,
       sharedWorkContext.sharedDestinations,
       sharedWorkContext.workTrips,
@@ -1680,7 +1713,7 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
               </AnimatePresence>
             </div>
 
-            {/* Accesos constantes de Transporte Alternativo: Viaje Compartido + Prestadores (Auto/Moto) */}
+            {/* Accesos constantes de Transporte Alternativo: Viaje Compartido + Prestadores (Auto/Moto/Delivery/Flete) */}
             {(onOpenSharedRideForm || onRequestSharedAlternative || onOpenTaxis) && (
               <div className="grid grid-cols-2 gap-1.5 pt-0.5">
                 {(onOpenSharedRideForm || onRequestSharedAlternative) && (
@@ -1699,7 +1732,7 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
                         ? 'Ir al formulario de Auto Taxi con Viaje Compartido'
                         : 'Viaje Compartido requiere prestadores con Auto Taxi activos'
                     }
-                    className={`min-h-[34px] px-2.5 py-1 rounded-xl border-2 font-black text-[10px] sm:text-[11px] flex items-center justify-between gap-1.5 active:scale-95 transition-all cursor-pointer shadow-sm ${
+                    className={`min-h-[40px] px-2.5 py-1 rounded-xl border-2 font-black text-[10px] sm:text-[11px] flex items-center justify-between gap-1.5 active:scale-95 transition-all cursor-pointer shadow-sm ${
                       isViajanteProfile || corridorAiMetrics.activeAutoCount > 0
                         ? 'bg-gradient-to-r from-[#B7F36B] to-emerald-400 hover:brightness-105 text-[#101114] border-white/80'
                         : 'bg-[#181B20] hover:border-amber-400/70 text-white/85 border-white/20'
@@ -1722,19 +1755,29 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
                       playMicroSound('ui_tap');
                       onOpenTaxis();
                     }}
-                    title={`Prestadores activos: ${corridorAiMetrics.activeAutoCount} Auto Taxi · ${corridorAiMetrics.activeMotoCount} Moto Taxi`}
-                    aria-label={`Prestadores: ${corridorAiMetrics.activeAutoCount} Auto Taxi y ${corridorAiMetrics.activeMotoCount} Moto Taxi`}
-                    className="min-h-[34px] px-2.5 py-1 rounded-xl border border-white/20 bg-[#181B20]/90 hover:border-[#FFF19A] text-white font-black text-[10px] sm:text-[11px] flex items-center justify-between gap-1.5 active:scale-95 transition-all cursor-pointer shadow-sm"
+                    title={`Prestadores habilitados: ${corridorAiMetrics.activeAutoCount} Auto Taxi · ${corridorAiMetrics.activeMotoCount} Moto Taxi · ${corridorAiMetrics.activeDeliveryCount} Delivery · ${corridorAiMetrics.activeFleteCount} Flete`}
+                    aria-label={`Prestadores: ${corridorAiMetrics.activeAutoCount} Auto Taxi, ${corridorAiMetrics.activeMotoCount} Moto Taxi, ${corridorAiMetrics.activeDeliveryCount} Delivery y ${corridorAiMetrics.activeFleteCount} Flete`}
+                    className="min-h-[40px] px-2 sm:px-2.5 py-1 rounded-xl border border-white/20 bg-[#181B20]/90 hover:border-[#FFF19A] text-white font-black text-[10px] sm:text-[11px] flex flex-col sm:flex-row sm:items-center justify-center sm:justify-between gap-0.5 sm:gap-1.5 active:scale-95 transition-all cursor-pointer shadow-sm min-w-0"
                   >
-                    <span className="truncate text-[#FFF19A]">Prestadores</span>
-                    <span className="flex items-center gap-2 shrink-0 font-mono tabular-nums text-[10.5px]">
-                      <span className="inline-flex items-center gap-0.5 text-[#B7F36B]">
-                        <Car className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate text-[#FFF19A] text-left leading-tight">
+                      Prestadores
+                    </span>
+                    <span className="flex items-center justify-between sm:justify-end gap-1.5 sm:gap-2 shrink-0 font-mono tabular-nums text-[10px] sm:text-[10.5px]">
+                      <span className="inline-flex items-center gap-0.5 text-[#FFF19A]" title="Auto Taxi">
+                        <Car className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
                         <span>{corridorAiMetrics.activeAutoCount}</span>
                       </span>
-                      <span className="inline-flex items-center gap-0.5 text-[#FFF19A]">
-                        <Bike className="w-3.5 h-3.5 shrink-0" />
+                      <span className="inline-flex items-center gap-0.5 text-[#B7F36B]" title="Moto Taxi">
+                        <Bike className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
                         <span>{corridorAiMetrics.activeMotoCount}</span>
+                      </span>
+                      <span className="inline-flex items-center gap-0.5 text-emerald-300" title="Delivery">
+                        <Package className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                        <span>{corridorAiMetrics.activeDeliveryCount}</span>
+                      </span>
+                      <span className="inline-flex items-center gap-0.5 text-sky-300" title="Flete">
+                        <Truck className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                        <span>{corridorAiMetrics.activeFleteCount}</span>
                       </span>
                     </span>
                   </button>

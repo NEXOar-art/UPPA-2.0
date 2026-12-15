@@ -50,6 +50,7 @@ interface ActiveEventInput {
 interface ProviderSampleInput {
   name?: string;
   vehicleType?: 'auto' | 'moto';
+  serviceType?: 'auto' | 'moto' | 'delivery' | 'flete';
   vehicleModel?: string;
   seats?: number;
   safetyIndex?: number;
@@ -99,6 +100,8 @@ interface MobilityInsightRequestBody {
     availableCount?: number;
     autoCount?: number;
     motoCount?: number;
+    deliveryCount?: number;
+    fleteCount?: number;
     sampleProviders?: ProviderSampleInput[];
   };
   sharedRideSummary?: {
@@ -813,10 +816,17 @@ async function createApp() {
     const sampleText = Array.isArray(providers.sampleProviders) && providers.sampleProviders.length > 0
       ? providers.sampleProviders
           .slice(0, 4)
-          .map(
-            (p) =>
-              `- ${p.name || 'Prestador'} (${p.vehicleType === 'moto' ? 'Moto' : 'Auto'} ${p.vehicleModel || ''}, ${p.seats || (p.vehicleType === 'moto' ? 1 : 4)} plazas${typeof p.safetyIndex === 'number' ? `, ${p.safetyIndex}% seguridad` : ''}, zona ${p.zone || corridorTitle})`
-          )
+          .map((p) => {
+            const svcLabel =
+              p.serviceType === 'flete'
+                ? 'Flete (WhatsApp directo)'
+                : p.serviceType === 'delivery'
+                ? 'Delivery (WhatsApp directo)'
+                : p.serviceType === 'moto' || p.vehicleType === 'moto'
+                ? 'Moto Taxi'
+                : 'Auto Taxi';
+            return `- ${p.name || 'Prestador'} (${svcLabel}${p.vehicleModel ? ` · ${p.vehicleModel}` : ''}, ${p.serviceType === 'flete' || p.serviceType === 'delivery' ? 'contacto por WhatsApp' : `${p.seats || (p.vehicleType === 'moto' ? 1 : 4)} plazas`}${typeof p.safetyIndex === 'number' ? `, ${p.safetyIndex}% seguridad` : ''}, zona ${p.zone || corridorTitle})`;
+          })
           .join('\n')
       : 'Sin prestadores habilitados libres en este instante.';
 
@@ -877,7 +887,7 @@ async function createApp() {
       `Eventos activos en el mapa (solo vigentes dentro de exposición de 10 min):\n${eventsText}`,
       `Registro en tiempo real de prestadores habilitados:`,
       `- Total habilitados en servicio: ${Number(providers.totalActive || 0)}`,
-      `- Disponibles (desocupados) ahora: ${Number(providers.availableCount || 0)} (${Number(providers.autoCount || 0)} autos, ${Number(providers.motoCount || 0)} motos)`,
+      `- Disponibles (desocupados) ahora: ${Number(providers.availableCount || 0)} (${Number(providers.autoCount || 0)} Auto Taxi, ${Number(providers.motoCount || 0)} Moto Taxi, ${Number(providers.deliveryCount || 0)} Delivery por WhatsApp, ${Number(providers.fleteCount || 0)} Flete por WhatsApp)`,
       `Detalle de prestadores disponibles:\n${sampleText}`,
       `Ecosistema REAL de Viaje Compartido y Viajes Laborales (SOLO DESTINOS VIGENTES, SIN DATOS PERSONALES):`,
       `- Viajes programados de Viajantes activos: ${Number(shared.activeViajantesCount || 0)}`,
@@ -893,7 +903,7 @@ async function createApp() {
         config: {
           thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
           systemInstruction:
-            'Eres INFO 24/7 de UPPA, la guía amigable y segura de movilidad en tiempo real para pasajeros de colectivos. REGLA ESTRICTA DE VERACIDAD: JAMÁS simules, inventes, supongas ni completes destinos, empresas, notas, incidentes, nombres ni cantidades que no figuren literalmente en los datos reales recibidos (si los destinos dicen NINGUNO, NO menciones ningún destino específico). REGLA DEL SEMÁFORO DE PRIORIDADES: clasificá siempre la inmediatez real según el sistema de semáforo: (A) "critical" (ROJO: peligro/crisis): lluvia en curso, tormenta eléctrica, cortes, accidentes, unidades averiadas o congestión severa. (B) "alert" (AMARILLO: precaución/atención): probabilidad alta de lluvia próxima sin llover todavía, tránsito denso/moderado, demoras parciales o destinos publicados que requieren atención. (C) "positive" (VERDE: normalidad/buenas noticias): tránsito fluido y constante, circulación normalizada o cuando una noticia positiva reciente desplazó una urgencia previa en el mismo lugar (como Rotonda McDonald\'s fluida). Utilizá el respaldo real de Auto Taxi / Moto Taxi si existen y nunca mezcles información de trenes.',
+            'Eres INFO 24/7 de UPPA, la guía amigable y segura de movilidad en tiempo real para pasajeros de colectivos. REGLA ESTRICTA DE VERACIDAD: JAMÁS simules, inventes, supongas ni completes destinos, empresas, notas, incidentes, nombres ni cantidades que no figuren literalmente en los datos reales recibidos (si los destinos dicen NINGUNO, NO menciones ningún destino específico). REGLA DE DISTINCIÓN DE SERVICIOS: diferenciá siempre Auto Taxi, Moto Taxi, Delivery y Flete; NUNCA llames Auto Taxi a un Flete ni Moto Taxi a un Delivery (Delivery y Flete son servicios de envíos/cargas por WhatsApp directo, no traslado de pasajeros). REGLA DEL SEMÁFORO DE PRIORIDADES: clasificá siempre la inmediatez real según el sistema de semáforo: (A) "critical" (ROJO: peligro/crisis): lluvia en curso, tormenta eléctrica, cortes, accidentes, unidades averiadas o congestión severa. (B) "alert" (AMARILLO: precaución/atención): probabilidad alta de lluvia próxima sin llover todavía, tránsito denso/moderado, demoras parciales o destinos publicados que requieren atención. (C) "positive" (VERDE: normalidad/buenas noticias): tránsito fluido y constante, circulación normalizada o cuando una noticia positiva reciente desplazó una urgencia previa en el mismo lugar (como Rotonda McDonald\'s fluida). Utilizá el respaldo real de Auto Taxi / Moto Taxi si existen para traslado de pasajeros y nunca mezcles información de trenes.',
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,

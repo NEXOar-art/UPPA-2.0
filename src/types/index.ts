@@ -4,6 +4,8 @@ export type UserRole =
   | 'chofer_micro'
   | 'chofer_moto'
   | 'chofer_auto'
+  | 'chofer_delivery'
+  | 'chofer_flete'
   | 'administrador'
   | 'passenger'
   | 'driver'
@@ -14,7 +16,15 @@ export type UserRole =
 export function mapRoleToAppRole(rol?: string, esChofer?: boolean): UserRole {
   if (rol === 'administrador' || rol === 'admin') return 'admin';
   if (rol === 'viajante') return 'viajante';
-  if (esChofer || rol === 'chofer_auto' || rol === 'chofer_moto' || rol === 'chofer_micro' || rol === 'driver') {
+  if (
+    esChofer ||
+    rol === 'chofer_auto' ||
+    rol === 'chofer_moto' ||
+    rol === 'chofer_delivery' ||
+    rol === 'chofer_flete' ||
+    rol === 'chofer_micro' ||
+    rol === 'driver'
+  ) {
     return 'driver';
   }
   return 'passenger';
@@ -31,9 +41,20 @@ export interface User {
   barrio?: string;
   avatarUrl?: string;
   uid?: string;
-  rol?: 'pasajero' | 'viajante' | 'chofer_micro' | 'chofer_moto' | 'chofer_auto' | 'administrador' | 'cliente' | string;
+  rol?:
+    | 'pasajero'
+    | 'viajante'
+    | 'chofer_micro'
+    | 'chofer_moto'
+    | 'chofer_auto'
+    | 'chofer_delivery'
+    | 'chofer_flete'
+    | 'administrador'
+    | 'cliente'
+    | string;
   esChofer?: boolean;
   tipoVehiculo?: 'moto' | 'auto' | 'micro' | null;
+  tipoServicioPrestador?: 'auto' | 'moto' | 'delivery' | 'flete' | null;
   activo?: boolean;
   fotoPerfil?: string;
   telefono?: string;
@@ -51,9 +72,18 @@ export interface UsuarioFirestore {
   uid: string;
   nombre: string;
   email: string;
-  rol: 'pasajero' | 'viajante' | 'chofer_micro' | 'chofer_moto' | 'chofer_auto' | 'administrador';
+  rol:
+    | 'pasajero'
+    | 'viajante'
+    | 'chofer_micro'
+    | 'chofer_moto'
+    | 'chofer_auto'
+    | 'chofer_delivery'
+    | 'chofer_flete'
+    | 'administrador';
   esChofer: boolean;
   tipoVehiculo: 'moto' | 'auto' | 'micro' | null;
+  tipoServicioPrestador?: 'auto' | 'moto' | 'delivery' | 'flete' | null;
   activo: boolean;
   emailVerificado?: boolean;
   fotoPerfil?: string;
@@ -201,6 +231,40 @@ export interface DriverActivationCode {
   adminPinUsed?: string;
 }
 
+export type PrestadorServiceType = 'auto' | 'moto' | 'delivery' | 'flete';
+
+export function resolveListingServiceType(
+  t: {
+    serviceType?: PrestadorServiceType | string | null;
+    esFlete?: boolean | null;
+    bolsoDelivery?: boolean | null;
+    vehicleType?: string | null;
+  }
+): PrestadorServiceType {
+  if (t.esFlete || t.serviceType === 'flete') return 'flete';
+  const vt = String(t.vehicleType || '').toLowerCase().trim();
+  const isMoto = vt.includes('moto');
+  if (t.serviceType === 'delivery' || (isMoto && Boolean(t.bolsoDelivery))) return 'delivery';
+  if (isMoto) return 'moto';
+  return 'auto';
+}
+
+export function formatProvidersBreakdown(counts: {
+  auto: number;
+  moto: number;
+  delivery: number;
+  flete: number;
+}): string {
+  const parts: string[] = [];
+  if (counts.auto > 0) parts.push(`${counts.auto} Auto Taxi`);
+  if (counts.moto > 0) parts.push(`${counts.moto} Moto Taxi`);
+  if (counts.delivery > 0) parts.push(`${counts.delivery} Delivery`);
+  if (counts.flete > 0) parts.push(`${counts.flete} Flete`);
+  if (parts.length === 0) return '0 prestadores activos';
+  if (parts.length === 1) return parts[0];
+  return `${parts.slice(0, -1).join(', ')} y ${parts[parts.length - 1]}`;
+}
+
 export interface HabilitacionChofer {
   id: string;
   driverId: string;
@@ -239,6 +303,11 @@ export interface HabilitacionChofer {
   aceptaMascotas?: boolean;
   cascoExtra?: boolean;
   bolsoDelivery?: boolean;
+  serviceType?: PrestadorServiceType;
+  esFlete?: boolean;
+  tipoVehiculoFlete?: string;
+  tiposCargaFlete?: string;
+  serviciosAdicionalesFlete?: string;
   indiceSeguridad?: number;
   rating?: number;
   completedRides?: number;
@@ -289,6 +358,11 @@ export interface TaxiListing {
   aceptaMascotas?: boolean;
   cascoExtra?: boolean;
   bolsoDelivery?: boolean;
+  serviceType?: PrestadorServiceType;
+  esFlete?: boolean;
+  tipoVehiculoFlete?: string;
+  tiposCargaFlete?: string;
+  serviciosAdicionalesFlete?: string;
   indiceSeguridad?: number;
 }
 
