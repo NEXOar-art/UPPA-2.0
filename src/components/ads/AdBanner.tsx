@@ -33,7 +33,7 @@ export const AdBanner: React.FC<AdBannerProps> = ({
   onHideAds,
   onOpenAuspicio,
   spotlightAd = null,
-  spotlightDurationMs = 3500,
+  spotlightDurationMs = 8500,
 }) => {
   const isSpotlightMode = Boolean(spotlightAd);
   const activeAds = useMemo(

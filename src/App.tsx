@@ -1508,7 +1508,7 @@ export default function App() {
   const [isApiModalOpen, setIsApiModalOpen] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
 
-  // Modo reposo: tras 20s sin explorar la app, muestra 1 imagen aleatoria del carrusel por 3.5s y desaparece
+  // Modo reposo: tras 60s sin explorar la app, muestra 1 imagen aleatoria del carrusel por 8.5s y desaparece
   useEffect(() => {
     if (isAdBannerEnabled) {
       setIdleSpotlightAd(null);
@@ -1547,7 +1547,7 @@ export default function App() {
           lastIdleAdIdRef.current = chosen.id;
           setIdleSpotlightAd(chosen);
         }
-      }, 20000);
+      }, 60000);
     };
 
     const handleActivity = () => {
@@ -1591,13 +1591,13 @@ export default function App() {
     isApiModalOpen,
   ]);
 
-  // Ocultar automáticamente la imagen aleatoria tras 3.5 segundos (o al volver a explorar fuera del banner)
+  // Ocultar automáticamente la imagen aleatoria tras 8.5 segundos (o al volver a explorar fuera del banner)
   useEffect(() => {
     if (!idleSpotlightAd || isAdBannerEnabled) return;
 
     const autoHideTimer = window.setTimeout(() => {
       setIdleSpotlightAd(null);
-    }, 3500);
+    }, 8500);
 
     const handleResumeOutsideBanner = (e: Event) => {
       const target = e.target as HTMLElement | null;
@@ -6825,13 +6825,13 @@ export default function App() {
             : 'shrink-0 z-40 flex flex-col'
         }
       >
-        {/* Footer Advertising Banner: carrusel completo manual o destello aleatorio 3.5s en reposo */}
+        {/* Footer Advertising Banner: carrusel completo manual o destello aleatorio 8.5s en reposo */}
         {isAdBannerShowing ? (
           <div className="pointer-events-auto animate-in fade-in slide-in-from-bottom-2 duration-200">
             <AdBanner
               ads={ads}
               spotlightAd={isAdBannerEnabled ? null : idleSpotlightAd}
-              spotlightDurationMs={3500}
+              spotlightDurationMs={8500}
               onHideAds={() => {
                 if (isAdBannerEnabled) {
                   setIsAdBannerEnabled(false);
