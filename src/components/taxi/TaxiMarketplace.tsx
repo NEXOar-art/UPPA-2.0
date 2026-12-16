@@ -118,6 +118,8 @@ import {
 } from 'lucide-react';
 import { PoliticasTransporteModal } from './PoliticasTransporteModal';
 import { CalificarChoferModal } from './CalificarChoferModal';
+import deliveryVehicleImg from '../../assets/images/delivery_vehicle_1797386413506.jpg';
+import fleteVehicleImg from '../../assets/images/flete_vehicle_1797386413243.jpg';
 
 interface TaxiMarketplaceProps {
   taxis: TaxiListing[];
@@ -2514,16 +2516,21 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
       >
         <div className="flex items-start gap-3">
           <div className="relative shrink-0">
-            <div className="w-16 h-16 rounded-2xl bg-[#101114] border-2 border-white/15 flex items-center justify-center overflow-hidden p-1">
-              {isFlete ? (
-                <Truck className="w-8 h-8 text-[#B7F36B]" />
-              ) : (
-                <img
-                  src={isMoto ? '/assets/aistudio/moto_vehicle.png' : '/assets/aistudio/auto_vehicle.png'}
-                  alt={isDelivery ? 'Delivery' : isMoto ? 'Moto Taxi' : 'Auto Taxi'}
-                  className="w-full h-full object-contain"
-                />
-              )}
+            <div className="w-16 h-16 rounded-2xl bg-[#080A0D] border-2 border-white/15 flex items-center justify-center overflow-hidden p-1">
+              <img
+                src={
+                  isFlete
+                    ? fleteVehicleImg
+                    : isDelivery
+                    ? deliveryVehicleImg
+                    : isMoto
+                    ? '/assets/aistudio/moto_vehicle.png'
+                    : '/assets/aistudio/auto_vehicle.png'
+                }
+                alt={isFlete ? 'Flete' : isDelivery ? 'Delivery' : isMoto ? 'Moto Taxi' : 'Auto Taxi'}
+                referrerPolicy="no-referrer"
+                className={`w-full h-full object-contain ${isDelivery ? 'rotate-180' : ''}`}
+              />
             </div>
             {taxi.avatarUrl && (
               <img
@@ -6506,8 +6513,13 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                       : 'bg-[#101114]/65 border-white/15 text-[#9299A5] hover:border-white/40 hover:text-white'
                   }`}
                 >
-                  <div className="w-10 h-10 rounded-xl bg-[#202329] border border-[#B7F36B]/30 flex items-center justify-center shrink-0">
-                    <Package className="w-5 h-5 text-[#B7F36B]" />
+                  <div className="w-10 h-10 rounded-xl bg-[#080A0D] border border-[#B7F36B]/30 flex items-center justify-center p-0.5 shrink-0 overflow-hidden">
+                    <img
+                      src={deliveryVehicleImg}
+                      alt="Delivery"
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-contain rotate-180"
+                    />
                   </div>
                   <div className="text-left min-w-0">
                     <div
@@ -6562,8 +6574,13 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                       : 'bg-[#101114]/65 border-white/15 text-[#9299A5] hover:border-white/40 hover:text-white'
                   }`}
                 >
-                  <div className="w-10 h-10 rounded-xl bg-[#202329] border border-sky-400/35 flex items-center justify-center shrink-0">
-                    <Truck className="w-5 h-5 text-sky-300" />
+                  <div className="w-10 h-10 rounded-xl bg-[#080A0D] border border-sky-400/35 flex items-center justify-center p-0.5 shrink-0 overflow-hidden">
+                    <img
+                      src={fleteVehicleImg}
+                      alt="Flete"
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-contain"
+                    />
                   </div>
                   <div className="text-left min-w-0">
                     <div
@@ -6993,52 +7010,31 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                     </span>
                   </div>
 
-                  <div className="my-1 flex items-center justify-center h-[145px] w-full">
-                    {consoleVehicleType === 'flete' ? (
-                      <div className="flex flex-col items-center justify-center gap-2 text-center px-2">
-                        <div className="w-20 h-20 rounded-2xl bg-sky-500/15 border-2 border-sky-400/60 flex items-center justify-center">
-                          <Truck
-                            className={`w-11 h-11 text-sky-300 transition-transform duration-300 ${
-                              consoleMatchingTaxis.length > 1 ? 'group-hover:scale-105' : ''
-                            }`}
-                          />
-                        </div>
-                        <span className="text-[10.5px] font-black text-sky-200 leading-tight">
-                          {activeDriverFeatured?.tipoVehiculoFlete || 'Fletes y Mudanzas'}
-                        </span>
-                        <span className="text-[9px] font-bold text-[#9299A5] uppercase">
-                          WhatsApp directo
-                        </span>
-                      </div>
-                    ) : consoleVehicleType === 'delivery' ? (
-                      <div className="flex flex-col items-center justify-center gap-2 text-center px-2">
-                        <div className="w-20 h-20 rounded-2xl bg-[#B7F36B]/15 border-2 border-[#B7F36B]/60 flex items-center justify-center">
-                          <Package
-                            className={`w-11 h-11 text-[#B7F36B] transition-transform duration-300 ${
-                              consoleMatchingTaxis.length > 1 ? 'group-hover:scale-105' : ''
-                            }`}
-                          />
-                        </div>
-                        <span className="text-[10.5px] font-black text-[#B7F36B] leading-tight">
-                          Envíos &amp; Delivery
-                        </span>
-                        <span className="text-[9px] font-bold text-[#9299A5] uppercase">
-                          WhatsApp directo
-                        </span>
-                      </div>
-                    ) : (
-                      <img
-                        src={
-                          consoleVehicleType === 'auto'
-                            ? '/assets/aistudio/auto_vehicle.png'
-                            : '/assets/aistudio/moto_vehicle.png'
-                        }
-                        alt={consoleVehicleType === 'auto' ? 'Auto Taxi UPPA' : 'Moto Taxi UPPA'}
-                        className={`max-h-full object-contain transition-transform duration-300 ${
-                          consoleMatchingTaxis.length > 1 ? 'group-hover:scale-105' : ''
-                        }`}
-                      />
-                    )}
+                  <div className="my-1 flex items-center justify-center h-[145px] w-full rounded-xl bg-[#080A0D] overflow-hidden p-1">
+                    <img
+                      src={
+                        consoleVehicleType === 'flete'
+                          ? fleteVehicleImg
+                          : consoleVehicleType === 'delivery'
+                          ? deliveryVehicleImg
+                          : consoleVehicleType === 'auto'
+                          ? '/assets/aistudio/auto_vehicle.png'
+                          : '/assets/aistudio/moto_vehicle.png'
+                      }
+                      alt={
+                        consoleVehicleType === 'flete'
+                          ? 'Flete UPPA'
+                          : consoleVehicleType === 'delivery'
+                          ? 'Delivery UPPA'
+                          : consoleVehicleType === 'auto'
+                          ? 'Auto Taxi UPPA'
+                          : 'Moto Taxi UPPA'
+                      }
+                      referrerPolicy="no-referrer"
+                      className={`max-h-full object-contain transition-transform duration-300 ${
+                        consoleVehicleType === 'delivery' ? 'rotate-180 ' : ''
+                      }${consoleMatchingTaxis.length > 1 ? 'group-hover:scale-105' : ''}`}
+                    />
                   </div>
 
                   {activeDriverFeatured && (
@@ -7479,6 +7475,11 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                   </div>
 
                   {chatWhatsAppUrl &&
+                    !(
+                      consoleVehicleType === 'delivery' ||
+                      consoleVehicleType === 'flete' ||
+                      (consoleVehicleType === 'moto' && Boolean(activeDriverFeatured?.bolsoDelivery))
+                    ) &&
                     (featuredAccess.isWhatsAppLocked ? (
                       <button
                         type="button"
@@ -7513,9 +7514,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                         </div>
                         <div className="text-xs font-black text-white group-hover:text-[#B7F36B] transition-colors flex items-center gap-1 px-2 text-center truncate">
                           <span className="truncate">
-                            {consoleVehicleType === 'flete' || consoleVehicleType === 'delivery'
-                              ? `WhatsApp directo con ${activeDriverFeatured.driverName}`
-                              : `Chatear con ${activeDriverFeatured.driverName}`}
+                            Chatear con {activeDriverFeatured.driverName}
                           </span>
                         </div>
                         <ArrowRight className="w-4 h-4 text-[#B7F36B] mr-2 shrink-0" />
@@ -7525,7 +7524,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
               )}
 
               {/* CTA Principal dentro del contenedor para Pasajero y Viajante:
-                  - Delivery y Flete: Pedido directo por WhatsApp habilitado para ambos roles
+                  - Delivery y Flete: Pedido directo por WhatsApp habilitado para ambos roles (botón único)
                   - Auto Taxi / Moto Taxi: Pedir Transporte para Pasajero */}
               {(isPasajeroViewer || isViajanteLogueado) && (() => {
                 const isDirectWhatsappServiceSelected =
@@ -7549,16 +7548,11 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                           title={`Pedir ${isFleteSvc ? 'Flete' : 'Delivery'} por WhatsApp directo con ${activeDriverFeatured.driverName}`}
                           className="w-full min-h-[48px] px-4 py-2.5 rounded-2xl font-black text-xs sm:text-sm flex items-center justify-center gap-2 transition-all uppa-cta-green uppa-micro-lift cursor-pointer"
                         >
-                          {isFleteSvc ? (
-                            <Truck className="w-4 h-4 shrink-0" />
-                          ) : (
-                            <Package className="w-4 h-4 shrink-0" />
-                          )}
+                          <MessageCircle className="w-4 h-4 shrink-0" />
                           <span>
-                            {isFleteSvc ? 'Pedir Flete por WhatsApp' : 'Pedir Delivery por WhatsApp'}
-                          </span>
-                          <span className="text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-[#101114]/20 font-black">
-                            Directo
+                            {isFleteSvc
+                              ? 'Pedir Flete por WhatsApp Directo'
+                              : 'Pedir Delivery por WhatsApp Directo'}
                           </span>
                         </a>
                       ) : (
