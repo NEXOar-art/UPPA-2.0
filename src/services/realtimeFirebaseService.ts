@@ -3666,8 +3666,8 @@ export async function solicitarHabilitacionChofer(data: {
       ? 'moto'
       : 'auto');
   const cleanTipoVehiculoFlete = (data.tipoVehiculoFlete || '').trim().slice(0, 60);
-  const cleanTiposCargaFlete = (data.tiposCargaFlete || '').trim().slice(0, 120);
-  const cleanServiciosAdicionalesFlete = (data.serviciosAdicionalesFlete || '').trim().slice(0, 160);
+  const cleanTiposCargaFlete = (data.tiposCargaFlete || '').trim().slice(0, 140);
+  const cleanServiciosAdicionalesFlete = (data.serviciosAdicionalesFlete || '').trim().slice(0, 220);
   const resolvedAsientos = isAuto ? (data.asientos || 4) : isFlete ? 0 : 1;
   const resolvedAire = isAuto ? (data.aireAcondicionado ?? true) : false;
   const resolvedBaul = isFlete ? false : (data.baul ?? true);

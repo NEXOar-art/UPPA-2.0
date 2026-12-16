@@ -210,7 +210,8 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
   const [vehicleModel, setVehicleModel] = useState('');
   const [tipoVehiculoFlete, setTipoVehiculoFlete] = useState<string>('');
   const [tiposCargaFlete, setTiposCargaFlete] = useState<string>('');
-  const [serviciosAdicionalesFlete, setServiciosAdicionalesFlete] = useState<string>('');
+  const [selectedServiciosAdicionales, setSelectedServiciosAdicionales] = useState<string[]>([]);
+  const serviciosAdicionalesFlete = selectedServiciosAdicionales.join(', ');
   const [patente, setPatente] = useState('');
   const [empresaAseguradora, setEmpresaAseguradora] = useState('');
   const [numeroPoliza, setNumeroPoliza] = useState('');
@@ -304,7 +305,7 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
       setVehicleModel('');
       setTipoVehiculoFlete('');
       setTiposCargaFlete('');
-      setServiciosAdicionalesFlete('');
+      setSelectedServiciosAdicionales([]);
       setPatente('');
       setEmpresaAseguradora('');
       setNumeroPoliza('');
@@ -338,6 +339,13 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
     } else if (mode === 'flete') {
       setBolsoDelivery(false);
     }
+  };
+
+  const toggleServicioAdicionalFlete = (option: string) => {
+    playMicroSound('ui_tap');
+    setSelectedServiciosAdicionales((prev) =>
+      prev.includes(option) ? prev.filter((item) => item !== option) : [...prev, option]
+    );
   };
 
   const serviceDisplayLabel =
@@ -491,8 +499,8 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
         setErrorMsg('Seleccioná el Tipo de carga que realizás en Flete.');
         return;
       }
-      if (!serviciosAdicionalesFlete.trim()) {
-        setErrorMsg('Seleccioná los Servicios adicionales incluidos o disponibles en tu Flete.');
+      if (selectedServiciosAdicionales.length === 0) {
+        setErrorMsg('Tildá al menos un Servicio adicional disponible en tu Flete.');
         return;
       }
     }
@@ -1690,57 +1698,79 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
 
                 {isFleteMode ? (
                   <div className="space-y-2.5">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                      <div>
-                        <label
-                          htmlFor="flete-tipos-carga-select"
-                          className="block text-[10.5px] font-bold text-white mb-1"
+                    <div className="text-xs">
+                      <label
+                        htmlFor="flete-tipos-carga-select"
+                        className="block text-[10.5px] font-bold text-white mb-1"
+                      >
+                        Tipos de carga *
+                      </label>
+                      <select
+                        id="flete-tipos-carga-select"
+                        required
+                        value={tiposCargaFlete}
+                        onChange={(e) => {
+                          playMicroSound('ui_tap');
+                          setTiposCargaFlete(e.target.value);
+                        }}
+                        className="w-full min-h-[42px] bg-[#202329] border-2 border-[#FFF19A]/35 focus:border-[#FFF19A] rounded-xl px-3 py-2 text-xs text-white font-bold focus:outline-none cursor-pointer"
+                      >
+                        <option value="">Seleccionar tipo de carga...</option>
+                        {FLETE_CARGA_TYPES.map((cargaOption) => (
+                          <option key={cargaOption} value={cargaOption}>
+                            {cargaOption}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="p-2.5 rounded-xl bg-[#202329] border border-[#B7F36B]/30 space-y-2">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span className="text-[10.5px] font-bold text-white">
+                          Servicios adicionales * <span className="text-[#9299A5] font-normal">(Podés tildar varios)</span>
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded text-[9.5px] font-black tabular-nums ${
+                            selectedServiciosAdicionales.length > 0
+                              ? 'bg-[#B7F36B]/20 text-[#B7F36B] border border-[#B7F36B]/45'
+                              : 'bg-[#101114] text-[#9299A5] border border-white/10'
+                          }`}
                         >
-                          Tipos de carga *
-                        </label>
-                        <select
-                          id="flete-tipos-carga-select"
-                          required
-                          value={tiposCargaFlete}
-                          onChange={(e) => {
-                            playMicroSound('ui_tap');
-                            setTiposCargaFlete(e.target.value);
-                          }}
-                          className="w-full min-h-[42px] bg-[#202329] border-2 border-[#FFF19A]/35 focus:border-[#FFF19A] rounded-xl px-3 py-2 text-xs text-white font-bold focus:outline-none cursor-pointer"
-                        >
-                          <option value="">Seleccionar tipo de carga...</option>
-                          {FLETE_CARGA_TYPES.map((cargaOption) => (
-                            <option key={cargaOption} value={cargaOption}>
-                              {cargaOption}
-                            </option>
-                          ))}
-                        </select>
+                          {selectedServiciosAdicionales.length > 0
+                            ? `${selectedServiciosAdicionales.length} seleccionado${selectedServiciosAdicionales.length > 1 ? 's' : ''}`
+                            : 'Tildá al menos 1'}
+                        </span>
                       </div>
 
-                      <div>
-                        <label
-                          htmlFor="flete-servicios-adicionales-select"
-                          className="block text-[10.5px] font-bold text-white mb-1"
-                        >
-                          Servicios adicionales *
-                        </label>
-                        <select
-                          id="flete-servicios-adicionales-select"
-                          required
-                          value={serviciosAdicionalesFlete}
-                          onChange={(e) => {
-                            playMicroSound('ui_tap');
-                            setServiciosAdicionalesFlete(e.target.value);
-                          }}
-                          className="w-full min-h-[42px] bg-[#202329] border-2 border-[#B7F36B]/35 focus:border-[#B7F36B] rounded-xl px-3 py-2 text-xs text-white font-bold focus:outline-none cursor-pointer"
-                        >
-                          <option value="">Seleccionar servicio adicional...</option>
-                          {FLETE_ADDITIONAL_SERVICES.map((servOption) => (
-                            <option key={servOption} value={servOption}>
-                              {servOption}
-                            </option>
-                          ))}
-                        </select>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                        {FLETE_ADDITIONAL_SERVICES.map((servOption) => {
+                          const isChecked = selectedServiciosAdicionales.includes(servOption);
+                          return (
+                            <button
+                              key={servOption}
+                              type="button"
+                              role="checkbox"
+                              aria-checked={isChecked}
+                              onClick={() => toggleServicioAdicionalFlete(servOption)}
+                              className={`min-h-[44px] px-2.5 py-2 rounded-xl border-2 text-left text-xs font-bold flex items-center justify-between gap-2 transition-all cursor-pointer active:scale-[0.99] ${
+                                isChecked
+                                  ? 'bg-[#B7F36B]/15 border-[#B7F36B] text-white'
+                                  : 'bg-[#101114] border-white/10 text-[#9299A5] hover:border-white/30 hover:text-white'
+                              }`}
+                            >
+                              <span className="leading-tight">{servOption}</span>
+                              <span
+                                className={`w-5 h-5 rounded-md flex items-center justify-center text-[11px] font-black shrink-0 border transition-colors ${
+                                  isChecked
+                                    ? 'bg-[#B7F36B] border-[#B7F36B] text-[#101114]'
+                                    : 'bg-[#202329] border-white/25 text-transparent'
+                                }`}
+                              >
+                                ✓
+                              </span>
+                            </button>
+                          );
+                        })}
                       </div>
                     </div>
 
