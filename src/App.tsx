@@ -7310,12 +7310,14 @@ export default function App() {
               rel="noopener noreferrer"
               data-tooltip="SOS: Abrir WhatsApp directo con tu contacto de emergencia asignado"
               aria-label="SOS: Enviar alerta por WhatsApp"
-              className="relative w-[48px] h-[48px] sm:w-[54px] sm:h-[54px] rounded-full bg-gradient-to-b from-red-500 via-red-600 to-rose-700 border-2 border-red-200 text-white shadow-[0_0_16px_rgba(239,68,68,0.7),inset_0_1px_1px_rgba(255,255,255,0.4)] hover:brightness-110 active:scale-95 flex flex-col items-center justify-center gap-0.5 shrink-0 transition-all cursor-pointer mx-auto"
+              className="relative w-[48px] h-[48px] sm:w-[54px] sm:h-[54px] rounded-full bg-gradient-to-b from-[#FF2A2A] via-[#E50000] to-[#B00000] border-2 border-white text-white uppa-sos-active-btn hover:brightness-110 active:scale-95 flex flex-col items-center justify-center shrink-0 transition-all cursor-pointer mx-auto"
             >
-              <span className="absolute -inset-0.5 rounded-full border border-red-400/60 animate-ping pointer-events-none opacity-45" />
-              <PhoneCall className="w-4 h-4 sm:w-[18px] sm:h-[18px] shrink-0 drop-shadow" />
-              <span className="text-[9.5px] sm:text-[10px] font-black tracking-wider leading-none">
-                SOS
+              <span className="absolute -inset-1 rounded-full border-2 border-[#FF3B3B] animate-ping pointer-events-none opacity-75" />
+              <span className="relative z-10 flex flex-col items-center justify-center gap-0.5 text-white uppa-sos-white-titilando">
+                <PhoneCall className="w-4 h-4 sm:w-[18px] sm:h-[18px] shrink-0 text-white" strokeWidth={2.6} />
+                <span className="text-[9.5px] sm:text-[10px] font-black tracking-wider leading-none text-white">
+                  SOS
+                </span>
               </span>
             </a>
           ) : (
@@ -7325,10 +7327,10 @@ export default function App() {
               aria-disabled="true"
               data-tooltip="SOS sin número asignado: cargá un contacto SOS opcional en tu ficha de Pasajero, Viajante o Prestador"
               aria-label="SOS desactivado"
-              className="w-[48px] h-[48px] sm:w-[54px] sm:h-[54px] rounded-full bg-gradient-to-b from-[#4a141c] to-[#26090e] border-2 border-red-500/45 text-red-200/70 shadow-[inset_0_1px_1px_rgba(255,255,255,0.12)] flex flex-col items-center justify-center gap-0.5 shrink-0 cursor-default select-none mx-auto"
+              className="w-[48px] h-[48px] sm:w-[54px] sm:h-[54px] rounded-full bg-gradient-to-b from-[#DC1414] via-[#B80B0B] to-[#8F0505] border-2 border-[#FF8585]/80 text-white/90 shadow-[0_0_14px_rgba(220,20,20,0.45),inset_0_1px_1px_rgba(255,255,255,0.22)] flex flex-col items-center justify-center gap-0.5 shrink-0 cursor-default select-none mx-auto"
             >
-              <PhoneCall className="w-4 h-4 sm:w-[18px] sm:h-[18px] shrink-0 opacity-75" />
-              <span className="text-[9.5px] sm:text-[10px] font-black tracking-wider leading-none opacity-85">
+              <PhoneCall className="w-4 h-4 sm:w-[18px] sm:h-[18px] shrink-0 text-white/90" />
+              <span className="text-[9.5px] sm:text-[10px] font-black tracking-wider leading-none text-white/95">
                 SOS
               </span>
             </button>

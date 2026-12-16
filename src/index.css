@@ -1017,6 +1017,52 @@ button:not(:disabled):active,
   animation: uppa-driver-online-blink 1.05s ease-in-out infinite;
 }
 
+@keyframes uppa-sos-emergency-pulse {
+  0%, 100% {
+    box-shadow:
+      0 0 0 0 rgba(255, 26, 26, 0.92),
+      0 0 20px 3px rgba(255, 20, 20, 0.85),
+      inset 0 1px 1px rgba(255, 255, 255, 0.45);
+    filter: brightness(1.04);
+  }
+  50% {
+    box-shadow:
+      0 0 0 8px rgba(255, 26, 26, 0),
+      0 0 28px 6px rgba(255, 45, 45, 0.98),
+      inset 0 1px 2px rgba(255, 255, 255, 0.65);
+    filter: brightness(1.18);
+  }
+}
+
+@keyframes uppa-sos-white-blink {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+    color: #FFFFFF;
+    filter: drop-shadow(0 0 7px rgba(255, 255, 255, 0.95));
+  }
+  45% {
+    opacity: 1;
+    transform: scale(1.06);
+    color: #FFFFFF;
+    filter: drop-shadow(0 0 10px rgba(255, 255, 255, 1));
+  }
+  55%, 78% {
+    opacity: 0.34;
+    transform: scale(0.95);
+    color: #FFFFFF;
+    filter: drop-shadow(0 0 2px rgba(255, 255, 255, 0.45));
+  }
+}
+
+.uppa-sos-active-btn {
+  animation: uppa-sos-emergency-pulse 1.05s ease-in-out infinite;
+}
+
+.uppa-sos-white-titilando {
+  animation: uppa-sos-white-blink 0.95s ease-in-out infinite;
+}
+
 @keyframes uppa-shared-ride-orange-blink {
   0%, 100% {
     border-color: #f97316;
@@ -1298,6 +1344,8 @@ button:not(:disabled):active,
   .uppa-code-popup-titilando,
   .uppa-subir-vehiculo-titilando,
   .uppa-driver-online-titilando,
+  .uppa-sos-active-btn,
+  .uppa-sos-white-titilando,
   .uppa-viaje-compartido-naranja-titilando,
   .uppa-viajante-testigo-amber,
   .uppa-viajante-testigo-green,
