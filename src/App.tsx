@@ -5179,7 +5179,7 @@ export default function App() {
       )}
 
       {/* Top Navigation Header — Luxury Dark Frosted Glass Automotive */}
-      <header className="h-14 px-2 sm:px-4 uppa-frosted-bar border-b border-white/15 flex items-center justify-between gap-1 sm:gap-3 shrink-0 z-30">
+      <header className="h-14 px-2 sm:px-4 uppa-frosted-bar border-b border-white/15 flex items-center justify-between gap-1 sm:gap-3 shrink-0 z-[49]">
         {/* Brand: Solo el texto UPPA sin icono + Indicador luminoso rojo de solicitud de transporte */}
         <div className="flex items-center gap-1 sm:gap-2.5 shrink-0">
           <button
@@ -6843,16 +6843,18 @@ export default function App() {
                 </div>
               )}
 
-            {/* Contenedor flotante encima del banner: Estaciones de Trenes (Línea Mitre) o Línea 228 según recorrido activo */}
+            {/* Contenedor flotante encima del banner y por encima de los botones inferiores en móvil, tablet y desktop */}
             <div
               className={`absolute left-0 right-0 pointer-events-none flex flex-col justify-end ${
                 isMapLiveCardExpanded
                   ? 'top-2 sm:top-3 z-[48]'
-                  : 'top-12 sm:top-14 z-30'
+                  : isAdBannerShowing
+                  ? 'top-2 sm:top-3 z-[43]'
+                  : 'top-12 sm:top-14 z-[43]'
               } ${
                 isAdBannerShowing
                   ? 'bottom-[264px] sm:bottom-[304px] lg:bottom-[328px]'
-                  : 'bottom-[72px] sm:bottom-[78px]'
+                  : 'bottom-[130px] sm:bottom-[142px] lg:bottom-[82px]'
               }`}
             >
               {isTrainCorridorActive ? (

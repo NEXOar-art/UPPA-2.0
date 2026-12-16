@@ -1321,13 +1321,13 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
             if (!isAiDetailsOpen) setContainerHovering(false);
           }}
           onPointerDown={() => setContainerHovering(true)}
-          className="w-full max-w-xl mx-auto px-2 sm:px-4 pointer-events-auto max-h-full flex flex-col"
+          className="w-full max-w-xl mx-auto px-2 sm:px-4 pointer-events-auto min-h-0 max-h-full flex flex-col"
         >
           <div
-            className={`uppa-glass-ios rounded-2xl border-2 ${corridorMeta.accentBorder} shadow-[0_10px_28px_rgba(0,0,0,0.78)] p-2 sm:p-2.5 space-y-1.5 max-h-full flex flex-col`}
+            className={`uppa-glass-ios rounded-2xl border-2 ${corridorMeta.accentBorder} shadow-[0_10px_28px_rgba(0,0,0,0.78)] p-2 sm:p-2.5 space-y-1.5 min-h-0 max-h-full flex flex-col`}
           >
             {/* Cabecera compacta del corredor de colectivos */}
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center justify-between gap-2 shrink-0">
               <div className="flex items-center gap-2 min-w-0">
                 <div
                   className={`w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 shadow-sm ${corridorMeta.iconBox}`}
@@ -1404,18 +1404,20 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
 
             {/* Panel meteorológico */}
             {weather && (
-              <WeatherDynamicBadge
-                weather={weather}
-                tooltipPlacement="top"
-                tooltipAlign="center"
-                variant="banner"
-                showExtendedMetrics
-              />
+              <div className="shrink-0">
+                <WeatherDynamicBadge
+                  weather={weather}
+                  tooltipPlacement="top"
+                  tooltipAlign="center"
+                  variant="banner"
+                  showExtendedMetrics
+                />
+              </div>
             )}
 
             {/* Día, Fecha y Hora en vivo */}
             <div
-              className="flex items-center justify-between gap-2 px-2.5 py-1 rounded-xl bg-[#101114]/75 border border-white/10 text-[10px] sm:text-[10.5px] tabular-nums"
+              className="flex items-center justify-between gap-2 px-2.5 py-1 rounded-xl bg-[#101114]/75 border border-white/10 text-[10px] sm:text-[10.5px] tabular-nums shrink-0"
               title={liveDateTime.fullLabel}
             >
               <span className="flex items-center gap-1.5 text-white/95 font-bold min-w-0 truncate">
@@ -1431,7 +1433,7 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
             </div>
 
             {/* Banner INFO 24/7 en vivo: entra con tarjeta INFO 24/7 al elegir línea y luego se corre para dar 100% lectura en mobile y desktop */}
-            <div className={`rounded-xl border transition-colors flex flex-col min-h-0 overflow-hidden ${tickerContainerClass}`}>
+            <div className={`rounded-xl border transition-colors flex flex-col min-h-0 flex-1 overflow-hidden ${tickerContainerClass}`}>
               <button
                 type="button"
                 onClick={() => {
@@ -1442,7 +1444,7 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
                     return next;
                   });
                 }}
-                className="w-full min-h-[48px] px-2.5 py-2 flex flex-col justify-center gap-1 overflow-hidden cursor-pointer group text-left"
+                className="w-full min-h-[48px] px-2.5 py-2 flex flex-col justify-center gap-1 overflow-hidden cursor-pointer group text-left shrink-0"
                 title={`INFO 24/7 ${corridorMeta.corridorTitle}: ${displayMarqueeLine}`}
               >
                 {/* Cabecera mínima fija al correrse la tarjeta INFO 24/7 para liberar todo el ancho de lectura */}
@@ -1624,7 +1626,7 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
                     });
                   }}
                   title="Tocá para abrir la guía contextual INFO 24/7 completa"
-                  className={`w-full px-2.5 py-1.5 flex items-center justify-between gap-2 border-t border-white/10 text-left transition-colors cursor-pointer ${
+                  className={`w-full px-2.5 py-1.5 flex items-center justify-between gap-2 border-t border-white/10 text-left transition-colors cursor-pointer shrink-0 ${
                     contextualStrip.semaforo === 'rojo'
                       ? 'bg-red-950/75 hover:bg-red-900/80'
                       : contextualStrip.semaforo === 'amarillo'
@@ -1671,9 +1673,9 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
                     animate={{ opacity: 1, height: 'auto' }}
                     exit={{ opacity: 0, height: 0 }}
                     transition={{ duration: 0.16 }}
-                    className="overflow-hidden border-t border-white/10 flex flex-col min-h-0"
+                    className="overflow-hidden border-t border-white/10 flex flex-col min-h-0 flex-1"
                   >
-                    <div className="overflow-y-auto overscroll-contain max-h-[38dvh] sm:max-h-[45dvh]">
+                    <div className="overflow-y-auto overscroll-contain min-h-0 flex-1 max-h-[38dvh] sm:max-h-[45dvh]">
                       <AiMobilitySafetyDetails
                         corridorTitle={corridorMeta.corridorTitle}
                         report={corridorAiMetrics.liveChat}
@@ -1715,7 +1717,7 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
 
             {/* Accesos constantes de Transporte Alternativo: Viaje Compartido + Prestadores (Auto/Moto/Delivery/Flete) */}
             {(onOpenSharedRideForm || onRequestSharedAlternative || onOpenTaxis) && (
-              <div className="grid grid-cols-2 gap-1.5 pt-0.5">
+              <div className="grid grid-cols-2 gap-1.5 pt-0.5 shrink-0">
                 {(onOpenSharedRideForm || onRequestSharedAlternative) && (
                   <button
                     type="button"
@@ -1786,7 +1788,7 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
             )}
 
             {/* Botones fijos de eventos de Ubicación de Colectivo según el recorrido activo */}
-            <div className="grid grid-cols-2 gap-1.5">
+            <div className="grid grid-cols-2 gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={() => triggerBusLocationEvent('hacia_zarate')}

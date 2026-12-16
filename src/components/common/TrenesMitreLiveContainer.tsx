@@ -387,11 +387,11 @@ export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> =
             if (!isAiDetailsOpen) setContainerHovering(false);
           }}
           onPointerDown={() => setContainerHovering(true)}
-          className="w-full max-w-xl mx-auto px-2 sm:px-4 pointer-events-auto max-h-full flex flex-col"
+          className="w-full max-w-xl mx-auto px-2 sm:px-4 pointer-events-auto min-h-0 max-h-full flex flex-col"
         >
-          <div className="uppa-glass-ios rounded-2xl border-2 border-sky-400/55 shadow-[0_10px_28px_rgba(0,0,0,0.78)] p-2 sm:p-2.5 space-y-1.5 max-h-full flex flex-col">
+          <div className="uppa-glass-ios rounded-2xl border-2 border-sky-400/55 shadow-[0_10px_28px_rgba(0,0,0,0.78)] p-2 sm:p-2.5 space-y-1.5 min-h-0 max-h-full flex flex-col">
             {/* Cabecera compacta de Estaciones de Trenes · Ubicación del usuario + próximo tren */}
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center justify-between gap-2 shrink-0">
               <div className="flex items-center gap-2 min-w-0">
                 <div className="w-8 h-8 rounded-xl border bg-sky-500 text-[#101114] border-sky-200/80 flex items-center justify-center shrink-0 shadow-sm">
                   <TrainFront className="w-4 h-4" />
@@ -458,7 +458,7 @@ export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> =
 
             {/* Día, Fecha y Hora en vivo de una sola mirada */}
             <div
-              className="flex items-center justify-between gap-2 px-2.5 py-1 rounded-xl bg-[#101114]/75 border border-white/10 text-[10px] sm:text-[10.5px] tabular-nums"
+              className="flex items-center justify-between gap-2 px-2.5 py-1 rounded-xl bg-[#101114]/75 border border-white/10 text-[10px] sm:text-[10.5px] tabular-nums shrink-0"
               title={liveDateTime.fullLabel}
             >
               <span className="flex items-center gap-1.5 text-white/95 font-bold min-w-0 truncate">
@@ -474,7 +474,7 @@ export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> =
             </div>
 
             {/* Banner IA en vivo: Tren circulando ahora, llegada a tu estación, N° de tren, combinación a Retiro */}
-            <div className={`rounded-xl border transition-colors flex flex-col min-h-0 ${trainLiveIntel.borderToneClass}`}>
+            <div className={`rounded-xl border transition-colors flex flex-col min-h-0 flex-1 ${trainLiveIntel.borderToneClass}`}>
               <button
                 type="button"
                 onClick={() => {
@@ -485,7 +485,7 @@ export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> =
                     return next;
                   });
                 }}
-                className="w-full px-2 py-1.5 flex items-center gap-1.5 overflow-hidden cursor-pointer group text-left"
+                className="w-full px-2 py-1.5 flex items-center gap-1.5 overflow-hidden cursor-pointer group text-left shrink-0"
                 title={`IA Trenes Mitre: ${trainLiveIntel.marqueeLine}`}
               >
                 <span
@@ -525,9 +525,9 @@ export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> =
                     animate={{ opacity: 1, height: 'auto' }}
                     exit={{ opacity: 0, height: 0 }}
                     transition={{ duration: 0.16 }}
-                    className="overflow-hidden border-t border-white/10 flex flex-col min-h-0"
+                    className="overflow-hidden border-t border-white/10 flex flex-col min-h-0 flex-1"
                   >
-                    <div className="px-2 py-2 space-y-2 bg-[#101114]/90 rounded-b-xl max-h-[36dvh] sm:max-h-[44dvh] overflow-y-auto overscroll-contain pr-1">
+                    <div className="px-2 py-2 space-y-2 bg-[#101114]/90 rounded-b-xl max-h-[36dvh] sm:max-h-[44dvh] min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1">
                       {/* 0. Información oficial ("i") extraída de Trenes Argentinos (argentina.gob.ar) */}
                       {trainLiveIntel.officialNotice?.hasNotice && (
                         <div
@@ -875,7 +875,7 @@ export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> =
             </div>
 
             {/* Botones fijos inferiores del contenedor de Estaciones de Trenes */}
-            <div className="grid grid-cols-2 gap-1.5">
+            <div className="grid grid-cols-2 gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={() => {
