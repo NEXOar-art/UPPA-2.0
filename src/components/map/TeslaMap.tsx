@@ -1263,16 +1263,20 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
         triggerRotondaIndicatorRef.current();
       } else if (evOpt.type === 'bus_location') {
         mapInstanceRef.current.flyTo([lat, lng], 15, { animate: true });
-      } else if (
-        isColectoraMapEvent({
-          ...newEvent,
-          id: 'preview-colectora',
-          confirmations: 1,
-          confirmedByUserIds: [],
-          reportedAt: 'Recién',
-        })
-      ) {
-        triggerRotondaIndicatorRef.current();
+      } else {
+        const currentZoom = mapInstanceRef.current.getZoom();
+        mapInstanceRef.current.flyTo([lat, lng], Math.max(currentZoom, 14), { animate: true });
+        if (
+          isColectoraMapEvent({
+            ...newEvent,
+            id: 'preview-colectora',
+            confirmations: 1,
+            confirmedByUserIds: [],
+            reportedAt: 'Recién',
+          })
+        ) {
+          triggerRotondaIndicatorRef.current();
+        }
       }
     }
 
@@ -1282,7 +1286,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
         const speechText =
           evOpt.type === 'bus_location'
             ? `Colectivo ${dirFullLabel} registrado en el mapa. Velocidad: ${preciseFix.speedKmH} kilómetros por hora.`
-            : `Reporte enviado al chat, banners y estado de la Rotonda en ${
+            : `Evento publicado en el mapa para todos los usuarios en ${
                 isTargetZl
                   ? 'Zárate Luján'
                   : isTargetZe
@@ -1312,7 +1316,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
     const toastMessage =
       evOpt.type === 'bus_location'
         ? `¡📍 Colectivo ${dirFullLabel} · ${preciseFix.speedKmH} km/h${headingSuffix}${precisionSuffix}!`
-        : `¡${evOpt.icon} ${title} enviado a Rotonda, Chat y Banners!`;
+        : `¡${evOpt.icon} ${title} fijado en el Mapa para todos los usuarios!`;
 
     setEventRegisteredToast(toastMessage);
     setTimeout(() => {
@@ -3402,70 +3406,68 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
         case 'bus_location':
         case 'ubicacion_colectivo':
           // CYAN / CELESTE VIBRANTE: Ubicación del Colectivo en tiempo real
-          return { icon: '📍', bg: 'bg-cyan-500', ring: 'ring-cyan-300/80 animate-pulse', border: 'border-cyan-400' };
+          return { icon: '📍', shortLabel: 'Colectivo', bg: 'bg-cyan-500', ring: 'ring-cyan-300/80 animate-pulse', border: 'border-cyan-400' };
         case 'accident':
         case 'accidente':
           // ROJO: Accidente
-          return { icon: '💥', bg: 'bg-red-600', ring: 'ring-red-400/50', border: 'border-red-500' };
+          return { icon: '💥', shortLabel: 'Accidente', bg: 'bg-red-600', ring: 'ring-red-400/70', border: 'border-red-500' };
         case 'late':
         case 'demora':
           // AMARILLO: Demora (2 hs)
-          return { icon: '⏳', bg: 'bg-yellow-500', ring: 'ring-yellow-300/60', border: 'border-yellow-400' };
+          return { icon: '⏳', shortLabel: 'Demora', bg: 'bg-yellow-500', ring: 'ring-yellow-300/70', border: 'border-yellow-400' };
         case 'traffic':
         case 'congestion':
           // NARANJA: Congestión / Tránsito lento (2 hs)
-          return { icon: '🚗', bg: 'bg-orange-500', ring: 'ring-orange-400/50', border: 'border-orange-400' };
+          return { icon: '🚗', shortLabel: 'Tránsito lento', bg: 'bg-orange-500', ring: 'ring-orange-400/70', border: 'border-orange-400' };
         case 'corte':
         case 'desvio':
           // VIOLETA: Corte de calle / Desvío (3 hs)
-          return { icon: '🚧', bg: 'bg-purple-600', ring: 'ring-purple-400/50', border: 'border-purple-400' };
+          return { icon: '🚧', shortLabel: 'Corte / Desvío', bg: 'bg-purple-600', ring: 'ring-purple-400/70', border: 'border-purple-400' };
         case 'alerta':
         case 'peligro':
         case 'incidente':
         case 'danger':
           // ÁMBAR: Alerta General / Peligro (6 hs)
-          return { icon: '⚠️', bg: 'bg-amber-500', ring: 'ring-amber-400/50', border: 'border-amber-400' };
+          return { icon: '⚠️', shortLabel: 'Alerta', bg: 'bg-amber-500', ring: 'ring-amber-400/70', border: 'border-amber-400' };
         case 'control':
         case 'control_policial':
-          return { icon: '👮', bg: 'bg-indigo-600', ring: 'ring-indigo-400/50', border: 'border-indigo-400' };
+          return { icon: '👮', shortLabel: 'Control policial', bg: 'bg-indigo-600', ring: 'ring-indigo-300/85', border: 'border-indigo-400' };
         case 'transporte_alternativo':
           // AZUL: Transporte alternativo
-          return { icon: '🚕', bg: 'bg-blue-600', ring: 'ring-blue-400/50', border: 'border-blue-400' };
+          return { icon: '🚕', shortLabel: 'Alternativo', bg: 'bg-blue-600', ring: 'ring-blue-400/70', border: 'border-blue-400' };
         case 'moving':
         case 'servicio_normal':
         case 'con_asiento':
         case 'normal':
           // VERDE: Servicio normal / con asiento (5 min)
-          return { icon: '⚡', bg: 'bg-emerald-500', ring: 'ring-emerald-400/50', border: 'border-emerald-400' };
+          return { icon: '⚡', shortLabel: 'Fluido', bg: 'bg-emerald-500', ring: 'ring-emerald-400/70', border: 'border-emerald-400' };
         case 'breakdown':
         case 'desperfecto':
         case 'averiado':
         case 'averia':
           // ROSA: Unidad averiada (5 hs)
-          return { icon: '🔧', bg: 'bg-rose-600', ring: 'ring-rose-400/50', border: 'border-rose-400' };
+          return { icon: '🔧', shortLabel: 'Avería', bg: 'bg-rose-600', ring: 'ring-rose-400/70', border: 'border-rose-400' };
         case 'missed':
         case 'no_paro':
         case 'salteo':
           // NARANJA OSCURO: No paró el colectivo (5 min)
-          return { icon: '❌', bg: 'bg-amber-600', ring: 'ring-amber-400/50', border: 'border-amber-400' };
+          return { icon: '❌', shortLabel: 'No paró', bg: 'bg-amber-600', ring: 'ring-amber-400/70', border: 'border-amber-400' };
         case 'inundacion':
           // CIAN: Calle anegada / inundada (24 hs)
-          return { icon: '🌧️', bg: 'bg-cyan-600', ring: 'ring-cyan-400/50', border: 'border-cyan-400' };
+          return { icon: '🌧️', shortLabel: 'Inundación', bg: 'bg-cyan-600', ring: 'ring-cyan-400/70', border: 'border-cyan-400' };
         default:
-          return { icon: '⚠️', bg: 'bg-amber-500', ring: 'ring-amber-400/50', border: 'border-amber-400' };
+          return { icon: '⚠️', shortLabel: 'Evento', bg: 'bg-amber-500', ring: 'ring-amber-400/70', border: 'border-amber-400' };
       }
     };
 
     events.forEach((ev) => {
       // Filtrar y descartar de forma infalible cualquier evento simulado o de prueba
       if (!isRealCommunityReport(ev)) return;
+      if (!Number.isFinite(ev.lat) || !Number.isFinite(ev.lng) || (ev.lat === 0 && ev.lng === 0)) return;
 
-      // No incrustar íconos de eventos/incidentes sobre el mapa para evitar superposición visual:
-      // los reportes nutren el estado/color de la Rotonda, el Chat comunitario y los banners de Líneas 228, 194 y 204.
-      // Solo se renderiza el marcador efímero (60s) de ubicación en vivo de colectivo.
-      if (ev.type !== 'bus_location') return;
-
-      // Mostrar únicamente las ubicaciones de colectivo pertenecientes al recorrido activo (Zárate-Campana, Zárate-Luján, Zárate-Escobar, Línea 194 o Línea 204)
+      // Identificar el corredor del evento para etiquetado; las ubicaciones de colectivo (60s) se filtran por el corredor activo,
+      // mientras que los eventos comunitarios (control policial, accidente, corte, inundación, etc.) permanecen incrustados
+      // en el mapa visibles para todos los usuarios de la plataforma.
       const evIsZl = isZarateLujanEvent(ev);
       const evIsZe = !evIsZl && isZarateEscobarEvent(ev);
       const evIs194 = !evIsZl && !evIsZe && isLinea194Event(ev);
@@ -3482,10 +3484,11 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
         : evIsLz
         ? 'lima-zarate'
         : 'zarate-campana';
-      if (evCorridor !== currentCorridor) return;
+      if (ev.type === 'bus_location' && evCorridor !== currentCorridor) return;
 
       const catKey = getEventCategoryKey(ev.type);
       if (activeEventCategories[catKey] === false) return;
+      if (isColectoraMapEvent(ev) && activeEventCategories.colectora === false) return;
 
       const renderNowMs = Date.now();
       // Caducidad automática según tipo configurado en eventExpiration.ts
@@ -3769,34 +3772,45 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       } else {
         const badge = getEventBadge(ev.type);
         const corridorRing = evIsZl
-          ? 'ring-fuchsia-400/80'
+          ? 'ring-fuchsia-400/85'
           : evIsZe
-          ? 'ring-emerald-400/80'
+          ? 'ring-emerald-400/85'
           : evIs194
-          ? 'ring-orange-400/80'
+          ? 'ring-orange-400/85'
           : evIs204
-          ? 'ring-indigo-400/80'
+          ? 'ring-indigo-400/85'
+          : evIsLz
+          ? 'ring-rose-400/85'
           : badge.ring;
+        const safeShortLabel = escapeHtml(badge.shortLabel);
         eventIcon = L.divIcon({
           className: 'custom-event-marker',
           html: `
-            <div class="relative flex items-center justify-center cursor-pointer">
-              <div class="${badge.bg} text-white w-8 h-8 rounded-2xl flex items-center justify-center text-sm font-bold shadow-lg ring-2 ${
-            isSelected ? 'ring-sky-300 scale-125' : corridorRing
-          } transition-transform">
-                ${badge.icon}
+            <div class="w-[108px] flex flex-col items-center cursor-pointer group">
+              <div class="relative flex items-center justify-center">
+                <div class="${badge.bg} text-white w-9 h-9 rounded-2xl flex items-center justify-center text-base font-bold shadow-[0_6px_16px_rgba(0,0,0,0.65)] ring-2 ${
+            isSelected ? 'ring-[#FFF19A] scale-125' : corridorRing
+          } border border-white/80 group-hover:scale-110 transition-transform">
+                  ${badge.icon}
+                </div>
+                <div class="absolute -top-1.5 -right-2 bg-[#101114] text-[9px] font-mono text-[#B7F36B] font-black px-1.5 py-0.2 rounded-full border border-[#B7F36B]/50 shadow-md">
+                  +${ev.confirmations || 1}
+                </div>
               </div>
-              <div class="absolute -top-1 -right-1 bg-black/85 text-[9px] font-mono text-sky-200 font-bold px-1 rounded-full border border-white/10">
-                +${ev.confirmations}
+              <div class="mt-0.5 px-1.5 py-0.5 rounded-md bg-black/90 border border-white/20 text-[9px] font-extrabold text-white whitespace-nowrap shadow-lg pointer-events-none">
+                ${safeShortLabel}
               </div>
             </div>
           `,
-          iconSize: [32, 32],
-          iconAnchor: [16, 16],
+          iconSize: [108, 52],
+          iconAnchor: [54, 18],
         });
       }
 
-      const marker = L.marker([ev.lat, ev.lng], { icon: eventIcon });
+      const marker = L.marker([ev.lat, ev.lng], {
+        icon: eventIcon,
+        zIndexOffset: isSelected ? 720 : ev.type === 'bus_location' ? 540 : 500,
+      });
 
       const badge = getEventBadge(ev.type);
       const hasResolvedStreet = Boolean(ev.streetAddress && !isCoordinateAddress(ev.streetAddress));
@@ -3832,6 +3846,10 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
         ? isZarateDirMeta
           ? '🟣 ➡️ De Escobar hacia Zárate (L204)'
           : '🟣 ⬅️ De Zárate hacia Escobar (L204)'
+        : evIsLz
+        ? isZarateDirMeta
+          ? '🩷 ➡️ De Lima hacia Zárate'
+          : '🩷 ⬅️ De Zárate hacia Lima'
         : isZarateDirMeta
         ? '🔴 ➡️ De Campana hacia Zárate'
         : '🔵 ⬅️ De Zárate hacia Malvinas';
@@ -3847,6 +3865,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                 ? '#fdba74'
                 : evIs204
                 ? '#a5b4fc'
+                : evIsLz
+                ? '#fda4af'
                 : isZarateDirMeta
                 ? '#fca5a5'
                 : '#93c5fd'
@@ -3867,8 +3887,10 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
           ? 'rgba(249,115,22,0.22)'
           : evIs204
           ? 'rgba(99,102,241,0.22)'
+          : evIsLz
+          ? 'rgba(244,63,94,0.22)'
           : 'rgba(56,189,248,0.16)'
-      };color:${evIsZl ? '#f0abfc' : evIsZe ? '#6ee7b7' : evIs194 ? '#fdba74' : evIs204 ? '#a5b4fc' : '#7dd3fc'};border:1px solid ${
+      };color:${evIsZl ? '#f0abfc' : evIsZe ? '#6ee7b7' : evIs194 ? '#fdba74' : evIs204 ? '#a5b4fc' : evIsLz ? '#fda4af' : '#7dd3fc'};border:1px solid ${
         evIsZl
           ? 'rgba(232,121,249,0.45)'
           : evIsZe
@@ -3877,6 +3899,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
           ? 'rgba(249,115,22,0.45)'
           : evIs204
           ? 'rgba(99,102,241,0.45)'
+          : evIsLz
+          ? 'rgba(244,63,94,0.45)'
           : 'rgba(56,189,248,0.35)'
       };">${
         evIsZl
@@ -3887,6 +3911,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
           ? '🟠 Línea 194 · Zárate–Once'
           : evIs204
           ? '🟣 Línea 204 · Zárate–Escobar'
+          : evIsLz
+          ? '🩷 Corredor Lima–Zárate'
           : '🔵 Corredor Zárate–Campana'
       }</div>`;
 
@@ -5039,10 +5065,10 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                   </h3>
                   <p className="text-xs text-[#9299A5] leading-tight mt-0.5 truncate">
                     {isEventFilterPanelOpen ? (
-                      'Activá capas, paradas y recorridos visibles en el mapa'
+                      'Activá capas, eventos en el mapa, paradas y recorridos'
                     ) : (
                       <>
-                        Los reportes actualizan la Rotonda, el Chat y banners de{' '}
+                        Los reportes aparecen en el Mapa para todos y actualizan{' '}
                         <strong className="text-white">
                           {currentCorridor === 'zarate-lujan'
                             ? 'Zárate – Luján'
@@ -5120,10 +5146,10 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                           ? 'bg-[#B7F36B] text-[#101114] border-[#101114]'
                           : 'bg-[#101114] text-[#9299A5] border-white/10'
                       }`}
-                      title={showEvents ? 'Ocultar colectivos en vivo' : 'Mostrar colectivos en vivo'}
+                      title={showEvents ? 'Ocultar eventos y colectivos en el mapa' : 'Mostrar eventos y colectivos en el mapa'}
                     >
                       {showEvents ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-                      <span>{showEvents ? 'Colectivos 📍 ON' : 'Colectivos 📍 OFF'}</span>
+                      <span>{showEvents ? 'Eventos 📍 ON' : 'Eventos 📍 OFF'}</span>
                     </button>
 
                     <button
@@ -5579,9 +5605,44 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                   </div>
                 </div>
 
-                {/* Aviso limpio: sin íconos incrustados sobre el mapa */}
-                <div className="px-3 py-2 rounded-xl bg-[#101114]/85 border border-white/10 text-[10.5px] text-slate-300 leading-snug">
-                  Los reportes de incidentes y tránsito no dejan íconos superpuestos en el mapa: actualizan el <strong className="text-white">color de la Rotonda</strong>, el <strong className="text-[#B7F36B]">Chat</strong> y los banners de <strong className="text-[#FFF19A]">Línea 228, 194 y 204</strong>.
+                {/* Filtros por tipo de evento incrustado en el mapa */}
+                <div className="p-2.5 rounded-2xl bg-[#101114] border border-white/15 flex flex-col gap-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-black text-white">
+                      Eventos visibles en el mapa
+                    </span>
+                    <span className="text-[10px] text-[#B7F36B] font-bold">
+                      Visibles para todos
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {EVENT_FILTER_CATEGORIES.map((cat) => {
+                      const isActive = activeEventCategories[cat.key] !== false;
+                      return (
+                        <button
+                          key={cat.key}
+                          type="button"
+                          onClick={() => {
+                            resetHideTimer();
+                            setActiveEventCategories((prev) => ({
+                              ...prev,
+                              [cat.key]: prev[cat.key] === false,
+                            }));
+                          }}
+                          className={`px-2 py-1 rounded-lg border text-[10.5px] font-bold flex items-center gap-1 transition-all cursor-pointer active:scale-95 ${
+                            isActive
+                              ? cat.bg
+                              : 'bg-[#181B20] text-[#9299A5] border-white/10 opacity-45 grayscale'
+                          }`}
+                          title={cat.tooltip}
+                          aria-pressed={isActive}
+                        >
+                          <span>{cat.icon}</span>
+                          <span>{cat.tooltip}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
 
                 {/* Acceso Rápido Inferior: Volver a Publicar Evento */}

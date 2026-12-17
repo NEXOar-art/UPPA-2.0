@@ -3343,8 +3343,8 @@ export default function App() {
       const ttlLabel = getEventExposureLabel(newEventData.type);
       showToast(
         ttlLabel
-          ? `✅ ${created.title} enviado a Rotonda, Chat y Banners (${ttlLabel})`
-          : `✅ ${created.title} enviado a Rotonda, Chat y Banners`
+          ? `✅ ${created.title} fijado en el Mapa, Rotonda y Chat (${ttlLabel})`
+          : `✅ ${created.title} fijado en el Mapa, Rotonda y Chat`
       );
     }
 
