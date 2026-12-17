@@ -17,6 +17,7 @@ import {
   Radio,
   AlertTriangle,
   ShieldCheck,
+  Zap,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { LINEA_228_STOPS } from '../../data/linea228Stops';
@@ -86,14 +87,17 @@ interface Linea228LiveContainerProps {
   activeRequests?: SolicitudTransporteFirestore[];
   onRequestSharedAlternative?: () => void;
   onOpenSharedRideForm?: () => void;
+  onRequestPedirTransporte?: () => void;
   onOpenTaxis?: () => void;
   pendingRequestsCount?: number;
   userLocation?: { lat: number; lng: number; isSimulated?: boolean } | null;
   hasActivePassengerTracking?: boolean;
+  hasActivePassengerRide?: boolean;
   isExternalMenuOpen?: boolean;
   activeCorridor?: CorridorId;
   isViajanteProfile?: boolean;
   isPasajeroProfile?: boolean;
+  isDriverProfile?: boolean;
   weather?: GpsWeatherData | null;
   onExpandedChange?: (expanded: boolean) => void;
 }
@@ -149,14 +153,17 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
   activeRequests = [],
   onRequestSharedAlternative,
   onOpenSharedRideForm,
+  onRequestPedirTransporte,
   onOpenTaxis,
   pendingRequestsCount = 0,
   userLocation = null,
   hasActivePassengerTracking = false,
+  hasActivePassengerRide = false,
   isExternalMenuOpen = false,
   activeCorridor = 'zarate-campana',
   isViajanteProfile = false,
   isPasajeroProfile = false,
+  isDriverProfile = false,
   weather = null,
   onExpandedChange,
 }) => {
@@ -1715,10 +1722,17 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
               </AnimatePresence>
             </div>
 
-            {/* Accesos constantes de Transporte Alternativo: Viaje Compartido + Prestadores (Auto/Moto/Delivery/Flete) */}
-            {(onOpenSharedRideForm || onRequestSharedAlternative || onOpenTaxis) && (
-              <div className="grid grid-cols-2 gap-1.5 pt-0.5 shrink-0">
-                {(onOpenSharedRideForm || onRequestSharedAlternative) && (
+            {/* Grilla fija de 5 botones en el mismo formato 2x2:
+                Fila 1: Viaje Compartido | Prestadores
+                Fila 2: Pedir Transporte Alternativo | [Bus Ida -> | <- Vuelta Bus] */}
+            <div className="grid grid-cols-2 gap-1.5 pt-0.5 shrink-0">
+              {/* 1. Viaje Compartido */}
+              {(onOpenSharedRideForm || onRequestSharedAlternative) && (() => {
+                const isSharedLocked =
+                  isDriverProfile ||
+                  hasActivePassengerRide ||
+                  (isPasajeroProfile && corridorAiMetrics.activeAutoCount === 0);
+                return (
                   <button
                     type="button"
                     onClick={() => {
@@ -1726,16 +1740,20 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
                       (onOpenSharedRideForm || onRequestSharedAlternative)?.();
                     }}
                     title={
-                      isViajanteProfile
+                      isDriverProfile
+                        ? 'Bloqueado en rol Prestador: cambiá tu rol a Pasajero o Viajante desde tu Perfil'
+                        : hasActivePassengerRide
+                        ? 'Tenés un viaje en curso: esperá a que finalice para pedir otro'
+                        : isViajanteProfile
                         ? 'Ir al formulario de Viaje Compartido'
-                        : !isPasajeroProfile
-                        ? 'Ver viajes compartidos y pedidos en Taxis & Motos'
                         : corridorAiMetrics.activeAutoCount > 0
                         ? 'Ir al formulario de Auto Taxi con Viaje Compartido'
                         : 'Viaje Compartido requiere prestadores con Auto Taxi activos'
                     }
-                    className={`min-h-[40px] px-2.5 py-1 rounded-xl border-2 font-black text-[10px] sm:text-[11px] flex items-center justify-between gap-1.5 active:scale-95 transition-all cursor-pointer shadow-sm ${
-                      isViajanteProfile || corridorAiMetrics.activeAutoCount > 0
+                    className={`min-h-[40px] px-2 sm:px-2.5 py-1 rounded-xl border-2 font-black text-[10px] sm:text-[11px] flex items-center justify-between gap-1.5 active:scale-95 transition-all cursor-pointer shadow-sm ${
+                      isDriverProfile || hasActivePassengerRide
+                        ? 'bg-[#181B20]/90 border-white/15 text-white/60 hover:border-amber-400/60'
+                        : isViajanteProfile || corridorAiMetrics.activeAutoCount > 0
                         ? 'bg-gradient-to-r from-[#B7F36B] to-emerald-400 hover:brightness-105 text-[#101114] border-white/80'
                         : 'bg-[#181B20] hover:border-amber-400/70 text-white/85 border-white/20'
                     }`}
@@ -1744,92 +1762,128 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
                       <Users className="w-3.5 h-3.5 shrink-0" />
                       <span className="truncate">Viaje Compartido</span>
                     </span>
-                    {isPasajeroProfile && corridorAiMetrics.activeAutoCount === 0 && (
+                    {isSharedLocked && (
                       <Lock className="w-3 h-3 text-amber-300 shrink-0" />
                     )}
                   </button>
-                )}
+                );
+              })()}
 
-                {onOpenTaxis && (
+              {/* 2. Prestadores */}
+              {onOpenTaxis && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    playMicroSound('ui_tap');
+                    onOpenTaxis();
+                  }}
+                  title={`Prestadores habilitados: ${corridorAiMetrics.activeAutoCount} Auto Taxi · ${corridorAiMetrics.activeMotoCount} Moto Taxi · ${corridorAiMetrics.activeDeliveryCount} Delivery · ${corridorAiMetrics.activeFleteCount} Flete`}
+                  aria-label={`Prestadores: ${corridorAiMetrics.activeAutoCount} Auto Taxi, ${corridorAiMetrics.activeMotoCount} Moto Taxi, ${corridorAiMetrics.activeDeliveryCount} Delivery y ${corridorAiMetrics.activeFleteCount} Flete`}
+                  className="min-h-[40px] px-2 sm:px-2.5 py-1 rounded-xl border border-white/20 bg-[#181B20]/90 hover:border-[#FFF19A] text-white font-black text-[10px] sm:text-[11px] flex flex-col sm:flex-row sm:items-center justify-center sm:justify-between gap-0.5 sm:gap-1.5 active:scale-95 transition-all cursor-pointer shadow-sm min-w-0"
+                >
+                  <span className="truncate text-[#FFF19A] text-left leading-tight">
+                    Prestadores
+                  </span>
+                  <span className="flex items-center justify-between sm:justify-end gap-1.5 sm:gap-2 shrink-0 font-mono tabular-nums text-[10px] sm:text-[10.5px]">
+                    <span className="inline-flex items-center gap-0.5 text-[#FFF19A]" title="Auto Taxi">
+                      <Car className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                      <span>{corridorAiMetrics.activeAutoCount}</span>
+                    </span>
+                    <span className="inline-flex items-center gap-0.5 text-[#B7F36B]" title="Moto Taxi">
+                      <Bike className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                      <span>{corridorAiMetrics.activeMotoCount}</span>
+                    </span>
+                    <span className="inline-flex items-center gap-0.5 text-emerald-300" title="Delivery">
+                      <Package className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                      <span>{corridorAiMetrics.activeDeliveryCount}</span>
+                    </span>
+                    <span className="inline-flex items-center gap-0.5 text-sky-300" title="Flete">
+                      <Truck className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                      <span>{corridorAiMetrics.activeFleteCount}</span>
+                    </span>
+                  </span>
+                </button>
+              )}
+
+              {/* 3. Pedir Transporte Alternativo (ocupa el lugar izquierdo inferior; bloqueado fuera de rol Pasajero o con viaje activo) */}
+              {(() => {
+                const isPedirLocked = !isPasajeroProfile || hasActivePassengerRide;
+                return (
                   <button
                     type="button"
                     onClick={() => {
                       playMicroSound('ui_tap');
-                      onOpenTaxis();
+                      if (onRequestPedirTransporte) {
+                        onRequestPedirTransporte();
+                      } else {
+                        onOpenTaxis?.();
+                      }
                     }}
-                    title={`Prestadores habilitados: ${corridorAiMetrics.activeAutoCount} Auto Taxi · ${corridorAiMetrics.activeMotoCount} Moto Taxi · ${corridorAiMetrics.activeDeliveryCount} Delivery · ${corridorAiMetrics.activeFleteCount} Flete`}
-                    aria-label={`Prestadores: ${corridorAiMetrics.activeAutoCount} Auto Taxi, ${corridorAiMetrics.activeMotoCount} Moto Taxi, ${corridorAiMetrics.activeDeliveryCount} Delivery y ${corridorAiMetrics.activeFleteCount} Flete`}
-                    className="min-h-[40px] px-2 sm:px-2.5 py-1 rounded-xl border border-white/20 bg-[#181B20]/90 hover:border-[#FFF19A] text-white font-black text-[10px] sm:text-[11px] flex flex-col sm:flex-row sm:items-center justify-center sm:justify-between gap-0.5 sm:gap-1.5 active:scale-95 transition-all cursor-pointer shadow-sm min-w-0"
+                    title={
+                      hasActivePassengerRide
+                        ? 'Tenés un viaje en curso. Esperá a que finalice el proceso del viaje antes de pedir otro transporte.'
+                        : !isPasajeroProfile
+                        ? 'Bloqueado: cambiá tu rol a "Pasajero" desde tu Perfil para pedir Transporte Alternativo'
+                        : 'Abrir formulario de Solicitud de Transporte Alternativo'
+                    }
+                    aria-label="Pedir Transporte Alternativo"
+                    className={`min-h-[40px] px-2 sm:px-2.5 py-1 rounded-xl border-2 font-black text-[9.5px] sm:text-[10.5px] flex items-center justify-between gap-1.5 active:scale-95 transition-all cursor-pointer shadow-sm min-w-0 ${
+                      isPedirLocked
+                        ? 'bg-[#181B20]/90 border-white/15 text-white/60 hover:border-amber-400/60'
+                        : 'bg-gradient-to-r from-[#FFF19A] to-[#fde047] hover:brightness-105 text-[#101114] border-white/85'
+                    }`}
                   >
-                    <span className="truncate text-[#FFF19A] text-left leading-tight">
-                      Prestadores
-                    </span>
-                    <span className="flex items-center justify-between sm:justify-end gap-1.5 sm:gap-2 shrink-0 font-mono tabular-nums text-[10px] sm:text-[10.5px]">
-                      <span className="inline-flex items-center gap-0.5 text-[#FFF19A]" title="Auto Taxi">
-                        <Car className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-                        <span>{corridorAiMetrics.activeAutoCount}</span>
-                      </span>
-                      <span className="inline-flex items-center gap-0.5 text-[#B7F36B]" title="Moto Taxi">
-                        <Bike className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-                        <span>{corridorAiMetrics.activeMotoCount}</span>
-                      </span>
-                      <span className="inline-flex items-center gap-0.5 text-emerald-300" title="Delivery">
-                        <Package className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-                        <span>{corridorAiMetrics.activeDeliveryCount}</span>
-                      </span>
-                      <span className="inline-flex items-center gap-0.5 text-sky-300" title="Flete">
-                        <Truck className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-                        <span>{corridorAiMetrics.activeFleteCount}</span>
+                    <span className="flex items-center gap-1.5 min-w-0 text-left">
+                      <Zap
+                        className={`w-3.5 h-3.5 shrink-0 ${
+                          isPedirLocked ? 'text-amber-300/80' : 'text-[#101114] fill-[#101114]'
+                        }`}
+                      />
+                      <span className="leading-[1.08] line-clamp-2">
+                        Pedir Transporte Alternativo
                       </span>
                     </span>
+                    {isPedirLocked && (
+                      <Lock className="w-3 h-3 text-amber-300 shrink-0" />
+                    )}
                   </button>
-                )}
-              </div>
-            )}
+                );
+              })()}
 
-            {/* Botones fijos de eventos de Ubicación de Colectivo según el recorrido activo */}
-            <div className="grid grid-cols-2 gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => triggerBusLocationEvent('hacia_zarate')}
-                title={corridorMeta.toZarateFull}
-                aria-label={corridorMeta.toZarateFull}
-                className={`min-h-[38px] px-2 sm:px-2.5 py-1.5 rounded-xl border-2 font-black text-[10px] sm:text-[11px] flex items-center justify-between gap-1 active:scale-95 transition-all cursor-pointer shadow-sm ${corridorMeta.zarateBtnClass}`}
-              >
-                <span className="flex items-center gap-1 min-w-0">
+              {/* 4 y 5. Mismo espacio de 1 botón dividido en 2 botones lado a lado para publicar ubicación del colectivo (Ida y Vuelta) */}
+              <div className="grid grid-cols-2 gap-1 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => triggerBusLocationEvent('hacia_zarate')}
+                  title={`Publicar ubicación Ida: ${corridorMeta.toZarateFull}`}
+                  aria-label={`Publicar ubicación Ida: ${corridorMeta.toZarateFull}`}
+                  className={`min-h-[40px] px-1.5 py-1 rounded-xl border-2 font-black text-[10px] flex items-center justify-center gap-1 active:scale-95 transition-all cursor-pointer shadow-sm min-w-0 ${corridorMeta.zarateBtnClass}`}
+                >
                   <Bus className="w-3.5 h-3.5 shrink-0" />
-                  <span className="whitespace-nowrap">{corridorMeta.toZarateShort}</span>
-                </span>
-                <span className="flex items-center gap-1 shrink-0">
+                  <ArrowRight className="w-3.5 h-3.5 shrink-0" />
                   {activeZarateCount > 0 && (
-                    <span className="px-1 py-0.2 rounded bg-black/25 font-mono text-[9.5px] tabular-nums">
+                    <span className="px-1 rounded bg-black/25 font-mono text-[9.5px] tabular-nums leading-tight shrink-0">
                       {activeZarateCount}
                     </span>
                   )}
-                  <ArrowRight className="w-3.5 h-3.5 shrink-0" />
-                </span>
-              </button>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => triggerBusLocationEvent(corridorMeta.returnDirection)}
-                title={corridorMeta.toReturnFull}
-                aria-label={corridorMeta.toReturnFull}
-                className={`min-h-[38px] px-2 sm:px-2.5 py-1.5 rounded-xl border-2 font-black text-[10px] sm:text-[11px] flex items-center justify-between gap-1 active:scale-95 transition-all cursor-pointer shadow-sm ${corridorMeta.returnBtnClass}`}
-              >
-                <span className="flex items-center gap-1 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => triggerBusLocationEvent(corridorMeta.returnDirection)}
+                  title={`Publicar ubicación Vuelta: ${corridorMeta.toReturnFull}`}
+                  aria-label={`Publicar ubicación Vuelta: ${corridorMeta.toReturnFull}`}
+                  className={`min-h-[40px] px-1.5 py-1 rounded-xl border-2 font-black text-[10px] flex items-center justify-center gap-1 active:scale-95 transition-all cursor-pointer shadow-sm min-w-0 ${corridorMeta.returnBtnClass}`}
+                >
                   <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
-                  <span className="whitespace-nowrap">{corridorMeta.toReturnShort}</span>
-                </span>
-                <span className="flex items-center gap-1 shrink-0">
+                  <Bus className="w-3.5 h-3.5 shrink-0" />
                   {activeReturnCount > 0 && (
-                    <span className="px-1 py-0.2 rounded bg-black/25 font-mono text-[9.5px] tabular-nums">
+                    <span className="px-1 rounded bg-black/25 font-mono text-[9.5px] tabular-nums leading-tight shrink-0">
                       {activeReturnCount}
                     </span>
                   )}
-                  <Bus className="w-3.5 h-3.5 shrink-0" />
-                </span>
-              </button>
+                </button>
+              </div>
             </div>
           </div>
         </motion.section>

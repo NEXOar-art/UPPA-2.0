@@ -903,8 +903,18 @@ export default function App() {
       return;
     }
     if (isDriverRoleProfile) {
-      setActiveTab('taxi');
-      showToast('Revisá los pedidos de transporte alternativo pendientes en Taxis & Motos.');
+      if (activeRideRoleLock.isLocked) {
+        showToast(activeRideRoleLock.message);
+        return;
+      }
+      showToast(
+        'En rol Prestador no podés solicitar Viaje Compartido. Cambiá tu rol a "Pasajero" o "Viajante" desde tu Perfil.'
+      );
+      if (isLoggedIn) {
+        setIsProfileDropdownOpen(true);
+      } else {
+        setIsAuthModalOpen(true);
+      }
       return;
     }
     if (!isPasajeroProfile) {
@@ -6880,14 +6890,17 @@ export default function App() {
                   activeRequests={solicitudesList}
                   onRequestSharedAlternative={handleRequestSharedAlternativeFromAi}
                   onOpenSharedRideForm={handleRequestSharedAlternativeFromAi}
+                  onRequestPedirTransporte={handleRequestPedirTransporte}
                   onOpenTaxis={() => setActiveTab('taxi')}
                   pendingRequestsCount={isDriverBlockedForNewRequests ? 0 : activePendingTransportRequests.length}
                   userLocation={userLocation}
                   hasActivePassengerTracking={Boolean(liveActiveTrackingPassenger)}
+                  hasActivePassengerRide={Boolean(myLiveActiveSolicitud)}
                   isExternalMenuOpen={isHeaderMenuOpen || isProfileDropdownOpen}
                   activeCorridor={activeCorridor}
                   isViajanteProfile={isViajanteProfile}
                   isPasajeroProfile={isPasajeroProfile}
+                  isDriverProfile={isDriverRoleProfile}
                   weather={gpsWeather}
                   onExpandedChange={setIsMapLiveCardExpanded}
                 />
