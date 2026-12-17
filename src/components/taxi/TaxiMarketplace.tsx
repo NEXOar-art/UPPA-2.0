@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import {
   TaxiListing,
   SolicitudTransporteFirestore,
@@ -8017,448 +8018,492 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
         })()}
       </div>
 
-      {/* Request Ride Modal Dialog (solo para pasajeros sin viaje activo) */}
-      {isRequestRideOpen && !isPrestadorRole && !hasPassengerActiveRide && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[#090B0E]/80 backdrop-blur-xl">
-          <div className="w-full max-w-md uppa-glass-ios border-2 border-[#FFF19A]/50 rounded-3xl p-5 shadow-[0_24px_60px_rgba(0,0,0,0.8)] relative text-white space-y-4 max-h-[92vh] overflow-y-auto uppa-blur-pop">
-            <div className="flex items-center justify-between pb-3 border-b border-white/10 gap-2">
-              <div className="flex items-start sm:items-center gap-2.5 min-w-0">
-                <div className="w-9 h-9 rounded-xl bg-[#FFF19A] text-[#101114] flex items-center justify-center shrink-0">
-                  <Zap className="w-4 h-4" />
-                </div>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <h3 className="text-sm font-black text-white">Solicitud de Transporte Alternativo</h3>
-                    <button
-                      type="button"
-                      onClick={() => setIsPoliticasOpen(true)}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-black text-[#FFF19A] bg-[#101114] border border-[#FFF19A]/50 cursor-pointer"
-                      title="Ver Políticas de Uso y Descargo de Responsabilidad"
-                    >
-                      <ShieldAlert className="w-3 h-3" />
-                      <span>Políticas &amp; Descargo</span>
-                    </button>
-                  </div>
-                  <p className="text-[11px] text-[#9299A5] mt-0.5">
-                    Cuando quedás sin micro o necesitás traslado urgente
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsRequestRideOpen(false)}
-                title="Cerrar ventana de solicitud de viaje"
-                aria-label="Cerrar"
-                className="w-10 h-10 rounded-xl bg-[#101114] border border-white/15 text-[#9299A5] hover:text-white flex items-center justify-center shrink-0 cursor-pointer"
+      {/* Request Ride Modal Dialog (solo para pasajeros sin viaje activo, portaled al body para verse completo en todos los dispositivos) */}
+      {isRequestRideOpen &&
+        !isPrestadorRole &&
+        !hasPassengerActiveRide &&
+        (() => {
+          const requestModal = (
+            <div className="fixed inset-0 z-[95] flex items-center justify-center p-2 sm:p-4 bg-[#090B0E]/85 backdrop-blur-xl animate-in fade-in duration-150">
+              <div
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="uppa-solicitud-transporte-title"
+                className="w-full max-w-md md:max-w-2xl uppa-glass-ios border-2 border-[#FFF19A]/55 rounded-2xl sm:rounded-3xl shadow-[0_24px_60px_rgba(0,0,0,0.85)] relative text-white flex flex-col max-h-[94dvh] sm:max-h-[90dvh] overflow-hidden uppa-blur-pop"
               >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateRideRequest} className="space-y-3.5">
-              {activeDriverFeatured && activeDriverFeatured.serviceType === reqType && (
-                <div className="p-3 rounded-2xl bg-[#101114] border border-[#B7F36B]/55 text-xs space-y-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10.5px] font-black uppercase tracking-wider text-[#B7F36B]">
-                      Prestador elegido ({reqType === 'moto' ? 'Moto Taxi' : 'Auto Taxi'})
-                    </span>
-                    <span className="text-[10px] font-bold text-[#9299A5] tabular-nums">
-                      a {activeDriverFeatured.formattedDistance}
-                    </span>
-                  </div>
-                  <div className="font-black text-white flex items-center justify-between gap-2">
-                    <span className="truncate">{activeDriverFeatured.driverName}</span>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <span className="px-1.5 py-0.5 rounded bg-[#B7F36B]/15 border border-[#B7F36B]/45 text-[#B7F36B] text-[10px] font-black">
-                        📍 {activeDriverFeatured.ciudad}
-                      </span>
-                      <span className="font-mono text-[10.5px] text-[#FFF19A]">
-                        {activeDriverFeatured.plateNumber}
-                      </span>
+                {/* Header fijo compacto */}
+                <div className="px-3 py-2 sm:px-4 sm:py-3 border-b border-white/10 bg-[#101114]/90 flex items-center justify-between gap-2 shrink-0">
+                  <div className="flex items-center gap-2 min-w-0 flex-1">
+                    <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-[#FFF19A] text-[#101114] flex items-center justify-center shrink-0">
+                      <Zap className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <h3
+                          id="uppa-solicitud-transporte-title"
+                          className="text-xs sm:text-sm font-black text-white leading-tight truncate"
+                        >
+                          Solicitud de Transporte Alternativo
+                        </h3>
+                        <button
+                          type="button"
+                          onClick={() => setIsPoliticasOpen(true)}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[9.5px] font-black text-[#FFF19A] bg-[#202329] hover:bg-[#FFF19A] hover:text-[#101114] border border-[#FFF19A]/50 transition-colors cursor-pointer shrink-0"
+                          title="Ver Políticas de Uso y Descargo de Responsabilidad"
+                        >
+                          <ShieldAlert className="w-3 h-3 shrink-0" />
+                          <span>Políticas</span>
+                        </button>
+                      </div>
+                      <p className="hidden sm:block text-[10.5px] text-[#9299A5] mt-0.5 leading-snug">
+                        Cuando quedás sin micro o necesitás traslado urgente
+                      </p>
                     </div>
                   </div>
-                  <div className="text-[10.5px] text-[#9299A5] truncate">
-                    {activeDriverFeatured.vehicleModel}
-                    {reqType === 'moto'
-                      ? `${activeDriverFeatured.bolsoDelivery ? ' · 🎒 Bolso/Mochila Delivery' : ''} · ${activeDriverFeatured.cascoExtra ? 'Casco extra' : 'Sin casco extra'}${activeDriverFeatured.baul ? ' · Baúl' : ''}`
-                      : ` · ${activeDriverFeatured.asientos} plazas${activeDriverFeatured.aireAcondicionado ? ' · Aire' : ''}${activeDriverFeatured.baul ? ' · Baúl' : ''}${activeDriverFeatured.aceptaMascotas ? ' · Mascotas' : ''}`}
-                  </div>
-                </div>
-              )}
-
-              <div className="text-[10.5px] font-black text-[#FFF19A] uppercase tracking-wider flex items-center gap-1.5">
-                <span className="w-4 h-4 rounded-full bg-[#FFF19A] text-[#101114] text-[9px] font-black flex items-center justify-center shrink-0">
-                  1
-                </span>
-                <span>¿Dónde estás y adónde vas?</span>
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-xs font-bold text-white flex items-center gap-1.5">
-                    <MapPin className="w-3.5 h-3.5 text-[#B7F36B]" />
-                    <span>¿Dónde estás? (Origen)</span>
-                  </label>
-                  {reqOrigin && (
-                    <button
-                      type="button"
-                      onClick={() => setReqOrigin('')}
-                      title="Limpiar campo de ubicación de origen"
-                      className="text-[10px] text-[#9299A5] hover:text-[#FFF19A] transition-colors cursor-pointer"
-                    >
-                      Borrar texto
-                    </button>
-                  )}
-                </div>
-                <input
-                  type="text"
-                  required
-                  autoComplete="off"
-                  value={reqOrigin}
-                  onChange={(e) => setReqOrigin(e.target.value)}
-                  placeholder="Escribí el lugar donde te encontrás"
-                  className="w-full min-h-[42px] px-3 rounded-xl bg-[#101114] border-2 border-white/10 text-xs text-white placeholder-[#9299A5] focus:outline-none focus:border-[#FFF19A] transition-colors"
-                />
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-xs font-bold text-white flex items-center gap-1.5">
-                    <MapPin className="w-3.5 h-3.5 text-[#FFF19A]" />
-                    <span>¿Hacia dónde vas? (Destino)</span>
-                  </label>
-                  {reqDestination && (
-                    <button
-                      type="button"
-                      onClick={() => setReqDestination('')}
-                      title="Limpiar campo de destino"
-                      className="text-[10px] text-[#9299A5] hover:text-[#FFF19A] transition-colors cursor-pointer"
-                    >
-                      Borrar texto
-                    </button>
-                  )}
-                </div>
-                <input
-                  type="text"
-                  required
-                  autoComplete="off"
-                  value={reqDestination}
-                  onChange={(e) => setReqDestination(e.target.value)}
-                  placeholder="Escribí hacia dónde vas"
-                  className="w-full min-h-[42px] px-3 rounded-xl bg-[#101114] border-2 border-white/10 text-xs text-white placeholder-[#9299A5] focus:outline-none focus:border-[#FFF19A] transition-colors"
-                />
-              </div>
-
-              <div className="p-3 rounded-2xl bg-[#101114] border border-white/15 space-y-2.5">
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <span className="text-[11px] font-black text-[#B7F36B] uppercase tracking-wider flex items-center gap-1.5">
-                    <span className="w-4 h-4 rounded-full bg-[#B7F36B] text-[#101114] text-[9px] font-black flex items-center justify-center shrink-0">
-                      2
-                    </span>
-                    <span>Tus Datos Seguros</span>
-                  </span>
-                  <span className="text-[10px] text-[#9299A5]">
-                    DNI privado hasta aceptar viaje
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <div>
-                    <label className="text-xs font-bold text-white block mb-1">
-                      Nombre completo *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={reqNombre}
-                      onChange={(e) => setReqNombre(e.target.value)}
-                      placeholder="Ej: Laura Gómez"
-                      className="w-full min-h-[42px] px-3 rounded-xl bg-[#202329] border-2 border-white/10 text-xs text-white placeholder-[#9299A5] focus:outline-none focus:border-[#FFF19A] transition-colors"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-xs font-bold text-white block mb-1">
-                      DNI *
-                    </label>
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      required
-                      maxLength={10}
-                      value={reqDni}
-                      onChange={(e) => setReqDni(normalizeDni(e.target.value))}
-                      placeholder="Ej: 38456789"
-                      className="w-full min-h-[42px] px-3 rounded-xl bg-[#202329] border-2 border-white/10 text-xs text-white font-mono placeholder-[#9299A5] focus:outline-none focus:border-[#FFF19A] transition-colors"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="text-xs font-bold text-white flex items-center gap-1.5 mb-1">
-                    <Phone className="w-3.5 h-3.5 text-[#B7F36B]" />
-                    <span>Tu WhatsApp (solo lo verá el chofer que acepte)</span>
-                  </label>
-                  <input
-                    type="tel"
-                    value={reqPhone}
-                    onChange={(e) => setReqPhone(e.target.value)}
-                    placeholder="Ej: 3489 123456"
-                    className="w-full min-h-[42px] px-3 rounded-xl bg-[#202329] border-2 border-white/10 text-xs text-white font-mono placeholder-[#9299A5] focus:outline-none focus:border-[#FFF19A] transition-colors"
-                  />
-                </div>
-
-                <div>
-                  <label className="text-xs font-bold text-white flex items-center gap-1.5 mb-1 flex-wrap">
-                    <ShieldAlert className="w-3.5 h-3.5 text-red-400 shrink-0" />
-                    <span>Número SOS de Emergencia</span>
-                    <span className="text-[10px] font-semibold text-[#9299A5]">
-                      (Opcional · Amigo, pariente, etc.)
-                    </span>
-                  </label>
-                  <input
-                    type="tel"
-                    value={reqSosPhone}
-                    onChange={(e) => setReqSosPhone(e.target.value)}
-                    placeholder="Ej: 3489 654321 (dejar vacío para no activar SOS)"
-                    className="w-full min-h-[42px] px-3 rounded-xl bg-[#202329] border-2 border-red-500/35 text-xs text-white font-mono placeholder-[#9299A5] focus:outline-none focus:border-red-400 transition-colors"
-                  />
-                  <p className="text-[10px] text-[#9299A5] mt-1">
-                    Si ingresás un contacto SOS, el botón rojo SOS del panel abrirá WhatsApp directo a ese número ante cualquier problema.
-                  </p>
-                </div>
-              </div>
-
-              <div>
-                <label className="text-xs font-bold text-white flex items-center gap-1.5 mb-1">
-                  <span className="w-4 h-4 rounded-full bg-[#FFF19A] text-[#101114] text-[9px] font-black flex items-center justify-center shrink-0">
-                    3
-                  </span>
-                  <span>Elegí vehículo y Viaje Compartido</span>
-                </label>
-                <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
-                    onClick={() => {
-                      setReqType('moto');
-                      setReqViajeCompartido(false);
-                    }}
-                    title="Solicitar Moto Taxi (sin Viaje Compartido)"
-                    className={`min-h-[44px] rounded-xl font-black text-xs flex items-center justify-center gap-1.5 border-2 transition-all cursor-pointer ${
-                      reqType === 'moto'
-                        ? 'bg-[#FFF19A] border-[#FFF19A] text-[#101114]'
-                        : 'bg-[#101114] border-white/10 text-[#9299A5] hover:text-white'
-                    }`}
+                    onClick={() => setIsRequestRideOpen(false)}
+                    title="Cerrar ventana de solicitud de viaje"
+                    aria-label="Cerrar"
+                    className="w-9 h-9 rounded-xl bg-[#202329] border border-white/15 text-[#9299A5] hover:text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
                   >
-                    <Bike className="w-4 h-4" />
-                    <span>Moto Taxi (Rápido)</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setReqType('auto')}
-                    title="Solicitar Auto Taxi"
-                    className={`min-h-[44px] rounded-xl font-black text-xs flex items-center justify-center gap-1.5 border-2 transition-all cursor-pointer ${
-                      reqType === 'auto'
-                        ? 'bg-[#FFF19A] border-[#FFF19A] text-[#101114]'
-                        : 'bg-[#101114] border-white/10 text-[#9299A5] hover:text-white'
-                    }`}
-                  >
-                    <Car className="w-4 h-4" />
-                    <span>Auto Taxi</span>
+                    <X className="w-4 h-4" />
                   </button>
                 </div>
-              </div>
 
-              {/* Opción: Publicar en Viaje Compartido (Solo disponible al elegir Auto Taxi y existir prestadores Auto Taxi activos) */}
-              {reqType === 'auto' && (
-                <div
-                  className={`p-3 rounded-xl border-2 transition-all space-y-2 ${
-                    activeAutoCountForShare === 0
-                      ? 'bg-[#101114]/80 border-white/15 opacity-80'
-                      : reqViajeCompartido
-                      ? isPasajeroProfile
-                        ? 'bg-green-500/10 border-green-400 shadow-[0_0_20px_rgba(74,222,128,0.32)]'
-                        : 'bg-[#101114] border-[#B7F36B] shadow-[0_0_16px_rgba(183,243,107,0.16)]'
-                      : isPasajeroProfile
-                      ? 'bg-[#101114] border-orange-500 uppa-viaje-compartido-naranja-titilando hover:border-orange-400'
-                      : 'bg-[#101114] border-white/10 hover:border-[#B7F36B]/40'
-                  }`}
+                <form
+                  onSubmit={handleCreateRideRequest}
+                  className="flex-1 min-h-0 flex flex-col overflow-hidden"
                 >
-                  <button
-                    type="button"
-                    disabled={activeAutoCountForShare === 0}
-                    onClick={() => {
-                      if (activeAutoCountForShare === 0) return;
-                      setReqViajeCompartido((prev) => !prev);
-                    }}
-                    title={
-                      activeAutoCountForShare === 0
-                        ? 'Se requiere al menos 1 prestador con Auto Taxi activo para habilitar Viaje Compartido'
-                        : 'Publicar o no en Viaje Compartido para dividir gastos con usuarios Viajante'
-                    }
-                    className={`w-full flex items-center justify-between gap-3 text-left ${
-                      activeAutoCountForShare === 0 ? 'cursor-not-allowed' : 'cursor-pointer'
-                    }`}
-                  >
-                    <div className="flex items-start gap-2.5 min-w-0">
-                      <div
-                        className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
-                          activeAutoCountForShare === 0
-                            ? 'bg-[#202329] text-amber-300 border border-amber-400/40'
-                            : reqViajeCompartido
-                            ? isPasajeroProfile
-                              ? 'bg-green-400 text-[#101114]'
-                              : 'bg-[#B7F36B] text-[#101114]'
-                            : isPasajeroProfile
-                            ? 'bg-orange-500/20 text-orange-400 border border-orange-400/50'
-                            : 'bg-[#202329] text-[#B7F36B]'
-                        }`}
-                      >
-                        {activeAutoCountForShare === 0 ? (
-                          <Lock className="w-4 h-4" />
-                        ) : (
-                          <Users className="w-4 h-4" />
-                        )}
-                      </div>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="text-xs font-black text-white">Viaje Compartido</span>
-                          <span
-                            className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase ${
-                              activeAutoCountForShare === 0
-                                ? 'bg-amber-500/15 text-amber-300 border border-amber-400/40'
-                                : reqViajeCompartido
-                                ? isPasajeroProfile
-                                  ? 'bg-green-400 text-[#101114]'
-                                  : 'bg-[#B7F36B] text-[#101114]'
-                                : isPasajeroProfile
-                                ? 'bg-orange-500/20 text-orange-300 border border-orange-400/40'
-                                : 'bg-[#202329] text-[#9299A5]'
-                            }`}
-                          >
-                            {activeAutoCountForShare === 0
-                              ? 'Requiere Auto Taxi activo'
-                              : reqViajeCompartido
-                              ? 'Publicado para Viajantes'
-                              : 'No publicado'}
+                  {/* Cuerpo adaptable: entra completo en pantalla y permite desplazamiento seguro si se abre el teclado */}
+                  <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3 py-2 sm:px-4 sm:py-3 space-y-2 sm:space-y-2.5">
+                    {activeDriverFeatured && activeDriverFeatured.serviceType === reqType && (
+                      <div className="px-2.5 py-1.5 rounded-xl bg-[#101114] border border-[#B7F36B]/55 text-[11px] flex items-center justify-between gap-2">
+                        <div className="min-w-0 flex items-center gap-1.5 truncate">
+                          <span className="text-[10px] font-black uppercase tracking-wide text-[#B7F36B] shrink-0">
+                            {reqType === 'moto' ? 'Moto' : 'Auto'}:
+                          </span>
+                          <span className="font-black text-white truncate">
+                            {activeDriverFeatured.driverName}
+                          </span>
+                          <span className="hidden sm:inline text-[10px] text-[#9299A5] truncate">
+                            · {activeDriverFeatured.vehicleModel}
                           </span>
                         </div>
-                        <p className="text-[10.5px] text-[#9299A5] leading-snug mt-0.5">
-                          {activeAutoCountForShare === 0
-                            ? 'No hay prestadores con Auto Taxi activos ahora. Cuando exista al menos un Auto Taxi activo podrás compartir el viaje con un Viajante.'
-                            : reqViajeCompartido
-                            ? 'Visible solo para usuarios Viajante para repartir gastos. Tu código de seguridad sigue siendo privado para el chofer.'
-                            : 'Activá si querés compartir el Auto Taxi con un Viajante para dividir gastos.'}
-                        </p>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className="px-1.5 py-0.5 rounded bg-[#B7F36B]/15 border border-[#B7F36B]/45 text-[#B7F36B] text-[9.5px] font-black">
+                            📍 {activeDriverFeatured.ciudad}
+                          </span>
+                          <span className="font-mono text-[10px] text-[#FFF19A]">
+                            {activeDriverFeatured.plateNumber}
+                          </span>
+                          <span className="text-[9.5px] font-bold text-[#9299A5] tabular-nums">
+                            {activeDriverFeatured.formattedDistance}
+                          </span>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2 sm:gap-3 items-start">
+                      {/* Columna 1: Recorrido + Vehículo + Viaje Compartido */}
+                      <div className="space-y-2">
+                        <div className="p-2 sm:p-2.5 rounded-xl bg-[#101114] border border-white/15 space-y-1.5">
+                          <div className="text-[10px] font-black text-[#FFF19A] uppercase tracking-wider flex items-center gap-1.5">
+                            <span className="w-4 h-4 rounded-full bg-[#FFF19A] text-[#101114] text-[9px] font-black flex items-center justify-center shrink-0">
+                              1
+                            </span>
+                            <span>¿Dónde estás y adónde vas?</span>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-1.5 sm:gap-2">
+                            <div>
+                              <label className="text-[10.5px] font-bold text-white flex items-center gap-1 mb-0.5">
+                                <MapPin className="w-3 h-3 text-[#B7F36B] shrink-0" />
+                                <span className="truncate">Origen *</span>
+                              </label>
+                              <div className="relative">
+                                <input
+                                  type="text"
+                                  required
+                                  autoComplete="off"
+                                  value={reqOrigin}
+                                  onChange={(e) => setReqOrigin(e.target.value)}
+                                  placeholder="Dónde estás"
+                                  className="w-full min-h-[38px] sm:min-h-[40px] px-2.5 pr-7 rounded-xl bg-[#202329] border border-white/15 text-xs text-white placeholder-[#9299A5] focus:outline-none focus:border-[#FFF19A] transition-colors"
+                                />
+                                {reqOrigin && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setReqOrigin('')}
+                                    title="Borrar origen"
+                                    aria-label="Borrar origen"
+                                    className="absolute right-1.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-md text-[#9299A5] hover:text-white flex items-center justify-center cursor-pointer"
+                                  >
+                                    <X className="w-3 h-3" />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+
+                            <div>
+                              <label className="text-[10.5px] font-bold text-white flex items-center gap-1 mb-0.5">
+                                <MapPin className="w-3 h-3 text-[#FFF19A] shrink-0" />
+                                <span className="truncate">Destino *</span>
+                              </label>
+                              <div className="relative">
+                                <input
+                                  type="text"
+                                  required
+                                  autoComplete="off"
+                                  value={reqDestination}
+                                  onChange={(e) => setReqDestination(e.target.value)}
+                                  placeholder="Hacia dónde vas"
+                                  className="w-full min-h-[38px] sm:min-h-[40px] px-2.5 pr-7 rounded-xl bg-[#202329] border border-white/15 text-xs text-white placeholder-[#9299A5] focus:outline-none focus:border-[#FFF19A] transition-colors"
+                                />
+                                {reqDestination && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setReqDestination('')}
+                                    title="Borrar destino"
+                                    aria-label="Borrar destino"
+                                    className="absolute right-1.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-md text-[#9299A5] hover:text-white flex items-center justify-center cursor-pointer"
+                                  >
+                                    <X className="w-3 h-3" />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="space-y-1">
+                          <label className="text-[10px] font-black text-[#FFF19A] uppercase tracking-wider flex items-center gap-1.5">
+                            <span className="w-4 h-4 rounded-full bg-[#FFF19A] text-[#101114] text-[9px] font-black flex items-center justify-center shrink-0">
+                              3
+                            </span>
+                            <span>Elegí vehículo y Viaje Compartido</span>
+                          </label>
+                          <div className="grid grid-cols-2 gap-1.5 sm:gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setReqType('moto');
+                                setReqViajeCompartido(false);
+                              }}
+                              title="Solicitar Moto Taxi (sin Viaje Compartido)"
+                              className={`min-h-[40px] sm:min-h-[42px] px-2 rounded-xl font-black text-xs flex items-center justify-center gap-1.5 border-2 transition-all cursor-pointer ${
+                                reqType === 'moto'
+                                  ? 'bg-[#FFF19A] border-[#FFF19A] text-[#101114]'
+                                  : 'bg-[#101114] border-white/15 text-[#9299A5] hover:text-white'
+                              }`}
+                            >
+                              <Bike className="w-4 h-4 shrink-0" />
+                              <span className="truncate">Moto Taxi</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setReqType('auto')}
+                              title="Solicitar Auto Taxi"
+                              className={`min-h-[40px] sm:min-h-[42px] px-2 rounded-xl font-black text-xs flex items-center justify-center gap-1.5 border-2 transition-all cursor-pointer ${
+                                reqType === 'auto'
+                                  ? 'bg-[#FFF19A] border-[#FFF19A] text-[#101114]'
+                                  : 'bg-[#101114] border-white/15 text-[#9299A5] hover:text-white'
+                              }`}
+                            >
+                              <Car className="w-4 h-4 shrink-0" />
+                              <span className="truncate">Auto Taxi</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Opción: Publicar en Viaje Compartido (Solo disponible al elegir Auto Taxi y existir prestadores Auto Taxi activos) */}
+                        {reqType === 'auto' && (
+                          <div
+                            className={`px-2.5 py-2 rounded-xl border-2 transition-all space-y-1.5 ${
+                              activeAutoCountForShare === 0
+                                ? 'bg-[#101114]/80 border-white/15 opacity-80'
+                                : reqViajeCompartido
+                                ? isPasajeroProfile
+                                  ? 'bg-green-500/10 border-green-400 shadow-[0_0_16px_rgba(74,222,128,0.28)]'
+                                  : 'bg-[#101114] border-[#B7F36B] shadow-[0_0_14px_rgba(183,243,107,0.16)]'
+                                : isPasajeroProfile
+                                ? 'bg-[#101114] border-orange-500 uppa-viaje-compartido-naranja-titilando hover:border-orange-400'
+                                : 'bg-[#101114] border-white/15 hover:border-[#B7F36B]/40'
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              disabled={activeAutoCountForShare === 0}
+                              onClick={() => {
+                                if (activeAutoCountForShare === 0) return;
+                                setReqViajeCompartido((prev) => !prev);
+                              }}
+                              title={
+                                activeAutoCountForShare === 0
+                                  ? 'Se requiere al menos 1 prestador con Auto Taxi activo para habilitar Viaje Compartido'
+                                  : 'Publicar o no en Viaje Compartido para dividir gastos con usuarios Viajante'
+                              }
+                              className={`w-full flex items-center justify-between gap-2 text-left ${
+                                activeAutoCountForShare === 0 ? 'cursor-not-allowed' : 'cursor-pointer'
+                              }`}
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <div
+                                  className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+                                    activeAutoCountForShare === 0
+                                      ? 'bg-[#202329] text-amber-300 border border-amber-400/40'
+                                      : reqViajeCompartido
+                                      ? isPasajeroProfile
+                                        ? 'bg-green-400 text-[#101114]'
+                                        : 'bg-[#B7F36B] text-[#101114]'
+                                      : isPasajeroProfile
+                                      ? 'bg-orange-500/20 text-orange-400 border border-orange-400/50'
+                                      : 'bg-[#202329] text-[#B7F36B]'
+                                  }`}
+                                >
+                                  {activeAutoCountForShare === 0 ? (
+                                    <Lock className="w-3.5 h-3.5" />
+                                  ) : (
+                                    <Users className="w-3.5 h-3.5" />
+                                  )}
+                                </div>
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span className="text-[11px] font-black text-white">Viaje Compartido</span>
+                                    <span
+                                      className={`px-1.5 py-0.5 rounded text-[8.5px] font-black uppercase ${
+                                        activeAutoCountForShare === 0
+                                          ? 'bg-amber-500/15 text-amber-300 border border-amber-400/40'
+                                          : reqViajeCompartido
+                                          ? isPasajeroProfile
+                                            ? 'bg-green-400 text-[#101114]'
+                                            : 'bg-[#B7F36B] text-[#101114]'
+                                          : isPasajeroProfile
+                                          ? 'bg-orange-500/20 text-orange-300 border border-orange-400/40'
+                                          : 'bg-[#202329] text-[#9299A5]'
+                                      }`}
+                                    >
+                                      {activeAutoCountForShare === 0
+                                        ? 'Requiere Auto activo'
+                                        : reqViajeCompartido
+                                        ? 'Publicado'
+                                        : 'Opcional'}
+                                    </span>
+                                  </div>
+                                  <p className="text-[10px] text-[#9299A5] leading-tight mt-0.5 line-clamp-1">
+                                    {activeAutoCountForShare === 0
+                                      ? 'Se habilita al haber Auto Taxi activo.'
+                                      : reqViajeCompartido
+                                      ? 'Visible para Viajantes para dividir gastos.'
+                                      : 'Activá para compartir gastos con un Viajante.'}
+                                  </p>
+                                </div>
+                              </div>
+                              <div
+                                className={`w-10 h-5 rounded-full p-0.5 transition-colors shrink-0 flex items-center ${
+                                  activeAutoCountForShare === 0
+                                    ? 'bg-[#202329] border border-white/10 justify-start opacity-50'
+                                    : reqViajeCompartido
+                                    ? isPasajeroProfile
+                                      ? 'bg-green-400 justify-end'
+                                      : 'bg-[#B7F36B] justify-end'
+                                    : isPasajeroProfile
+                                    ? 'bg-[#202329] border border-orange-400/60 justify-start'
+                                    : 'bg-[#202329] border border-white/15 justify-start'
+                                }`}
+                              >
+                                <span className="w-4 h-4 rounded-full bg-[#101114]" />
+                              </div>
+                            </button>
+
+                            {reqViajeCompartido && activeAutoCountForShare > 0 && reqBackgroundMatch && (
+                              <div className="p-1.5 rounded-lg bg-[#B7F36B]/15 border border-[#B7F36B]/60 flex items-start gap-1.5 text-[10px]">
+                                <Sparkles className="w-3.5 h-3.5 text-[#B7F36B] shrink-0 mt-0.5 animate-pulse" />
+                                <div className="min-w-0">
+                                  <span className="font-black text-[#B7F36B]">
+                                    ¡Compatibilidad {reqBackgroundMatch.match.score}% con {reqBackgroundMatch.vp.viajanteNombre}!
+                                  </span>
+                                  <p className="text-white/80 leading-tight">
+                                    {reqBackgroundMatch.vp.diaSemana} {reqBackgroundMatch.vp.fecha} ({reqBackgroundMatch.vp.hora} hs)
+                                  </p>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Columna 2: Datos Personales + Privacidad */}
+                      <div className="space-y-2">
+                        <div className="p-2 sm:p-2.5 rounded-xl bg-[#101114] border border-white/15 space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[10px] font-black text-[#B7F36B] uppercase tracking-wider flex items-center gap-1.5">
+                              <span className="w-4 h-4 rounded-full bg-[#B7F36B] text-[#101114] text-[9px] font-black flex items-center justify-center shrink-0">
+                                2
+                              </span>
+                              <span>Tus Datos Seguros</span>
+                            </span>
+                            <span className="text-[9.5px] text-[#9299A5] truncate">
+                              DNI privado al aceptar
+                            </span>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <div>
+                              <label className="text-[10.5px] font-bold text-white block mb-0.5 truncate">
+                                Nombre completo *
+                              </label>
+                              <input
+                                type="text"
+                                required
+                                value={reqNombre}
+                                onChange={(e) => setReqNombre(e.target.value)}
+                                placeholder="Laura Gómez"
+                                className="w-full min-h-[38px] px-2.5 rounded-xl bg-[#202329] border border-white/15 text-xs text-white placeholder-[#9299A5] focus:outline-none focus:border-[#FFF19A] transition-colors"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[10.5px] font-bold text-white block mb-0.5 truncate">
+                                DNI *
+                              </label>
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                required
+                                maxLength={10}
+                                value={reqDni}
+                                onChange={(e) => setReqDni(normalizeDni(e.target.value))}
+                                placeholder="38456789"
+                                className="w-full min-h-[38px] px-2.5 rounded-xl bg-[#202329] border border-white/15 text-xs text-white font-mono placeholder-[#9299A5] focus:outline-none focus:border-[#FFF19A] transition-colors"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <div>
+                              <label className="text-[10.5px] font-bold text-white flex items-center gap-1 mb-0.5 truncate">
+                                <Phone className="w-3 h-3 text-[#B7F36B] shrink-0" />
+                                <span className="truncate">Tu WhatsApp</span>
+                              </label>
+                              <input
+                                type="tel"
+                                value={reqPhone}
+                                onChange={(e) => setReqPhone(e.target.value)}
+                                placeholder="3489 123456"
+                                title="Solo lo verá el chofer que acepte"
+                                className="w-full min-h-[38px] px-2.5 rounded-xl bg-[#202329] border border-white/15 text-xs text-white font-mono placeholder-[#9299A5] focus:outline-none focus:border-[#FFF19A] transition-colors"
+                              />
+                            </div>
+                            <div>
+                              <label
+                                className="text-[10.5px] font-bold text-white flex items-center gap-1 mb-0.5 truncate"
+                                title="Contacto de emergencia opcional para activar el botón rojo SOS del panel"
+                              >
+                                <ShieldAlert className="w-3 h-3 text-red-400 shrink-0" />
+                                <span className="truncate">SOS Emergencia (opc.)</span>
+                              </label>
+                              <input
+                                type="tel"
+                                value={reqSosPhone}
+                                onChange={(e) => setReqSosPhone(e.target.value)}
+                                placeholder="3489 654321"
+                                title="Opcional: si lo completás, el botón rojo SOS enviará WhatsApp a este contacto"
+                                className="w-full min-h-[38px] px-2.5 rounded-xl bg-[#202329] border border-red-500/40 text-xs text-white font-mono placeholder-[#9299A5] focus:outline-none focus:border-red-400 transition-colors"
+                              />
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="px-2.5 py-1.5 rounded-xl bg-[#101114] border border-white/15 text-[10px] text-[#9299A5] flex items-center gap-2 leading-tight">
+                          <Clock className="w-3.5 h-3.5 text-[#FFF19A] shrink-0" />
+                          <span>
+                            <strong className="text-[#FFF19A]">Privacidad &amp; 12 min:</strong> Tu DNI, GPS y WhatsApp solo se muestran a quien acepte tu viaje.
+                          </span>
+                        </div>
                       </div>
                     </div>
+                  </div>
+
+                  {/* Pie fijo con Políticas y Botón Emitir (siempre visible en todos los dispositivos) */}
+                  <div className="px-3 py-2 sm:px-4 sm:py-3 border-t border-white/10 bg-[#101114]/95 space-y-1.5 shrink-0 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+                    {rideActionError && (
+                      <div className="p-2 rounded-xl bg-rose-500/15 border border-rose-400/50 text-rose-200 text-[11px] font-bold flex items-center gap-2 leading-tight">
+                        <AlertCircle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                        <span>{rideActionError}</span>
+                      </div>
+                    )}
                     <div
-                      className={`w-10 h-5 rounded-full p-0.5 transition-colors shrink-0 flex items-center ${
-                        activeAutoCountForShare === 0
-                          ? 'bg-[#202329] border border-white/10 justify-start opacity-50'
-                          : reqViajeCompartido
-                          ? isPasajeroProfile
-                            ? 'bg-green-400 justify-end'
-                            : 'bg-[#B7F36B] justify-end'
-                          : isPasajeroProfile
-                          ? 'bg-[#202329] border border-orange-400/60 justify-start'
-                          : 'bg-[#202329] border border-white/15 justify-start'
+                      className={`px-2.5 py-1.5 rounded-xl border transition-all ${
+                        aceptaPoliticasRide
+                          ? 'bg-[#202329] border-[#FFF19A]'
+                          : 'bg-[#202329]/70 border-white/15 hover:border-[#FFF19A]/40'
                       }`}
                     >
-                      <span className="w-4 h-4 rounded-full bg-[#101114]" />
+                      <label className="flex items-center gap-2.5 cursor-pointer select-none min-h-[30px]">
+                        <input
+                          type="checkbox"
+                          checked={aceptaPoliticasRide}
+                          onChange={(e) => setAceptaPoliticasRide(e.target.checked)}
+                          className="w-4 h-4 rounded border-white/30 bg-[#101114] accent-[#FFF19A] cursor-pointer shrink-0"
+                        />
+                        <div className="text-[11px] sm:text-xs text-[#9299A5] leading-tight min-w-0 flex-1">
+                          <span>He leído y acepto la </span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              setIsPoliticasOpen(true);
+                            }}
+                            title="Leer Política & Descargo de Responsabilidad"
+                            className="font-bold text-[#FFF19A] underline underline-offset-2 cursor-pointer inline-flex items-center gap-1"
+                          >
+                            <ShieldAlert className="w-3 h-3 inline shrink-0" />
+                            <span>Política &amp; Descargo</span>
+                          </button>
+                        </div>
+                      </label>
                     </div>
-                  </button>
 
-                  {reqViajeCompartido && activeAutoCountForShare > 0 && reqBackgroundMatch && (
-                    <div className="p-2 rounded-lg bg-[#B7F36B]/15 border border-[#B7F36B]/60 flex items-start gap-2 text-[10.5px]">
-                      <Sparkles className="w-3.5 h-3.5 text-[#B7F36B] shrink-0 mt-0.5 animate-pulse" />
-                      <div>
-                        <span className="font-black text-[#B7F36B]">
-                          ¡Compatibilidad {reqBackgroundMatch.match.score}% con Viaje Programado de{' '}
-                          {reqBackgroundMatch.vp.viajanteNombre}!
-                        </span>
-                        <p className="text-white/80">
-                          {reqBackgroundMatch.vp.diaSemana} {reqBackgroundMatch.vp.fecha} ({reqBackgroundMatch.vp.hora} hs) · Sonará la alarma de aceptación para ambos al vincularse.
-                        </p>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              <div className="p-3 rounded-xl bg-[#101114] border border-white/15 text-[11px] text-[#9299A5] flex items-start gap-2.5">
-                <Clock className="w-4 h-4 text-[#FFF19A] shrink-0 mt-0.5" />
-                <div className="space-y-0.5 leading-relaxed">
-                  <span className="font-black text-[#FFF19A]">Privacidad & Temporizador de 12 minutos:</span>
-                  <p>
-                    Tu DNI, GPS y WhatsApp permanecen ocultos al público y se muestran únicamente a los participantes que acepten tu viaje.
-                  </p>
-                </div>
-              </div>
-
-              <div
-                className={`p-3 rounded-xl border-2 transition-all ${
-                  aceptaPoliticasRide ? 'bg-[#101114] border-[#FFF19A]' : 'bg-[#101114] border-white/10'
-                }`}
-              >
-                <label className="flex items-start gap-3 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={aceptaPoliticasRide}
-                    onChange={(e) => setAceptaPoliticasRide(e.target.checked)}
-                    className="mt-0.5 w-4 h-4 rounded border-white/30 bg-[#202329] cursor-pointer"
-                  />
-                  <div className="text-xs text-[#9299A5] leading-snug">
-                    <span>He leído y acepto la </span>
                     <button
-                      type="button"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        setIsPoliticasOpen(true);
-                      }}
-                      title="Leer Política & Descargo de Responsabilidad"
-                      className="font-bold text-[#FFF19A] underline underline-offset-2 cursor-pointer inline-flex items-center gap-1"
+                      type="submit"
+                      disabled={
+                        isSubmittingRide ||
+                        !aceptaPoliticasRide ||
+                        !reqOrigin.trim() ||
+                        !reqDestination.trim() ||
+                        reqNombre.trim().length < 2 ||
+                        !isValidDni(reqDni)
+                      }
+                      title="Emitir pedido de transporte alternativo en vivo"
+                      className={`w-full min-h-[44px] px-3 rounded-xl font-black text-xs flex items-center justify-center gap-2 transition-all ${
+                        !aceptaPoliticasRide ||
+                        !reqOrigin.trim() ||
+                        !reqDestination.trim() ||
+                        reqNombre.trim().length < 2 ||
+                        !isValidDni(reqDni) ||
+                        isSubmittingRide
+                          ? 'bg-[#202329] text-[#9299A5] border border-white/15 cursor-not-allowed opacity-65'
+                          : 'uppa-cta-yellow cursor-pointer'
+                      }`}
                     >
-                      <ShieldAlert className="w-3.5 h-3.5 inline" />
-                      <span>Política & Descargo</span>
+                      <Send className="w-4 h-4 shrink-0" />
+                      <span>
+                        {isSubmittingRide
+                          ? 'Emitiendo aviso a los choferes...'
+                          : 'Emitir Pedido de Transporte Alternativo'}
+                      </span>
                     </button>
                   </div>
-                </label>
+                </form>
               </div>
+            </div>
+          );
 
-              <button
-                type="submit"
-                disabled={
-                  isSubmittingRide ||
-                  !aceptaPoliticasRide ||
-                  !reqOrigin.trim() ||
-                  !reqDestination.trim() ||
-                  reqNombre.trim().length < 2 ||
-                  !isValidDni(reqDni)
-                }
-                title="Emitir pedido de transporte alternativo en vivo"
-                className={`w-full min-h-[46px] rounded-xl font-black text-xs flex items-center justify-center gap-2 transition-all ${
-                  !aceptaPoliticasRide ||
-                  !reqOrigin.trim() ||
-                  !reqDestination.trim() ||
-                  reqNombre.trim().length < 2 ||
-                  !isValidDni(reqDni) ||
-                  isSubmittingRide
-                    ? 'bg-[#101114] text-[#9299A5] border border-white/10 cursor-not-allowed opacity-60'
-                    : 'uppa-cta-yellow cursor-pointer'
-                }`}
-              >
-                <Send className="w-4 h-4" />
-                <span>
-                  {isSubmittingRide
-                    ? 'Emitiendo aviso a los choferes...'
-                    : 'Emitir Pedido de Transporte Alternativo'}
-                </span>
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
+          return typeof document !== 'undefined'
+            ? createPortal(requestModal, document.body)
+            : requestModal;
+        })()}
 
       {/* Modal de Calificación a Prestador de Servicios */}
       {calificarTarget && (
@@ -8484,7 +8529,17 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
       )}
 
       {/* Politicas & Descargo Modal */}
-      <PoliticasTransporteModal isOpen={isPoliticasOpen} onClose={() => setIsPoliticasOpen(false)} />
+      <PoliticasTransporteModal
+        isOpen={isPoliticasOpen}
+        onClose={() => setIsPoliticasOpen(false)}
+        onAccept={
+          isRequestRideOpen
+            ? () => {
+                setAceptaPoliticasRide(true);
+              }
+            : undefined
+        }
+      />
     </div>
   );
 };
