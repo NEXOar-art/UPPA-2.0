@@ -91,7 +91,7 @@ function normalizeChatTextForSeg(raw: string): string {
 }
 
 function isChatIncidentOrNewsText(txtNorm: string): boolean {
-  return /\b(averi|rompi|roto|descompu|quedo|quedado|parado|parada en|detenid|varado|varada|choque|accidente|corte|cortad|demora|demorado|retraso|desvio|desviando|suspendi|sin servicio|no pasa|no viene|lleno|completo|trabado|congestion|inund|pinch|fuego|incendio)\b/.test(
+  return /\b(averi\w*|rompi\w*|roto|descompu\w*|qued\w*|parado|parada en|detenid\w*|varad\w*|choque|accidente|corte|cortad\w*|demora\w*|retraso|desvi\w*|suspendi\w*|sin servicio|no pasa|no viene|lleno|completo|trabado|congestion|inund\w*|pinch\w*|fuego|incendio)\b/.test(
     txtNorm
   );
 }

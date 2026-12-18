@@ -1663,6 +1663,13 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    const preloadTimer = window.setTimeout(() => {
+      void import('./components/ccv/ControlVozSection');
+    }, 900);
+    return () => window.clearTimeout(preloadTimer);
+  }, []);
+
+  useEffect(() => {
     if (activeTab === 'ccv') {
       stopGlobalVoiceReturnMic();
       if (isHandsFreeVoiceReturnActive) {
@@ -1675,6 +1682,8 @@ export default function App() {
       stopGlobalVoiceReturnMic();
       return;
     }
+
+    void import('./components/ccv/ControlVozSection');
 
     const SpeechRecognitionCtor =
       (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
@@ -1764,9 +1773,12 @@ export default function App() {
             globalVoiceReturnRecRef.current = null;
           }
           if (!cancelled && activeTabRef.current !== 'ccv') {
-            const backoffSchedule = [180, 450, 900, 1500];
+            const backoffSchedule = [120, 350, 750, 1400];
             const delayMs = backoffSchedule[Math.min(consecutiveErrors, backoffSchedule.length - 1)];
-            restartTimer = window.setTimeout(startReturnRec, delayMs);
+            restartTimer = window.setTimeout(() => {
+              restartTimer = null;
+              startReturnRec();
+            }, delayMs);
           }
         };
 
@@ -1785,12 +1797,25 @@ export default function App() {
       }
     };
 
-    bootTimer = window.setTimeout(startReturnRec, 180);
+    const livenessTimer = window.setInterval(() => {
+      if (
+        !cancelled &&
+        document.visibilityState === 'visible' &&
+        activeTabRef.current !== 'ccv' &&
+        !globalVoiceReturnRecRef.current &&
+        restartTimer === null
+      ) {
+        startReturnRec();
+      }
+    }, 4500);
+
+    bootTimer = window.setTimeout(startReturnRec, 120);
     document.addEventListener('visibilitychange', handleReturnVisibility);
     window.addEventListener('pageshow', handleReturnVisibility);
 
     return () => {
       cancelled = true;
+      window.clearInterval(livenessTimer);
       document.removeEventListener('visibilitychange', handleReturnVisibility);
       window.removeEventListener('pageshow', handleReturnVisibility);
       if (bootTimer !== null) window.clearTimeout(bootTimer);

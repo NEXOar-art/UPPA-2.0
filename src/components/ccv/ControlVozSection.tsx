@@ -226,11 +226,15 @@ const BARGE_IN_SHORT_CUES = new Set([
 
 const BARGE_IN_ONLY_ACK_CUES = new Set([
   'hola',
+  'buenas',
+  'ey',
+  'oye',
   'uppa',
   'upa',
   'para',
   'espera',
   'disculpa',
+  'disculpame',
   'che',
   'escuchame',
   'momento',
@@ -251,6 +255,9 @@ const SINGLE_WORD_TOPICS = new Set([
   'mitre',
   'colectivo',
   'colectivos',
+  '228',
+  '194',
+  '204',
   'hora',
   'fecha',
   'taxi',
@@ -262,6 +269,10 @@ const SINGLE_WORD_TOPICS = new Set([
   'fletes',
   'paradas',
   'parada',
+  'rotonda',
+  'transito',
+  'trafico',
+  'ubicacion',
   'comercios',
   'rotiseria',
   'ayuda',
@@ -283,6 +294,7 @@ const SINGLE_WORD_TOPICS = new Set([
   'sensacion',
   'pronostico',
   'precipitacion',
+  'seguridad',
 ]);
 
 // Palabras conectoras/incompletas que indican que el usuario todavía está armando la pregunta
@@ -421,9 +433,9 @@ function getAdaptiveWebSpeechRate(level: number): number {
 }
 
 function getAdaptiveTtsDeadlineMs(level: number): number {
-  if (level >= 2) return 280;
-  if (level === 1) return 350;
-  return 440;
+  if (level >= 2) return 150;
+  if (level === 1) return 200;
+  return 260;
 }
 
 function isInstantScreenShortcut(raw: string): boolean {
@@ -450,14 +462,14 @@ function isUltraFastQueryShortcut(
 ): boolean {
   if (!normInterim) return false;
   if (
-    /^(que hora es|la hora|hora actual|decime la hora|hora|que dia es|que fecha es|fecha|va a llover|esta lloviendo|llueve|que clima hace|clima|que temperatura hace|temperatura|presion atmosferica|humedad|viento|visibilidad|proximo tren|cuando sale el tren|donde esta el (228|194|204)|ya paso el (228|194|204)|mejor ranking)$/.test(
+    /^(que hora es|la hora|hora actual|decime la hora|hora|que dia es|que fecha es|fecha|va a llover|esta lloviendo|llueve|que clima hace|clima|que temperatura hace|temperatura|presion atmosferica|humedad|viento|visibilidad|proximo tren|cuando sale el tren|donde esta el (228|194|204)|ya paso el (228|194|204)|mejor ranking|como esta la rotonda|hay transito)$/.test(
       normInterim
     )
   ) {
     return true;
   }
   if (
-    /\b(que hora es|decime la hora|que fecha es|que dia es|va a llover|esta lloviendo|proximo tren|mejor ranking|rotiseria|ferreteria|farmacia|panaderia|carniceria|verduleria|heladeria|cafeteria|kiosco|supermercado)\b/.test(
+    /\b(que hora es|decime la hora|que fecha es|que dia es|va a llover|esta lloviendo|proximo tren|cuando sale el tren|horario del tren|linea (228|194|204)|colectivo (228|194|204)|donde esta el (228|194|204)|por donde viene|cuanto falta|mejor ranking|parada mas cercana|donde tomo el|como pido un|rotonda mcdonald|politicas|descargo|rotiseria|ferreteria|farmacia|panaderia|carniceria|verduleria|heladeria|cafeteria|kiosco|supermercado)\b/.test(
       normInterim
     )
   ) {
@@ -725,7 +737,11 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
   const latestInterimRef = useRef<string>('');
   const webSpeechCancelTimerRef = useRef<number | null>(null);
   const webSpeechWatchdogTimerRef = useRef<number | null>(null);
+  const audioPlaybackWatchdogRef = useRef<number | null>(null);
   const pendingFirstGestureSpeakRef = useRef<string | null>(null);
+  const preferredSpanishVoiceRef = useRef<SpeechSynthesisVoice | null>(null);
+  const ttsCircuitOpenUntilRef = useRef<number>(0);
+  const ttsConsecutiveFailuresRef = useRef<number>(0);
 
   const speechGenRef = useRef<number>(0);
   const ttsAbortRef = useRef<AbortController | null>(null);
@@ -740,6 +756,12 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
   const sendMessageRef = useRef<(rawText: string) => void>(() => {});
   const startContinuousListeningRef = useRef<() => void>(() => {});
   const activeComerciosRef = useRef<Array<{ businessName: string }>>([]);
+  const activeWorkflowRef = useRef(activeWorkflow);
+  const pedirDraftRef = useRef(pedirDraft);
+  const prestarDraftRef = useRef(prestarDraft);
+  activeWorkflowRef.current = activeWorkflow;
+  pedirDraftRef.current = pedirDraft;
+  prestarDraftRef.current = prestarDraft;
   const speakTextRef = useRef<
     (
       text: string,
@@ -815,6 +837,9 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
       activeRideLockMessage,
     ]
   );
+
+  const contextDataRef = useRef(contextData);
+  contextDataRef.current = contextData;
 
   useEffect(() => {
     profileFirstNameRef.current = resolveUserFirstName(contextData);
@@ -930,6 +955,10 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
       window.clearTimeout(webSpeechWatchdogTimerRef.current);
       webSpeechWatchdogTimerRef.current = null;
     }
+    if (audioPlaybackWatchdogRef.current !== null) {
+      window.clearTimeout(audioPlaybackWatchdogRef.current);
+      audioPlaybackWatchdogRef.current = null;
+    }
   }, []);
 
   const stopSpeaking = useCallback(() => {
@@ -1037,11 +1066,12 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
             isMountedRef.current &&
             micEnabledRef.current &&
             !micDeniedRef.current &&
+            !isMicPausedStandbyRef.current &&
             !isListeningRef.current
           ) {
             startContinuousListeningRef.current();
           }
-        }, 90);
+        }, 70);
       }
     },
     [clearWebSpeechTimers, executeUiAction, stopMeterLoop]
@@ -1075,10 +1105,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
         latestInterimRef.current = '';
         const now = Date.now();
         const prev = lastDispatchedNormRef.current;
-        if (
-          now - prev.at < 2600 &&
-          (prev.text === norm || (norm.length >= 6 && prev.text.includes(norm)))
-        ) {
+        if (now - prev.at < 1100 && prev.text === norm) {
           return;
         }
         lastDispatchedNormRef.current = { text: norm, at: now };
@@ -1101,7 +1128,11 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
             interacted: true,
             memory: memoryStateRef.current,
           });
-          void speakTextRef.current(buildListeningAck(profileFirstNameRef.current), 'none');
+          void speakTextRef.current(
+            buildListeningAck(profileFirstNameRef.current),
+            'none',
+            'instant_shortcut'
+          );
           return;
         }
 
@@ -1241,15 +1272,15 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
               isUltraFastQueryShortcut(normInterim, activeComerciosRef.current);
             const pauseCommitMs = endsWithConnector
               ? level >= 2
-                ? 820
-                : 980
+                ? 720
+                : 860
               : isFastShortcutCue
-              ? 160
+              ? 110
               : level >= 2
-              ? 320
+              ? 200
               : level === 1
-              ? 400
-              : 520;
+              ? 260
+              : 340;
             interimCommitTimerRef.current = window.setTimeout(() => {
               interimCommitTimerRef.current = null;
               if (isMountedRef.current) {
@@ -1257,8 +1288,9 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
               }
             }, pauseCommitMs);
           } else if (bargeInSilencedRef.current) {
-            // El usuario interrumpió con un saludo o cue corto ("hola", "uppa", "espera"): darle 850ms por si sigue hablando antes de decir "¡Sí, [Nombre], decime!"
+            // El usuario interrumpió con un saludo o cue corto ("hola", "uppa", "espera") o una palabra incompleta: darle margen por si sigue hablando antes de decir "¡Sí, [Nombre], decime!"
             clearBargeInPromptTimer();
+            const promptWaitMs = isPureAttentionCue ? 780 : 1150;
             bargeInPromptTimerRef.current = window.setTimeout(() => {
               bargeInPromptTimerRef.current = null;
               if (
@@ -1270,10 +1302,11 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
                 setIsUserVoiceDetected(false);
                 void speakTextRef.current(
                   buildListeningAck(profileFirstNameRef.current),
-                  'none'
+                  'none',
+                  'instant_shortcut'
                 );
               }
-            }, 850);
+            }, promptWaitMs);
           }
 
           setIsUserVoiceDetected(true);
@@ -1333,8 +1366,12 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
             rescuedWords.length > 0 &&
             rescuedWords.length <= 2 &&
             rescuedWords.every((w) => BARGE_IN_ONLY_ACK_CUES.has(w));
+          const isOnlyConnectors =
+            rescuedWords.length > 0 &&
+            rescuedWords.every((w) => TRAILING_CONNECTOR_WORDS.has(w));
           const isRescuable =
             !isPureCue &&
+            !isOnlyConnectors &&
             (rescuedWords.length >= 2 ||
               (rescuedWords.length === 1 && SINGLE_WORD_TOPICS.has(rescuedWords[0])));
           if (isRescuable) {
@@ -1343,7 +1380,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
         }
 
         if (micEnabledRef.current && !micDeniedRef.current) {
-          const backoffSchedule = [180, 450, 900, 1500];
+          const backoffSchedule = [120, 350, 750, 1400];
           const idx = Math.min(consecutiveRecErrorsRef.current, backoffSchedule.length - 1);
           const delayMs = backoffSchedule[idx];
           restartMicTimerRef.current = window.setTimeout(() => {
@@ -1410,7 +1447,11 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
           if (synth.paused) synth.resume();
         } catch {}
 
-        const preferredVoice = pickMostNaturalSpanishVoice(synth.getVoices());
+        const preferredVoice =
+          preferredSpanishVoiceRef.current || pickMostNaturalSpanishVoice(synth.getVoices());
+        if (preferredVoice && !preferredSpanishVoiceRef.current) {
+          preferredSpanishVoiceRef.current = preferredVoice;
+        }
         const targetRate = getAdaptiveWebSpeechRate(speechLevel);
         currentSpeechRateRef.current = targetRate;
         let idx = 0;
@@ -1484,7 +1525,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
             if (myGen === speechGenRef.current) {
               speakNextSentence();
             }
-          }, 55);
+          }, 50);
         } else {
           speakNextSentence();
         }
@@ -1525,7 +1566,12 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
       }
 
       // Mantener micrófono SIEMPRE abierto durante el habla para permitir interrupción instantánea
-      if (micEnabledRef.current && !micDeniedRef.current && !isListeningRef.current) {
+      if (
+        micEnabledRef.current &&
+        !micDeniedRef.current &&
+        !isMicPausedStandbyRef.current &&
+        !isListeningRef.current
+      ) {
         startContinuousListening();
       }
 
@@ -1550,6 +1596,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
             const { ctx, analyser } = audioSetup;
             startAnalyserMeterLoop();
             let nextStart = ctx.currentTime + 0.01;
+            let totalMs = 0;
             streamDoneRef.current = true;
             for (const buf of cachedBuffers) {
               const src = ctx.createBufferSource();
@@ -1564,16 +1611,23 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
                 }
               };
               src.start(nextStart);
-              nextStart += buf.duration / audioRate;
+              const sliceSec = buf.duration / audioRate;
+              nextStart += sliceSec;
+              totalMs += sliceSec * 1000;
             }
             scheduledEndRef.current = nextStart;
+            audioPlaybackWatchdogRef.current = window.setTimeout(() => {
+              if (myGen === speechGenRef.current && isSpeakingRef.current) {
+                finishSpeakingSession(myGen);
+              }
+            }, Math.max(4000, Math.round(totalMs) + 3500));
             return;
           }
         } catch {}
       }
 
-      // Atajo instantáneo: saltar espera de red TTS y hablar de forma inmediata (<50ms) por síntesis local fluida
-      if (priority === 'instant_shortcut') {
+      // Atajo instantáneo o circuit breaker abierto: hablar de forma inmediata (<30ms) por síntesis local fluida sin espera de red
+      if (priority === 'instant_shortcut' || Date.now() < ttsCircuitOpenUntilRef.current) {
         speakWithNaturalWebSpeech(clean, myGen, Math.max(1, speechLevel));
         return;
       }
@@ -1594,22 +1648,32 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
       };
 
       try {
-        const audioSetup = await ensureAudioAnalyser();
-        if (!audioSetup || audioSetup.ctx.state !== 'running') {
-          throw new Error('AudioContext suspended, using fallback');
-        }
-
-        // Límite dinámico para el primer chunk neuronal según velocidad por interrupciones; si excede, arranca voz local instantánea
+        // Límite dinámico para el primer chunk neuronal (incluye setup de AudioContext); si excede, arranca voz local instantánea
         firstChunkDeadlineTimer = window.setTimeout(() => {
           firstChunkDeadlineTimer = null;
           if (!playedNeuralAudio && myGen === speechGenRef.current) {
             deadlineTriggered = true;
+            ttsConsecutiveFailuresRef.current += 1;
+            if (ttsConsecutiveFailuresRef.current >= 2) {
+              ttsCircuitOpenUntilRef.current = Date.now() + 60_000;
+            }
             try {
               abortCtrl.abort();
             } catch {}
             speakWithNaturalWebSpeech(clean, myGen, speechLevel);
           }
         }, ttsDeadlineMs);
+
+        const audioSetup = await ensureAudioAnalyser();
+        if (deadlineTriggered || myGen !== speechGenRef.current) {
+          clearFirstChunkDeadline();
+          return;
+        }
+        if (!audioSetup || audioSetup.ctx.state !== 'running') {
+          clearFirstChunkDeadline();
+          speakWithNaturalWebSpeech(clean, myGen, speechLevel);
+          return;
+        }
 
         const response = await fetch('/api/ccv/tts', {
           method: 'POST',
@@ -1625,6 +1689,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
 
         const contentType = response.headers.get('content-type') || '';
         if (!response.ok || !response.body || !contentType.includes('text/event-stream')) {
+          ttsCircuitOpenUntilRef.current = Date.now() + 180_000;
           throw new Error('Neural TTS unavailable, using local prosody fallback');
         }
 
@@ -1636,6 +1701,28 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
         const decoder = new TextDecoder();
         let sseBuffer = '';
         let oddByte: number | null = null;
+        let sseIdleWatchdog: number | null = null;
+
+        const bumpSseIdleWatchdog = () => {
+          if (sseIdleWatchdog !== null) window.clearTimeout(sseIdleWatchdog);
+          sseIdleWatchdog = window.setTimeout(() => {
+            if (myGen === speechGenRef.current && !streamDoneRef.current) {
+              try {
+                abortCtrl.abort();
+              } catch {}
+              streamDoneRef.current = true;
+              if (activeSourcesRef.current.size === 0) {
+                finishSpeakingSession(myGen);
+              }
+            }
+          }, 8000);
+        };
+        const clearSseIdleWatchdog = () => {
+          if (sseIdleWatchdog !== null) {
+            window.clearTimeout(sseIdleWatchdog);
+            sseIdleWatchdog = null;
+          }
+        };
 
         const schedulePcmBase64 = (b64: string) => {
           if (myGen !== speechGenRef.current || deadlineTriggered) return;
@@ -1672,6 +1759,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
 
           if (!playedNeuralAudio) {
             clearFirstChunkDeadline();
+            ttsConsecutiveFailuresRef.current = 0;
             startAnalyserMeterLoop();
           }
 
@@ -1699,13 +1787,16 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
           src.start(startAt);
         };
 
+        bumpSseIdleWatchdog();
         while (true) {
           const { done, value } = await reader.read();
           if (deadlineTriggered || myGen !== speechGenRef.current) {
+            clearSseIdleWatchdog();
             clearFirstChunkDeadline();
             return;
           }
           if (done) break;
+          bumpSseIdleWatchdog();
 
           sseBuffer += decoder.decode(value, { stream: true });
           const frames = sseBuffer.split('\n\n');
@@ -1731,6 +1822,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
           }
         }
 
+        clearSseIdleWatchdog();
         clearFirstChunkDeadline();
         streamDoneRef.current = true;
         if (myGen !== speechGenRef.current || deadlineTriggered) return;
@@ -1738,6 +1830,13 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
         if (!playedNeuralAudio) {
           throw new Error('Empty neural TTS stream');
         }
+
+        const remainingMs = Math.max(2500, Math.round((scheduledEndRef.current - ctx.currentTime) * 1000) + 3000);
+        audioPlaybackWatchdogRef.current = window.setTimeout(() => {
+          if (myGen === speechGenRef.current && isSpeakingRef.current) {
+            finishSpeakingSession(myGen);
+          }
+        }, remainingMs);
 
         if (bufferedChunks.length > 0 && clean.length <= 360) {
           if (ttsBufferCacheRef.current.size >= 30) {
@@ -1754,6 +1853,10 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
         clearFirstChunkDeadline();
         if (deadlineTriggered) return;
         if (err?.name === 'AbortError' || myGen !== speechGenRef.current) return;
+        ttsConsecutiveFailuresRef.current += 1;
+        if (ttsConsecutiveFailuresRef.current >= 2) {
+          ttsCircuitOpenUntilRef.current = Date.now() + 60_000;
+        }
         if (!playedNeuralAudio) {
           speakWithNaturalWebSpeech(clean, myGen, speechLevel);
         } else {
@@ -2047,56 +2150,64 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
       const clean = rawText.trim();
       if (!clean) return;
 
+      const curContext = contextDataRef.current;
+      const curMemory = memoryStateRef.current;
+      const curWorkflow = activeWorkflowRef.current;
+      const curPedirDraft = pedirDraftRef.current;
+      const curPrestarDraft = prestarDraftRef.current;
+
       const wasAlreadyGreeted = hasUserInteractedRef.current;
       const result = processUppaDeterministicQuery({
         userMessage: clean,
-        context: contextData,
-        memory: memoryState,
-        activeWorkflow,
-        pedirDraft,
+        context: curContext,
+        memory: curMemory,
+        activeWorkflow: curWorkflow,
+        pedirDraft: curPedirDraft,
         prestarDraft: {
-          ...prestarDraft,
-          hasReceiptProof: Boolean(prestarDraft.proofDataUrl),
+          ...curPrestarDraft,
+          hasReceiptProof: Boolean(curPrestarDraft.proofDataUrl),
         },
         interruptionLevel: interruptionLevelRef.current,
         alreadyGreeted: wasAlreadyGreeted,
       });
 
       hasUserInteractedRef.current = true;
-      writeUppaVoiceSession(currentUser.id, {
+      writeUppaVoiceSession(userIdRef.current, {
         activated: true,
         interacted: true,
         memory: result.updatedMemory,
       });
+      memoryStateRef.current = result.updatedMemory;
       setMemoryState(result.updatedMemory);
 
-      let nextPedirDraft = pedirDraft;
+      let nextPedirDraft = curPedirDraft;
       if (result.pedirTransportePatch?.applyPatch) {
         const p = result.pedirTransportePatch;
         nextPedirDraft = {
-          origen: p.origen !== undefined ? p.origen : pedirDraft.origen,
-          destino: p.destino !== undefined ? p.destino : pedirDraft.destino,
+          origen: p.origen !== undefined ? p.origen : curPedirDraft.origen,
+          destino: p.destino !== undefined ? p.destino : curPedirDraft.destino,
           tipoVehiculo:
             p.tipoVehiculo === 'auto' || p.tipoVehiculo === 'moto'
               ? p.tipoVehiculo
-              : pedirDraft.tipoVehiculo,
-          nombre: p.nombre !== undefined ? p.nombre : pedirDraft.nombre,
-          dni: p.dni !== undefined ? p.dni : pedirDraft.dni,
-          telefono: p.telefono !== undefined ? p.telefono : pedirDraft.telefono,
-          sosTelefono: p.sosTelefono !== undefined ? p.sosTelefono : pedirDraft.sosTelefono,
+              : curPedirDraft.tipoVehiculo,
+          nombre: p.nombre !== undefined ? p.nombre : curPedirDraft.nombre,
+          dni: p.dni !== undefined ? p.dni : curPedirDraft.dni,
+          telefono: p.telefono !== undefined ? p.telefono : curPedirDraft.telefono,
+          sosTelefono: p.sosTelefono !== undefined ? p.sosTelefono : curPedirDraft.sosTelefono,
           viajeCompartido:
             typeof p.viajeCompartido === 'boolean'
               ? p.viajeCompartido
-              : pedirDraft.viajeCompartido,
+              : curPedirDraft.viajeCompartido,
           aceptaPoliticas:
             typeof p.aceptaPoliticas === 'boolean'
               ? p.aceptaPoliticas
-              : pedirDraft.aceptaPoliticas,
+              : curPedirDraft.aceptaPoliticas,
         };
+        pedirDraftRef.current = nextPedirDraft;
         setPedirDraft(nextPedirDraft);
       }
 
-      let nextPrestarDraft = prestarDraft;
+      let nextPrestarDraft = curPrestarDraft;
       if (result.prestarServicioPatch?.applyPatch) {
         const d = result.prestarServicioPatch;
         const validHours =
@@ -2107,39 +2218,40 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
           d.selectedHours === 48 ||
           d.selectedHours === 72
             ? d.selectedHours
-            : prestarDraft.selectedHours;
+            : curPrestarDraft.selectedHours;
         nextPrestarDraft = {
-          ...prestarDraft,
-          serviceMode: d.serviceMode || prestarDraft.serviceMode,
+          ...curPrestarDraft,
+          serviceMode: d.serviceMode || curPrestarDraft.serviceMode,
           selectedHours: validHours,
-          driverName: d.driverName !== undefined ? d.driverName : prestarDraft.driverName,
-          driverDni: d.driverDni !== undefined ? d.driverDni : prestarDraft.driverDni,
-          whatsapp: d.whatsapp !== undefined ? d.whatsapp : prestarDraft.whatsapp,
-          sosWhatsapp: d.sosWhatsapp !== undefined ? d.sosWhatsapp : prestarDraft.sosWhatsapp,
-          ciudad: d.ciudad !== undefined ? d.ciudad : prestarDraft.ciudad,
-          zone: d.zone !== undefined ? d.zone : prestarDraft.zone,
-          vehicleModel: d.vehicleModel !== undefined ? d.vehicleModel : prestarDraft.vehicleModel,
-          patente: d.patente !== undefined ? d.patente : prestarDraft.patente,
+          driverName: d.driverName !== undefined ? d.driverName : curPrestarDraft.driverName,
+          driverDni: d.driverDni !== undefined ? d.driverDni : curPrestarDraft.driverDni,
+          whatsapp: d.whatsapp !== undefined ? d.whatsapp : curPrestarDraft.whatsapp,
+          sosWhatsapp: d.sosWhatsapp !== undefined ? d.sosWhatsapp : curPrestarDraft.sosWhatsapp,
+          ciudad: d.ciudad !== undefined ? d.ciudad : curPrestarDraft.ciudad,
+          zone: d.zone !== undefined ? d.zone : curPrestarDraft.zone,
+          vehicleModel: d.vehicleModel !== undefined ? d.vehicleModel : curPrestarDraft.vehicleModel,
+          patente: d.patente !== undefined ? d.patente : curPrestarDraft.patente,
           empresaAseguradora:
             d.empresaAseguradora !== undefined
               ? d.empresaAseguradora
-              : prestarDraft.empresaAseguradora,
-          numeroPoliza: d.numeroPoliza !== undefined ? d.numeroPoliza : prestarDraft.numeroPoliza,
+              : curPrestarDraft.empresaAseguradora,
+          numeroPoliza: d.numeroPoliza !== undefined ? d.numeroPoliza : curPrestarDraft.numeroPoliza,
           tipoVehiculoFlete:
             d.tipoVehiculoFlete !== undefined
               ? d.tipoVehiculoFlete
-              : prestarDraft.tipoVehiculoFlete,
+              : curPrestarDraft.tipoVehiculoFlete,
           tiposCargaFlete:
-            d.tiposCargaFlete !== undefined ? d.tiposCargaFlete : prestarDraft.tiposCargaFlete,
+            d.tiposCargaFlete !== undefined ? d.tiposCargaFlete : curPrestarDraft.tiposCargaFlete,
           serviciosAdicionalesFlete:
             d.serviciosAdicionalesFlete !== undefined
               ? d.serviciosAdicionalesFlete
-              : prestarDraft.serviciosAdicionalesFlete,
+              : curPrestarDraft.serviciosAdicionalesFlete,
           aceptaPoliticas:
             typeof d.aceptaPoliticas === 'boolean'
               ? d.aceptaPoliticas
-              : prestarDraft.aceptaPoliticas,
+              : curPrestarDraft.aceptaPoliticas,
         };
+        prestarDraftRef.current = nextPrestarDraft;
         setPrestarDraft(nextPrestarDraft);
       }
 
@@ -2147,13 +2259,13 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
         if (result.voiceControlAction === 'pause_mic') {
           isMicPausedStandbyRef.current = true;
           setIsMicPausedStandby(true);
-          if (result.spokenReply) void speakText(result.spokenReply, 'none');
+          if (result.spokenReply) void speakText(result.spokenReply, 'none', 'instant_shortcut');
           return;
         }
         if (result.voiceControlAction === 'resume_mic') {
           isMicPausedStandbyRef.current = false;
           setIsMicPausedStandby(false);
-          if (result.spokenReply) void speakText(result.spokenReply, 'none');
+          if (result.spokenReply) void speakText(result.spokenReply, 'none', 'instant_shortcut');
           return;
         }
         if (result.voiceControlAction === 'mute_voice') {
@@ -2166,12 +2278,13 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
         if (result.voiceControlAction === 'unmute_voice') {
           voiceMutedRef.current = false;
           setIsVoiceMuted(false);
-          if (result.spokenReply) void speakText(result.spokenReply, 'none');
+          if (result.spokenReply) void speakText(result.spokenReply, 'none', 'instant_shortcut');
           return;
         }
       }
 
       if (result.workflowMode) {
+        activeWorkflowRef.current = result.workflowMode;
         setActiveWorkflow(result.workflowMode);
       }
 
@@ -2201,22 +2314,29 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
         result.responsePriority || 'standard'
       );
     },
-    [
-      activeWorkflow,
-      contextData,
-      memoryState,
-      pedirDraft,
-      prestarDraft,
-      speakText,
-      stopSpeaking,
-      submitPedirTransporte,
-      submitPrestarServicio,
-    ]
+    [speakText, stopSpeaking, submitPedirTransporte, submitPrestarServicio]
   );
 
   useEffect(() => {
     sendMessageRef.current = sendMessageToUppa;
   }, [sendMessageToUppa]);
+
+  // Pre-cachear la voz española más natural apenas el navegador cargue la lista de voces
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    const synth = window.speechSynthesis;
+    const syncVoices = () => {
+      try {
+        const picked = pickMostNaturalSpanishVoice(synth.getVoices());
+        if (picked) preferredSpanishVoiceRef.current = picked;
+      } catch {}
+    };
+    syncVoices();
+    synth.addEventListener?.('voiceschanged', syncVoices);
+    return () => {
+      synth.removeEventListener?.('voiceschanged', syncVoices);
+    };
+  }, []);
 
   // Al abrirse Control Voz: abrir micrófono continuo desde el primer instante (para interrupción durante la introducción)
   // y disparar análisis determinístico automático + lectura humana solo si todavía no tuvo interacción previa tras activarse.
@@ -2224,33 +2344,29 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
     if (hasStartedInitialAnalysisRef.current) return;
     hasStartedInitialAnalysisRef.current = true;
 
-    try {
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.getVoices();
-      }
-    } catch {}
+    const curContext = contextDataRef.current;
 
-    if (micEnabledRef.current && !micDeniedRef.current) {
+    if (micEnabledRef.current && !micDeniedRef.current && !isMicPausedStandbyRef.current) {
       startContinuousListening();
     }
 
-    const priorSession = readUppaVoiceSession(currentUser.id);
+    const priorSession = readUppaVoiceSession(userIdRef.current);
     if (priorSession.activated && priorSession.interacted) {
       hasUserInteractedRef.current = true;
-      void speakText(generateUppaReentryPrompt(contextData), 'none');
+      void speakText(generateUppaReentryPrompt(curContext), 'none', 'instant_shortcut');
       return;
     }
 
-    writeUppaVoiceSession(currentUser.id, {
+    writeUppaVoiceSession(userIdRef.current, {
       activated: true,
       interacted: false,
-      memory: memoryState,
+      memory: memoryStateRef.current,
     });
-    const startup = generateUppaStartupAnalysis(contextData);
+    const startup = generateUppaStartupAnalysis(curContext);
     void speakText(startup.spokenReply, 'none');
-  }, [contextData, currentUser.id, memoryState, speakText, startContinuousListening]);
+  }, [speakText, startContinuousListening]);
 
-  // Reanudar audio y escucha continua al volver del bloqueo o segundo plano en móviles, y desbloquear voz ante primer toque si faltaba gesto
+  // Resiliencia 24/7: reanudar audio y escucha continua al volver del bloqueo o segundo plano, desbloquear en primer toque y supervisar sesiones colgadas
   useEffect(() => {
     if (typeof document === 'undefined' || typeof window === 'undefined') return;
 
@@ -2273,7 +2389,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
       const pendingSpeech = pendingFirstGestureSpeakRef.current;
       if (pendingSpeech && isMountedRef.current && !isSpeakingRef.current && !voiceMutedRef.current) {
         pendingFirstGestureSpeakRef.current = null;
-        void speakText(pendingSpeech, 'none');
+        void speakText(pendingSpeech, 'none', 'instant_shortcut');
       }
       if (
         micEnabledRef.current &&
@@ -2285,18 +2401,37 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
       }
     };
 
+    // Watchdog 24/7 cada 4 segundos: recupera micrófono detenido silenciosamente o locución trabada
+    const livenessTimer = window.setInterval(() => {
+      if (!isMountedRef.current || document.visibilityState !== 'visible') return;
+      if (
+        micEnabledRef.current &&
+        !micDeniedRef.current &&
+        !isMicPausedStandbyRef.current &&
+        !isListeningRef.current &&
+        !recognitionRef.current &&
+        restartMicTimerRef.current === null
+      ) {
+        startContinuousListening();
+      }
+      if (isSpeakingRef.current && Date.now() - speechStartedAtRef.current > 45_000) {
+        finishSpeakingSession(speechGenRef.current);
+      }
+    }, 4000);
+
     document.addEventListener('visibilitychange', handleVisibilityChange);
     window.addEventListener('pageshow', handleVisibilityChange);
     window.addEventListener('pointerdown', handleFirstGestureUnlock, { passive: true });
     window.addEventListener('touchstart', handleFirstGestureUnlock, { passive: true });
 
     return () => {
+      window.clearInterval(livenessTimer);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('pageshow', handleVisibilityChange);
       window.removeEventListener('pointerdown', handleFirstGestureUnlock);
       window.removeEventListener('touchstart', handleFirstGestureUnlock);
     };
-  }, [speakText, startContinuousListening]);
+  }, [finishSpeakingSession, speakText, startContinuousListening]);
 
   useEffect(() => {
     return () => {
@@ -2325,10 +2460,10 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
     playMicroSound('ui_tap');
     void ensureAudioAnalyser();
     hasUserInteractedRef.current = true;
-    writeUppaVoiceSession(currentUser.id, {
+    writeUppaVoiceSession(userIdRef.current, {
       activated: true,
       interacted: true,
-      memory: memoryState,
+      memory: memoryStateRef.current,
     });
 
     if (isMicPausedStandbyRef.current) {
@@ -2368,7 +2503,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
       micDeniedRef.current = false;
       micEnabledRef.current = true;
       startContinuousListening();
-      void speakText(buildListeningAck(profileFirstNameRef.current), 'none');
+      void speakText(buildListeningAck(profileFirstNameRef.current), 'none', 'instant_shortcut');
       return;
     }
 
@@ -2379,8 +2514,8 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
       return;
     }
 
-    void speakText(buildListeningAck(profileFirstNameRef.current), 'none');
-  }, [currentUser.id, ensureAudioAnalyser, memoryState, speakText, startContinuousListening, stopSpeaking]);
+    void speakText(buildListeningAck(profileFirstNameRef.current), 'none', 'instant_shortcut');
+  }, [ensureAudioAnalyser, speakText, startContinuousListening, stopSpeaking]);
 
   const isWaveActive = !isMicPausedStandby && (isListening || isSpeaking);
 
