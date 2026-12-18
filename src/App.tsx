@@ -70,6 +70,10 @@ import { LINEA_194_ROUTE_ID, isLinea194Event } from './data/linea194Route';
 import { LINEA_204_ROUTE_ID, isLinea204Event } from './data/linea204Route';
 import { LIMA_ZARATE_ROUTE_ID, isLimaZarateEvent } from './data/limaZarateRoute';
 import { isColectoraMapEvent } from './utils/colectoraTraffic';
+import {
+  resumeSharedAudioBundle,
+  unlockMobileVoiceOnUserGesture,
+} from './utils/mobileVoiceAudio';
 
 const TaxiMarketplace = lazy(() =>
   import('./components/taxi/TaxiMarketplace').then((m) => ({ default: m.TaxiMarketplace }))
@@ -1679,6 +1683,7 @@ export default function App() {
     let cancelled = false;
     let bootTimer: number | null = null;
     let restartTimer: number | null = null;
+    let consecutiveErrors = 0;
 
     const startReturnRec = () => {
       if (cancelled || activeTabRef.current === 'ccv') return;
@@ -1691,7 +1696,12 @@ export default function App() {
         rec.continuous = true;
         rec.maxAlternatives = 1;
 
+        rec.onstart = () => {
+          consecutiveErrors = 0;
+        };
+
         rec.onresult = (e: any) => {
+          consecutiveErrors = 0;
           if (cancelled || activeTabRef.current === 'ccv') return;
           for (let i = e.resultIndex; i < e.results.length; i++) {
             const res = e.results[i];
@@ -1727,6 +1737,7 @@ export default function App() {
                 : /^(volver|regresar|volver al asistente|volver a uppa|control voz|control de voz)$/.test(norm)
             ) {
               cancelled = true;
+              unlockMobileVoiceOnUserGesture();
               stopGlobalVoiceReturnMic();
               setIsHandsFreeVoiceReturnActive(false);
               setIsStopsPanelOpen(false);
@@ -1741,6 +1752,10 @@ export default function App() {
             cancelled = true;
             stopGlobalVoiceReturnMic();
             setIsHandsFreeVoiceReturnActive(false);
+            return;
+          }
+          if (e?.error !== 'no-speech') {
+            consecutiveErrors = Math.min(6, consecutiveErrors + 1);
           }
         };
 
@@ -1749,7 +1764,9 @@ export default function App() {
             globalVoiceReturnRecRef.current = null;
           }
           if (!cancelled && activeTabRef.current !== 'ccv') {
-            restartTimer = window.setTimeout(startReturnRec, 160);
+            const backoffSchedule = [180, 450, 900, 1500];
+            const delayMs = backoffSchedule[Math.min(consecutiveErrors, backoffSchedule.length - 1)];
+            restartTimer = window.setTimeout(startReturnRec, delayMs);
           }
         };
 
@@ -1757,13 +1774,25 @@ export default function App() {
         rec.start();
       } catch {
         globalVoiceReturnRecRef.current = null;
+        consecutiveErrors = Math.min(6, consecutiveErrors + 1);
+      }
+    };
+
+    const handleReturnVisibility = () => {
+      if (document.visibilityState === 'visible' && !cancelled && activeTabRef.current !== 'ccv') {
+        void resumeSharedAudioBundle();
+        startReturnRec();
       }
     };
 
     bootTimer = window.setTimeout(startReturnRec, 180);
+    document.addEventListener('visibilitychange', handleReturnVisibility);
+    window.addEventListener('pageshow', handleReturnVisibility);
 
     return () => {
       cancelled = true;
+      document.removeEventListener('visibilitychange', handleReturnVisibility);
+      window.removeEventListener('pageshow', handleReturnVisibility);
       if (bootTimer !== null) window.clearTimeout(bootTimer);
       if (restartTimer !== null) window.clearTimeout(restartTimer);
       stopGlobalVoiceReturnMic();
@@ -7330,6 +7359,7 @@ export default function App() {
                 activeRequests={solicitudesList}
                 mitreOfficialState={mitreOfficialState}
                 ads={ads}
+                calificaciones={allCalificacionesList}
                 roleLabel={activeProfileRoleVisual.roleLabel}
                 isPasajeroProfile={isPasajeroProfile}
                 isViajanteProfile={isViajanteProfile}
@@ -7772,6 +7802,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => {
+                unlockMobileVoiceOnUserGesture();
                 playMicroSound('ui_tap');
                 setIsStopsPanelOpen(false);
                 setActiveTab('ccv');

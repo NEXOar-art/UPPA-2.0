@@ -1,5 +1,6 @@
 import {
   AdListing,
+  CalificacionChoferFirestore,
   CorridorId,
   GpsWeatherData,
   MapEvent,
@@ -27,7 +28,10 @@ import { getExactDistanceKm, UserLocation } from './geolocation';
 import { isMapEventExpired } from './eventExpiration';
 import { computeColectoraTrafficStatus, isColectoraMapEvent } from './colectoraTraffic';
 import { resolvePassengerCity } from './cityResolver';
-import { getMessageTimestampMs } from '../services/realtimeFirebaseService';
+import {
+  computeDriverAverageRating,
+  getMessageTimestampMs,
+} from '../services/realtimeFirebaseService';
 
 const MONTHS_ES = [
   'enero',
@@ -77,38 +81,91 @@ function getEventCorridor(ev: {
   return 'zarate-campana';
 }
 
-function chatBelongsToCorridor(msg: MensajeChatFirestore, corridor: CorridorId): boolean {
-  const sala = msg.salaId || 'todos';
-  const txt = (msg.texto || '').toLowerCase();
-  if (txt.includes('[rotonda macdonald]') || txt.includes('rotonda')) return true;
+function normalizeChatTextForSeg(raw: string): string {
+  return String(raw || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
-  if (corridor === 'zarate-lujan') {
-    return sala === 'zarate-lujan' || txt.includes('luján') || txt.includes('lujan');
-  }
-  if (corridor === 'zarate-escobar') {
-    return sala === 'zarate-escobar' || txt.includes('escobar');
-  }
-  if (corridor === 'linea-194') {
-    return sala === 'linea-194' || txt.includes('194') || txt.includes('once');
-  }
-  if (corridor === 'linea-204') {
-    return sala === 'linea-204' || txt.includes('204');
-  }
-  if (corridor === 'lima-zarate') {
-    return sala === 'lima-zarate' || txt.includes('lima');
-  }
+function isChatIncidentOrNewsText(txtNorm: string): boolean {
+  return /\b(averi|rompi|roto|descompu|quedo|quedado|parado|parada en|detenid|varado|varada|choque|accidente|corte|cortad|demora|demorado|retraso|desvio|desviando|suspendi|sin servicio|no pasa|no viene|lleno|completo|trabado|congestion|inund|pinch|fuego|incendio)\b/.test(
+    txtNorm
+  );
+}
 
-  // Corredor base Zárate ↔ Campana: descartar ruido exclusivo de otras líneas
+function resolveChatDirectionHint(
+  sala: string,
+  txtNorm: string
+): 'campana_a_zarate' | 'zarate_a_campana' | null {
   if (
-    sala === 'zarate-lujan' ||
-    sala === 'zarate-escobar' ||
-    sala === 'linea-194' ||
-    sala === 'linea-204' ||
-    sala === 'lima-zarate'
+    sala === 'campana-zarate' ||
+    /\b(malvinas a zarate|campana a zarate|hacia zarate|a zarate|sentido zarate)\b/.test(txtNorm)
   ) {
-    return false;
+    return 'campana_a_zarate';
   }
-  return true;
+  if (
+    sala === 'zarate-campana' ||
+    /\b(zarate a campana|zarate a malvinas|hacia campana|a campana|sentido campana)\b/.test(txtNorm)
+  ) {
+    return 'zarate_a_campana';
+  }
+  return null;
+}
+
+/**
+ * Segmentación estricta de chats por línea/corredor:
+ * - Si un mensaje fue enviado en una sala específica de línea (ej. 'linea-204', 'linea-194', 'campana-zarate', etc.),
+ *   pertenece EXCLUSIVAMENTE a ese corredor y nunca se filtra a otra línea aunque mencione la rotonda u otra localidad.
+ * - Si proviene de 'todos' o 'general', se asigna solo a las líneas explícitamente mencionadas en el texto.
+ */
+function chatBelongsToCorridor(msg: MensajeChatFirestore, corridor: CorridorId): boolean {
+  const sala = (msg.salaId || 'todos').trim().toLowerCase();
+
+  if (sala === 'campana-zarate' || sala === 'zarate-campana') {
+    return corridor === 'zarate-campana';
+  }
+  if (sala === 'zarate-lujan') return corridor === 'zarate-lujan';
+  if (sala === 'zarate-escobar') return corridor === 'zarate-escobar';
+  if (sala === 'linea-194') return corridor === 'linea-194';
+  if (sala === 'linea-204') return corridor === 'linea-204';
+  if (sala === 'lima-zarate') return corridor === 'lima-zarate';
+
+  // Salas abiertas ('todos', 'general', o sin sala): clasificar estrictamente por texto
+  const txtNorm = normalizeChatTextForSeg(msg.texto || '');
+  if (!txtNorm) return false;
+
+  const matchedCorridors = new Set<CorridorId>();
+  if (/\b(204|linea 204)\b/.test(txtNorm)) matchedCorridors.add('linea-204');
+  if (/\b(194|linea 194|once|plaza miserere|puente saavedra|palermo)\b/.test(txtNorm)) {
+    matchedCorridors.add('linea-194');
+  }
+  if (/\b(lima|atuche)\b/.test(txtNorm)) matchedCorridors.add('lima-zarate');
+  if (/\b(lujan|open door|cardales)\b/.test(txtNorm)) matchedCorridors.add('zarate-lujan');
+  if (/\b(escobar|maschwitz|otamendi|rio lujan)\b/.test(txtNorm) && !/\b(194|204)\b/.test(txtNorm)) {
+    matchedCorridors.add('zarate-escobar');
+  }
+  if (
+    /\b(228|linea 228|malvinas|ariel del plata|dallas|campana a zarate|zarate a campana|malvinas a zarate|colectora)\b/.test(
+      txtNorm
+    )
+  ) {
+    matchedCorridors.add('zarate-campana');
+  }
+
+  // Si el mensaje en sala abierta identificó al menos una línea concreta, NO contaminar otras líneas
+  if (matchedCorridors.size > 0) {
+    return matchedCorridors.has(corridor);
+  }
+
+  // Alertas genéricas de Rotonda McDonald sin mención de otra línea aplican solo al corredor troncal Zárate ↔ Campana
+  if (txtNorm.includes('rotonda') && corridor === 'zarate-campana') {
+    return true;
+  }
+
+  return false;
 }
 
 function resolveStopsForCorridor(corridor: CorridorId) {
@@ -139,9 +196,19 @@ export interface CcvProviderSnapshot {
   seats: number;
   safetyIndex: number;
   rating: number;
+  ratingCount: number;
   tipoVehiculoFlete?: string;
   tiposCargaFlete?: string;
   serviciosAdicionalesFlete?: string;
+}
+
+export interface CcvRankingEntrySnapshot {
+  driverName: string;
+  avgScore: number;
+  votesCount: number;
+  latestComment?: string;
+  latestScore: number;
+  serviceCategory?: 'auto' | 'moto' | 'delivery' | 'flete';
 }
 
 export interface CcvComercioSnapshot {
@@ -155,6 +222,17 @@ export interface CcvComercioSnapshot {
   whatsappUrl?: string;
   linkUrl?: string;
   discountBadge?: string;
+}
+
+export interface CcvSegmentedChatMessage {
+  id: string;
+  salaId: string;
+  author: string;
+  role: string;
+  text: string;
+  minutesAgo: number;
+  isIncidentOrNews: boolean;
+  directionHint?: 'campana_a_zarate' | 'zarate_a_campana' | null;
 }
 
 export interface CorridorRouteCatalogItem {
@@ -175,6 +253,7 @@ export interface CorridorRouteCatalogItem {
     street: string;
     minutesAgo: number;
   }>;
+  recentChatMessages: CcvSegmentedChatMessage[];
 }
 
 export interface CcvContextBuildInput {
@@ -189,6 +268,7 @@ export interface CcvContextBuildInput {
   activeRequests: SolicitudTransporteFirestore[];
   mitreOfficialState: MitreOfficialLiveState | null;
   ads?: AdListing[];
+  calificaciones?: CalificacionChoferFirestore[];
   userSummary: {
     name: string;
     phone?: string;
@@ -265,22 +345,32 @@ export function buildCcvPlatformContext(input: CcvContextBuildInput) {
 
   // Mensajes de chat segmentados estrictamente al corredor/ubicación del usuario (últimos 45 min)
   const chatWindowMs = 45 * 60 * 1000;
-  const segmentedChatMessages = input.recentChatMessages
-    .filter((m) => {
-      const ts = getMessageTimestampMs(m);
-      return !ts || nowMs - ts <= chatWindowMs;
-    })
+  const recentValidChats = input.recentChatMessages.filter((m) => {
+    const ts = getMessageTimestampMs(m);
+    return Boolean((m.texto || '').trim()) && (!ts || nowMs - ts <= chatWindowMs);
+  });
+
+  const toSegmentedChatItem = (m: MensajeChatFirestore): CcvSegmentedChatMessage => {
+    const ts = getMessageTimestampMs(m);
+    const cleanText = String(m.texto || '').trim().slice(0, 220);
+    const txtNorm = normalizeChatTextForSeg(cleanText);
+    const sala = (m.salaId || 'todos').trim().toLowerCase();
+    return {
+      id: m.id,
+      salaId: sala,
+      author: m.nombreUsuario || 'Vecino',
+      role: m.rol || 'pasajero',
+      text: cleanText,
+      minutesAgo: ts ? Math.max(0, Math.round((nowMs - ts) / 60000)) : 0,
+      isIncidentOrNews: isChatIncidentOrNewsText(txtNorm),
+      directionHint: resolveChatDirectionHint(sala, txtNorm),
+    };
+  };
+
+  const segmentedChatMessages: CcvSegmentedChatMessage[] = recentValidChats
     .filter((m) => chatBelongsToCorridor(m, input.activeCorridor))
     .slice(-10)
-    .map((m) => {
-      const ts = getMessageTimestampMs(m);
-      return {
-        author: m.nombreUsuario || 'Vecino',
-        role: m.rol || 'pasajero',
-        text: String(m.texto || '').slice(0, 180),
-        minutesAgo: ts ? Math.max(0, Math.round((nowMs - ts) / 60000)) : 0,
-      };
-    });
+    .map(toSegmentedChatItem);
 
   // Estación de Tren Mitre más cercana + próximos horarios en ambos sentidos
   let nearestStation = MITRE_FULL_ROUTE_STATIONS[2]; // Campana por defecto
@@ -324,7 +414,8 @@ export function buildCcvPlatformContext(input: CcvContextBuildInput) {
     };
   });
 
-  // Prestadores activos categorizados (sin mezclar Delivery/Flete con Auto/Moto)
+  // Prestadores activos categorizados (sin mezclar Delivery/Flete con Auto/Moto) + promedio real
+  const calificacionesList = input.calificaciones || [];
   const activeProviders: CcvProviderSnapshot[] = input.availableTaxis
     .filter((t) => t.status === 'active' && (!t.endsAt || t.endsAt > nowMs))
     .map((t) => {
@@ -336,6 +427,14 @@ export function buildCcvPlatformContext(input: CcvContextBuildInput) {
           : t.serviceType === 'moto' || t.vehicleType === 'moto'
           ? 'moto'
           : 'auto';
+      const avgStats = computeDriverAverageRating(calificacionesList, {
+        id: t.id,
+        userId: t.userId,
+        driverId: t.userId,
+        driverName: t.driverName,
+      });
+      const resolvedRating =
+        avgStats.count > 0 ? avgStats.average : typeof t.rating === 'number' ? t.rating : 5;
       return {
         id: t.id,
         driverName: t.driverName,
@@ -346,12 +445,101 @@ export function buildCcvPlatformContext(input: CcvContextBuildInput) {
         whatsapp: t.whatsapp,
         seats: typeof t.asientos === 'number' ? t.asientos : cat === 'moto' ? 1 : 4,
         safetyIndex: typeof t.indiceSeguridad === 'number' ? t.indiceSeguridad : 80,
-        rating: typeof t.rating === 'number' ? t.rating : 5,
+        rating: resolvedRating,
+        ratingCount: avgStats.count,
         tipoVehiculoFlete: t.tipoVehiculoFlete,
         tiposCargaFlete: t.tiposCargaFlete,
         serviciosAdicionalesFlete: t.serviciosAdicionalesFlete,
       };
     });
+
+  const topActiveProviders = [...activeProviders].sort((a, b) => {
+    if (b.rating !== a.rating) return b.rating - a.rating;
+    if (b.ratingCount !== a.ratingCount) return b.ratingCount - a.ratingCount;
+    return b.safetyIndex - a.safetyIndex;
+  });
+
+  // Mapa de categoría por conductor (para filtrar ranking de 3h según rol/categoría solicitada)
+  const driverCategoryLookup = new Map<string, 'auto' | 'moto' | 'delivery' | 'flete'>();
+  for (const t of input.availableTaxis) {
+    const cat: 'auto' | 'moto' | 'delivery' | 'flete' =
+      t.esFlete || t.serviceType === 'flete'
+        ? 'flete'
+        : t.bolsoDelivery || t.serviceType === 'delivery'
+        ? 'delivery'
+        : t.serviceType === 'moto' || t.vehicleType === 'moto'
+        ? 'moto'
+        : 'auto';
+    if (t.id) driverCategoryLookup.set(t.id.trim().toLowerCase(), cat);
+    if (t.userId) driverCategoryLookup.set(t.userId.trim().toLowerCase(), cat);
+    if (t.driverName) driverCategoryLookup.set(t.driverName.trim().toLowerCase(), cat);
+  }
+
+  // Ranking real de las últimas 3 horas (misma ventana que RankingPrestadoresDropdown)
+  const RANKING_3H_MS = 3 * 60 * 60 * 1000;
+  const recent3hGrouped = new Map<
+    string,
+    {
+      driverName: string;
+      sum: number;
+      count: number;
+      latestComment?: string;
+      latestScore: number;
+      latestTimestamp: number;
+      serviceCategory?: 'auto' | 'moto' | 'delivery' | 'flete';
+    }
+  >();
+  for (const cal of calificacionesList) {
+    if (!cal || typeof cal.puntuacion !== 'number' || nowMs - cal.timestamp > RANKING_3H_MS) {
+      continue;
+    }
+    const idKey = (cal.driverId || '').trim().toLowerCase();
+    const nameKey = (cal.driverName || '').trim().toLowerCase();
+    const key = idKey || nameKey;
+    if (!key) continue;
+    const resolvedCat =
+      (idKey ? driverCategoryLookup.get(idKey) : undefined) ||
+      (nameKey ? driverCategoryLookup.get(nameKey) : undefined) ||
+      (cal.rolCalificador === 'viajante' ? 'auto' : undefined);
+    const prev = recent3hGrouped.get(key);
+    if (!prev) {
+      recent3hGrouped.set(key, {
+        driverName: cal.driverName || 'Prestador UPPA',
+        sum: cal.puntuacion,
+        count: 1,
+        latestComment: cal.comentario || undefined,
+        latestScore: cal.puntuacion,
+        latestTimestamp: cal.timestamp,
+        serviceCategory: resolvedCat,
+      });
+    } else {
+      prev.sum += cal.puntuacion;
+      prev.count += 1;
+      if (!prev.serviceCategory && resolvedCat) prev.serviceCategory = resolvedCat;
+      if (cal.timestamp > prev.latestTimestamp) {
+        prev.latestTimestamp = cal.timestamp;
+        prev.latestScore = cal.puntuacion;
+        if (cal.comentario) prev.latestComment = cal.comentario;
+      }
+    }
+  }
+  const top3HoursRanking: CcvRankingEntrySnapshot[] = Array.from(recent3hGrouped.values())
+    .sort((a, b) => {
+      const avgA = a.sum / a.count;
+      const avgB = b.sum / b.count;
+      if (avgB !== avgA) return avgB - avgA;
+      if (b.count !== a.count) return b.count - a.count;
+      return b.latestTimestamp - a.latestTimestamp;
+    })
+    .slice(0, 5)
+    .map((entry) => ({
+      driverName: entry.driverName,
+      avgScore: Math.round((entry.sum / entry.count) * 10) / 10,
+      votesCount: entry.count,
+      latestComment: entry.latestComment,
+      latestScore: entry.latestScore,
+      serviceCategory: entry.serviceCategory,
+    }));
 
   const countsByCategory = {
     auto: activeProviders.filter((p) => p.serviceCategory === 'auto').length,
@@ -413,6 +601,10 @@ export function buildCcvPlatformContext(input: CcvContextBuildInput) {
 
   const allCorridorCatalog: CorridorRouteCatalogItem[] = corridorMetaSpecs.map((spec) => {
     const corrEvs = allNonExpiredEvents.filter((ev) => getEventCorridor(ev) === spec.corridorId);
+    const corrChats = recentValidChats
+      .filter((m) => chatBelongsToCorridor(m, spec.corridorId))
+      .slice(-8)
+      .map(toSegmentedChatItem);
     return {
       corridorId: spec.corridorId,
       lineNumber: spec.lineNumber,
@@ -439,6 +631,7 @@ export function buildCcvPlatformContext(input: CcvContextBuildInput) {
           street: ev.streetAddress || ev.description || '',
           minutesAgo: Math.max(0, Math.round((nowMs - (ev.createdAtMs || nowMs)) / 60000)),
         })),
+      recentChatMessages: corrChats,
     };
   });
 
@@ -524,11 +717,16 @@ export function buildCcvPlatformContext(input: CcvContextBuildInput) {
             apparentTemperatureC: weather.apparentTemperatureC,
             conditionLabel: weather.conditionLabel,
             rainProbability: weather.rainProbability,
+            precipitationMm: weather.precipitationMm,
+            windSpeedKmh: weather.windSpeedKmh,
+            humidityPercent: weather.humidityPercent,
+            visibilityKm: weather.visibilityKm,
+            pressureHpa: weather.pressureHpa,
+            isDay: weather.isDay,
+            source: weather.source,
             isRaining: weather.isRaining,
             willRainSoon: weather.willRainSoon,
             isHighRainRisk: weather.isHighRainRisk,
-            windSpeedKmh: weather.windSpeedKmh,
-            visibilityKm: weather.visibilityKm,
             isWeatherAlert,
             shelterSuggestions: isWeatherAlert ? shelterPlaces : [],
           }
@@ -558,6 +756,10 @@ export function buildCcvPlatformContext(input: CcvContextBuildInput) {
       providers: {
         counts: countsByCategory,
         list: activeProviders,
+        ranking: {
+          top3Hours: top3HoursRanking,
+          topActive: topActiveProviders,
+        },
       },
       comercios: activeComercios,
       sharedRides: {
