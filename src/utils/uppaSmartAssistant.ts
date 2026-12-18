@@ -1710,6 +1710,37 @@ function extractPrestarPatchFromText(
   return patch;
 }
 
+const GENERIC_PROFILE_NAMES = new Set([
+  'usuario uppa',
+  'usuario',
+  'comunidad uppa',
+  'pasajero',
+  'pasajero comunidad uppa',
+  'pasajero uppa',
+  'viajante',
+  'chofer',
+  'conductor',
+  'prestador',
+  'anonimo',
+  'invitado',
+]);
+
+export function resolveUserFirstName(ctx: UppaKnowledgeContext): string | null {
+  const raw = String(ctx.snapshot.user.name || '').trim();
+  if (!raw) return null;
+  const norm = normalizeUppaText(raw);
+  if (!norm || GENERIC_PROFILE_NAMES.has(norm)) return null;
+  const firstToken = raw.split(/\s+/).filter(Boolean)[0] || '';
+  if (firstToken.length < 2) return null;
+  return firstToken.charAt(0).toUpperCase() + firstToken.slice(1);
+}
+
+const COMMAND_REMINDER_FULL =
+  'Recordá que tenés dos comandos por voz siempre disponibles: decí pantalla para ir a la pantalla principal, o decí volver si pasás a otra sección para regresar conmigo.';
+
+const COMMAND_REMINDER_SHORT =
+  'Acordate: decí pantalla para ir al mapa o volver para regresar conmigo.';
+
 // ==========================================
 // ANÁLISIS AUTOMÁTICO DE APERTURA POR UBICACIÓN
 // ==========================================
@@ -1719,6 +1750,10 @@ export function generateUppaStartupAnalysis(ctx: UppaKnowledgeContext): UppaAssi
   const city = ctx.resolvedCity;
   const updatedAtLabel = `Actualizado ${s.dateTime.timeStr}`;
   const w = s.weather;
+  const firstName = resolveUserFirstName(ctx);
+  const nameGreet = firstName ? `, ${firstName}` : '';
+  const nameVocative = firstName ? `${firstName}, ` : '';
+  const roleTitle = s.user.roleLabel ? ` con perfil de ${s.user.roleLabel}` : '';
 
   const isRainAlert = Boolean(w && (w.isRaining || w.willRainSoon || w.isHighRainRisk || w.rainProbability >= 55));
   const autos = s.providers.counts.auto;
@@ -1772,12 +1807,12 @@ export function generateUppaStartupAnalysis(ctx: UppaKnowledgeContext): UppaAssi
       : `Por ahora no hay taxis, motos, delivery ni fletes activos en línea en este instante.`;
 
   const spokenReply = [
-    `¡Hola! Soy UPPA, tu asistente por voz, podés interrumpirme cuando necesites. Hoy es ${s.dateTime.dayName} ${s.dateTime.day} de ${s.dateTime.month} y son las ${s.dateTime.timeStr}.`,
+    `¡Hola${nameGreet}! Soy UPPA, tu asistente por voz${roleTitle}. Si hablás en cualquier momento me detengo para escucharte. Hoy es ${s.dateTime.dayName} ${s.dateTime.day} de ${s.dateTime.month} y son las ${s.dateTime.timeStr}.`,
     weatherSentence,
     corridorSentence,
     trainSentence,
     providersSentence,
-    `Te sigo escuchando para ayudarte con lo que necesites.`,
+    `${nameVocative}${COMMAND_REMINDER_FULL} Te escucho cuando quieras preguntar.`,
   ]
     .filter(Boolean)
     .join(' ');
@@ -1843,12 +1878,25 @@ export function processUppaDeterministicQuery(params: {
   activeWorkflow: 'general' | 'whatsapp_servicio' | 'pedir_transporte' | 'prestar_servicio';
   pedirDraft: PedirDraftInput;
   prestarDraft: PrestarDraftInput;
+  interruptionLevel?: number;
 }): UppaAssistantResponse {
-  const { userMessage, context, memory, activeWorkflow, pedirDraft, prestarDraft } = params;
+  const {
+    userMessage,
+    context,
+    memory,
+    activeWorkflow,
+    pedirDraft,
+    prestarDraft,
+    interruptionLevel = 0,
+  } = params;
   const s = context.snapshot;
   const updatedAtLabel = `Actualizado ${s.dateTime.timeStr}`;
   const raw = userMessage.trim();
   const norm = normalizeUppaText(raw);
+  const firstName = resolveUserFirstName(context);
+  const nameVocative = firstName ? `${firstName}, ` : '';
+  const nameComma = firstName ? `, ${firstName}` : '';
+  const isFastCompact = interruptionLevel >= 2;
 
   const interpreted = interpretUppaQuery(
     raw,
@@ -1875,7 +1923,7 @@ export function processUppaDeterministicQuery(params: {
   if (interpreted.intent === 'admin_blocked') {
     return {
       spokenReply:
-        'Por seguridad y privacidad de UPPA no tengo acceso ni puedo brindar códigos numéricos de administrador, claves internas ni datos privados de usuarios. Solo puedo ayudarte con información de transporte, trenes, clima, paradas, tránsito, comercios y prestadores activos.',
+        `${nameVocative}por seguridad y privacidad de UPPA no tengo acceso ni puedo brindar códigos numéricos de administrador, claves internas ni datos privados de usuarios. ${COMMAND_REMINDER_SHORT}`,
       displaySummary: [
         'Acceso restringido: no se exponen PINs, códigos ni datos internos de administración.',
         'Consultas habilitadas: colectivos, Tren Mitre, clima, paradas, prestadores y comercios.',
@@ -1894,10 +1942,10 @@ export function processUppaDeterministicQuery(params: {
     const action = interpreted.voiceControlAction || 'none';
     const spokenMap: Record<NonNullable<UppaAssistantResponse['voiceControlAction']>, string> = {
       none: '',
-      pause_mic: 'Micrófono en pausa. Cuando quieras hablar de nuevo, decime activar micrófono.',
-      resume_mic: '¡Sí, acá estoy! Micrófono activo. Decime en qué te puedo ayudar.',
+      pause_mic: `${nameVocative}micrófono en pausa. Cuando quieras hablar de nuevo, decime activar micrófono.`,
+      resume_mic: `¡Sí${nameComma}, acá estoy! Micrófono activo. ${COMMAND_REMINDER_SHORT}`,
       mute_voice: '',
-      unmute_voice: 'Voz activada de nuevo. Te escucho, decime qué necesitás.',
+      unmute_voice: `Voz activada de nuevo${nameComma}. Te escucho, decime qué necesitás.`,
     };
     return {
       spokenReply: spokenMap[action],
@@ -1920,22 +1968,23 @@ export function processUppaDeterministicQuery(params: {
       hasAnyKeyword(norm, ['como pido', 'como puedo pedir', 'como pedir', 'como se pide', 'como solicito', 'como llamo', 'como tomo']) &&
       !hasAnyKeyword(norm, ['formulario', 'llenar', 'completar', 'segur', 'confi', 'proceso', 'paso a paso', 'pasos']);
 
-    const quickHowToOrderGuide =
-      'Para pedir un Auto Taxi o una Moto Taxi tocás Pedir Transporte en la pantalla principal, elegís Auto o Moto, cargás origen, destino, nombre, tu DNI que queda privado y tu teléfono, aceptás Política y Descargo y lo reciben los choferes activos al instante con código de viaje seguro. Si querés que lo carguemos ahora por voz, decime: quiero pedir un auto o quiero pedir una moto.';
+    const quickHowToOrderGuide = isFastCompact
+      ? `${nameVocative}decí pantalla para ir al mapa, tocás Pedir Transporte, elegís Auto o Moto, cargás origen, destino, nombre, DNI privado y teléfono, y lo reciben los choferes activos con código de viaje seguro. Si querés que lo pida yo por voz, decime quiero pedir un auto o una moto.`
+      : `${nameVocative}para pedir un Auto Taxi o una Moto Taxi tocás Pedir Transporte en la pantalla principal, elegís Auto o Moto, cargás origen, destino, nombre, tu DNI que queda privado y tu teléfono, aceptás Política y Descargo y lo reciben los choferes activos al instante con código de viaje seguro. Si querés que lo carguemos ahora por voz, decime quiero pedir un auto o quiero pedir una moto. ${COMMAND_REMINDER_SHORT}`;
 
     const formGuide =
-      'Para llenar el formulario de Pasajero en Solicitud de Transporte Alternativo necesitás completar estos datos: primero, tu Origen en "¿Dónde estás?", que podés tomar con tu GPS o escribir la calle; segundo, tu Destino en "¿Hacia dónde vas?"; tercero, elegís el tipo de vehículo entre Moto Taxi o Auto Taxi, y si elegís Auto Taxi con autos activos podés activar la opción Viaje Compartido; cuarto, cargás tu nombre completo y tu DNI de 7 a 9 dígitos; quinto, tu teléfono o WhatsApp, y si querés un número de contacto SOS de emergencia; por último, aceptás la Política y Descargo. La solicitud queda visible 12 minutos para los choferes habilitados, y si querés también te la voy completando yo mismo por voz.';
+      `${nameVocative}para llenar el formulario de Pasajero en Solicitud de Transporte Alternativo necesitás completar estos datos: primero, tu Origen en "¿Dónde estás?", que podés tomar con tu GPS o escribir la calle; segundo, tu Destino en "¿Hacia dónde vas?"; tercero, elegís el tipo de vehículo entre Moto Taxi o Auto Taxi, y si elegís Auto Taxi con autos activos podés activar la opción Viaje Compartido; cuarto, cargás tu nombre completo y tu DNI de 7 a 9 dígitos; quinto, tu teléfono o WhatsApp, y si querés un número de contacto SOS de emergencia; por último, aceptás la Política y Descargo. La solicitud queda visible 12 minutos para los choferes habilitados, y si querés también te la voy completando yo mismo por voz.`;
 
     const safetyGuide =
-      'Te explico paso a paso cómo funciona el proceso del viaje para que viajes con total tranquilidad y seguridad. Primero, todos los prestadores activos pasaron por un registro con vehículo, patente, empresa aseguradora, número de póliza, DNI y un Índice de Seguridad visible junto a las calificaciones de vecinos. Segundo, tu DNI es completamente privado: nunca se publica de forma abierta y solo lo ve el chofer o participante que acepta tu viaje. Tercero, cuando un chofer acepta tu pedido, recibís su ficha con WhatsApp directo, seguimiento por GPS y un Código de Viaje único de seguridad; antes de subir al vehículo validás ese código con el chofer para confirmar que es la unidad asignada. Si estás en Viaje Compartido, además confirmás tocando SUBIR AL VEHICULO al abordar. Cuarto, durante todo el viaje ves el progreso en vivo, tenés el botón rojo SOS en la barra superior para enviar una alerta inmediata por WhatsApp a tu contacto de emergencia, y al finalizar podés calificar al conductor de 1 a 5 estrellas.';
+      `${nameVocative}te explico paso a paso cómo funciona el proceso del viaje para que viajes con total tranquilidad y seguridad. Primero, todos los prestadores activos pasaron por un registro con vehículo, patente, empresa aseguradora, número de póliza, DNI y un Índice de Seguridad visible junto a las calificaciones de vecinos. Segundo, tu DNI es completamente privado: nunca se publica de forma abierta y solo lo ve el chofer o participante que acepta tu viaje. Tercero, cuando un chofer acepta tu pedido, recibís su ficha con WhatsApp directo, seguimiento por GPS y un Código de Viaje único de seguridad; antes de subir al vehículo validás ese código con el chofer para confirmar que es la unidad asignada. Si estás en Viaje Compartido, además confirmás tocando SUBIR AL VEHICULO al abordar. Cuarto, durante todo el viaje ves el progreso en vivo, tenés el botón rojo SOS en la barra superior para enviar una alerta inmediata por WhatsApp a tu contacto de emergencia, y al finalizar podés calificar al conductor de 1 a 5 estrellas.`;
 
     const spokenReply = asksQuickHowToOrder
       ? quickHowToOrderGuide
       : asksForm && asksSecurity
-      ? `${formGuide} ${safetyGuide}`
+      ? `${formGuide} ${safetyGuide} ${COMMAND_REMINDER_SHORT}`
       : asksForm && !hasAnyKeyword(norm, ['proceso', 'segur', 'confi', 'pasa despues', 'como es el viaje'])
-      ? `${formGuide} Por seguridad, tu DNI queda oculto al público y al aceptar un chofer recibís un código de viaje único para validar antes de subir.`
-      : safetyGuide;
+      ? `${formGuide} Por seguridad, tu DNI queda oculto al público y al aceptar un chofer recibís un código de viaje único para validar antes de subir. ${COMMAND_REMINDER_SHORT}`
+      : `${safetyGuide} ${COMMAND_REMINDER_SHORT}`;
 
     return {
       spokenReply,
@@ -1974,18 +2023,18 @@ export function processUppaDeterministicQuery(params: {
 
     let spokenReply = '';
     if (patch.userConfirmedSubmit && missing.length === 0) {
-      spokenReply = `Perfecto, ya confirmamos tu pedido de ${
+      spokenReply = `Perfecto${nameComma}, ya confirmamos tu pedido de ${
         merged.tipoVehiculo === 'moto' ? 'Moto Taxi' : 'Auto Taxi'
-      } desde ${merged.origen} hacia ${merged.destino}. Procesando envío a los choferes activos.`;
+      } desde ${merged.origen} hacia ${merged.destino}. Procesando envío a los choferes activos. ${COMMAND_REMINDER_SHORT}`;
     } else if (missing.length === 0) {
       patch.readyForConfirmation = true;
-      spokenReply = `Completé tus datos de ${
+      spokenReply = `${nameVocative}completé tus datos de ${
         merged.tipoVehiculo === 'moto' ? 'Moto Taxi' : 'Auto Taxi'
-      }: salida en ${merged.origen}, destino ${merged.destino}, pasajero ${merged.nombre}. Decime confirmar para publicarlo, o volvé al mapa si preferís revisarlo en pantalla.`;
+      }: salida en ${merged.origen}, destino ${merged.destino}, pasajero ${merged.nombre}. Decime confirmar para publicarlo, o pantalla para verlo en el mapa.`;
     } else {
-      spokenReply = `Vamos a pedir un ${
+      spokenReply = `${nameVocative}vamos a pedir un ${
         merged.tipoVehiculo === 'moto' ? 'Moto Taxi' : 'Auto Taxi'
-      } por voz. Para continuar, decime tu ${missing[0]}.`;
+      } por voz. Para continuar, decime tu ${missing[0]}. ${isFastCompact ? '' : COMMAND_REMINDER_SHORT}`.trim();
     }
 
     return {
@@ -2041,15 +2090,15 @@ export function processUppaDeterministicQuery(params: {
 
     let spokenReply = '';
     if (patch.userConfirmedSubmit && missing.length === 0 && merged.hasReceiptProof) {
-      spokenReply = `Confirmado, ${merged.driverName}. Procesando tu habilitación de ${merged.serviceMode.toUpperCase()} por ${merged.selectedHours} horas en UPPA.`;
+      spokenReply = `Confirmado, ${merged.driverName}. Procesando tu habilitación de ${merged.serviceMode.toUpperCase()} por ${merged.selectedHours} horas en UPPA. ${COMMAND_REMINDER_SHORT}`;
     } else if (missing.length === 0 && !merged.hasReceiptProof) {
       patch.requestReceiptUpload = true;
-      spokenReply = `Tus datos ya están cargados. Para completar el alta, transferí el pase de ${merged.selectedHours} horas al alias luciaveronicag y volvé al mapa en la sección de prestadores para adjuntar la foto del comprobante.`;
+      spokenReply = `${nameVocative}tus datos ya están cargados. Para completar el alta, transferí el pase de ${merged.selectedHours} horas al alias luciaveronicag y decí pantalla para ir al mapa en la sección de prestadores y adjuntar el comprobante, o volver para regresar conmigo.`;
     } else if (missing.length === 0 && merged.hasReceiptProof) {
       patch.readyForConfirmation = true;
-      spokenReply = `Todo listo con tu comprobante adjunto. Decime confirmar para habilitar tu servicio ahora.`;
+      spokenReply = `${nameVocative}todo listo con tu comprobante adjunto. Decime confirmar para habilitar tu servicio ahora. ${COMMAND_REMINDER_SHORT}`;
     } else {
-      spokenReply = `Vamos a registrar tu servicio de ${merged.serviceMode.toUpperCase()} por voz. Decime tu ${missing[0]}.`;
+      spokenReply = `${nameVocative}vamos a registrar tu servicio de ${merged.serviceMode.toUpperCase()} por voz. Decime tu ${missing[0]}. ${isFastCompact ? '' : COMMAND_REMINDER_SHORT}`.trim();
     }
 
     return {
@@ -2088,7 +2137,7 @@ export function processUppaDeterministicQuery(params: {
     const motos = s.providers.counts.moto;
     if (!w) {
       return {
-        spokenReply: `Por el momento no tengo lectura meteorológica en vivo para ${context.resolvedCity}. Activá el GPS para obtener temperatura y probabilidad de lluvia exactas.`,
+        spokenReply: `${nameVocative}por el momento no tengo lectura meteorológica en vivo para ${context.resolvedCity}. Activá el GPS para obtener temperatura y probabilidad de lluvia exactas. ${COMMAND_REMINDER_SHORT}`,
         displaySummary: [`Ubicación: ${context.resolvedCity}`, 'Sin telemetría meteorológica en este instante.'],
         workflowMode: 'general',
         matchedProviderIds: [],
@@ -2115,8 +2164,12 @@ export function processUppaDeterministicQuery(params: {
       : [];
 
     const spokenReply = isRainQuestion
-      ? `En ${context.resolvedCity} en este momento hay un ${w.rainProbability}% de probabilidad de lluvia, con ${w.temperatureC} grados (sensación de ${w.apparentTemperatureC} grados), cielo ${w.conditionLabel.toLowerCase()} y viento a ${w.windSpeedKmh} kilómetros por hora. ${rainGuide}`
-      : `En ${context.resolvedCity} la temperatura es de ${w.temperatureC} grados (sensación de ${w.apparentTemperatureC} grados), cielo ${w.conditionLabel.toLowerCase()}, viento a ${w.windSpeedKmh} kilómetros por hora y ${w.rainProbability}% de probabilidad de lluvia. ${rainGuide}`;
+      ? isFastCompact
+        ? `${nameVocative}en ${context.resolvedCity} hay ${w.rainProbability}% de probabilidad de lluvia y ${w.temperatureC} grados. ${rainGuide}`
+        : `${nameVocative}en ${context.resolvedCity} en este momento hay un ${w.rainProbability}% de probabilidad de lluvia, con ${w.temperatureC} grados (sensación de ${w.apparentTemperatureC} grados), cielo ${w.conditionLabel.toLowerCase()} y viento a ${w.windSpeedKmh} kilómetros por hora. ${rainGuide} ${COMMAND_REMINDER_SHORT}`
+      : isFastCompact
+      ? `${nameVocative}en ${context.resolvedCity} hace ${w.temperatureC} grados, cielo ${w.conditionLabel.toLowerCase()} y ${w.rainProbability}% de probabilidad de lluvia. ${rainGuide}`
+      : `${nameVocative}en ${context.resolvedCity} la temperatura es de ${w.temperatureC} grados (sensación de ${w.apparentTemperatureC} grados), cielo ${w.conditionLabel.toLowerCase()}, viento a ${w.windSpeedKmh} kilómetros por hora y ${w.rainProbability}% de probabilidad de lluvia. ${rainGuide} ${COMMAND_REMINDER_SHORT}`;
 
     return {
       spokenReply,
@@ -2139,7 +2192,7 @@ export function processUppaDeterministicQuery(params: {
   // 6. Fecha, día, mes, año y hora exacta
   if (interpreted.intent === 'consultar_fecha_hora') {
     return {
-      spokenReply: `Hoy es ${s.dateTime.dayName} ${s.dateTime.day} de ${s.dateTime.month} de ${s.dateTime.year}, y en ${context.resolvedCity} son las ${s.dateTime.timeStr}.`,
+      spokenReply: `${nameVocative}hoy es ${s.dateTime.dayName} ${s.dateTime.day} de ${s.dateTime.month} de ${s.dateTime.year}, y en ${context.resolvedCity} son las ${s.dateTime.timeStr}. ${COMMAND_REMINDER_SHORT}`,
       displaySummary: [
         `Fecha: ${s.dateTime.dayName} ${s.dateTime.day} de ${s.dateTime.month} de ${s.dateTime.year}`,
         `Hora actual: ${s.dateTime.timeStr} (${context.resolvedCity})`,
@@ -2180,7 +2233,7 @@ export function processUppaDeterministicQuery(params: {
       : 'no hay más servicios programados hacia Zárate por el resto del día';
 
     return {
-      spokenReply: `En la estación ${requestedStation?.stationName || context.nearestStation.name} de la Línea Mitre, ${dirBal}, y ${dirZar}. ${noticeText}`,
+      spokenReply: `${nameVocative}en la estación ${requestedStation?.stationName || context.nearestStation.name} de la Línea Mitre, ${dirBal}, y ${dirZar}. ${noticeText} Te abro horarios de trenes; decí volver para regresar conmigo, o pantalla para ir al mapa.`,
       displaySummary: [
         `Estación: ${requestedStation?.stationName || context.nearestStation.name} (grilla ${s.trainMitre.dayType.replace('_', ' ')})`,
         bal ? `Hacia V. Ballester / Retiro: ${bal.departureTime} (${bal.inLabel}) · Tren ${bal.trainNo}` : 'Hacia V. Ballester: sin próximas salidas hoy',
@@ -2237,21 +2290,25 @@ export function processUppaDeterministicQuery(params: {
     let spokenReply = '';
     if (interpreted.asksHowLongWait && allSightings.length === 0) {
       const lineNames = matchedCorridors.map((c) => c.title).join(', ');
-      spokenReply = `No hay una ubicación reciente reportada por la comunidad para ${lineNames} en este momento, por eso no puedo calcular cuántos minutos faltan exactamente sin inventar el dato. Podés consultar las paradas del recorrido o pedir un transporte alternativo.${rainAddon}`;
+      spokenReply = isFastCompact
+        ? `${nameVocative}no hay reportes recientes para ${lineNames} en este momento, así que no puedo calcular los minutos sin inventarlos. ${rainAddon} ${COMMAND_REMINDER_SHORT}`.trim()
+        : `${nameVocative}no hay una ubicación reciente reportada por la comunidad para ${lineNames} en este momento, por eso no puedo calcular cuántos minutos faltan exactamente sin inventar el dato. Podés consultar las paradas del recorrido o pedir un transporte alternativo.${rainAddon} ${COMMAND_REMINDER_SHORT}`;
     } else if (filterOrigin && filterDest) {
       const names = matchedCorridors.map((c) => `Línea ${c.lineNumber.toUpperCase()} (${c.title})`).join(', ');
       const reportTxt =
         allSightings.length > 0
           ? `El reporte comunitario más reciente es de hace ${allSightings[0].minutesAgo} minutos en ${allSightings[0].street || 'el corredor'}.`
           : 'Por ahora no hay reportes comunitarios recientes de ubicación en vivo para ese tramo.';
-      spokenReply = `Para viajar entre ${filterOrigin} y ${filterDest} tenés registradas opciones compatibles: ${names}. ${reportTxt} ¿Querés consultar paradas, ver reportes o pedir un servicio alternativo?${rainAddon}`;
+      spokenReply = isFastCompact
+        ? `${nameVocative}entre ${filterOrigin} y ${filterDest} tenés ${names}. ${reportTxt}${rainAddon} ${COMMAND_REMINDER_SHORT}`
+        : `${nameVocative}para viajar entre ${filterOrigin} y ${filterDest} tenés registradas opciones compatibles: ${names}. ${reportTxt} ¿Querés consultar paradas, ver reportes o pedir un servicio alternativo?${rainAddon} ${COMMAND_REMINDER_SHORT}`;
     } else if (allSightings.length > 0) {
       const latest = allSightings[0];
-      spokenReply = `Para ${matchedCorridors[0].title}, el último reporte comunitario confirmado es de hace ${latest.minutesAgo} minutos en ${latest.street || 'el recorrido'}${
+      spokenReply = `${nameVocative}para ${matchedCorridors[0].title}, el último reporte comunitario confirmado es de hace ${latest.minutesAgo} minutos en ${latest.street || 'el recorrido'}${
         latest.speedKmH ? `, circulando a ${latest.speedKmH} kilómetros por hora` : ''
-      }. En Rotonda McDonald's el tránsito está ${s.corridorStatus.rotondaStage.toLowerCase()}.${rainAddon}`;
+      }. En Rotonda McDonald's el tránsito está ${s.corridorStatus.rotondaStage.toLowerCase()}.${rainAddon} ${COMMAND_REMINDER_SHORT}`;
     } else {
-      spokenReply = `En ${matchedCorridors[0].title} (${matchedCorridors[0].stopsCount} paradas registradas) no hay avistamientos recientes de colectivos en los últimos minutos. El tránsito de Rotonda McDonald's se encuentra ${s.corridorStatus.rotondaStage.toLowerCase()}.${rainAddon}`;
+      spokenReply = `${nameVocative}en ${matchedCorridors[0].title} (${matchedCorridors[0].stopsCount} paradas registradas) no hay avistamientos recientes de colectivos en los últimos minutos. El tránsito de Rotonda McDonald's se encuentra ${s.corridorStatus.rotondaStage.toLowerCase()}.${rainAddon} ${COMMAND_REMINDER_SHORT}`;
     }
 
     return {
@@ -2291,12 +2348,14 @@ export function processUppaDeterministicQuery(params: {
     let spokenReply = '';
     if (matched.length > 0) {
       const namesPreview = matched
-        .slice(0, 3)
+        .slice(0, isFastCompact ? 2 : 3)
         .map((p) => `${p.driverName}, con ${p.vehicleModel} en ${p.ciudad}`)
         .join('; ');
-      spokenReply = `Encontré ${matched.length} opciones de ${catLabel} activas: ${namesPreview}. Para ver sus tarjetas y escribirles por WhatsApp directo, podés volver al mapa.`;
+      spokenReply = isFastCompact
+        ? `${nameVocative}hay ${matched.length} de ${catLabel}: ${namesPreview}. Decí pantalla para ver sus tarjetas o volver para regresar conmigo.`
+        : `${nameVocative}encontré ${matched.length} opciones de ${catLabel} activas: ${namesPreview}. Para ver sus tarjetas y escribirles por WhatsApp directo, decí pantalla para ir al mapa, y luego volver para regresar conmigo.`;
     } else {
-      spokenReply = `En este momento no hay servicios de ${catLabel} activos en línea. Actualmente están activos ${counts.auto} Auto Taxi, ${counts.moto} Moto Taxi, ${counts.delivery} Delivery y ${counts.flete} Flete.`;
+      spokenReply = `${nameVocative}en este momento no hay servicios de ${catLabel} activos en línea. Actualmente están activos ${counts.auto} Auto Taxi, ${counts.moto} Moto Taxi, ${counts.delivery} Delivery y ${counts.flete} Flete. ${COMMAND_REMINDER_SHORT}`;
     }
 
     return {
@@ -2336,10 +2395,10 @@ export function processUppaDeterministicQuery(params: {
       if (listToShow.length > 0) {
         const spokenReply =
           listToShow.length === 1
-            ? `Sobre ${label}, encontré a ${listToShow[0].businessName}, de ${listToShow[0].category} en ${listToShow[0].zone}. ${listToShow[0].title}. Si querés ver su tarjeta o contactarlos por WhatsApp, podés ir al mapa.`
-            : `Sobre ${label}, encontré ${listToShow.length} opciones: ${listToShow
+            ? `${nameVocative}sobre ${label}, encontré a ${listToShow[0].businessName}, de ${listToShow[0].category} en ${listToShow[0].zone}. ${listToShow[0].title}. Decí pantalla para ver su tarjeta y WhatsApp, o volver para regresar conmigo.`
+            : `${nameVocative}sobre ${label}, encontré ${listToShow.length} opciones: ${listToShow
                 .map((c) => `${c.businessName}, ${c.category} en ${c.zone}`)
-                .join('; ')}. Si querés ver sus tarjetas o contactarlos por WhatsApp, podés volver al mapa.`;
+                .join('; ')}. Decí pantalla para ver sus tarjetas, o volver para regresar conmigo.`;
 
         return {
           spokenReply,
@@ -2356,7 +2415,7 @@ export function processUppaDeterministicQuery(params: {
       }
 
       return {
-        spokenReply: `En este momento no hay comercios de ${label} registrados en UPPA para tu zona (${context.resolvedCity}). Si querés, podés preguntarme por otro rubro o por los comercios activos.`,
+        spokenReply: `${nameVocative}en este momento no hay comercios de ${label} registrados en UPPA para tu zona (${context.resolvedCity}). Si querés, podés preguntarme por otro rubro o por los comercios activos. ${COMMAND_REMINDER_SHORT}`,
         displaySummary: [
           `Sin comercios de ${label} registrados en ${context.resolvedCity} en este momento.`,
         ],
@@ -2374,12 +2433,12 @@ export function processUppaDeterministicQuery(params: {
 
     const spokenReply =
       listToShow.length > 0
-        ? `En el directorio comercial para tu zona hay ${
+        ? `${nameVocative}en el directorio comercial para tu zona hay ${
             listToShow.length === 1 ? '1 comercio activo' : `${listToShow.length} comercios activos`
           }: ${listToShow
             .map((c) => `${c.businessName}, de ${c.category} en ${c.zone}`)
-            .join('; ')}. Si querés ver sus tarjetas o contactarlos, podés volver al mapa.`
-        : 'Por el momento no hay comercios activos publicados en tu localidad.';
+            .join('; ')}. Decí pantalla para ver sus tarjetas, o volver para regresar conmigo.`
+        : `${nameVocative}por el momento no hay comercios activos publicados en tu localidad. ${COMMAND_REMINDER_SHORT}`;
 
     return {
       spokenReply,
@@ -2405,14 +2464,16 @@ export function processUppaDeterministicQuery(params: {
         ? `Destinos publicados ahora: ${sh.sharedDestinations.join(', ')}.`
         : 'Por el momento no hay destinos compartidos publicados en vivo.';
 
-    const liveStatus = `En Viaje Compartido ahora hay ${sh.activeViajantesCount} viajes programados por viajantes y ${sh.openSharedRequestsCount} solicitudes compartidas abiertas, con ${autos} Auto Taxi activos en la plataforma. ${destText}`;
+    const liveStatus = `${nameVocative}en Viaje Compartido ahora hay ${sh.activeViajantesCount} viajes programados por viajantes y ${sh.openSharedRequestsCount} solicitudes compartidas abiertas, con ${autos} Auto Taxi activos en la plataforma. ${destText}`;
 
     const fullSharedGuide =
       'Te cuento en detalle cómo funciona el Viaje Compartido y cómo completar el formulario. Primero, el Viaje Compartido solo está disponible para Auto Taxi cuando hay autos activos en línea, y permite que un Pasajero y un Viajante compartan un mismo recorrido compatible para dividir el costo del viaje. Si sos Pasajero y querés publicar uno, llenás el formulario de Pedir Transporte con tu Origen, tu Destino, elegís Auto Taxi y activás la casilla de Viaje Compartido; luego completás tu nombre completo, tu DNI de 7 a 9 dígitos que queda privado, tu teléfono o WhatsApp y un contacto SOS opcional, aceptás Política y Descargo y lo enviás. Si preferís actuar como Viajante, cambiás tu perfil a Viajante y podés sumarte a un pedido compatible en vivo o entrar a Agendar Viaje en segundo plano cargando fecha, horario, zona de salida, destino, nombre y DNI privado: el testigo se enciende en ámbar con alarma sonora apenas detecta coincidencia y pasa a verde cuando se empareja. Por seguridad, al aceptar un chofer verificado se genera un Código de Viaje único que validan antes de subir, y al abordar el auto ambos tocan SUBIR AL VEHICULO para avanzar con seguimiento en vivo y botón rojo SOS disponible.';
 
     const spokenReply = interpreted.asksFormOrProcessDetail
-      ? `${liveStatus} ${fullSharedGuide}`
-      : `${liveStatus} Recordá que funciona solo con Auto Taxi activos para dividir costos entre Pasajero y Viajante, con DNI privado, Código de Viaje y botón SUBIR AL VEHICULO. Si querés que te explique cómo llenar el formulario paso a paso, pedímelo.`;
+      ? `${liveStatus} ${fullSharedGuide} ${COMMAND_REMINDER_SHORT}`
+      : isFastCompact
+      ? `${liveStatus} Solo con Auto Taxi activos, DNI privado y Código de Viaje seguro. ${COMMAND_REMINDER_SHORT}`
+      : `${liveStatus} Recordá que funciona solo con Auto Taxi activos para dividir costos entre Pasajero y Viajante, con DNI privado, Código de Viaje y botón SUBIR AL VEHICULO. Si querés que te explique cómo llenar el formulario paso a paso, pedímelo. ${COMMAND_REMINDER_SHORT}`;
 
     return {
       spokenReply,
@@ -2434,8 +2495,8 @@ export function processUppaDeterministicQuery(params: {
     const stop = context.nearestStop;
     const st = s.location.nearestTrainStation;
     const spokenReply = stop
-      ? `Tu parada más cercana del corredor ${s.location.corridorTitle} es ${stop.name}, a ${stop.distMeters} metros (${stop.walkMin} minutos caminando). La estación del Tren Mitre más próxima es ${st.name}, a ${st.distKm} kilómetros.`
-      : `Tu estación del Tren Mitre más cercana es ${st.name}, a ${st.distKm} kilómetros. Podés abrir el mapa de paradas para ver todo el recorrido.`;
+      ? `${nameVocative}tu parada más cercana del corredor ${s.location.corridorTitle} es ${stop.name}, a ${stop.distMeters} metros (${stop.walkMin} minutos caminando). La estación del Tren Mitre más próxima es ${st.name}, a ${st.distKm} kilómetros. Te abro paradas; decí volver para regresar conmigo, o pantalla para ir al mapa.`
+      : `${nameVocative}tu estación del Tren Mitre más cercana es ${st.name}, a ${st.distKm} kilómetros. Te abro paradas; decí volver para regresar conmigo, o pantalla para ir al mapa.`;
 
     return {
       spokenReply,
@@ -2469,7 +2530,7 @@ export function processUppaDeterministicQuery(params: {
         : 'Sin mensajes recientes en el chat de tu corredor.';
 
     return {
-      spokenReply: `En ${s.location.corridorTitle}, la Rotonda McDonald's está en estado ${s.corridorStatus.rotondaStage.toLowerCase()}. ${incText} ${chatText}`,
+      spokenReply: `${nameVocative}en ${s.location.corridorTitle}, la Rotonda McDonald's está en estado ${s.corridorStatus.rotondaStage.toLowerCase()}. ${incText} ${chatText} Te abro el chat zonal; decí volver para regresar conmigo, o pantalla para ir al mapa.`,
       displaySummary: [
         `Rotonda McDonald's: ${s.corridorStatus.rotondaStage} (${s.corridorStatus.rotondaSummary})`,
         incidents.length > 0
@@ -2508,7 +2569,7 @@ export function processUppaDeterministicQuery(params: {
     if (wantsEmergency) {
       const hosp = s.location.nearestHospital;
       return {
-        spokenReply: `Para emergencias tenés el botón rojo SOS en la barra superior de la pantalla principal para enviar alerta inmediata por WhatsApp. El centro médico más cercano a tu ubicación es ${hosp ? `${hosp.name} en ${hosp.address}, a ${hosp.distKm} kilómetros` : 'el hospital zonal de tu localidad'}.`,
+        spokenReply: `${nameVocative}para emergencias tenés el botón rojo SOS en la barra superior de la pantalla principal para enviar alerta inmediata por WhatsApp. El centro médico más cercano a tu ubicación es ${hosp ? `${hosp.name} en ${hosp.address}, a ${hosp.distKm} kilómetros` : 'el hospital zonal de tu localidad'}. ${COMMAND_REMINDER_SHORT}`,
         displaySummary: [
           'Botón rojo SOS disponible en la barra superior para alertas inmediatas.',
           hosp ? `Guardia cercana: ${hosp.name} (${hosp.address} · ${hosp.distKm} km)` : 'Guardia local disponible en Mapa.',
@@ -2525,7 +2586,7 @@ export function processUppaDeterministicQuery(params: {
     const isThankYou = hasAnyKeyword(norm, ['gracias', 'muchas gracias', 'genial', 'perfecto']);
     if (isThankYou) {
       return {
-        spokenReply: '¡De nada! Acá sigo con el micrófono abierto por si necesitás algo más.',
+        spokenReply: `¡De nada${nameComma}! Acá sigo con el micrófono abierto. ${COMMAND_REMINDER_SHORT}`,
         displaySummary: ['UPPA en escucha continua'],
         workflowMode: 'general',
         matchedProviderIds: [],
@@ -2541,7 +2602,7 @@ export function processUppaDeterministicQuery(params: {
       !hasAnyKeyword(norm, ['que haces', 'que podes hacer', 'que puedes hacer', 'como funciona', 'ayuda']);
     if (isQuickCue) {
       return {
-        spokenReply: '¡Sí, decime! ¿Qué necesitás saber?',
+        spokenReply: `¡Sí${nameComma}, decime! ¿Qué necesitás saber?`,
         displaySummary: ['UPPA atento para asistirte'],
         workflowMode: 'general',
         matchedProviderIds: [],
@@ -2553,7 +2614,7 @@ export function processUppaDeterministicQuery(params: {
     }
 
     return {
-      spokenReply: `Soy UPPA, tu asistente por voz. Me podés interrumpir en cualquier momento para preguntarme por lluvia y clima, horarios del Tren Mitre, colectivos, paradas, Auto Taxi, Moto Taxi, Delivery, Fletes, comercios, o pedirme que te explique paso a paso el formulario de Pasajero, el Viaje Compartido y la seguridad del viaje. Y si querés volver al mapa, solo decime pantalla.`,
+      spokenReply: `${nameVocative}soy UPPA, tu asistente por voz. Me podés interrumpir en cualquier momento para preguntarme por lluvia y clima, horarios del Tren Mitre, colectivos, paradas, Auto Taxi, Moto Taxi, Delivery, Fletes, comercios, o pedirme que te explique paso a paso el formulario de Pasajero, el Viaje Compartido y la seguridad del viaje. ${COMMAND_REMINDER_FULL}`,
       displaySummary: [
         'Colectivos y recorridos: líneas 228, 194, 204 y Lima ↔ Zárate.',
         'Tren Mitre: próximos horarios y avisos oficiales de servicio.',
@@ -2571,7 +2632,7 @@ export function processUppaDeterministicQuery(params: {
   // 15. Fuera de contexto de la plataforma UPPA
   return {
     spokenReply:
-      'Solo puedo responder consultas relacionadas con el contexto general de la plataforma UPPA, como colectivos, horarios del Tren Mitre, clima y resguardo en tu ubicación, paradas, Auto Taxi, Moto Taxi, Delivery, Flete o comercios activos. ¿Sobre qué servicio de la plataforma querés consultar?',
+      `${nameVocative}solo puedo responder consultas relacionadas con la plataforma UPPA: colectivos, horarios del Tren Mitre, clima, paradas, Auto Taxi, Moto Taxi, Delivery, Flete o comercios activos. ${COMMAND_REMINDER_SHORT} ¿En qué te ayudo?`,
     displaySummary: [
       'Consulta fuera del alcance general de UPPA.',
       'Temas disponibles: colectivos, Tren Mitre, clima, paradas, tránsito, prestadores y comercios.',

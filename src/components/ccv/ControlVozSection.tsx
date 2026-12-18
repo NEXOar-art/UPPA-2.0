@@ -21,6 +21,7 @@ import {
   INITIAL_UPPA_MEMORY,
   normalizeUppaText,
   processUppaDeterministicQuery,
+  resolveUserFirstName,
   UppaAssistantResponse,
   UppaConversationMemory,
 } from '../../utils/uppaSmartAssistant';
@@ -221,7 +222,114 @@ const SINGLE_WORD_TOPICS = new Set([
   'ayuda',
   'resumen',
   'pantalla',
+  'volver',
 ]);
+
+// Palabras conectoras/incompletas que indican que el usuario todavía está armando la pregunta
+const TRAILING_CONNECTOR_WORDS = new Set([
+  'de',
+  'del',
+  'la',
+  'el',
+  'los',
+  'las',
+  'un',
+  'una',
+  'unos',
+  'unas',
+  'al',
+  'para',
+  'por',
+  'con',
+  'hacia',
+  'hasta',
+  'desde',
+  'en',
+  'a',
+  'si',
+  'y',
+  'o',
+  'u',
+  'que',
+  'como',
+  'cuando',
+  'donde',
+  'cual',
+  'cuanto',
+  'mi',
+  'tu',
+  'su',
+  'me',
+  'te',
+  'se',
+  'hay',
+  'quiero',
+  'necesito',
+  'puedo',
+  'decime',
+  'contame',
+  'explicame',
+  'sobre',
+]);
+
+const GENERIC_DISPLAY_NAMES = new Set([
+  'usuario uppa',
+  'comunidad uppa',
+  'vecino uppa',
+  'pasajero',
+  'viajante',
+  'chofer',
+  'conductor',
+  'prestador',
+  'anonimo',
+  'invitado',
+]);
+
+function resolveBestProfileName(user: User): string {
+  const candidates = [user.nombre, user.name]
+    .map((val) => String(val || '').trim())
+    .filter(Boolean);
+
+  for (const candidate of candidates) {
+    const norm = normalizeUppaText(candidate);
+    if (norm && !GENERIC_DISPLAY_NAMES.has(norm)) {
+      return candidate;
+    }
+  }
+  return candidates[0] || 'Usuario UPPA';
+}
+
+function buildListeningAck(firstName: string | null): string {
+  return firstName ? `¡Sí, ${firstName}, decime!` : '¡Sí, decime!';
+}
+
+function computeInterruptionLevel(timestamps: number[], now: number): {
+  pruned: number[];
+  level: number;
+} {
+  const windowMs = 90_000;
+  const pruned = timestamps.filter((ts) => now - ts <= windowMs);
+  const level = pruned.length >= 2 ? 2 : pruned.length === 1 ? 1 : 0;
+  return { pruned, level };
+}
+
+function getAdaptiveAudioRate(level: number): number {
+  if (level >= 2) return 1.16;
+  if (level === 1) return 1.08;
+  return 1.0;
+}
+
+function getAdaptiveWebSpeechRate(level: number): number {
+  if (level >= 2) return 1.2;
+  if (level === 1) return 1.12;
+  return 1.04;
+}
+
+function getAdaptiveTtsDeadlineMs(level: number): number {
+  if (level >= 2) return 430;
+  if (level === 1) return 520;
+  return 620;
+}
 
 function isInstantScreenShortcut(raw: string): boolean {
   const norm = normalizeUppaText(raw);
@@ -244,53 +352,77 @@ function isInstantVoiceMuteShortcut(raw: string): boolean {
 function isLikelyAssistantEcho(
   heardRaw: string,
   spokenNorm: string,
-  elapsedMs: number
+  elapsedMs: number,
+  activeSentenceNorm?: string,
+  rateMultiplier = 1
 ): boolean {
-  if (!spokenNorm) return false;
+  if (!spokenNorm && !activeSentenceNorm) return false;
   const heardNorm = normalizeUppaText(heardRaw);
   if (!heardNorm || heardNorm.length < 2) return true;
 
-  // Preguntas directas o comandos explícitos siempre corresponden al usuario
-  if (
-    /^(que |cual |cuando |donde |como |cuanto |hay |puedo |quiero |necesito |decime |contame |explicame |pausar |activar |silenciar |ir al |volver |pantalla\b)/.test(
-      heardNorm
-    )
-  ) {
-    return false;
+  // Ventana activa alrededor de lo que UPPA está pronunciando en este instante
+  // (evita que la introducción larga bloquee preguntas reales del usuario sobre tren, lluvia, taxis, etc.)
+  let activeWindowNorm = '';
+  if (activeSentenceNorm) {
+    activeWindowNorm = activeSentenceNorm;
+  } else if (spokenNorm) {
+    const approxChar = Math.max(0, Math.round(elapsedMs * 0.0155 * rateMultiplier));
+    const start = Math.max(0, approxChar - 90);
+    const end = Math.min(spokenNorm.length, approxChar + 130);
+    activeWindowNorm = spokenNorm.slice(start, end);
   }
 
   const heardWords = heardNorm.split(/\s+/).filter(Boolean);
+
+  // Preguntas directas o comandos explícitos corresponden al usuario (solo se filtran si repiten 5+ palabras idénticas de la ventana activa)
+  if (
+    /^(que |cual |cuando |donde |como |cuanto |hay |puedo |quiero |necesito |decime |contame |explicame |tengo |me decis |sabes |dame |pasame |mandame |pedir |prestar |pausar |activar |silenciar |ir al |volver |pantalla\b)/.test(
+      heardNorm
+    )
+  ) {
+    return (
+      heardWords.length >= 5 &&
+      Boolean(activeWindowNorm) &&
+      activeWindowNorm.includes(heardNorm)
+    );
+  }
+
   if (heardWords.length === 1 && BARGE_IN_SHORT_CUES.has(heardWords[0])) {
     if (
-      elapsedMs < 1200 &&
+      elapsedMs < 1100 &&
       (heardWords[0] === 'hola' || heardWords[0] === 'uppa') &&
-      spokenNorm.startsWith('hola soy uppa')
+      spokenNorm.startsWith('hola')
     ) {
       return true;
     }
     return false;
   }
 
-  if (heardNorm.length >= 7 && spokenNorm.includes(heardNorm)) {
+  if (
+    heardWords.length >= 4 &&
+    heardNorm.length >= 14 &&
+    activeWindowNorm &&
+    activeWindowNorm.includes(heardNorm)
+  ) {
     return true;
   }
 
   const significantHeard = heardWords.filter((w) => w.length >= 3);
-  if (significantHeard.length >= 3) {
-    const spokenSet = new Set(spokenNorm.split(/\s+/).filter((w) => w.length >= 3));
+  if (significantHeard.length >= 4 && activeWindowNorm) {
+    const windowSet = new Set(activeWindowNorm.split(/\s+/).filter((w) => w.length >= 3));
     let overlap = 0;
     for (const tok of significantHeard) {
-      if (spokenSet.has(tok)) overlap += 1;
+      if (windowSet.has(tok)) overlap += 1;
     }
     let bigramMatch = false;
     for (let i = 0; i < heardWords.length - 1; i++) {
       const bg = `${heardWords[i]} ${heardWords[i + 1]}`;
-      if (bg.length >= 6 && spokenNorm.includes(bg)) {
+      if (bg.length >= 7 && activeWindowNorm.includes(bg)) {
         bigramMatch = true;
         break;
       }
     }
-    if (overlap / significantHeard.length >= 0.65 && bigramMatch) {
+    if (overlap / significantHeard.length >= 0.72 && bigramMatch) {
       return true;
     }
   }
@@ -378,45 +510,52 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
   const defaultCity = resolvePassengerCity(userLocation) || 'Campana';
   const defaultOrigin = userLocation?.address || `${defaultCity} Centro`;
 
-  const [pedirDraft, setPedirDraft] = useState<PedirDraftState>(() => ({
-    origen: defaultOrigin,
-    destino: '',
-    tipoVehiculo: 'auto',
-    nombre:
-      currentUser.name && currentUser.name !== 'Pasajero' && currentUser.name !== 'Comunidad UPPA'
-        ? currentUser.name
-        : '',
-    dni: '',
-    telefono: currentUser.phone || '',
-    sosTelefono: currentUser.sosTelefono || '',
-    viajeCompartido: false,
-    aceptaPoliticas: false,
-  }));
+  const resolvedProfileName = useMemo(
+    () => resolveBestProfileName(currentUser),
+    [currentUser]
+  );
 
-  const [prestarDraft, setPrestarDraft] = useState<PrestarDraftState>(() => ({
-    serviceMode: 'auto',
-    selectedHours: 12,
-    driverName:
-      currentUser.name && currentUser.name !== 'Pasajero' && currentUser.name !== 'Comunidad UPPA'
-        ? currentUser.name
-        : '',
-    driverDni: '',
-    whatsapp: currentUser.phone || '',
-    sosWhatsapp: currentUser.sosTelefono || '',
-    ciudad: defaultCity,
-    zone: defaultCity,
-    vehicleModel: '',
-    patente: '',
-    empresaAseguradora: '',
-    numeroPoliza: '',
-    tipoVehiculoFlete: 'Camioneta',
-    tiposCargaFlete: 'Muebles y electrodomésticos',
-    serviciosAdicionalesFlete: 'Carga y descarga',
-    aceptaPoliticas: false,
-    proofDataUrl: null,
-    proofFileName: '',
-    proofSizeBytes: null,
-  }));
+  const [pedirDraft, setPedirDraft] = useState<PedirDraftState>(() => {
+    const initialName = resolveBestProfileName(currentUser);
+    const isGeneric = GENERIC_DISPLAY_NAMES.has(normalizeUppaText(initialName));
+    return {
+      origen: defaultOrigin,
+      destino: '',
+      tipoVehiculo: 'auto',
+      nombre: isGeneric ? '' : initialName,
+      dni: '',
+      telefono: currentUser.phone || currentUser.telefono || '',
+      sosTelefono: currentUser.sosTelefono || '',
+      viajeCompartido: false,
+      aceptaPoliticas: false,
+    };
+  });
+
+  const [prestarDraft, setPrestarDraft] = useState<PrestarDraftState>(() => {
+    const initialName = resolveBestProfileName(currentUser);
+    const isGeneric = GENERIC_DISPLAY_NAMES.has(normalizeUppaText(initialName));
+    return {
+      serviceMode: 'auto',
+      selectedHours: 12,
+      driverName: isGeneric ? '' : initialName,
+      driverDni: '',
+      whatsapp: currentUser.phone || currentUser.telefono || '',
+      sosWhatsapp: currentUser.sosTelefono || '',
+      ciudad: defaultCity,
+      zone: defaultCity,
+      vehicleModel: '',
+      patente: '',
+      empresaAseguradora: '',
+      numeroPoliza: '',
+      tipoVehiculoFlete: 'Camioneta',
+      tiposCargaFlete: 'Muebles y electrodomésticos',
+      serviciosAdicionalesFlete: 'Carga y descarga',
+      aceptaPoliticas: false,
+      proofDataUrl: null,
+      proofFileName: '',
+      proofSizeBytes: null,
+    };
+  });
 
   const isMountedRef = useRef<boolean>(true);
   const hasStartedInitialAnalysisRef = useRef<boolean>(false);
@@ -430,12 +569,17 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
   const micDeniedRef = useRef<boolean>(false);
 
   const currentSpokenTextNormRef = useRef<string>('');
+  const currentActiveSentenceNormRef = useRef<string>('');
+  const currentSpeechRateRef = useRef<number>(1);
   const speechStartedAtRef = useRef<number>(0);
   const bargeInSilencedRef = useRef<boolean>(false);
   const bargeInPromptTimerRef = useRef<number | null>(null);
   const interimCommitTimerRef = useRef<number | null>(null);
   const lastDispatchedNormRef = useRef<{ text: string; at: number }>({ text: '', at: 0 });
   const ttsBufferCacheRef = useRef<Map<string, AudioBuffer[]>>(new Map());
+  const interruptionTimestampsRef = useRef<number[]>([]);
+  const interruptionLevelRef = useRef<number>(0);
+  const profileFirstNameRef = useRef<string | null>(null);
 
   const recognitionRef = useRef<SpeechRecognitionInstanceLike | null>(null);
   const restartMicTimerRef = useRef<number | null>(null);
@@ -488,8 +632,8 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
         mitreOfficialState,
         ads,
         userSummary: {
-          name: currentUser.name || 'Usuario UPPA',
-          phone: currentUser.phone,
+          name: resolvedProfileName,
+          phone: currentUser.phone || currentUser.telefono,
           roleLabel,
           isPasajero: isPasajeroProfile,
           isViajante: isViajanteProfile,
@@ -510,8 +654,9 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
       activeRequests,
       mitreOfficialState,
       ads,
-      currentUser.name,
+      resolvedProfileName,
       currentUser.phone,
+      currentUser.telefono,
       roleLabel,
       isPasajeroProfile,
       isViajanteProfile,
@@ -520,6 +665,10 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
       activeRideLockMessage,
     ]
   );
+
+  useEffect(() => {
+    profileFirstNameRef.current = resolveUserFirstName(contextData);
+  }, [contextData]);
 
   const setVoiceEnergyVar = useCallback((value: number) => {
     if (orbStageRef.current) {
@@ -625,6 +774,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
     speechGenRef.current += 1;
     pendingUiActionRef.current = 'none';
     currentSpokenTextNormRef.current = '';
+    currentActiveSentenceNormRef.current = '';
 
     if (ttsAbortRef.current) {
       try {
@@ -684,6 +834,16 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
       if (expectedGen !== speechGenRef.current) return;
       isSpeakingRef.current = false;
       currentSpokenTextNormRef.current = '';
+      currentActiveSentenceNormRef.current = '';
+
+      // Si el turno terminó sin interrupciones, suavizar gradualmente la velocidad de respuesta
+      if (interruptionTimestampsRef.current.length > 0) {
+        const nextArr = interruptionTimestampsRef.current.slice(1);
+        const { pruned, level } = computeInterruptionLevel(nextArr, Date.now());
+        interruptionTimestampsRef.current = pruned;
+        interruptionLevelRef.current = level;
+      }
+
       stopMeterLoop();
       if (isMountedRef.current) {
         setIsSpeaking(false);
@@ -745,7 +905,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
           words.length <= 2 &&
           words.every((w) => BARGE_IN_ONLY_ACK_CUES.has(w))
         ) {
-          void speakTextRef.current('¡Sí, decime!', 'none');
+          void speakTextRef.current(buildListeningAck(profileFirstNameRef.current), 'none');
           return;
         }
 
@@ -820,14 +980,30 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
           return;
         }
 
-        // Barge-In en tiempo real mientras UPPA está hablando
+        // Barge-In en tiempo real mientras UPPA está hablando (incluyendo la introducción inicial)
         if (isSpeakingRef.current) {
           const elapsed = Date.now() - speechStartedAtRef.current;
-          if (isLikelyAssistantEcho(candidateText, currentSpokenTextNormRef.current, elapsed)) {
+          if (
+            isLikelyAssistantEcho(
+              candidateText,
+              currentSpokenTextNormRef.current,
+              elapsed,
+              currentActiveSentenceNormRef.current,
+              currentSpeechRateRef.current
+            )
+          ) {
             return;
           }
 
-          // ¡El usuario habló! Detener la voz de UPPA inmediatamente (<50ms)
+          // ¡El usuario habló! Registrar interrupción para adaptar velocidad y pausar voz de UPPA inmediatamente (<50ms)
+          const nowTs = Date.now();
+          const { pruned, level } = computeInterruptionLevel(
+            [...interruptionTimestampsRef.current, nowTs],
+            nowTs
+          );
+          interruptionTimestampsRef.current = pruned;
+          interruptionLevelRef.current = level;
+
           stopSpeaking();
           bargeInSilencedRef.current = true;
           setIsUserVoiceDetected(true);
@@ -837,21 +1013,39 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
         if (interimPhrase && !finalizedPhrase) {
           const normInterim = normalizeUppaText(interimPhrase);
           const interimWords = normInterim.split(/\s+/).filter(Boolean);
+          const lastWord = interimWords[interimWords.length - 1] || '';
+          const endsWithConnector = TRAILING_CONNECTOR_WORDS.has(lastWord);
+          const isPureAttentionCue =
+            interimWords.length > 0 &&
+            interimWords.length <= 2 &&
+            interimWords.every((w) => BARGE_IN_ONLY_ACK_CUES.has(w));
           const looksCompleteEnough =
-            interimWords.length >= 2 ||
-            (interimWords.length === 1 && SINGLE_WORD_TOPICS.has(interimWords[0]));
+            !isPureAttentionCue &&
+            (interimWords.length >= 2 ||
+              (interimWords.length === 1 && SINGLE_WORD_TOPICS.has(interimWords[0])));
 
           clearInterimCommitTimer();
           if (looksCompleteEnough) {
-            // Confirmación ultrarrápida (~460ms de pausa al terminar la frase) sin esperar 2s a Chrome isFinal
+            // Esperar a que el usuario entre en pausa al terminar su pregunta (más paciente si quedó en conector)
             clearBargeInPromptTimer();
+            const level = interruptionLevelRef.current;
+            const pauseCommitMs = endsWithConnector
+              ? level >= 2
+                ? 820
+                : 980
+              : level >= 2
+              ? 360
+              : level === 1
+              ? 440
+              : 560;
             interimCommitTimerRef.current = window.setTimeout(() => {
               interimCommitTimerRef.current = null;
               if (isMountedRef.current) {
                 dispatchVoiceQuery(interimPhrase);
               }
-            }, 460);
+            }, pauseCommitMs);
           } else if (bargeInSilencedRef.current) {
+            // El usuario interrumpió con un saludo o cue corto ("hola", "uppa", "espera"): darle 850ms por si sigue hablando antes de decir "¡Sí, [Nombre], decime!"
             clearBargeInPromptTimer();
             bargeInPromptTimerRef.current = window.setTimeout(() => {
               bargeInPromptTimerRef.current = null;
@@ -862,9 +1056,12 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
               ) {
                 bargeInSilencedRef.current = false;
                 setIsUserVoiceDetected(false);
-                void speakTextRef.current('¡Sí, decime!', 'none');
+                void speakTextRef.current(
+                  buildListeningAck(profileFirstNameRef.current),
+                  'none'
+                );
               }
-            }, 1150);
+            }, 850);
           }
 
           setIsUserVoiceDetected(true);
@@ -877,7 +1074,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
               setIsUserVoiceDetected(false);
               setVoiceEnergyVar(0.08);
             }
-          }, 500);
+          }, 520);
           return;
         }
 
@@ -960,7 +1157,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
   }, []);
 
   const speakWithNaturalWebSpeech = useCallback(
-    (text: string, myGen: number) => {
+    (text: string, myGen: number, speechLevel = interruptionLevelRef.current) => {
       if (myGen !== speechGenRef.current) return;
       if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
         finishSpeakingSession(myGen);
@@ -980,6 +1177,8 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
         } catch {}
 
         const preferredVoice = pickMostNaturalSpanishVoice(window.speechSynthesis.getVoices());
+        const targetRate = getAdaptiveWebSpeechRate(speechLevel);
+        currentSpeechRateRef.current = targetRate;
         let idx = 0;
 
         const speakNextSentence = () => {
@@ -995,12 +1194,13 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
           const sentence = sentences[idx++];
           const utterance = new SpeechSynthesisUtterance(sentence);
           utterance.lang = preferredVoice?.lang || 'es-AR';
-          utterance.rate = 1.07;
+          utterance.rate = targetRate;
           utterance.pitch = 1.02;
           if (preferredVoice) utterance.voice = preferredVoice;
 
           utterance.onstart = () => {
             if (myGen !== speechGenRef.current) return;
+            currentActiveSentenceNormRef.current = normalizeUppaText(sentence);
             isSpeakingRef.current = true;
             if (isMountedRef.current) setIsSpeaking(true);
             startFallbackEnergyLoop();
@@ -1056,8 +1256,13 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
       }
 
       const myGen = ++speechGenRef.current;
+      const speechLevel = interruptionLevelRef.current;
+      const audioRate = getAdaptiveAudioRate(speechLevel);
+      const ttsDeadlineMs = getAdaptiveTtsDeadlineMs(speechLevel);
       const cacheKey = normalizeUppaText(formatTextForLocalSpeech(clean));
       currentSpokenTextNormRef.current = cacheKey;
+      currentActiveSentenceNormRef.current = '';
+      currentSpeechRateRef.current = audioRate;
       speechStartedAtRef.current = Date.now();
       isSpeakingRef.current = true;
       if (isMountedRef.current) setIsSpeaking(true);
@@ -1075,6 +1280,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
             for (const buf of cachedBuffers) {
               const src = ctx.createBufferSource();
               src.buffer = buf;
+              src.playbackRate.value = audioRate;
               src.connect(analyser);
               activeSourcesRef.current.add(src);
               src.onended = () => {
@@ -1084,7 +1290,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
                 }
               };
               src.start(nextStart);
-              nextStart += buf.duration;
+              nextStart += buf.duration / audioRate;
             }
             scheduledEndRef.current = nextStart;
             return;
@@ -1113,7 +1319,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
           throw new Error('AudioContext suspended, using fallback');
         }
 
-        // Límite estricto de 620ms para el primer chunk neuronal; si excede, arranca voz local instantánea (<1s total)
+        // Límite dinámico para el primer chunk neuronal según velocidad por interrupciones; si excede, arranca voz local instantánea
         firstChunkDeadlineTimer = window.setTimeout(() => {
           firstChunkDeadlineTimer = null;
           if (!playedNeuralAudio && myGen === speechGenRef.current) {
@@ -1121,9 +1327,9 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
             try {
               abortCtrl.abort();
             } catch {}
-            speakWithNaturalWebSpeech(clean, myGen);
+            speakWithNaturalWebSpeech(clean, myGen, speechLevel);
           }
-        }, 620);
+        }, ttsDeadlineMs);
 
         const response = await fetch('/api/ccv/tts', {
           method: 'POST',
@@ -1192,10 +1398,11 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
           bufferedChunks.push(audioBuffer);
           const src = ctx.createBufferSource();
           src.buffer = audioBuffer;
+          src.playbackRate.value = audioRate;
           src.connect(analyser);
 
           const startAt = Math.max(ctx.currentTime + 0.012, scheduledEndRef.current);
-          scheduledEndRef.current = startAt + audioBuffer.duration;
+          scheduledEndRef.current = startAt + audioBuffer.duration / audioRate;
           playedNeuralAudio = true;
 
           activeSourcesRef.current.add(src);
@@ -1268,7 +1475,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
         if (deadlineTriggered) return;
         if (err?.name === 'AbortError' || myGen !== speechGenRef.current) return;
         if (!playedNeuralAudio) {
-          speakWithNaturalWebSpeech(clean, myGen);
+          speakWithNaturalWebSpeech(clean, myGen, speechLevel);
         } else {
           streamDoneRef.current = true;
           if (activeSourcesRef.current.size === 0) {
@@ -1570,6 +1777,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
           ...prestarDraft,
           hasReceiptProof: Boolean(prestarDraft.proofDataUrl),
         },
+        interruptionLevel: interruptionLevelRef.current,
       });
 
       setMemoryState(result.updatedMemory);
@@ -1718,7 +1926,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
     sendMessageRef.current = sendMessageToUppa;
   }, [sendMessageToUppa]);
 
-  // Al abrirse Control Voz: abrir micrófono continuo desde el primer instante (para interrupción)
+  // Al abrirse Control Voz: abrir micrófono continuo desde el primer instante (para interrupción durante la introducción)
   // y disparar análisis determinístico automático + lectura humana.
   useEffect(() => {
     if (hasStartedInitialAnalysisRef.current) return;
@@ -1730,18 +1938,12 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
       }
     } catch {}
 
-    const micBootTimer = window.setTimeout(() => {
-      if (isMountedRef.current && micEnabledRef.current && !micDeniedRef.current) {
-        startContinuousListening();
-      }
-    }, 120);
+    if (micEnabledRef.current && !micDeniedRef.current) {
+      startContinuousListening();
+    }
 
     const startup = generateUppaStartupAnalysis(contextData);
     void speakText(startup.spokenReply, 'none');
-
-    return () => {
-      window.clearTimeout(micBootTimer);
-    };
   }, [contextData, speakText, startContinuousListening]);
 
   useEffect(() => {
@@ -1782,11 +1984,18 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
     }
 
     if (isSpeakingRef.current) {
+      const nowTs = Date.now();
+      const { pruned, level } = computeInterruptionLevel(
+        [...interruptionTimestampsRef.current, nowTs],
+        nowTs
+      );
+      interruptionTimestampsRef.current = pruned;
+      interruptionLevelRef.current = level;
       stopSpeaking();
       micDeniedRef.current = false;
       micEnabledRef.current = true;
       startContinuousListening();
-      void speakText('¡Sí, decime!', 'none');
+      void speakText(buildListeningAck(profileFirstNameRef.current), 'none');
       return;
     }
 
