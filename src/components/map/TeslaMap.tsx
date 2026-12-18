@@ -52,6 +52,7 @@ import {
   Key,
   ShieldCheck,
   AlertTriangle,
+  ArrowLeft,
   ArrowRight,
   Sparkles,
   MessageCircle,
@@ -4946,6 +4947,161 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
           </div>
         </div>
       )}
+
+      {/* Botones Fijos en Mitad del Margen Izquierdo del Mapa: solo visibles cuando la ficha de la Línea de Colectivo no está desplegada */}
+      {!isTrainCorridorActive && !isLiveCardShowing && !effectiveLiveCardExpanded && (() => {
+        const nowCheck = Date.now();
+        const matchesCorridor = (ev: MapEvent) => {
+          const evCorridor: CorridorId = isZarateLujanEvent(ev)
+            ? 'zarate-lujan'
+            : isZarateEscobarEvent(ev)
+            ? 'zarate-escobar'
+            : isLinea194Event(ev)
+            ? 'linea-194'
+            : isLinea204Event(ev)
+            ? 'linea-204'
+            : isLimaZarateEvent(ev)
+            ? 'lima-zarate'
+            : 'zarate-campana';
+          return evCorridor === currentCorridor;
+        };
+
+        const corridorMetaLeft =
+          currentCorridor === 'zarate-lujan'
+            ? {
+                returnDirection: 'hacia_lujan' as BusDirection,
+                toZarateTag: 'L→Z',
+                toReturnTag: 'Z→L',
+                toZarateTitle: 'Publicar ubicación Ida: Luján hacia Zárate',
+                toReturnTitle: 'Publicar ubicación Vuelta: Zárate hacia Luján',
+                zarateCls:
+                  'bg-gradient-to-br from-fuchsia-500 to-fuchsia-600 text-white border-fuchsia-300/85 hover:brightness-110',
+                returnCls:
+                  'bg-gradient-to-br from-purple-500 to-purple-600 text-white border-purple-300/85 hover:brightness-110',
+              }
+            : currentCorridor === 'zarate-escobar'
+            ? {
+                returnDirection: 'hacia_escobar' as BusDirection,
+                toZarateTag: 'E→Z',
+                toReturnTag: 'Z→E',
+                toZarateTitle: 'Publicar ubicación Ida: Escobar hacia Zárate',
+                toReturnTitle: 'Publicar ubicación Vuelta: Zárate hacia Escobar',
+                zarateCls:
+                  'bg-gradient-to-br from-emerald-400 to-emerald-500 text-[#101114] border-emerald-200/90 hover:brightness-105',
+                returnCls:
+                  'bg-gradient-to-br from-teal-400 to-teal-500 text-[#101114] border-teal-200/90 hover:brightness-105',
+              }
+            : currentCorridor === 'linea-194'
+            ? {
+                returnDirection: 'hacia_once' as BusDirection,
+                toZarateTag: 'O→Z',
+                toReturnTag: 'Z→O',
+                toZarateTitle: 'Publicar ubicación Ida: Línea 194 Once hacia Zárate',
+                toReturnTitle: 'Publicar ubicación Vuelta: Línea 194 Zárate hacia Once',
+                zarateCls:
+                  'bg-gradient-to-br from-orange-400 to-orange-500 text-[#101114] border-orange-200/90 hover:brightness-105',
+                returnCls:
+                  'bg-gradient-to-br from-amber-400 to-amber-500 text-[#101114] border-amber-200/90 hover:brightness-105',
+              }
+            : currentCorridor === 'linea-204'
+            ? {
+                returnDirection: 'hacia_escobar_204' as BusDirection,
+                toZarateTag: '204→Z',
+                toReturnTag: 'Z→204',
+                toZarateTitle: 'Publicar ubicación Ida: Línea 204 Escobar hacia Zárate',
+                toReturnTitle: 'Publicar ubicación Vuelta: Línea 204 Zárate hacia Escobar',
+                zarateCls:
+                  'bg-gradient-to-br from-indigo-500 to-indigo-600 text-white border-indigo-300/85 hover:brightness-110',
+                returnCls:
+                  'bg-gradient-to-br from-violet-500 to-violet-600 text-white border-violet-300/85 hover:brightness-110',
+              }
+            : currentCorridor === 'lima-zarate'
+            ? {
+                returnDirection: 'hacia_lima' as BusDirection,
+                toZarateTag: 'Lm→Z',
+                toReturnTag: 'Z→Lm',
+                toZarateTitle: 'Publicar ubicación Ida: Lima hacia Zárate',
+                toReturnTitle: 'Publicar ubicación Vuelta: Zárate hacia Lima',
+                zarateCls:
+                  'bg-gradient-to-br from-rose-500 to-rose-600 text-white border-rose-300/85 hover:brightness-110',
+                returnCls:
+                  'bg-gradient-to-br from-pink-500 to-pink-600 text-white border-pink-300/85 hover:brightness-110',
+              }
+            : {
+                returnDirection: 'hacia_malvinas' as BusDirection,
+                toZarateTag: 'C→Z',
+                toReturnTag: 'Z→C',
+                toZarateTitle: 'Publicar ubicación Ida: Campana hacia Zárate',
+                toReturnTitle: 'Publicar ubicación Vuelta: Zárate hacia Campana (B° Malvinas)',
+                zarateCls:
+                  'bg-[#FFF19A] text-[#101114] border-[#101114] hover:brightness-95',
+                returnCls:
+                  'bg-[#B7F36B] text-[#101114] border-[#101114] hover:brightness-95',
+              };
+
+        const corridorEvents = events.filter(
+          (ev) => ev.type === 'bus_location' && matchesCorridor(ev) && nowCheck - (ev.createdAtMs || 0) < 60000
+        );
+        const zarateCount = corridorEvents.filter((ev) => ev.direction === 'hacia_zarate').length;
+        const returnCount = corridorEvents.filter((ev) => ev.direction === corridorMetaLeft.returnDirection).length;
+
+        return (
+          <div
+            className="absolute left-2.5 sm:left-3.5 top-1/2 -translate-y-1/2 z-[44] flex flex-col gap-2 pointer-events-auto"
+            aria-label="Reportar ubicación del colectivo en vivo"
+          >
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                playMicroSound('ui_tap');
+                registerBusEventRef.current('hacia_zarate', currentCorridor);
+              }}
+              title={corridorMetaLeft.toZarateTitle}
+              aria-label={corridorMetaLeft.toZarateTitle}
+              className={`relative min-w-[54px] min-h-[48px] px-2.5 py-1.5 rounded-2xl border-2 shadow-[0_6px_18px_rgba(0,0,0,0.55)] font-black flex flex-col items-center justify-center gap-0.5 active:scale-95 transition-all cursor-pointer ${corridorMetaLeft.zarateCls}`}
+            >
+              <span className="flex items-center gap-0.5 leading-none">
+                <Bus className="w-4 h-4 shrink-0" />
+                <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+              </span>
+              <span className="text-[9.5px] font-mono font-black tracking-tight leading-none">
+                {corridorMetaLeft.toZarateTag}
+              </span>
+              {zarateCount > 0 && (
+                <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#101114] text-[#FFF19A] border border-white/60 font-mono text-[9.5px] font-black flex items-center justify-center tabular-nums">
+                  {zarateCount}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                playMicroSound('ui_tap');
+                registerBusEventRef.current(corridorMetaLeft.returnDirection, currentCorridor);
+              }}
+              title={corridorMetaLeft.toReturnTitle}
+              aria-label={corridorMetaLeft.toReturnTitle}
+              className={`relative min-w-[54px] min-h-[48px] px-2.5 py-1.5 rounded-2xl border-2 shadow-[0_6px_18px_rgba(0,0,0,0.55)] font-black flex flex-col items-center justify-center gap-0.5 active:scale-95 transition-all cursor-pointer ${corridorMetaLeft.returnCls}`}
+            >
+              <span className="flex items-center gap-0.5 leading-none">
+                <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+                <Bus className="w-4 h-4 shrink-0" />
+              </span>
+              <span className="text-[9.5px] font-mono font-black tracking-tight leading-none">
+                {corridorMetaLeft.toReturnTag}
+              </span>
+              {returnCount > 0 && (
+                <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#101114] text-[#B7F36B] border border-white/60 font-mono text-[9.5px] font-black flex items-center justify-center tabular-nums">
+                  {returnCount}
+                </span>
+              )}
+            </button>
+          </div>
+        );
+      })()}
 
       {/* Botones Fijos del Mapa en Esquina Superior Derecha: desaparecen al desplegarse la tarjeta informativa, el menú de perfil o con publicidad + tarjeta activas */}
       {!shouldHideMapCornerButtons && (

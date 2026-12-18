@@ -1,0 +1,2048 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, Mic } from 'lucide-react';
+import {
+  AdListing,
+  CorridorId,
+  GpsWeatherData,
+  MapEvent,
+  MensajeChatFirestore,
+  MitreOfficialLiveState,
+  PaymentProof,
+  PrestadorServiceType,
+  SolicitudTransporteFirestore,
+  TaxiListing,
+  User,
+  ViajeProgramadoFirestore,
+} from '../../types';
+import { UserLocation } from '../../utils/geolocation';
+import { buildCcvPlatformContext } from '../../utils/ccvContextBuilder';
+import {
+  generateUppaStartupAnalysis,
+  INITIAL_UPPA_MEMORY,
+  normalizeUppaText,
+  processUppaDeterministicQuery,
+  UppaAssistantResponse,
+  UppaConversationMemory,
+} from '../../utils/uppaSmartAssistant';
+import {
+  activarHabilitacionInmediataChofer,
+  crearSolicitudTransporte,
+  solicitarHabilitacionChofer,
+} from '../../services/realtimeFirebaseService';
+import {
+  ActiveDriverSession,
+  generateActivationCode,
+} from '../../services/driverActivationService';
+import { calculateDriverSafetyIndex } from '../../utils/driverSafety';
+import { isValidDni, normalizeDni } from '../../utils/dniPrivacy';
+import { normalizeSosPhone } from '../../utils/sosWhatsapp';
+import { normalizeCityName, resolvePassengerCity } from '../../utils/cityResolver';
+import { playMicroSound } from '../../utils/soundEffects';
+
+interface SpeechRecognitionAlternativeLike {
+  transcript: string;
+}
+
+interface SpeechRecognitionResultLike {
+  isFinal: boolean;
+  length: number;
+  0: SpeechRecognitionAlternativeLike;
+}
+
+interface SpeechRecognitionEventLike {
+  resultIndex: number;
+  results: {
+    length: number;
+    [index: number]: SpeechRecognitionResultLike;
+  };
+}
+
+interface SpeechRecognitionInstanceLike {
+  lang: string;
+  interimResults: boolean;
+  continuous: boolean;
+  maxAlternatives: number;
+  onstart: (() => void) | null;
+  onresult: ((e: SpeechRecognitionEventLike) => void) | null;
+  onerror: ((e: { error?: string }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+}
+
+interface PedirDraftState {
+  origen: string;
+  destino: string;
+  tipoVehiculo: 'auto' | 'moto';
+  nombre: string;
+  dni: string;
+  telefono: string;
+  sosTelefono: string;
+  viajeCompartido: boolean;
+  aceptaPoliticas: boolean;
+}
+
+interface PrestarDraftState {
+  serviceMode: PrestadorServiceType;
+  selectedHours: 2 | 6 | 12 | 24 | 48 | 72;
+  driverName: string;
+  driverDni: string;
+  whatsapp: string;
+  sosWhatsapp: string;
+  ciudad: string;
+  zone: string;
+  vehicleModel: string;
+  patente: string;
+  empresaAseguradora: string;
+  numeroPoliza: string;
+  tipoVehiculoFlete: string;
+  tiposCargaFlete: string;
+  serviciosAdicionalesFlete: string;
+  aceptaPoliticas: boolean;
+  proofDataUrl: string | null;
+  proofFileName: string;
+  proofSizeBytes: number | null;
+}
+
+const PRESTADOR_PRICING: Record<number, number> = {
+  2: 1000,
+  6: 2000,
+  12: 3000,
+  24: 4500,
+  48: 6500,
+  72: 8500,
+};
+
+function formatTextForLocalSpeech(raw: string): string {
+  return String(raw || '')
+    .replace(/↔/g, ' hacia ')
+    .replace(/\s*·\s*/g, ', ')
+    .replace(/(\d+)\s*°C/gi, '$1 grados')
+    .replace(/km\/h/gi, 'kilómetros por hora')
+    .replace(/\b(\d+)\s*hs?\b/gi, '$1 horas')
+    .replace(/\b(\d+)\s*km\b/gi, '$1 kilómetros')
+    .replace(/\b(\d+)\s*m\b/gi, '$1 metros')
+    .replace(/B°/gi, 'Barrio')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function splitNaturalSentences(text: string): string[] {
+  const clean = formatTextForLocalSpeech(text);
+  if (!clean) return [];
+  const rawParts = clean
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return rawParts.length > 0 ? rawParts : [clean];
+}
+
+function pickMostNaturalSpanishVoice(voices: SpeechSynthesisVoice[]): SpeechSynthesisVoice | null {
+  if (!voices.length) return null;
+  const esVoices = voices.filter((v) => v.lang.toLowerCase().startsWith('es'));
+  if (!esVoices.length) return null;
+
+  const scoreVoice = (v: SpeechSynthesisVoice): number => {
+    const lang = v.lang.toLowerCase();
+    const name = v.name.toLowerCase();
+    let score = 0;
+    if (!v.localService) score += 45;
+    if (/natural|neural|online|google|wavenet|studio|premium|enhanced/.test(name)) score += 35;
+    if (/helena|elena|tomas|paulina|sabina|dalia|laura|monica|camila|sofia/.test(name)) score += 15;
+    if (lang.startsWith('es-ar')) score += 30;
+    else if (lang.startsWith('es-419') || lang.startsWith('es-uy')) score += 24;
+    else if (lang.startsWith('es-us') || lang.startsWith('es-mx')) score += 18;
+    else if (lang.startsWith('es-es')) score += 12;
+    return score;
+  };
+
+  return [...esVoices].sort((a, b) => scoreVoice(b) - scoreVoice(a))[0] || null;
+}
+
+const BARGE_IN_SHORT_CUES = new Set([
+  'hola',
+  'uppa',
+  'upa',
+  'para',
+  'espera',
+  'disculpa',
+  'che',
+  'escuchame',
+  'momento',
+  'frena',
+  'basta',
+  'silencio',
+  'callate',
+  'pantalla',
+  'si',
+]);
+
+const BARGE_IN_ONLY_ACK_CUES = new Set([
+  'hola',
+  'uppa',
+  'upa',
+  'para',
+  'espera',
+  'disculpa',
+  'che',
+  'escuchame',
+  'momento',
+  'frena',
+  'eh',
+  'em',
+  'ah',
+  'oiga',
+  'perdon',
+]);
+
+const SINGLE_WORD_TOPICS = new Set([
+  'lluvia',
+  'clima',
+  'temperatura',
+  'tren',
+  'trenes',
+  'mitre',
+  'colectivo',
+  'colectivos',
+  'hora',
+  'fecha',
+  'taxi',
+  'taxis',
+  'moto',
+  'motos',
+  'delivery',
+  'flete',
+  'fletes',
+  'paradas',
+  'parada',
+  'comercios',
+  'rotiseria',
+  'ayuda',
+  'resumen',
+  'pantalla',
+]);
+
+function isInstantScreenShortcut(raw: string): boolean {
+  const norm = normalizeUppaText(raw);
+  if (!norm) return false;
+  return (
+    norm === 'pantalla' ||
+    /^(ir a |volver a |abrir )?(la )?pantalla( principal)?$/.test(norm) ||
+    /^(ir al|volver al|abrir el) mapa$/.test(norm)
+  );
+}
+
+function isInstantVoiceMuteShortcut(raw: string): boolean {
+  const norm = normalizeUppaText(raw);
+  if (!norm) return false;
+  return /\b(pausar voz del asistente|pausar la voz del asistente|pausar voz|silenciar voz del asistente|silenciar voz uppa|silenciar voz)\b/.test(
+    norm
+  );
+}
+
+function isLikelyAssistantEcho(
+  heardRaw: string,
+  spokenNorm: string,
+  elapsedMs: number
+): boolean {
+  if (!spokenNorm) return false;
+  const heardNorm = normalizeUppaText(heardRaw);
+  if (!heardNorm || heardNorm.length < 2) return true;
+
+  // Preguntas directas o comandos explícitos siempre corresponden al usuario
+  if (
+    /^(que |cual |cuando |donde |como |cuanto |hay |puedo |quiero |necesito |decime |contame |explicame |pausar |activar |silenciar |ir al |volver |pantalla\b)/.test(
+      heardNorm
+    )
+  ) {
+    return false;
+  }
+
+  const heardWords = heardNorm.split(/\s+/).filter(Boolean);
+  if (heardWords.length === 1 && BARGE_IN_SHORT_CUES.has(heardWords[0])) {
+    if (
+      elapsedMs < 1200 &&
+      (heardWords[0] === 'hola' || heardWords[0] === 'uppa') &&
+      spokenNorm.startsWith('hola soy uppa')
+    ) {
+      return true;
+    }
+    return false;
+  }
+
+  if (heardNorm.length >= 7 && spokenNorm.includes(heardNorm)) {
+    return true;
+  }
+
+  const significantHeard = heardWords.filter((w) => w.length >= 3);
+  if (significantHeard.length >= 3) {
+    const spokenSet = new Set(spokenNorm.split(/\s+/).filter((w) => w.length >= 3));
+    let overlap = 0;
+    for (const tok of significantHeard) {
+      if (spokenSet.has(tok)) overlap += 1;
+    }
+    let bigramMatch = false;
+    for (let i = 0; i < heardWords.length - 1; i++) {
+      const bg = `${heardWords[i]} ${heardWords[i + 1]}`;
+      if (bg.length >= 6 && spokenNorm.includes(bg)) {
+        bigramMatch = true;
+        break;
+      }
+    }
+    if (overlap / significantHeard.length >= 0.65 && bigramMatch) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+export interface ControlVozSectionProps {
+  currentUser: User;
+  userLocation: UserLocation | null;
+  activeCorridor: CorridorId;
+  gpsWeather: GpsWeatherData | null;
+  events: MapEvent[];
+  recentChatMessages: MensajeChatFirestore[];
+  availableTaxis: TaxiListing[];
+  viajesProgramados: ViajeProgramadoFirestore[];
+  activeRequests: SolicitudTransporteFirestore[];
+  mitreOfficialState: MitreOfficialLiveState | null;
+  ads?: AdListing[];
+  roleLabel: string;
+  isPasajeroProfile: boolean;
+  isViajanteProfile: boolean;
+  isDriverProfile: boolean;
+  hasActiveRideLock: boolean;
+  activeRideLockMessage?: string;
+  onBackToMap: () => void;
+  onOpenTaxis: () => void;
+  onOpenTren: () => void;
+  onOpenChat: () => void;
+  onOpenStops: () => void;
+  onHandsFreeNavigateAway?: () => void;
+  onSwitchToPasajero?: () => Promise<boolean>;
+  onTransportRequestCreated?: () => void;
+  onPublishDriverSubmission?: (
+    listing: Omit<TaxiListing, 'id' | 'startsAt' | 'endsAt' | 'status' | 'rating' | 'completedRides'>,
+    payment: Omit<PaymentProof, 'id' | 'createdAt' | 'status'>
+  ) => void;
+  onActivateDriverSession?: (session: ActiveDriverSession) => void;
+  showToast?: (msg: string) => void;
+}
+
+export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
+  currentUser,
+  userLocation,
+  activeCorridor,
+  gpsWeather,
+  events,
+  recentChatMessages,
+  availableTaxis,
+  viajesProgramados,
+  activeRequests,
+  mitreOfficialState,
+  ads = [],
+  roleLabel,
+  isPasajeroProfile,
+  isViajanteProfile,
+  isDriverProfile,
+  hasActiveRideLock,
+  activeRideLockMessage,
+  onBackToMap,
+  onOpenTaxis,
+  onOpenTren,
+  onOpenChat,
+  onOpenStops,
+  onHandsFreeNavigateAway,
+  onSwitchToPasajero,
+  onTransportRequestCreated,
+  onPublishDriverSubmission,
+  onActivateDriverSession,
+  showToast,
+}) => {
+  const [nowClock, setNowClock] = useState<Date>(() => new Date());
+  const [isListening, setIsListening] = useState(false);
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const [isMicPausedStandby, setIsMicPausedStandby] = useState(false);
+  const [isVoiceMuted, setIsVoiceMuted] = useState(false);
+  const [isUserVoiceDetected, setIsUserVoiceDetected] = useState(false);
+  const [orbImageFailed, setOrbImageFailed] = useState(false);
+
+  const [activeWorkflow, setActiveWorkflow] = useState<
+    'general' | 'whatsapp_servicio' | 'pedir_transporte' | 'prestar_servicio'
+  >('general');
+  const [memoryState, setMemoryState] = useState<UppaConversationMemory>(INITIAL_UPPA_MEMORY);
+
+  const defaultCity = resolvePassengerCity(userLocation) || 'Campana';
+  const defaultOrigin = userLocation?.address || `${defaultCity} Centro`;
+
+  const [pedirDraft, setPedirDraft] = useState<PedirDraftState>(() => ({
+    origen: defaultOrigin,
+    destino: '',
+    tipoVehiculo: 'auto',
+    nombre:
+      currentUser.name && currentUser.name !== 'Pasajero' && currentUser.name !== 'Comunidad UPPA'
+        ? currentUser.name
+        : '',
+    dni: '',
+    telefono: currentUser.phone || '',
+    sosTelefono: currentUser.sosTelefono || '',
+    viajeCompartido: false,
+    aceptaPoliticas: false,
+  }));
+
+  const [prestarDraft, setPrestarDraft] = useState<PrestarDraftState>(() => ({
+    serviceMode: 'auto',
+    selectedHours: 12,
+    driverName:
+      currentUser.name && currentUser.name !== 'Pasajero' && currentUser.name !== 'Comunidad UPPA'
+        ? currentUser.name
+        : '',
+    driverDni: '',
+    whatsapp: currentUser.phone || '',
+    sosWhatsapp: currentUser.sosTelefono || '',
+    ciudad: defaultCity,
+    zone: defaultCity,
+    vehicleModel: '',
+    patente: '',
+    empresaAseguradora: '',
+    numeroPoliza: '',
+    tipoVehiculoFlete: 'Camioneta',
+    tiposCargaFlete: 'Muebles y electrodomésticos',
+    serviciosAdicionalesFlete: 'Carga y descarga',
+    aceptaPoliticas: false,
+    proofDataUrl: null,
+    proofFileName: '',
+    proofSizeBytes: null,
+  }));
+
+  const isMountedRef = useRef<boolean>(true);
+  const hasStartedInitialAnalysisRef = useRef<boolean>(false);
+  const orbStageRef = useRef<HTMLDivElement | null>(null);
+
+  const isSpeakingRef = useRef<boolean>(false);
+  const isListeningRef = useRef<boolean>(false);
+  const micEnabledRef = useRef<boolean>(true);
+  const isMicPausedStandbyRef = useRef<boolean>(false);
+  const voiceMutedRef = useRef<boolean>(false);
+  const micDeniedRef = useRef<boolean>(false);
+
+  const currentSpokenTextNormRef = useRef<string>('');
+  const speechStartedAtRef = useRef<number>(0);
+  const bargeInSilencedRef = useRef<boolean>(false);
+  const bargeInPromptTimerRef = useRef<number | null>(null);
+  const interimCommitTimerRef = useRef<number | null>(null);
+  const lastDispatchedNormRef = useRef<{ text: string; at: number }>({ text: '', at: 0 });
+  const ttsBufferCacheRef = useRef<Map<string, AudioBuffer[]>>(new Map());
+
+  const recognitionRef = useRef<SpeechRecognitionInstanceLike | null>(null);
+  const restartMicTimerRef = useRef<number | null>(null);
+  const voiceActivityDecayRef = useRef<number | null>(null);
+
+  const speechGenRef = useRef<number>(0);
+  const ttsAbortRef = useRef<AbortController | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const analyserRef = useRef<AnalyserNode | null>(null);
+  const activeSourcesRef = useRef<Set<AudioBufferSourceNode>>(new Set());
+  const scheduledEndRef = useRef<number>(0);
+  const meterRafRef = useRef<number | null>(null);
+  const streamDoneRef = useRef<boolean>(false);
+
+  const pendingUiActionRef = useRef<UppaAssistantResponse['uiAction']>('none');
+  const sendMessageRef = useRef<(rawText: string) => void>(() => {});
+  const speakTextRef = useRef<(text: string, queuedAction?: UppaAssistantResponse['uiAction']) => Promise<void>>(
+    async () => {}
+  );
+
+  useEffect(() => {
+    voiceMutedRef.current = isVoiceMuted;
+  }, [isVoiceMuted]);
+
+  useEffect(() => {
+    isMicPausedStandbyRef.current = isMicPausedStandby;
+  }, [isMicPausedStandby]);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    const timer = window.setInterval(() => setNowClock(new Date()), 20000);
+    return () => {
+      isMountedRef.current = false;
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  const contextData = useMemo(
+    () =>
+      buildCcvPlatformContext({
+        now: nowClock,
+        userLocation,
+        activeCorridor,
+        gpsWeather,
+        events,
+        recentChatMessages,
+        availableTaxis,
+        viajesProgramados,
+        activeRequests,
+        mitreOfficialState,
+        ads,
+        userSummary: {
+          name: currentUser.name || 'Usuario UPPA',
+          phone: currentUser.phone,
+          roleLabel,
+          isPasajero: isPasajeroProfile,
+          isViajante: isViajanteProfile,
+          isDriver: isDriverProfile,
+          hasActiveRideLock,
+          activeRideLockMessage,
+        },
+      }),
+    [
+      nowClock,
+      userLocation,
+      activeCorridor,
+      gpsWeather,
+      events,
+      recentChatMessages,
+      availableTaxis,
+      viajesProgramados,
+      activeRequests,
+      mitreOfficialState,
+      ads,
+      currentUser.name,
+      currentUser.phone,
+      roleLabel,
+      isPasajeroProfile,
+      isViajanteProfile,
+      isDriverProfile,
+      hasActiveRideLock,
+      activeRideLockMessage,
+    ]
+  );
+
+  const setVoiceEnergyVar = useCallback((value: number) => {
+    if (orbStageRef.current) {
+      const clamped = Math.max(0, Math.min(1, value));
+      orbStageRef.current.style.setProperty('--uppa-voice-energy', clamped.toFixed(3));
+    }
+  }, []);
+
+  const stopMeterLoop = useCallback(() => {
+    if (meterRafRef.current !== null) {
+      window.cancelAnimationFrame(meterRafRef.current);
+      meterRafRef.current = null;
+    }
+    setVoiceEnergyVar(0);
+  }, [setVoiceEnergyVar]);
+
+  const startAnalyserMeterLoop = useCallback(() => {
+    stopMeterLoop();
+    const analyser = analyserRef.current;
+    if (!analyser) return;
+    const data = new Uint8Array(analyser.fftSize);
+    let smoothed = 0;
+
+    const tick = () => {
+      if (!isMountedRef.current || !isSpeakingRef.current) {
+        setVoiceEnergyVar(0);
+        return;
+      }
+      analyser.getByteTimeDomainData(data);
+      let sumSq = 0;
+      for (let i = 0; i < data.length; i++) {
+        const sample = (data[i] - 128) / 128;
+        sumSq += sample * sample;
+      }
+      const rms = Math.sqrt(sumSq / data.length);
+      const normalized = Math.min(1, rms * 3.8);
+      smoothed = smoothed * 0.62 + normalized * 0.38;
+      setVoiceEnergyVar(smoothed);
+      meterRafRef.current = window.requestAnimationFrame(tick);
+    };
+
+    meterRafRef.current = window.requestAnimationFrame(tick);
+  }, [setVoiceEnergyVar, stopMeterLoop]);
+
+  const startFallbackEnergyLoop = useCallback(() => {
+    stopMeterLoop();
+    let phase = 0;
+    const tick = () => {
+      if (!isMountedRef.current || !isSpeakingRef.current) {
+        setVoiceEnergyVar(0);
+        return;
+      }
+      phase += 0.14;
+      const organic = 0.28 + Math.abs(Math.sin(phase) * 0.42) + Math.abs(Math.cos(phase * 1.7) * 0.22);
+      setVoiceEnergyVar(organic);
+      meterRafRef.current = window.requestAnimationFrame(tick);
+    };
+    meterRafRef.current = window.requestAnimationFrame(tick);
+  }, [setVoiceEnergyVar, stopMeterLoop]);
+
+  const clearRestartMicTimer = useCallback(() => {
+    if (restartMicTimerRef.current !== null) {
+      window.clearTimeout(restartMicTimerRef.current);
+      restartMicTimerRef.current = null;
+    }
+  }, []);
+
+  const clearBargeInPromptTimer = useCallback(() => {
+    if (bargeInPromptTimerRef.current !== null) {
+      window.clearTimeout(bargeInPromptTimerRef.current);
+      bargeInPromptTimerRef.current = null;
+    }
+  }, []);
+
+  const clearInterimCommitTimer = useCallback(() => {
+    if (interimCommitTimerRef.current !== null) {
+      window.clearTimeout(interimCommitTimerRef.current);
+      interimCommitTimerRef.current = null;
+    }
+  }, []);
+
+  const pauseRecognitionNow = useCallback(() => {
+    clearRestartMicTimer();
+    clearBargeInPromptTimer();
+    clearInterimCommitTimer();
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.onend = null;
+        recognitionRef.current.onresult = null;
+        recognitionRef.current.onerror = null;
+        recognitionRef.current.stop();
+      } catch {}
+      recognitionRef.current = null;
+    }
+    isListeningRef.current = false;
+    if (isMountedRef.current) {
+      setIsListening(false);
+      setIsUserVoiceDetected(false);
+    }
+  }, [clearBargeInPromptTimer, clearInterimCommitTimer, clearRestartMicTimer]);
+
+  const stopSpeaking = useCallback(() => {
+    speechGenRef.current += 1;
+    pendingUiActionRef.current = 'none';
+    currentSpokenTextNormRef.current = '';
+
+    if (ttsAbortRef.current) {
+      try {
+        ttsAbortRef.current.abort();
+      } catch {}
+      ttsAbortRef.current = null;
+    }
+
+    for (const src of activeSourcesRef.current) {
+      try {
+        src.onended = null;
+        src.stop();
+        src.disconnect();
+      } catch {}
+    }
+    activeSourcesRef.current.clear();
+    scheduledEndRef.current = 0;
+    streamDoneRef.current = true;
+
+    try {
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+    } catch {}
+
+    isSpeakingRef.current = false;
+    stopMeterLoop();
+    if (isMountedRef.current) setIsSpeaking(false);
+  }, [stopMeterLoop]);
+
+  const executeUiAction = useCallback(
+    (action: UppaAssistantResponse['uiAction']) => {
+      if (!action || action === 'none') return;
+      pauseRecognitionNow();
+      stopSpeaking();
+      onHandsFreeNavigateAway?.();
+      if (action === 'open_map') onBackToMap();
+      else if (action === 'open_tren') onOpenTren();
+      else if (action === 'open_stops') onOpenStops();
+      else if (action === 'open_taxis') onOpenTaxis();
+      else if (action === 'open_chat') onOpenChat();
+    },
+    [
+      onBackToMap,
+      onHandsFreeNavigateAway,
+      onOpenChat,
+      onOpenStops,
+      onOpenTaxis,
+      onOpenTren,
+      pauseRecognitionNow,
+      stopSpeaking,
+    ]
+  );
+
+  const finishSpeakingSession = useCallback(
+    (expectedGen: number) => {
+      if (expectedGen !== speechGenRef.current) return;
+      isSpeakingRef.current = false;
+      currentSpokenTextNormRef.current = '';
+      stopMeterLoop();
+      if (isMountedRef.current) {
+        setIsSpeaking(false);
+      }
+
+      const pendingAction = pendingUiActionRef.current;
+      if (pendingAction && pendingAction !== 'none') {
+        pendingUiActionRef.current = 'none';
+        executeUiAction(pendingAction);
+      }
+    },
+    [executeUiAction, stopMeterLoop]
+  );
+
+  const startContinuousListening = useCallback(() => {
+    clearRestartMicTimer();
+    if (!isMountedRef.current) return;
+    if (!micEnabledRef.current || micDeniedRef.current) return;
+    if (isListeningRef.current || recognitionRef.current) return;
+
+    const SpeechRecognitionCtor =
+      (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRecognitionCtor) return;
+
+    try {
+      const rec = new SpeechRecognitionCtor() as SpeechRecognitionInstanceLike;
+      rec.lang = 'es-AR';
+      rec.interimResults = true;
+      rec.continuous = true;
+      rec.maxAlternatives = 1;
+
+      const processedIdx = new Set<number>();
+
+      const dispatchVoiceQuery = (phrase: string) => {
+        const clean = phrase.trim();
+        if (!clean) return;
+        const norm = normalizeUppaText(clean);
+        if (!norm) return;
+
+        const now = Date.now();
+        const prev = lastDispatchedNormRef.current;
+        if (
+          now - prev.at < 2600 &&
+          (prev.text === norm || (norm.length >= 6 && prev.text.includes(norm)))
+        ) {
+          return;
+        }
+        lastDispatchedNormRef.current = { text: norm, at: now };
+
+        clearBargeInPromptTimer();
+        clearInterimCommitTimer();
+        const wasInterruptedByShortCue = bargeInSilencedRef.current;
+        bargeInSilencedRef.current = false;
+        setIsUserVoiceDetected(false);
+
+        const words = norm.split(/\s+/).filter(Boolean);
+        if (
+          wasInterruptedByShortCue &&
+          words.length <= 2 &&
+          words.every((w) => BARGE_IN_ONLY_ACK_CUES.has(w))
+        ) {
+          void speakTextRef.current('¡Sí, decime!', 'none');
+          return;
+        }
+
+        sendMessageRef.current(clean);
+      };
+
+      rec.onstart = () => {
+        if (!isMountedRef.current) return;
+        isListeningRef.current = true;
+        setIsListening(true);
+      };
+
+      rec.onresult = (e: SpeechRecognitionEventLike) => {
+        if (!isMountedRef.current) return;
+        let interimPhrase = '';
+        let finalizedPhrase = '';
+
+        for (let i = e.resultIndex; i < e.results.length; i++) {
+          const res = e.results[i];
+          const txt = String(res?.[0]?.transcript || '').trim();
+          if (!txt) continue;
+
+          if (res.isFinal) {
+            if (!processedIdx.has(i)) {
+              processedIdx.add(i);
+              finalizedPhrase = finalizedPhrase ? `${finalizedPhrase} ${txt}` : txt;
+            }
+          } else {
+            interimPhrase = interimPhrase ? `${interimPhrase} ${txt}` : txt;
+          }
+        }
+
+        const candidateText = finalizedPhrase || interimPhrase;
+        if (!candidateText) return;
+
+        // 0. Salida ultra rápida por voz ("pantalla" / "pantalla principal") en <100ms sin esperar TTS ni isFinal
+        if (isInstantScreenShortcut(candidateText)) {
+          clearBargeInPromptTimer();
+          clearInterimCommitTimer();
+          lastDispatchedNormRef.current = {
+            text: normalizeUppaText(candidateText),
+            at: Date.now(),
+          };
+          playMicroSound('ui_tap');
+          executeUiAction('open_map');
+          return;
+        }
+
+        // Si el micrófono está en pausa por voz ("pausar micrófono"), solo escucha reactivación o pantalla
+        if (isMicPausedStandbyRef.current) {
+          if (!finalizedPhrase) return;
+          const normWake = normalizeUppaText(finalizedPhrase);
+          const wantsWake =
+            /\b(activar microfono|reanudar microfono|abrir microfono|prender microfono|encender microfono|volve a escuchar|pantalla|ir al mapa)\b/.test(
+              normWake
+            );
+          if (!wantsWake) return;
+        }
+
+        // Silencio instantáneo de voz si dice "pausar voz" incluso en interim
+        if (isInstantVoiceMuteShortcut(candidateText)) {
+          clearBargeInPromptTimer();
+          clearInterimCommitTimer();
+          lastDispatchedNormRef.current = {
+            text: normalizeUppaText(candidateText),
+            at: Date.now(),
+          };
+          voiceMutedRef.current = true;
+          setIsVoiceMuted(true);
+          stopSpeaking();
+          playMicroSound('ui_tap');
+          return;
+        }
+
+        // Barge-In en tiempo real mientras UPPA está hablando
+        if (isSpeakingRef.current) {
+          const elapsed = Date.now() - speechStartedAtRef.current;
+          if (isLikelyAssistantEcho(candidateText, currentSpokenTextNormRef.current, elapsed)) {
+            return;
+          }
+
+          // ¡El usuario habló! Detener la voz de UPPA inmediatamente (<50ms)
+          stopSpeaking();
+          bargeInSilencedRef.current = true;
+          setIsUserVoiceDetected(true);
+          setVoiceEnergyVar(0.55);
+        }
+
+        if (interimPhrase && !finalizedPhrase) {
+          const normInterim = normalizeUppaText(interimPhrase);
+          const interimWords = normInterim.split(/\s+/).filter(Boolean);
+          const looksCompleteEnough =
+            interimWords.length >= 2 ||
+            (interimWords.length === 1 && SINGLE_WORD_TOPICS.has(interimWords[0]));
+
+          clearInterimCommitTimer();
+          if (looksCompleteEnough) {
+            // Confirmación ultrarrápida (~460ms de pausa al terminar la frase) sin esperar 2s a Chrome isFinal
+            clearBargeInPromptTimer();
+            interimCommitTimerRef.current = window.setTimeout(() => {
+              interimCommitTimerRef.current = null;
+              if (isMountedRef.current) {
+                dispatchVoiceQuery(interimPhrase);
+              }
+            }, 460);
+          } else if (bargeInSilencedRef.current) {
+            clearBargeInPromptTimer();
+            bargeInPromptTimerRef.current = window.setTimeout(() => {
+              bargeInPromptTimerRef.current = null;
+              if (
+                isMountedRef.current &&
+                bargeInSilencedRef.current &&
+                !isSpeakingRef.current
+              ) {
+                bargeInSilencedRef.current = false;
+                setIsUserVoiceDetected(false);
+                void speakTextRef.current('¡Sí, decime!', 'none');
+              }
+            }, 1150);
+          }
+
+          setIsUserVoiceDetected(true);
+          setVoiceEnergyVar(0.48);
+          if (voiceActivityDecayRef.current !== null) {
+            window.clearTimeout(voiceActivityDecayRef.current);
+          }
+          voiceActivityDecayRef.current = window.setTimeout(() => {
+            if (isMountedRef.current && !isSpeakingRef.current) {
+              setIsUserVoiceDetected(false);
+              setVoiceEnergyVar(0.08);
+            }
+          }, 500);
+          return;
+        }
+
+        if (finalizedPhrase.trim()) {
+          dispatchVoiceQuery(finalizedPhrase);
+        }
+      };
+
+      rec.onerror = (e: { error?: string }) => {
+        if (!isMountedRef.current) return;
+        isListeningRef.current = false;
+        setIsListening(false);
+        setIsUserVoiceDetected(false);
+
+        if (e?.error === 'not-allowed' || e?.error === 'service-not-allowed') {
+          micDeniedRef.current = true;
+          micEnabledRef.current = false;
+          recognitionRef.current = null;
+        }
+      };
+
+      rec.onend = () => {
+        isListeningRef.current = false;
+        if (recognitionRef.current === rec) {
+          recognitionRef.current = null;
+        }
+        if (!isMountedRef.current) return;
+        setIsListening(false);
+        setIsUserVoiceDetected(false);
+
+        if (micEnabledRef.current && !micDeniedRef.current) {
+          restartMicTimerRef.current = window.setTimeout(() => {
+            startContinuousListening();
+          }, 140);
+        }
+      };
+
+      recognitionRef.current = rec;
+      rec.start();
+    } catch {
+      recognitionRef.current = null;
+      isListeningRef.current = false;
+      if (isMountedRef.current) setIsListening(false);
+    }
+  }, [
+    clearBargeInPromptTimer,
+    clearInterimCommitTimer,
+    clearRestartMicTimer,
+    executeUiAction,
+    setVoiceEnergyVar,
+    stopSpeaking,
+  ]);
+
+  const ensureAudioAnalyser = useCallback(async (): Promise<{
+    ctx: AudioContext;
+    analyser: AnalyserNode;
+  } | null> => {
+    if (typeof window === 'undefined') return null;
+    const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+    if (!AudioCtx) return null;
+
+    if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
+      const ctx = new AudioCtx({ sampleRate: 24000 });
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      analyser.smoothingTimeConstant = 0.72;
+      analyser.connect(ctx.destination);
+      audioCtxRef.current = ctx;
+      analyserRef.current = analyser;
+    }
+
+    const ctx = audioCtxRef.current;
+    const analyser = analyserRef.current!;
+    if (ctx.state === 'suspended') {
+      try {
+        await ctx.resume();
+      } catch {}
+    }
+    return { ctx, analyser };
+  }, []);
+
+  const speakWithNaturalWebSpeech = useCallback(
+    (text: string, myGen: number) => {
+      if (myGen !== speechGenRef.current) return;
+      if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+        finishSpeakingSession(myGen);
+        return;
+      }
+
+      const sentences = splitNaturalSentences(text);
+      if (sentences.length === 0) {
+        finishSpeakingSession(myGen);
+        return;
+      }
+
+      try {
+        window.speechSynthesis.cancel();
+        try {
+          window.speechSynthesis.resume();
+        } catch {}
+
+        const preferredVoice = pickMostNaturalSpanishVoice(window.speechSynthesis.getVoices());
+        let idx = 0;
+
+        const speakNextSentence = () => {
+          if (!isMountedRef.current || myGen !== speechGenRef.current || voiceMutedRef.current) {
+            finishSpeakingSession(myGen);
+            return;
+          }
+          if (idx >= sentences.length) {
+            finishSpeakingSession(myGen);
+            return;
+          }
+
+          const sentence = sentences[idx++];
+          const utterance = new SpeechSynthesisUtterance(sentence);
+          utterance.lang = preferredVoice?.lang || 'es-AR';
+          utterance.rate = 1.07;
+          utterance.pitch = 1.02;
+          if (preferredVoice) utterance.voice = preferredVoice;
+
+          utterance.onstart = () => {
+            if (myGen !== speechGenRef.current) return;
+            isSpeakingRef.current = true;
+            if (isMountedRef.current) setIsSpeaking(true);
+            startFallbackEnergyLoop();
+          };
+          utterance.onend = () => {
+            if (myGen !== speechGenRef.current) return;
+            speakNextSentence();
+          };
+          utterance.onerror = () => {
+            if (myGen !== speechGenRef.current) return;
+            finishSpeakingSession(myGen);
+          };
+
+          window.speechSynthesis.speak(utterance);
+        };
+
+        speakNextSentence();
+      } catch {
+        finishSpeakingSession(myGen);
+      }
+    },
+    [finishSpeakingSession, startFallbackEnergyLoop]
+  );
+
+  const speakText = useCallback(
+    async (text: string, queuedAction: UppaAssistantResponse['uiAction'] = 'none') => {
+      const clean = text.trim();
+      if (!clean) {
+        if (queuedAction && queuedAction !== 'none') {
+          executeUiAction(queuedAction);
+        }
+        return;
+      }
+
+      // Si es salida a pantalla principal, ejecutamos sin bloquear por síntesis de audio
+      if (queuedAction === 'open_map') {
+        executeUiAction('open_map');
+        return;
+      }
+
+      stopSpeaking();
+      pendingUiActionRef.current = queuedAction;
+
+      if (voiceMutedRef.current) {
+        const myGen = speechGenRef.current;
+        finishSpeakingSession(myGen);
+        return;
+      }
+
+      // Mantener micrófono SIEMPRE abierto durante el habla para permitir interrupción instantánea
+      if (micEnabledRef.current && !micDeniedRef.current && !isListeningRef.current) {
+        startContinuousListening();
+      }
+
+      const myGen = ++speechGenRef.current;
+      const cacheKey = normalizeUppaText(formatTextForLocalSpeech(clean));
+      currentSpokenTextNormRef.current = cacheKey;
+      speechStartedAtRef.current = Date.now();
+      isSpeakingRef.current = true;
+      if (isMountedRef.current) setIsSpeaking(true);
+
+      // Reproducción instantánea 0ms si el audio ya está cacheado en memoria del cliente
+      const cachedBuffers = ttsBufferCacheRef.current.get(cacheKey);
+      if (cachedBuffers && cachedBuffers.length > 0) {
+        try {
+          const audioSetup = await ensureAudioAnalyser();
+          if (audioSetup && audioSetup.ctx.state === 'running' && myGen === speechGenRef.current) {
+            const { ctx, analyser } = audioSetup;
+            startAnalyserMeterLoop();
+            let nextStart = ctx.currentTime + 0.01;
+            streamDoneRef.current = true;
+            for (const buf of cachedBuffers) {
+              const src = ctx.createBufferSource();
+              src.buffer = buf;
+              src.connect(analyser);
+              activeSourcesRef.current.add(src);
+              src.onended = () => {
+                activeSourcesRef.current.delete(src);
+                if (myGen === speechGenRef.current && activeSourcesRef.current.size === 0) {
+                  finishSpeakingSession(myGen);
+                }
+              };
+              src.start(nextStart);
+              nextStart += buf.duration;
+            }
+            scheduledEndRef.current = nextStart;
+            return;
+          }
+        } catch {}
+      }
+
+      const abortCtrl = new AbortController();
+      ttsAbortRef.current = abortCtrl;
+      streamDoneRef.current = false;
+
+      let playedNeuralAudio = false;
+      let firstChunkDeadlineTimer: number | null = null;
+      let deadlineTriggered = false;
+
+      const clearFirstChunkDeadline = () => {
+        if (firstChunkDeadlineTimer !== null) {
+          window.clearTimeout(firstChunkDeadlineTimer);
+          firstChunkDeadlineTimer = null;
+        }
+      };
+
+      try {
+        const audioSetup = await ensureAudioAnalyser();
+        if (!audioSetup || audioSetup.ctx.state !== 'running') {
+          throw new Error('AudioContext suspended, using fallback');
+        }
+
+        // Límite estricto de 620ms para el primer chunk neuronal; si excede, arranca voz local instantánea (<1s total)
+        firstChunkDeadlineTimer = window.setTimeout(() => {
+          firstChunkDeadlineTimer = null;
+          if (!playedNeuralAudio && myGen === speechGenRef.current) {
+            deadlineTriggered = true;
+            try {
+              abortCtrl.abort();
+            } catch {}
+            speakWithNaturalWebSpeech(clean, myGen);
+          }
+        }, 620);
+
+        const response = await fetch('/api/ccv/tts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: clean }),
+          signal: abortCtrl.signal,
+        });
+
+        if (deadlineTriggered || myGen !== speechGenRef.current) {
+          clearFirstChunkDeadline();
+          return;
+        }
+
+        const contentType = response.headers.get('content-type') || '';
+        if (!response.ok || !response.body || !contentType.includes('text/event-stream')) {
+          throw new Error('Neural TTS unavailable, using local prosody fallback');
+        }
+
+        const { ctx, analyser } = audioSetup;
+        const bufferedChunks: AudioBuffer[] = [];
+        scheduledEndRef.current = Math.max(ctx.currentTime + 0.015, scheduledEndRef.current);
+
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let sseBuffer = '';
+        let oddByte: number | null = null;
+
+        const schedulePcmBase64 = (b64: string) => {
+          if (myGen !== speechGenRef.current || deadlineTriggered) return;
+          const binary = window.atob(b64);
+          const rawLen = binary.length;
+          if (rawLen === 0) return;
+
+          const totalBytes = (oddByte !== null ? 1 : 0) + rawLen;
+          const combined = new Uint8Array(totalBytes);
+          let offset = 0;
+          if (oddByte !== null) {
+            combined[0] = oddByte;
+            offset = 1;
+            oddByte = null;
+          }
+          for (let i = 0; i < rawLen; i++) {
+            combined[offset + i] = binary.charCodeAt(i);
+          }
+
+          const evenLen = combined.length - (combined.length % 2);
+          if (combined.length % 2 === 1) {
+            oddByte = combined[combined.length - 1];
+          }
+          if (evenLen < 2) return;
+
+          const samplesCount = evenLen / 2;
+          const audioBuffer = ctx.createBuffer(1, samplesCount, 24000);
+          const channel = audioBuffer.getChannelData(0);
+          const view = new DataView(combined.buffer, combined.byteOffset, evenLen);
+
+          for (let i = 0; i < samplesCount; i++) {
+            channel[i] = view.getInt16(i * 2, true) / 32768;
+          }
+
+          if (!playedNeuralAudio) {
+            clearFirstChunkDeadline();
+            startAnalyserMeterLoop();
+          }
+
+          bufferedChunks.push(audioBuffer);
+          const src = ctx.createBufferSource();
+          src.buffer = audioBuffer;
+          src.connect(analyser);
+
+          const startAt = Math.max(ctx.currentTime + 0.012, scheduledEndRef.current);
+          scheduledEndRef.current = startAt + audioBuffer.duration;
+          playedNeuralAudio = true;
+
+          activeSourcesRef.current.add(src);
+          src.onended = () => {
+            activeSourcesRef.current.delete(src);
+            if (
+              myGen === speechGenRef.current &&
+              streamDoneRef.current &&
+              activeSourcesRef.current.size === 0
+            ) {
+              finishSpeakingSession(myGen);
+            }
+          };
+          src.start(startAt);
+        };
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (deadlineTriggered || myGen !== speechGenRef.current) {
+            clearFirstChunkDeadline();
+            return;
+          }
+          if (done) break;
+
+          sseBuffer += decoder.decode(value, { stream: true });
+          const frames = sseBuffer.split('\n\n');
+          sseBuffer = frames.pop() || '';
+
+          for (const frame of frames) {
+            const line = frame
+              .split('\n')
+              .find((l) => l.startsWith('data: '));
+            if (!line) continue;
+            const jsonStr = line.slice(6).trim();
+            if (!jsonStr) continue;
+            try {
+              const evt = JSON.parse(jsonStr) as { audio?: string; done?: boolean; error?: string };
+              if (evt.audio) {
+                schedulePcmBase64(evt.audio);
+              } else if (evt.error && !playedNeuralAudio) {
+                throw new Error(evt.error);
+              }
+            } catch (parseErr) {
+              if (!playedNeuralAudio) throw parseErr;
+            }
+          }
+        }
+
+        clearFirstChunkDeadline();
+        streamDoneRef.current = true;
+        if (myGen !== speechGenRef.current || deadlineTriggered) return;
+
+        if (!playedNeuralAudio) {
+          throw new Error('Empty neural TTS stream');
+        }
+
+        if (bufferedChunks.length > 0 && clean.length <= 360) {
+          if (ttsBufferCacheRef.current.size >= 30) {
+            const oldestKey = ttsBufferCacheRef.current.keys().next().value;
+            if (oldestKey) ttsBufferCacheRef.current.delete(oldestKey);
+          }
+          ttsBufferCacheRef.current.set(cacheKey, bufferedChunks);
+        }
+
+        if (activeSourcesRef.current.size === 0) {
+          finishSpeakingSession(myGen);
+        }
+      } catch (err: any) {
+        clearFirstChunkDeadline();
+        if (deadlineTriggered) return;
+        if (err?.name === 'AbortError' || myGen !== speechGenRef.current) return;
+        if (!playedNeuralAudio) {
+          speakWithNaturalWebSpeech(clean, myGen);
+        } else {
+          streamDoneRef.current = true;
+          if (activeSourcesRef.current.size === 0) {
+            finishSpeakingSession(myGen);
+          }
+        }
+      }
+    },
+    [
+      ensureAudioAnalyser,
+      executeUiAction,
+      finishSpeakingSession,
+      speakWithNaturalWebSpeech,
+      startAnalyserMeterLoop,
+      startContinuousListening,
+      stopSpeaking,
+    ]
+  );
+
+  useEffect(() => {
+    speakTextRef.current = speakText;
+  }, [speakText]);
+
+  const submitPedirTransporte = useCallback(
+    async (draft: PedirDraftState) => {
+      if (hasActiveRideLock) {
+        void speakText(activeRideLockMessage || 'Ya tenés un viaje activo en curso.');
+        return false;
+      }
+      if (!isPasajeroProfile && onSwitchToPasajero) {
+        const switched = await onSwitchToPasajero();
+        if (!switched) {
+          void speakText('Cambiá tu perfil a Pasajero desde el mapa para emitir el pedido.');
+          return false;
+        }
+      }
+      if (!draft.origen.trim() || !draft.destino.trim() || draft.nombre.trim().length < 2 || !isValidDni(draft.dni)) {
+        return false;
+      }
+
+      try {
+        const allowShared =
+          draft.tipoVehiculo === 'auto' &&
+          draft.viajeCompartido &&
+          contextData.snapshot.providers.counts.auto > 0;
+        await crearSolicitudTransporte({
+          pasajeroId: currentUser.id || `usr-${Date.now()}`,
+          nombrePasajero: draft.nombre.trim(),
+          pasajeroDni: normalizeDni(draft.dni),
+          telefonoPasajero: draft.telefono.trim(),
+          pasajeroSosTelefono: draft.sosTelefono.trim() || undefined,
+          origen: draft.origen.trim(),
+          destino: draft.destino.trim(),
+          origenCoords:
+            userLocation && !userLocation.isSimulated
+              ? { lat: userLocation.lat, lng: userLocation.lng }
+              : undefined,
+          tipoVehiculoRequerido: draft.tipoVehiculo,
+          precioEstimado: draft.tipoVehiculo === 'moto' ? 2200 : 3800,
+          distanciaKm: 4.8,
+          viajeCompartido: allowShared,
+        });
+        playMicroSound('payment_done');
+        showToast?.('Solicitud de Transporte Alternativo enviada desde UPPA');
+        onTransportRequestCreated?.();
+        void speakText(
+          `Listo, tu pedido de ${
+            draft.tipoVehiculo === 'moto' ? 'Moto Taxi' : 'Auto Taxi'
+          } desde ${draft.origen} hasta ${draft.destino} ya fue enviado a los choferes disponibles.`
+        );
+        return true;
+      } catch {
+        void speakText('No pude enviar la solicitud en este momento. Intentá de nuevo o revisalo en el mapa.');
+        return false;
+      }
+    },
+    [
+      activeRideLockMessage,
+      contextData.snapshot.providers.counts.auto,
+      currentUser.id,
+      hasActiveRideLock,
+      isPasajeroProfile,
+      onSwitchToPasajero,
+      onTransportRequestCreated,
+      showToast,
+      speakText,
+      userLocation,
+    ]
+  );
+
+  const submitPrestarServicio = useCallback(
+    async (draft: PrestarDraftState) => {
+      const cleanWa = draft.whatsapp.replace(/\D/g, '');
+      const isFlete = draft.serviceMode === 'flete';
+      const isMoto = draft.serviceMode === 'moto';
+      const isDelivery = draft.serviceMode === 'delivery';
+      const vehicleType: 'auto' | 'moto' = isMoto || isDelivery ? 'moto' : 'auto';
+      const resolvedModel = isFlete
+        ? draft.tipoVehiculoFlete.trim() || 'Camioneta'
+        : draft.vehicleModel.trim();
+
+      if (
+        !draft.driverName.trim() ||
+        !isValidDni(draft.driverDni) ||
+        cleanWa.length < 8 ||
+        !resolvedModel ||
+        !draft.patente.trim() ||
+        !draft.empresaAseguradora.trim() ||
+        !draft.numeroPoliza.trim() ||
+        !draft.proofDataUrl
+      ) {
+        return false;
+      }
+
+      try {
+        const formattedWa = cleanWa.startsWith('54') ? cleanWa : `549${cleanWa}`;
+        const cleanCiudad = normalizeCityName(draft.ciudad) || draft.ciudad.trim() || 'Campana';
+        const cleanZone = draft.zone.trim() || cleanCiudad;
+        const cleanPatente = draft.patente.trim().toUpperCase();
+        const cleanPoliza = draft.numeroPoliza.trim().toUpperCase();
+        const normalizedSos = normalizeSosPhone(draft.sosWhatsapp);
+        const safetyIndex = calculateDriverSafetyIndex({
+          vehicleType,
+          serviceType: draft.serviceMode,
+          esFlete: isFlete,
+          tipoVehiculoFlete: draft.tipoVehiculoFlete,
+          tiposCargaFlete: draft.tiposCargaFlete,
+          serviciosAdicionalesFlete: draft.serviciosAdicionalesFlete,
+          patente: cleanPatente,
+          empresaAseguradora: draft.empresaAseguradora,
+          numeroPoliza: cleanPoliza,
+          whatsapp: formattedWa,
+          bolsoDelivery: isDelivery,
+          cascoExtra: isMoto,
+        }).percentage;
+
+        const codeObj = generateActivationCode({
+          driverName: draft.driverName.trim(),
+          vehicleType,
+          vehicleModel: resolvedModel,
+          whatsapp: cleanWa,
+          hours: draft.selectedHours,
+        });
+
+        const hab = await solicitarHabilitacionChofer({
+          driverId: currentUser.id || `usr-driver-${Date.now()}`,
+          driverName: draft.driverName.trim(),
+          dni: normalizeDni(draft.driverDni),
+          vehicleType,
+          serviceType: draft.serviceMode,
+          esFlete: isFlete,
+          ...(isFlete
+            ? {
+                tipoVehiculoFlete: draft.tipoVehiculoFlete.trim(),
+                tiposCargaFlete: draft.tiposCargaFlete.trim(),
+                serviciosAdicionalesFlete: draft.serviciosAdicionalesFlete.trim(),
+              }
+            : {}),
+          vehicleModel: resolvedModel,
+          patente: cleanPatente,
+          empresaAseguradora: draft.empresaAseguradora.trim(),
+          numeroPoliza: cleanPoliza,
+          whatsapp: formattedWa,
+          sosTelefono: normalizedSos || undefined,
+          ciudad: cleanCiudad,
+          zone: cleanZone,
+          horas: draft.selectedHours,
+          comprobanteUrl: draft.proofDataUrl,
+          comprobanteFileName: draft.proofFileName || 'comprobante_transferencia.jpg',
+          comprobanteSizeBytes: draft.proofSizeBytes || undefined,
+          asientos: draft.serviceMode === 'auto' ? 4 : isFlete ? 0 : 1,
+          aireAcondicionado: draft.serviceMode === 'auto',
+          baul: !isFlete,
+          cascoExtra: isMoto,
+          bolsoDelivery: isDelivery,
+          indiceSeguridad: safetyIndex,
+        });
+
+        const amount = PRESTADOR_PRICING[draft.selectedHours] || 3000;
+        const activated = await activarHabilitacionInmediataChofer({
+          habilitacionId: hab?.id,
+          driverId: currentUser.id || `usr-driver-${Date.now()}`,
+          driverName: draft.driverName.trim(),
+          dni: normalizeDni(draft.driverDni),
+          vehicleType,
+          serviceType: draft.serviceMode,
+          esFlete: isFlete,
+          ...(isFlete
+            ? {
+                tipoVehiculoFlete: draft.tipoVehiculoFlete.trim(),
+                tiposCargaFlete: draft.tiposCargaFlete.trim(),
+                serviciosAdicionalesFlete: draft.serviciosAdicionalesFlete.trim(),
+              }
+            : {}),
+          vehicleModel: resolvedModel,
+          patente: cleanPatente,
+          empresaAseguradora: draft.empresaAseguradora.trim(),
+          numeroPoliza: cleanPoliza,
+          whatsapp: formattedWa,
+          sosTelefono: normalizedSos || undefined,
+          ciudad: cleanCiudad,
+          zone: cleanZone,
+          horas: draft.selectedHours,
+          activationCode: codeObj.code,
+          comprobanteUrl: draft.proofDataUrl,
+          comprobanteFileName: draft.proofFileName || 'comprobante_transferencia.jpg',
+          comprobanteSizeBytes: draft.proofSizeBytes || undefined,
+          asientos: draft.serviceMode === 'auto' ? 4 : isFlete ? 0 : 1,
+          aireAcondicionado: draft.serviceMode === 'auto',
+          baul: !isFlete,
+          cascoExtra: isMoto,
+          bolsoDelivery: isDelivery,
+          indiceSeguridad: safetyIndex,
+        });
+
+        onPublishDriverSubmission?.(
+          {
+            userId: currentUser.id,
+            driverName: draft.driverName.trim(),
+            vehicleType,
+            serviceType: draft.serviceMode,
+            ...(isFlete
+              ? {
+                  esFlete: true,
+                  tipoVehiculoFlete: draft.tipoVehiculoFlete.trim(),
+                  tiposCargaFlete: draft.tiposCargaFlete.trim(),
+                  serviciosAdicionalesFlete: draft.serviciosAdicionalesFlete.trim(),
+                }
+              : {}),
+            vehicleModel: resolvedModel,
+            patente: cleanPatente,
+            empresaAseguradora: draft.empresaAseguradora.trim(),
+            numeroPoliza: cleanPoliza,
+            whatsapp: formattedWa,
+            sosTelefono: normalizedSos || undefined,
+            ciudad: cleanCiudad,
+            zone: cleanZone,
+            lat: userLocation?.lat || -34.175,
+            lng: userLocation?.lng || -58.965,
+            hoursPaid: draft.selectedHours,
+            activationCode: codeObj.code,
+            asientos: draft.serviceMode === 'auto' ? 4 : isFlete ? 0 : 1,
+            aireAcondicionado: draft.serviceMode === 'auto',
+            baul: !isFlete,
+            cascoExtra: isMoto,
+            bolsoDelivery: isDelivery,
+            indiceSeguridad: safetyIndex,
+          },
+          {
+            userId: currentUser.id,
+            userName: draft.driverName.trim(),
+            whatsapp: cleanWa,
+            vehicleType,
+            vehicleModel: resolvedModel,
+            zone: cleanZone,
+            amount,
+            hours: draft.selectedHours,
+            proofUrl: draft.proofDataUrl,
+            proofFileName: draft.proofFileName || 'comprobante_transferencia.jpg',
+            alias: 'luciaveronicag',
+            activationCode: codeObj.code,
+          }
+        );
+
+        onActivateDriverSession?.(activated.session);
+        playMicroSound('payment_done');
+        showToast?.(`¡Prestador habilitado desde UPPA! Código ${codeObj.code}`);
+        void speakText(
+          `Excelente, ${draft.driverName}. Tu servicio ya quedó habilitado en la plataforma por ${draft.selectedHours} horas.`
+        );
+        return true;
+      } catch {
+        void speakText('No pude completar el alta de prestador por ahora. Podés revisarlo desde el mapa.');
+        return false;
+      }
+    },
+    [
+      currentUser.id,
+      onActivateDriverSession,
+      onPublishDriverSubmission,
+      showToast,
+      speakText,
+      userLocation,
+    ]
+  );
+
+  const sendMessageToUppa = useCallback(
+    (rawText: string) => {
+      const clean = rawText.trim();
+      if (!clean) return;
+
+      const result = processUppaDeterministicQuery({
+        userMessage: clean,
+        context: contextData,
+        memory: memoryState,
+        activeWorkflow,
+        pedirDraft,
+        prestarDraft: {
+          ...prestarDraft,
+          hasReceiptProof: Boolean(prestarDraft.proofDataUrl),
+        },
+      });
+
+      setMemoryState(result.updatedMemory);
+
+      let nextPedirDraft = pedirDraft;
+      if (result.pedirTransportePatch?.applyPatch) {
+        const p = result.pedirTransportePatch;
+        nextPedirDraft = {
+          origen: p.origen !== undefined ? p.origen : pedirDraft.origen,
+          destino: p.destino !== undefined ? p.destino : pedirDraft.destino,
+          tipoVehiculo:
+            p.tipoVehiculo === 'auto' || p.tipoVehiculo === 'moto'
+              ? p.tipoVehiculo
+              : pedirDraft.tipoVehiculo,
+          nombre: p.nombre !== undefined ? p.nombre : pedirDraft.nombre,
+          dni: p.dni !== undefined ? p.dni : pedirDraft.dni,
+          telefono: p.telefono !== undefined ? p.telefono : pedirDraft.telefono,
+          sosTelefono: p.sosTelefono !== undefined ? p.sosTelefono : pedirDraft.sosTelefono,
+          viajeCompartido:
+            typeof p.viajeCompartido === 'boolean'
+              ? p.viajeCompartido
+              : pedirDraft.viajeCompartido,
+          aceptaPoliticas:
+            typeof p.aceptaPoliticas === 'boolean'
+              ? p.aceptaPoliticas
+              : pedirDraft.aceptaPoliticas,
+        };
+        setPedirDraft(nextPedirDraft);
+      }
+
+      let nextPrestarDraft = prestarDraft;
+      if (result.prestarServicioPatch?.applyPatch) {
+        const d = result.prestarServicioPatch;
+        const validHours =
+          d.selectedHours === 2 ||
+          d.selectedHours === 6 ||
+          d.selectedHours === 12 ||
+          d.selectedHours === 24 ||
+          d.selectedHours === 48 ||
+          d.selectedHours === 72
+            ? d.selectedHours
+            : prestarDraft.selectedHours;
+        nextPrestarDraft = {
+          ...prestarDraft,
+          serviceMode: d.serviceMode || prestarDraft.serviceMode,
+          selectedHours: validHours,
+          driverName: d.driverName !== undefined ? d.driverName : prestarDraft.driverName,
+          driverDni: d.driverDni !== undefined ? d.driverDni : prestarDraft.driverDni,
+          whatsapp: d.whatsapp !== undefined ? d.whatsapp : prestarDraft.whatsapp,
+          sosWhatsapp: d.sosWhatsapp !== undefined ? d.sosWhatsapp : prestarDraft.sosWhatsapp,
+          ciudad: d.ciudad !== undefined ? d.ciudad : prestarDraft.ciudad,
+          zone: d.zone !== undefined ? d.zone : prestarDraft.zone,
+          vehicleModel: d.vehicleModel !== undefined ? d.vehicleModel : prestarDraft.vehicleModel,
+          patente: d.patente !== undefined ? d.patente : prestarDraft.patente,
+          empresaAseguradora:
+            d.empresaAseguradora !== undefined
+              ? d.empresaAseguradora
+              : prestarDraft.empresaAseguradora,
+          numeroPoliza: d.numeroPoliza !== undefined ? d.numeroPoliza : prestarDraft.numeroPoliza,
+          tipoVehiculoFlete:
+            d.tipoVehiculoFlete !== undefined
+              ? d.tipoVehiculoFlete
+              : prestarDraft.tipoVehiculoFlete,
+          tiposCargaFlete:
+            d.tiposCargaFlete !== undefined ? d.tiposCargaFlete : prestarDraft.tiposCargaFlete,
+          serviciosAdicionalesFlete:
+            d.serviciosAdicionalesFlete !== undefined
+              ? d.serviciosAdicionalesFlete
+              : prestarDraft.serviciosAdicionalesFlete,
+          aceptaPoliticas:
+            typeof d.aceptaPoliticas === 'boolean'
+              ? d.aceptaPoliticas
+              : prestarDraft.aceptaPoliticas,
+        };
+        setPrestarDraft(nextPrestarDraft);
+      }
+
+      if (result.voiceControlAction && result.voiceControlAction !== 'none') {
+        if (result.voiceControlAction === 'pause_mic') {
+          isMicPausedStandbyRef.current = true;
+          setIsMicPausedStandby(true);
+          if (result.spokenReply) void speakText(result.spokenReply, 'none');
+          return;
+        }
+        if (result.voiceControlAction === 'resume_mic') {
+          isMicPausedStandbyRef.current = false;
+          setIsMicPausedStandby(false);
+          if (result.spokenReply) void speakText(result.spokenReply, 'none');
+          return;
+        }
+        if (result.voiceControlAction === 'mute_voice') {
+          voiceMutedRef.current = true;
+          setIsVoiceMuted(true);
+          stopSpeaking();
+          playMicroSound('ui_tap');
+          return;
+        }
+        if (result.voiceControlAction === 'unmute_voice') {
+          voiceMutedRef.current = false;
+          setIsVoiceMuted(false);
+          if (result.spokenReply) void speakText(result.spokenReply, 'none');
+          return;
+        }
+      }
+
+      if (result.workflowMode) {
+        setActiveWorkflow(result.workflowMode);
+      }
+
+      if (result.workflowMode === 'pedir_transporte' && result.pedirTransportePatch?.userConfirmedSubmit) {
+        void submitPedirTransporte({
+          ...nextPedirDraft,
+          aceptaPoliticas: true,
+        });
+        return;
+      }
+
+      if (
+        result.workflowMode === 'prestar_servicio' &&
+        result.prestarServicioPatch?.userConfirmedSubmit &&
+        nextPrestarDraft.proofDataUrl
+      ) {
+        void submitPrestarServicio({
+          ...nextPrestarDraft,
+          aceptaPoliticas: true,
+        });
+        return;
+      }
+
+      void speakText(result.spokenReply, result.uiAction);
+    },
+    [
+      activeWorkflow,
+      contextData,
+      memoryState,
+      pedirDraft,
+      prestarDraft,
+      speakText,
+      stopSpeaking,
+      submitPedirTransporte,
+      submitPrestarServicio,
+    ]
+  );
+
+  useEffect(() => {
+    sendMessageRef.current = sendMessageToUppa;
+  }, [sendMessageToUppa]);
+
+  // Al abrirse Control Voz: abrir micrófono continuo desde el primer instante (para interrupción)
+  // y disparar análisis determinístico automático + lectura humana.
+  useEffect(() => {
+    if (hasStartedInitialAnalysisRef.current) return;
+    hasStartedInitialAnalysisRef.current = true;
+
+    try {
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.getVoices();
+      }
+    } catch {}
+
+    const micBootTimer = window.setTimeout(() => {
+      if (isMountedRef.current && micEnabledRef.current && !micDeniedRef.current) {
+        startContinuousListening();
+      }
+    }, 120);
+
+    const startup = generateUppaStartupAnalysis(contextData);
+    void speakText(startup.spokenReply, 'none');
+
+    return () => {
+      window.clearTimeout(micBootTimer);
+    };
+  }, [contextData, speakText, startContinuousListening]);
+
+  useEffect(() => {
+    return () => {
+      clearRestartMicTimer();
+      clearBargeInPromptTimer();
+      clearInterimCommitTimer();
+      if (voiceActivityDecayRef.current !== null) {
+        window.clearTimeout(voiceActivityDecayRef.current);
+      }
+      pauseRecognitionNow();
+      stopSpeaking();
+      if (audioCtxRef.current && audioCtxRef.current.state !== 'closed') {
+        try {
+          void audioCtxRef.current.close();
+        } catch {}
+      }
+    };
+  }, [
+    clearBargeInPromptTimer,
+    clearInterimCommitTimer,
+    clearRestartMicTimer,
+    pauseRecognitionNow,
+    stopSpeaking,
+  ]);
+
+  const handleOrbInteraction = useCallback(() => {
+    playMicroSound('ui_tap');
+    void ensureAudioAnalyser();
+
+    if (isMicPausedStandbyRef.current) {
+      isMicPausedStandbyRef.current = false;
+      setIsMicPausedStandby(false);
+    }
+    if (voiceMutedRef.current) {
+      voiceMutedRef.current = false;
+      setIsVoiceMuted(false);
+    }
+
+    if (isSpeakingRef.current) {
+      stopSpeaking();
+      micDeniedRef.current = false;
+      micEnabledRef.current = true;
+      startContinuousListening();
+      void speakText('¡Sí, decime!', 'none');
+      return;
+    }
+
+    if (!micEnabledRef.current || micDeniedRef.current || !isListeningRef.current) {
+      micDeniedRef.current = false;
+      micEnabledRef.current = true;
+      startContinuousListening();
+      return;
+    }
+
+    const startup = generateUppaStartupAnalysis(contextData);
+    void speakText(startup.spokenReply, 'none');
+  }, [contextData, ensureAudioAnalyser, speakText, startContinuousListening, stopSpeaking]);
+
+  const isWaveActive = !isMicPausedStandby && (isListening || isSpeaking);
+
+  return (
+    <div className="flex-1 w-full h-full bg-white text-slate-900 flex flex-col justify-between overflow-hidden relative select-none">
+      {/* Barra superior minimalista únicamente para escape táctil opcional sin botones de silencio ni pausa */}
+      <header className="relative z-20 shrink-0 px-4 sm:px-6 pt-3 sm:pt-4 flex items-center justify-start">
+        <button
+          type="button"
+          onClick={() => {
+            playMicroSound('ui_tap');
+            pauseRecognitionNow();
+            stopSpeaking();
+            onBackToMap();
+          }}
+          title="Volver a la pantalla principal"
+          aria-label="Volver a la pantalla principal"
+          className="min-h-[44px] min-w-[44px] rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100/80 flex items-center justify-center cursor-pointer transition-colors"
+        >
+          <ArrowLeft className="w-5 h-5" />
+        </button>
+      </header>
+
+      {/* Escenario Central Vivo — Únicamente la imagen interactiva de UPPA sin texto ni tarjetas */}
+      <main
+        ref={orbStageRef}
+        style={{ ['--uppa-voice-energy' as any]: '0' }}
+        className="relative flex-1 w-full flex items-center justify-center px-4 overflow-hidden"
+      >
+        {/* Cinta armónica sinusoidal de fondo que fluye según energía vocal */}
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 800 220"
+          preserveAspectRatio="none"
+          className="uppa-ribbon-drift pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 w-full h-44 sm:h-56 will-change-transform"
+        >
+          <defs>
+            <linearGradient id="uppaWaveGradA" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop
+                offset="0%"
+                stopColor={isSpeaking ? '#38bdf8' : isListening ? '#10b981' : '#94a3b8'}
+                stopOpacity="0"
+              />
+              <stop
+                offset="28%"
+                stopColor={isSpeaking ? '#38bdf8' : isListening ? '#10b981' : '#64748b'}
+                stopOpacity={isWaveActive ? '0.68' : '0.28'}
+              />
+              <stop
+                offset="50%"
+                stopColor={isSpeaking ? '#6366f1' : isListening ? '#06b6d4' : '#38bdf8'}
+                stopOpacity={isWaveActive ? '0.88' : '0.42'}
+              />
+              <stop
+                offset="72%"
+                stopColor={isSpeaking ? '#38bdf8' : isListening ? '#10b981' : '#64748b'}
+                stopOpacity={isWaveActive ? '0.68' : '0.28'}
+              />
+              <stop
+                offset="100%"
+                stopColor={isSpeaking ? '#38bdf8' : isListening ? '#10b981' : '#94a3b8'}
+                stopOpacity="0"
+              />
+            </linearGradient>
+          </defs>
+          <path
+            d="M0,110 C90,45 160,175 250,110 C340,45 460,175 550,110 C640,45 710,175 800,110"
+            fill="none"
+            stroke="url(#uppaWaveGradA)"
+            strokeWidth={isSpeaking ? 3.2 : isUserVoiceDetected ? 3 : 2}
+          />
+          <path
+            d="M0,110 C110,165 190,55 290,110 C390,165 450,55 550,110 C650,165 720,55 800,110"
+            fill="none"
+            stroke="url(#uppaWaveGradA)"
+            strokeWidth={isSpeaking ? 2.2 : 1.5}
+            strokeOpacity="0.65"
+          />
+        </svg>
+
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 800 220"
+          preserveAspectRatio="none"
+          className="uppa-ribbon-drift-alt pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 w-full h-44 sm:h-56 will-change-transform"
+        >
+          <path
+            d="M0,110 C75,155 170,60 270,110 C370,160 440,60 530,110 C620,160 725,60 800,110"
+            fill="none"
+            stroke={isSpeaking ? '#818cf8' : isListening ? '#34d399' : '#cbd5e1'}
+            strokeWidth={isWaveActive ? 2 : 1.2}
+            strokeOpacity={isWaveActive ? 0.55 : 0.3}
+          />
+        </svg>
+
+        {/* Contenedor central de la figura viva */}
+        <div className="relative flex items-center justify-center w-80 h-80 sm:w-[420px] sm:h-[420px]">
+          {/* Triple onda radial expansiva */}
+          {isWaveActive && (
+            <>
+              <span
+                aria-hidden="true"
+                className={`uppa-wave-ring absolute w-56 h-56 sm:w-64 sm:h-64 rounded-full border-2 pointer-events-none ${
+                  isSpeaking
+                    ? 'border-sky-400/80'
+                    : isUserVoiceDetected
+                    ? 'border-emerald-400/85'
+                    : 'border-emerald-400/50'
+                }`}
+              />
+              <span
+                aria-hidden="true"
+                style={{ animationDelay: '0.55s' }}
+                className={`uppa-wave-ring absolute w-56 h-56 sm:w-64 sm:h-64 rounded-full border-2 pointer-events-none ${
+                  isSpeaking
+                    ? 'border-indigo-400/70'
+                    : isUserVoiceDetected
+                    ? 'border-teal-400/75'
+                    : 'border-emerald-300/40'
+                }`}
+              />
+              <span
+                aria-hidden="true"
+                style={{ animationDelay: '1.1s' }}
+                className={`uppa-wave-ring absolute w-56 h-56 sm:w-64 sm:h-64 rounded-full border pointer-events-none ${
+                  isSpeaking ? 'border-cyan-300/65' : 'border-emerald-200/45'
+                }`}
+              />
+            </>
+          )}
+
+          {/* Aura bioluminiscente rotativa alrededor de la figura */}
+          <span
+            aria-hidden="true"
+            className={`pointer-events-none absolute w-60 h-60 sm:w-72 sm:h-72 rounded-full blur-xl transition-opacity duration-500 ${
+              isSpeaking
+                ? 'uppa-orb-halo-speaking bg-[conic-gradient(from_0deg,rgba(56,189,248,0.58),rgba(99,102,241,0.48),rgba(14,165,233,0.18),rgba(56,189,248,0.58))] opacity-100'
+                : isListening
+                ? 'uppa-orb-halo-speaking bg-[conic-gradient(from_0deg,rgba(16,185,129,0.42),rgba(6,182,212,0.34),rgba(16,185,129,0.12),rgba(16,185,129,0.42))] opacity-90'
+                : 'bg-sky-400/15 opacity-60'
+            }`}
+          />
+
+          {/* Barras vocales simétricas izquierda */}
+          <div
+            aria-hidden="true"
+            className="absolute left-1 sm:left-4 flex items-center gap-1.5 h-16 pointer-events-none"
+          >
+            {[0.32, 0.68, 1, 0.54].map((h, i) => (
+              <span
+                key={i}
+                style={{
+                  height: `${Math.round(h * 52)}px`,
+                  animationDelay: `${i * 0.11}s`,
+                }}
+                className={`w-1.5 rounded-full transition-colors duration-200 ${
+                  isSpeaking
+                    ? 'uppa-wave-bar bg-sky-500'
+                    : isUserVoiceDetected
+                    ? 'uppa-wave-bar bg-emerald-500'
+                    : isListening
+                    ? 'uppa-wave-bar bg-emerald-400/75'
+                    : 'bg-slate-300/60'
+                }`}
+              />
+            ))}
+          </div>
+
+          {/* Barras vocales simétricas derecha */}
+          <div
+            aria-hidden="true"
+            className="absolute right-1 sm:right-4 flex items-center gap-1.5 h-16 pointer-events-none"
+          >
+            {[0.54, 1, 0.68, 0.32].map((h, i) => (
+              <span
+                key={i}
+                style={{
+                  height: `${Math.round(h * 52)}px`,
+                  animationDelay: `${(3 - i) * 0.11}s`,
+                }}
+                className={`w-1.5 rounded-full transition-colors duration-200 ${
+                  isSpeaking
+                    ? 'uppa-wave-bar bg-indigo-500'
+                    : isUserVoiceDetected
+                    ? 'uppa-wave-bar bg-emerald-500'
+                    : isListening
+                    ? 'uppa-wave-bar bg-teal-400/75'
+                    : 'bg-slate-300/60'
+                }`}
+              />
+            ))}
+          </div>
+
+          {/* Figura Viva Central de UPPA — Tocar interrumpe lectura o reactiva escucha */}
+          <button
+            type="button"
+            onClick={handleOrbInteraction}
+            aria-label={
+              isSpeaking
+                ? 'UPPA está hablando. Tocá para interrumpir y hablar'
+                : isListening
+                ? 'UPPA te está escuchando continuamente'
+                : 'Tocar para activar la voz y el micrófono continuo de UPPA'
+            }
+            className={`relative z-10 w-52 h-52 sm:w-64 sm:h-64 rounded-full overflow-hidden border-2 bg-slate-950 flex items-center justify-center cursor-pointer will-change-transform transition-shadow duration-300 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-sky-400 ${
+              isSpeaking
+                ? 'border-sky-400 ring-4 ring-sky-400/35 uppa-orb-speaking shadow-[0_22px_60px_rgba(14,165,233,0.42)]'
+                : isListening
+                ? 'border-emerald-400 ring-4 ring-emerald-400/30 uppa-orb-listening shadow-[0_20px_54px_rgba(16,185,129,0.32)]'
+                : 'border-slate-300 uppa-orb-idle shadow-[0_18px_46px_rgba(37,99,235,0.22)]'
+            }`}
+          >
+            {!orbImageFailed ? (
+              <img
+                src="/assets/aistudio/ASISTENTE_UPPA_b44184a9.jpeg"
+                alt="Asistente de Voz UPPA"
+                referrerPolicy="no-referrer"
+                onError={() => setOrbImageFailed(true)}
+                className="w-full h-full object-cover object-[50%_38%] scale-[1.68] select-none pointer-events-none"
+              />
+            ) : (
+              <div className="w-full h-full bg-gradient-to-br from-slate-950 via-sky-900 to-indigo-950 flex items-center justify-center text-sky-300">
+                <Mic className="w-16 h-16" />
+              </div>
+            )}
+
+            {/* Brillo especular vivo sobre el orbe */}
+            <span
+              aria-hidden="true"
+              className={`pointer-events-none absolute inset-0 rounded-full ring-2 ring-inset transition-opacity duration-300 ${
+                isSpeaking
+                  ? 'ring-sky-300/60 bg-gradient-to-tr from-sky-500/15 via-transparent to-indigo-400/20 opacity-100'
+                  : isListening
+                  ? 'ring-emerald-300/50 bg-gradient-to-tr from-emerald-500/10 via-transparent to-cyan-400/15 opacity-90'
+                  : 'ring-white/20 opacity-60'
+              }`}
+            />
+          </button>
+        </div>
+      </main>
+
+      {/* Pie vacío para centrar verticalmente la figura viva de UPPA sin botones de control */}
+      <div className="shrink-0 h-11" aria-hidden="true" />
+    </div>
+  );
+};

@@ -1329,7 +1329,174 @@ button:not(:disabled):active,
   will-change: transform;
 }
 
+@keyframes uppaOrbIdle {
+  0%, 100% {
+    transform: scale(1) translateY(0px) translateZ(0);
+    opacity: 0.96;
+  }
+  50% {
+    transform: scale(1.035) translateY(-5px) translateZ(0);
+    opacity: 1;
+  }
+}
+
+@keyframes uppaOrbSpeaking {
+  0%, 100% {
+    transform: scale(calc(0.98 + var(--uppa-voice-energy, 0.25) * 0.14)) translateY(0px) translateZ(0);
+  }
+  50% {
+    transform: scale(calc(1.03 + var(--uppa-voice-energy, 0.35) * 0.18)) translateY(-4px) translateZ(0);
+  }
+}
+
+@keyframes uppaHaloSpeaking {
+  0% {
+    transform: scale(calc(1.02 + var(--uppa-voice-energy, 0.2) * 0.16)) rotate(0deg) translateZ(0);
+    opacity: 0.72;
+  }
+  50% {
+    transform: scale(calc(1.16 + var(--uppa-voice-energy, 0.35) * 0.22)) rotate(180deg) translateZ(0);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(calc(1.02 + var(--uppa-voice-energy, 0.2) * 0.16)) rotate(360deg) translateZ(0);
+    opacity: 0.72;
+  }
+}
+
+@keyframes uppaOrbListening {
+  0%, 100% {
+    transform: scale(calc(1 + var(--uppa-voice-energy, 0.1) * 0.08)) translateY(0px) translateZ(0);
+  }
+  50% {
+    transform: scale(calc(1.055 + var(--uppa-voice-energy, 0.18) * 0.1)) translateY(-4px) translateZ(0);
+  }
+}
+
+@keyframes uppaRibbonDrift {
+  0%, 100% {
+    transform: translateX(0px) scaleY(calc(0.9 + var(--uppa-voice-energy, 0.18) * 0.45)) translateZ(0);
+    opacity: 0.72;
+  }
+  50% {
+    transform: translateX(-10px) scaleY(calc(1.08 + var(--uppa-voice-energy, 0.35) * 0.7)) translateZ(0);
+    opacity: 1;
+  }
+}
+
+@keyframes uppaRibbonDriftAlt {
+  0%, 100% {
+    transform: translateX(0px) scaleY(calc(1.02 + var(--uppa-voice-energy, 0.2) * 0.55)) translateZ(0);
+    opacity: 0.58;
+  }
+  50% {
+    transform: translateX(12px) scaleY(calc(0.84 + var(--uppa-voice-energy, 0.3) * 0.6)) translateZ(0);
+    opacity: 0.94;
+  }
+}
+
+@keyframes uppaWaveRing {
+  0% {
+    transform: scale(0.92) translateZ(0);
+    opacity: 0.62;
+  }
+  100% {
+    transform: scale(1.48) translateZ(0);
+    opacity: 0;
+  }
+}
+
+@keyframes uppaWaveBar {
+  0%, 100% {
+    transform: scaleY(0.32);
+    opacity: 0.52;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+@keyframes uppaHablarDestello {
+  0%, 58% {
+    transform: translateX(-140%) skewX(-22deg);
+    opacity: 0;
+  }
+  70% {
+    opacity: 0.42;
+  }
+  88% {
+    transform: translateX(240%) skewX(-22deg);
+    opacity: 0;
+  }
+  100% {
+    transform: translateX(240%) skewX(-22deg);
+    opacity: 0;
+  }
+}
+
+@keyframes uppaHablarGlow {
+  0%, 100% {
+    transform: scale(1) translateZ(0);
+    opacity: 0.28;
+  }
+  50% {
+    transform: scale(1.07) translateZ(0);
+    opacity: 0.65;
+  }
+}
+
+.uppa-orb-idle {
+  animation: uppaOrbIdle 4.2s ease-in-out infinite;
+}
+
+.uppa-orb-speaking {
+  animation: uppaOrbSpeaking 0.65s ease-in-out infinite;
+}
+
+.uppa-orb-halo-speaking {
+  animation: uppaHaloSpeaking 2.8s linear infinite;
+}
+
+.uppa-orb-listening {
+  animation: uppaOrbListening 1.25s ease-in-out infinite;
+}
+
+.uppa-ribbon-drift {
+  animation: uppaRibbonDrift 2.6s ease-in-out infinite;
+}
+
+.uppa-ribbon-drift-alt {
+  animation: uppaRibbonDriftAlt 3.1s ease-in-out infinite;
+}
+
+.uppa-wave-ring {
+  animation: uppaWaveRing 1.7s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.uppa-wave-bar {
+  animation: uppaWaveBar 0.65s ease-in-out infinite;
+}
+
+.uppa-hablar-destello {
+  animation: uppaHablarDestello 3.4s ease-in-out infinite;
+}
+
+.uppa-hablar-glow {
+  animation: uppaHablarGlow 2.4s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .uppa-orb-idle,
+  .uppa-orb-speaking,
+  .uppa-orb-halo-speaking,
+  .uppa-orb-listening,
+  .uppa-ribbon-drift,
+  .uppa-ribbon-drift-alt,
+  .uppa-wave-ring,
+  .uppa-wave-bar,
+  .uppa-hablar-destello,
+  .uppa-hablar-glow,
   .uppa-vehicle-approach-track,
   .uppa-road-scroll,
   .uppa-vehicle-cruise,

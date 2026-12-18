@@ -83,6 +83,9 @@ const AdminPanel = lazy(() =>
 const TrainScheduleSection = lazy(() =>
   import('./components/train/TrainScheduleSection').then((m) => ({ default: m.TrainScheduleSection }))
 );
+const ControlVozSection = lazy(() =>
+  import('./components/ccv/ControlVozSection').then((m) => ({ default: m.ControlVozSection }))
+);
 const ReportEventModal = lazy(() =>
   import('./components/map/ReportEventModal').then((m) => ({ default: m.ReportEventModal }))
 );
@@ -213,6 +216,7 @@ import {
   PhoneCall,
   Package,
   Truck,
+  Mic,
 } from 'lucide-react';
 
 function GlobalHoverTooltip() {
@@ -1582,8 +1586,8 @@ export default function App() {
     return () => window.removeEventListener('uppa-viaje-finalizado', handleViajeFinalizado);
   }, []);
 
-  // Active View / Tabs ('tren' se activa únicamente al presionar Estación Campana o Zárate en el mapa)
-  const [activeTab, setActiveTab] = useState<'map' | 'taxi' | 'chat' | 'admin' | 'tren'>('map');
+  // Active View / Tabs ('tren' desde estación, 'ccv' desde Control Voz inferior)
+  const [activeTab, setActiveTab] = useState<'map' | 'taxi' | 'chat' | 'admin' | 'tren' | 'ccv'>('map');
   const [selectedTrainStation, setSelectedTrainStation] = useState<string>('campana');
   const activeTabRef = useRef(activeTab);
   activeTabRef.current = activeTab;
@@ -1637,6 +1641,134 @@ export default function App() {
   }, []);
   const [activeTrackingTaxi, setActiveTrackingTaxi] = useState<TaxiListing | null>(null);
   const [isStopsPanelOpen, setIsStopsPanelOpen] = useState(false);
+
+  // Retorno manos libres por voz ("volver") cuando UPPA derivó al usuario a otra sección
+  const [isHandsFreeVoiceReturnActive, setIsHandsFreeVoiceReturnActive] = useState<boolean>(false);
+  const globalVoiceReturnRecRef = useRef<any>(null);
+
+  const stopGlobalVoiceReturnMic = useCallback(() => {
+    if (globalVoiceReturnRecRef.current) {
+      try {
+        globalVoiceReturnRecRef.current.onend = null;
+        globalVoiceReturnRecRef.current.onresult = null;
+        globalVoiceReturnRecRef.current.onerror = null;
+        globalVoiceReturnRecRef.current.stop();
+      } catch {}
+      globalVoiceReturnRecRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeTab === 'ccv') {
+      stopGlobalVoiceReturnMic();
+      if (isHandsFreeVoiceReturnActive) {
+        setIsHandsFreeVoiceReturnActive(false);
+      }
+      return;
+    }
+
+    if (!isHandsFreeVoiceReturnActive) {
+      stopGlobalVoiceReturnMic();
+      return;
+    }
+
+    const SpeechRecognitionCtor =
+      (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRecognitionCtor) return;
+
+    let cancelled = false;
+    let bootTimer: number | null = null;
+    let restartTimer: number | null = null;
+
+    const startReturnRec = () => {
+      if (cancelled || activeTabRef.current === 'ccv') return;
+      if (globalVoiceReturnRecRef.current) return;
+
+      try {
+        const rec = new SpeechRecognitionCtor();
+        rec.lang = 'es-AR';
+        rec.interimResults = true;
+        rec.continuous = true;
+        rec.maxAlternatives = 1;
+
+        rec.onresult = (e: any) => {
+          if (cancelled || activeTabRef.current === 'ccv') return;
+          for (let i = e.resultIndex; i < e.results.length; i++) {
+            const res = e.results[i];
+            const txt = String(res?.[0]?.transcript || '').trim();
+            if (!txt) continue;
+
+            const norm = txt
+              .normalize('NFD')
+              .replace(/[\u0300-\u036f]/g, '')
+              .toLowerCase()
+              .replace(/[¿?¡!.,;:()[\]"]/g, ' ')
+              .replace(/\s+/g, ' ')
+              .trim();
+
+            if (/\b(pausar microfono|apagar microfono|desactivar microfono|cerrar microfono)\b/.test(norm)) {
+              stopGlobalVoiceReturnMic();
+              setIsHandsFreeVoiceReturnActive(false);
+              return;
+            }
+
+            if (
+              norm === 'pantalla' ||
+              /^(ir a |volver a |abrir )?(la )?pantalla( principal)?$/.test(norm)
+            ) {
+              setIsStopsPanelOpen(false);
+              setActiveTab('map');
+              return;
+            }
+
+            if (
+              res.isFinal
+                ? /\b(volver|regresar|asistente|control voz|control de voz|abrir uppa|volver a uppa|volvamos)\b/.test(norm)
+                : /^(volver|regresar|volver al asistente|volver a uppa|control voz|control de voz)$/.test(norm)
+            ) {
+              cancelled = true;
+              stopGlobalVoiceReturnMic();
+              setIsHandsFreeVoiceReturnActive(false);
+              setIsStopsPanelOpen(false);
+              setActiveTab('ccv');
+              return;
+            }
+          }
+        };
+
+        rec.onerror = (e: any) => {
+          if (e?.error === 'not-allowed' || e?.error === 'service-not-allowed') {
+            cancelled = true;
+            stopGlobalVoiceReturnMic();
+            setIsHandsFreeVoiceReturnActive(false);
+          }
+        };
+
+        rec.onend = () => {
+          if (globalVoiceReturnRecRef.current === rec) {
+            globalVoiceReturnRecRef.current = null;
+          }
+          if (!cancelled && activeTabRef.current !== 'ccv') {
+            restartTimer = window.setTimeout(startReturnRec, 160);
+          }
+        };
+
+        globalVoiceReturnRecRef.current = rec;
+        rec.start();
+      } catch {
+        globalVoiceReturnRecRef.current = null;
+      }
+    };
+
+    bootTimer = window.setTimeout(startReturnRec, 180);
+
+    return () => {
+      cancelled = true;
+      if (bootTimer !== null) window.clearTimeout(bootTimer);
+      if (restartTimer !== null) window.clearTimeout(restartTimer);
+      stopGlobalVoiceReturnMic();
+    };
+  }, [activeTab, isHandsFreeVoiceReturnActive, stopGlobalVoiceReturnMic]);
   const [isMapLiveCardExpanded, setIsMapLiveCardExpanded] = useState(false);
   const [isHeaderMenuOpen, setIsHeaderMenuOpen] = useState(false);
   const [isHeaderMenuHovered, setIsHeaderMenuHovered] = useState(false);
@@ -4817,6 +4949,81 @@ export default function App() {
     showToast(`Datos y comprobante de ${listingData.driverName} guardados. Tocá "Entendido / Cerrar" para habilitar tu servicio.`);
   };
 
+  const activateDriverSessionInApp = (
+    session: ActiveDriverSession,
+    redirectTab: 'taxi' | 'keep' = 'taxi'
+  ) => {
+    if (activeRideRoleLock.isLocked && activeRideRoleLock.roleInRide !== 'chofer') {
+      showToast(activeRideRoleLock.message);
+      return;
+    }
+    playMicroSound('payment_done');
+    setManualPasajeroOverride(false);
+    setSessionModeOverride(null);
+    try {
+      localStorage.removeItem('uppa_manual_pasajero_override');
+      localStorage.removeItem('uppa_session_mode_override');
+    } catch {}
+    setDriverSession(session);
+    setDriverDisponibilidadState('desocupado');
+    setCurrentUser((prev) => {
+      const resolvedSessSvc: PrestadorServiceType =
+        session.serviceType ||
+        (session.esFlete
+          ? 'flete'
+          : session.bolsoDelivery
+          ? 'delivery'
+          : session.vehicleType === 'moto'
+          ? 'moto'
+          : 'auto');
+      const resolvedSessRol: 'chofer_moto' | 'chofer_auto' | 'chofer_delivery' | 'chofer_flete' =
+        resolvedSessSvc === 'delivery'
+          ? 'chofer_delivery'
+          : resolvedSessSvc === 'flete'
+          ? 'chofer_flete'
+          : resolvedSessSvc === 'moto'
+          ? 'chofer_moto'
+          : 'chofer_auto';
+      const updatedUser: User = {
+        ...prev,
+        role: 'driver',
+        rol: resolvedSessRol,
+        esChofer: true,
+        tipoVehiculo: session.vehicleType,
+        tipoServicioPrestador: resolvedSessSvc,
+        name: session.driverName,
+        nombre: session.driverName,
+        phone: session.whatsapp,
+        ...(session.sosTelefono ? { sosTelefono: session.sosTelefono } : {}),
+      };
+      try {
+        localStorage.setItem('uppa_session_user', JSON.stringify(updatedUser));
+      } catch {}
+      return updatedUser;
+    });
+    const activateKeys = [
+      session.driverId,
+      session.driverName,
+      session.whatsapp,
+      currentUser.id,
+      currentUser.uid,
+      currentUser.name,
+      currentUser.phone,
+    ].filter(Boolean) as string[];
+    activateKeys.forEach((k) => setDriverDisponibilidad(k, 'desocupado'));
+    syncDriverDisponibilidadToFirestore(activateKeys, 'desocupado').catch(() => {});
+    if (redirectTab === 'taxi') {
+      setActiveTab('taxi');
+    }
+    showToast(
+      session.serviceType === 'flete' || session.esFlete
+        ? `¡Servicio de Flete Habilitado! Temporizador de ${session.hoursPaid}h activo y WhatsApp directo disponible.`
+        : session.serviceType === 'delivery' || session.bolsoDelivery
+        ? `¡Servicio de Delivery Habilitado! Temporizador de ${session.hoursPaid}h activo y WhatsApp directo disponible.`
+        : `¡Servicio de Chofer Habilitado! Temporizador de ${session.hoursPaid}h activo y estado Disponible.`
+    );
+  };
+
   const handleSendMessage = (channel: ChatMessage['channel'], text: string) => {
     const newMsg: ChatMessage = {
       id: `msg-${Date.now()}`,
@@ -6892,6 +7099,11 @@ export default function App() {
                   onOpenSharedRideForm={handleRequestSharedAlternativeFromAi}
                   onRequestPedirTransporte={handleRequestPedirTransporte}
                   onOpenTaxis={() => setActiveTab('taxi')}
+                  onOpenStops={() => {
+                    setActiveTab('map');
+                    setIsStopsPanelOpen((prev) => !prev);
+                  }}
+                  isStopsOpen={isStopsPanelOpen}
                   pendingRequestsCount={isDriverBlockedForNewRequests ? 0 : activePendingTransportRequests.length}
                   userLocation={userLocation}
                   hasActivePassengerTracking={Boolean(liveActiveTrackingPassenger)}
@@ -7090,10 +7302,89 @@ export default function App() {
             </Suspense>
           </motion.div>
         )}
+
+        {activeTab === 'ccv' && (
+          <motion.div
+            key="tab-ccv"
+            initial={{ opacity: 0, filter: 'blur(6px)', scale: 0.99 }}
+            animate={{ opacity: 1, filter: 'blur(0px)', scale: 1 }}
+            transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+            className="flex-1 w-full h-full overflow-hidden flex flex-col bg-white"
+          >
+            <Suspense
+              fallback={
+                <div className="w-full h-full flex items-center justify-center bg-white text-slate-700 text-xs font-bold">
+                  Iniciando UPPA · Asistente de Voz...
+                </div>
+              }
+            >
+              <ControlVozSection
+                currentUser={currentUser}
+                userLocation={userLocation}
+                activeCorridor={activeCorridor}
+                gpsWeather={gpsWeather}
+                events={eventsWithStreet}
+                recentChatMessages={communityChatList}
+                availableTaxis={marketplaceTaxis}
+                viajesProgramados={viajesProgramadosList}
+                activeRequests={solicitudesList}
+                mitreOfficialState={mitreOfficialState}
+                ads={ads}
+                roleLabel={activeProfileRoleVisual.roleLabel}
+                isPasajeroProfile={isPasajeroProfile}
+                isViajanteProfile={isViajanteProfile}
+                isDriverProfile={isDriverRoleProfile}
+                hasActiveRideLock={activeRideRoleLock.isLocked}
+                activeRideLockMessage={activeRideRoleLock.message}
+                onBackToMap={() => setActiveTab('map')}
+                onOpenTaxis={() => setActiveTab('taxi')}
+                onOpenTren={() => setActiveTab('tren')}
+                onOpenChat={() => setActiveTab('chat')}
+                onOpenStops={() => {
+                  setActiveTab('map');
+                  setIsStopsPanelOpen(true);
+                }}
+                onHandsFreeNavigateAway={() => {
+                  setIsHandsFreeVoiceReturnActive(true);
+                  showToast('Decí "volver" para regresar al asistente UPPA');
+                }}
+                onSwitchToPasajero={async () => {
+                  if (activeRideRoleLock.isLocked) {
+                    showToast(activeRideRoleLock.message);
+                    return false;
+                  }
+                  await handleSwitchRoleInSession('pasajero');
+                  return true;
+                }}
+                onTransportRequestCreated={() => {
+                  showToast('Pedido emitido desde CCV');
+                }}
+                onPublishDriverSubmission={(listing, payment) => {
+                  setPayments((prev) => [
+                    {
+                      ...payment,
+                      id: `pay-${Date.now()}`,
+                      status: 'pending',
+                      createdAt: 'Recién',
+                    },
+                    ...prev,
+                  ]);
+                  if (listing.driverName) {
+                    showToast(`Registro y comprobante de ${listing.driverName} guardados`);
+                  }
+                }}
+                onActivateDriverSession={(session) => {
+                  activateDriverSessionInApp(session, 'keep');
+                }}
+                showToast={showToast}
+              />
+            </Suspense>
+          </motion.div>
+        )}
       </main>
 
-      {/* Barra Flotante de Acceso Rápido al Chat Comunitario (visible en otras pantallas excepto Chat y Taxis & Motos por 4.5s) */}
-      {activeTab !== 'chat' && activeTab !== 'taxi' && latestCommunityMessage && latestCommunityMessage.id !== dismissedChatMsgId && (
+      {/* Barra Flotante de Acceso Rápido al Chat Comunitario (visible en otras pantallas excepto Chat, Taxis & Motos y CCV) */}
+      {activeTab !== 'chat' && activeTab !== 'taxi' && activeTab !== 'ccv' && latestCommunityMessage && latestCommunityMessage.id !== dismissedChatMsgId && (
         <div
           className={`fixed right-3 sm:right-5 max-w-[calc(100vw-24px)] sm:max-w-sm z-[46] uppa-blur-sheet ${
             isAdBannerShowing
@@ -7477,25 +7768,25 @@ export default function App() {
             </button>
           );
 
-          const btnParadas = (
+          const btnControlVoz = (
             <button
               type="button"
               onClick={() => {
                 playMicroSound('ui_tap');
-                setActiveTab('map');
-                setIsStopsPanelOpen((prev) => !prev);
+                setIsStopsPanelOpen(false);
+                setActiveTab('ccv');
               }}
-              data-tooltip="Ver paradas y guía GPS del recorrido actual"
-              aria-label="Paradas"
+              data-tooltip="CCV: Control de Contexto por Voz inteligente"
+              aria-label="Control Voz"
               className={`min-w-0 min-h-[52px] sm:min-h-[56px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 uppa-micro-lift ${
-                isStopsPanelOpen && activeTab === 'map'
-                  ? 'bg-gradient-to-br from-[#FFF5AE] to-[#F9DA4A] border-white/80 text-[#101114] shadow-[0_6px_18px_rgba(255,241,154,0.35)]'
-                  : 'bg-white/[0.06] backdrop-blur-md border-white/15 text-white hover:border-[#FFF19A] hover:bg-white/[0.11] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
+                activeTab === 'ccv'
+                  ? 'bg-white border-white text-[#101114] shadow-[0_6px_18px_rgba(255,255,255,0.45)]'
+                  : 'bg-white/[0.06] backdrop-blur-md border-white/15 text-white hover:border-white hover:bg-white/[0.14] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
               }`}
             >
-              <MapPin className="w-5 h-5 shrink-0" />
-              <span className="text-[10.5px] sm:text-xs font-black leading-tight whitespace-nowrap shrink-0">
-                Paradas
+              <Mic className="w-5 h-5 shrink-0" />
+              <span className="text-[10px] sm:text-xs font-black leading-tight whitespace-nowrap shrink-0">
+                Control Voz
               </span>
             </button>
           );
@@ -7582,7 +7873,7 @@ export default function App() {
                 </div>
                 <div className="grid grid-cols-4 gap-1 items-center">
                   {btnTicket}
-                  {btnParadas}
+                  {btnControlVoz}
                   {btnShareQr}
                   {btnPublicidad}
                 </div>
@@ -7599,7 +7890,7 @@ export default function App() {
                 {sosButton}
                 <div className="grid grid-cols-4 gap-1.5 items-center">
                   {btnTicket}
-                  {btnParadas}
+                  {btnControlVoz}
                   {btnShareQr}
                   {btnPublicidad}
                 </div>

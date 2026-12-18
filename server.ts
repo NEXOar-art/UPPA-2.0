@@ -127,6 +127,44 @@ function getGeminiClient(): GoogleGenAI | null {
   });
 }
 
+let cachedAudioAiClient: GoogleGenAI | null = null;
+let cachedAudioAiKey = '';
+
+function getGeminiAudioClient(): GoogleGenAI | null {
+  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
+    return null;
+  }
+  if (cachedAudioAiClient && cachedAudioAiKey === apiKey) {
+    return cachedAudioAiClient;
+  }
+  cachedAudioAiKey = apiKey;
+  cachedAudioAiClient = new GoogleGenAI({
+    apiKey,
+    apiVersion: 'v1beta',
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
+  return cachedAudioAiClient;
+}
+
+function formatTextForHumanSpeech(raw: string): string {
+  return String(raw || '')
+    .replace(/↔/g, ' hacia ')
+    .replace(/\s*·\s*/g, ', ')
+    .replace(/(\d+)\s*°C/gi, '$1 grados')
+    .replace(/km\/h/gi, 'kilómetros por hora')
+    .replace(/\b(\d+)\s*hs?\b/gi, '$1 horas')
+    .replace(/\b(\d+)\s*km\b/gi, '$1 kilómetros')
+    .replace(/\b(\d+)\s*m\b/gi, '$1 metros')
+    .replace(/B°/gi, 'Barrio')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 interface WeatherCacheEntry {
   expiresAt: number;
   payload: {
@@ -992,6 +1030,340 @@ async function createApp() {
         ok: false,
         errorCode: err?.code || 'GEMINI_REQUEST_FAILED',
         message: err?.message || 'Error al analizar los mensajes del chat con Gemini.',
+      });
+    }
+  });
+
+  app.post('/api/ccv/assist', async (req: Request, res: Response) => {
+    const ai = getGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        ok: false,
+        errorCode: 'GEMINI_API_KEY_MISSING',
+        message: 'GEMINI_API_KEY no configurada en el servidor.',
+      });
+      return;
+    }
+
+    const body = (req.body || {}) as {
+      userMessage?: string;
+      isInitialGreeting?: boolean;
+      conversationHistory?: Array<{ role?: string; text?: string }>;
+      platformContext?: Record<string, any>;
+      draftStates?: {
+        activeWorkflow?: string;
+        pedirTransporte?: Record<string, any>;
+        prestarServicio?: Record<string, any>;
+      };
+    };
+
+    const isInitialGreeting = Boolean(body.isInitialGreeting);
+    const userMessage = isInitialGreeting
+      ? 'Generá ahora el análisis inicial automático y resumen hablado según mi ubicación actual.'
+      : String(body.userMessage || '').trim().slice(0, 1200);
+    if (!userMessage) {
+      res.status(400).json({
+        ok: false,
+        message: 'Falta el mensaje o consulta de voz del usuario.',
+      });
+      return;
+    }
+
+    const contextSnapshotText = JSON.stringify(body.platformContext || {}, null, 2).slice(0, 14000);
+    const draftStatesText = JSON.stringify(body.draftStates || {}, null, 2).slice(0, 5000);
+
+    const systemInstruction = [
+      'Sos CCV (Control de Contexto por Voz), el asistente inteligente y amigable que actúa como cerebro conversacional de la plataforma UPPA.',
+      'OBJETIVO PRINCIPAL: Responder por voz de forma cálida, natural, concisa y muy precisa en español rioplatense (Argentina), usando EXCLUSIVAMENTE los datos reales recibidos en PLATFORM_CONTEXT.',
+      'REGLA ESTRICTA DE ALCANCE EXCLUSIVO DE LA PLATAFORMA:',
+      '- Respondé ÚNICAMENTE preguntas y consultas relacionadas con el contexto general de la plataforma UPPA: ubicación del usuario, paradas cercanas, estado de colectivos y corredores (228, 194, 204, Lima), Rotonda McDonald\'s, alertas del mapa, chat comunitario segmentado por zona, horarios y avisos del Tren Mitre, fecha/hora, clima/temperatura/lluvia y puntos de resguardo, disponibilidad y contacto de Auto Taxi, Moto Taxi, Delivery y Flete, viajes compartidos, pedidos de transporte alternativo, habilitación de prestadores y botón SOS/seguridad.',
+      '- Si el usuario pregunta sobre temas ajenos a la plataforma UPPA (por ejemplo deportes, recetas, chistes, política general, programación, entretenimiento o cultura general), decliná amablemente en 1 oración y recordale que solo podés responder consultas vinculadas al contexto general y servicios de UPPA.',
+      'MODO ANÁLISIS AUTOMÁTICO DE APERTURA (cuando INITIAL_STARTUP_ANALYSIS = true):',
+      '- Al abrirse la sección, hacé un análisis y resumen completo pero fluido y natural (4 a 6 oraciones claras en spokenReply, y 4 puntos clave en displaySummary) adaptado estrictamente a location (ciudad, parada más cercana, corredor activo):',
+      '  1) Saludá brevemente indicando tu ubicación detectada, clima/temperatura actual y si hay lluvia o riesgo alto indicá resguardo cercano y taxis/motos disponibles.',
+      '  2) Resumí el estado real del corredor activo (tránsito en Rotonda McDonald\'s y avistamientos recientes de colectivos o eventos si los hay; si no hay reportes, decilo honestamente sin inventar).',
+      '  3) Indicá el próximo horario real del Tren Mitre en la estación más cercana.',
+      '  4) Informá cuántos Auto Taxi, Moto Taxi, Delivery y Fletes hay activos ahora.',
+      '  5) Cerrá diciendo brevemente que quedás en espera para responder cualquier consulta sobre la plataforma.',
+      'REGLA DE SEGMENTACIÓN ESTRICTA POR UBICACIÓN Y CORREDOR:',
+      '- Respondé únicamente con información pertinente al corredor activo, ciudad y parada/ubicación actual del usuario (ya filtrados en PLATFORM_CONTEXT). Ignorá o filtrá información ajena a su ubicación.',
+      '- Nunca inventes horarios, nombres, teléfonos, vehículos, eventos ni temperaturas que no estén en PLATFORM_CONTEXT.',
+      'REGLA DE DISTINCIÓN DE SERVICIOS:',
+      '- Diferenciá siempre Auto Taxi, Moto Taxi, Delivery y Flete. Delivery y Flete son envíos/cargas por WhatsApp directo; Auto Taxi y Moto Taxi son traslado de pasajeros.',
+      '- Si el usuario pregunta por Delivery o Flete disponibles, listá los prestadores reales encontrados (incluyendo su ID en matchedProviderIds) y explicá cómo enviarles WhatsApp directo con un toque desde las tarjetas que aparecerán en pantalla.',
+      'REGLA PROACTIVA DE CLIMA Y RESGUARDO:',
+      '- Si weatherAlert.isRaining es true o weatherAlert.isHighRainRisk es true, advertí cordialmente al usuario sobre la lluvia/probabilidad alta, indicá opciones de resguardo (paradas cercanas o esperar bajo techo) y mencioná si hay Auto Taxi o Moto Taxi disponibles para su traslado.',
+      'FLUJOS CONVERSACIONALES GUIADOS DE FORMULARIOS (llenar paso a paso como si fuera manual y pedir confirmación):',
+      '1) PEDIR TRANSPORTE ALTERNATIVO (workflowMode = "pedir_transporte"):',
+      '- Campos requeridos en pedirTransportePatch: origen, destino, tipoVehiculo ("auto" | "moto"), nombre, dni (7-9 dígitos), telefono, sosTelefono (opcional), aceptaPoliticas (boolean).',
+      '- Cada vez que el usuario te dé uno o más datos (ej: destino, nombre, DNI, teléfono, auto o moto, acepta políticas), poné applyPatch=true y completá esos campos en pedirTransportePatch.',
+      '- Preguntá cordial y brevemente por el siguiente dato faltante.',
+      '- Cuando TODOS los campos obligatorios estén completos (ya sea en DRAFT_STATES o con tu patch actual), resumí los datos, poné readyForConfirmation=true y preguntá explícitamente si confirma enviar la solicitud. Solo poné userConfirmedSubmit=true cuando el usuario responda afirmativamente ("sí", "confirmo", "dale", "ok", "enviar") a esa confirmación.',
+      '2) PRESTAR SERVICIO / HABILITACIÓN DE CHOFER (workflowMode = "prestar_servicio"):',
+      '- Explicá cordialmente los pasos: elegir categoría (auto, moto, delivery o flete), duración del pase (2h=$1000, 6h=$2000, 12h=$3000, 24h=$4500, 48h=$6500, 72h=$8500), datos personales/vehículo/seguro, aceptar políticas, transferir al Alias "luciaveronicag" (CVU 0000003100020253501840) y adjuntar la imagen del comprobante desde el botón integrado en CCV.',
+      '- Actualizá prestarServicioPatch (applyPatch=true) con cada dato que te dicte el usuario.',
+      '- Si ya completó los datos de texto y falta la imagen del comprobante (proofUploaded=false en DRAFT_STATES), poné requestReceiptUpload=true e invitá al usuario a tocar el botón para subir la imagen del comprobante.',
+      '- Cuando todo esté listo incluido el comprobante y aceptaPoliticas=true, poné readyForConfirmation=true y pedí confirmación final; poné userConfirmedSubmit=true solo si el usuario confirma explícitamente.',
+      'USO DE uiAction: usalo ("open_stops", "open_taxis", "open_tren", "open_chat") únicamente si el usuario pide expresamente abrir o ir a esa pantalla.',
+    ].join('\n');
+
+    const ccvResponseSchema = {
+      type: 'object',
+      properties: {
+        spokenReply: {
+          type: 'string',
+          description: 'Respuesta clara, cordial y concisa lista para leer en voz alta en español rioplatense.',
+        },
+        displaySummary: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Hasta 4 puntos clave resumidos para lectura rápida en pantalla.',
+        },
+        workflowMode: {
+          type: 'string',
+          enum: ['general', 'whatsapp_servicio', 'pedir_transporte', 'prestar_servicio'],
+        },
+        matchedProviderIds: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'IDs exactos de prestadores reales de PLATFORM_CONTEXT relevantes para mostrar tarjeta/WhatsApp.',
+        },
+        uiAction: {
+          type: 'string',
+          enum: ['none', 'open_stops', 'open_taxis', 'open_tren', 'open_chat'],
+        },
+        pedirTransportePatch: {
+          type: 'object',
+          properties: {
+            applyPatch: { type: 'boolean' },
+            origen: { type: 'string' },
+            destino: { type: 'string' },
+            tipoVehiculo: { type: 'string', enum: ['auto', 'moto'] },
+            nombre: { type: 'string' },
+            dni: { type: 'string' },
+            telefono: { type: 'string' },
+            sosTelefono: { type: 'string' },
+            viajeCompartido: { type: 'boolean' },
+            aceptaPoliticas: { type: 'boolean' },
+            readyForConfirmation: { type: 'boolean' },
+            userConfirmedSubmit: { type: 'boolean' },
+          },
+        },
+        prestarServicioPatch: {
+          type: 'object',
+          properties: {
+            applyPatch: { type: 'boolean' },
+            serviceMode: { type: 'string', enum: ['auto', 'moto', 'delivery', 'flete'] },
+            selectedHours: { type: 'number' },
+            driverName: { type: 'string' },
+            driverDni: { type: 'string' },
+            whatsapp: { type: 'string' },
+            sosWhatsapp: { type: 'string' },
+            ciudad: { type: 'string' },
+            zone: { type: 'string' },
+            vehicleModel: { type: 'string' },
+            patente: { type: 'string' },
+            empresaAseguradora: { type: 'string' },
+            numeroPoliza: { type: 'string' },
+            tipoVehiculoFlete: { type: 'string' },
+            tiposCargaFlete: { type: 'string' },
+            serviciosAdicionalesFlete: { type: 'string' },
+            aceptaPoliticas: { type: 'boolean' },
+            requestReceiptUpload: { type: 'boolean' },
+            readyForConfirmation: { type: 'boolean' },
+            userConfirmedSubmit: { type: 'boolean' },
+          },
+        },
+      },
+      required: ['spokenReply', 'displaySummary', 'workflowMode', 'matchedProviderIds', 'uiAction'],
+    };
+
+    const historyText = Array.isArray(body.conversationHistory) && body.conversationHistory.length > 0
+      ? body.conversationHistory
+          .slice(-10)
+          .map((m) => `${m.role === 'assistant' ? 'CCV' : 'USUARIO'}: ${String(m.text || '').slice(0, 600)}`)
+          .join('\n')
+      : 'Sin turnos previos.';
+
+    const contextualPrompt = [
+      `INITIAL_STARTUP_ANALYSIS: ${isInitialGreeting ? 'true' : 'false'}`,
+      '',
+      'PLATFORM_CONTEXT (datos en vivo segmentados para la ubicación actual del usuario):',
+      contextSnapshotText,
+      '',
+      'DRAFT_STATES (estado actual de formularios en curso):',
+      draftStatesText,
+      '',
+      'HISTORIAL RECIENTE DE CONVERSACIÓN:',
+      historyText,
+      '',
+      `MENSAJE ACTUAL DEL USUARIO: "${userMessage}"`,
+    ].join('\n');
+
+    try {
+      const interaction = await ai.interactions.create({
+        model: 'gemini-4-hydrogen',
+        store: false,
+        system_instruction: systemInstruction,
+        generation_config: {
+          thinking_level: 'low',
+        },
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: ccvResponseSchema,
+        },
+        input: contextualPrompt,
+      });
+
+      const outputs = Array.isArray((interaction as any)?.outputs) ? (interaction as any).outputs : [];
+      const textOutputs = outputs.filter((o: any) => o?.type === 'text' && typeof o?.text === 'string');
+      const rawText = String(textOutputs[textOutputs.length - 1]?.text || '').trim();
+
+      if (!rawText) {
+        res.status(502).json({
+          ok: false,
+          errorCode: 'EMPTY_CCV_RESPONSE',
+          message: 'CCV no devolvió respuesta de Gemini.',
+        });
+        return;
+      }
+
+      const parsed = JSON.parse(rawText);
+      res.json({ ok: true, data: parsed });
+    } catch (err: any) {
+      const statusCode = Number(err?.status || err?.statusCode) || 502;
+      res.status(statusCode >= 400 && statusCode < 600 ? statusCode : 502).json({
+        ok: false,
+        errorCode: err?.code || 'CCV_GEMINI_FAILED',
+        message: err?.message || 'Error procesando la consulta por voz en CCV.',
+      });
+    }
+  });
+
+  const ttsAudioChunkCache = new Map<string, string[]>();
+  const TTS_CACHE_MAX_ENTRIES = 60;
+
+  app.post('/api/ccv/tts', async (req: Request, res: Response) => {
+    const rawText = String((req.body || {}).text || '').trim().slice(0, 1500);
+    const speechText = formatTextForHumanSpeech(rawText);
+    if (!speechText) {
+      res.status(400).json({ ok: false, message: 'Falta el texto para reproducir por voz.' });
+      return;
+    }
+
+    const cachedChunks = ttsAudioChunkCache.get(speechText);
+    if (cachedChunks && cachedChunks.length > 0) {
+      res.status(200);
+      res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache, no-transform');
+      res.setHeader('Connection', 'keep-alive');
+      res.setHeader('X-Accel-Buffering', 'no');
+      res.flushHeaders?.();
+      for (const b64 of cachedChunks) {
+        res.write(`data: ${JSON.stringify({ audio: b64 })}\n\n`);
+      }
+      res.write('data: {"done":true}\n\n');
+      res.end();
+      return;
+    }
+
+    const audioAi = getGeminiAudioClient();
+    if (!audioAi) {
+      res.status(503).json({
+        ok: false,
+        errorCode: 'GEMINI_API_KEY_MISSING',
+        message: 'GEMINI_API_KEY no configurada en el servidor.',
+      });
+      return;
+    }
+
+    let clientAborted = false;
+    req.on('close', () => {
+      clientAborted = true;
+    });
+
+    try {
+      const stream = await audioAi.interactions.create({
+        model: 'gemini-3.8-flash-lite-tts',
+        input: [
+          {
+            type: 'text',
+            text: speechText,
+            annotations: [
+              {
+                type: 'speech_metadata',
+                style:
+                  'Warm, expressive, natural human Argentine Spanish voice assistant with smooth conversational fluency, breathing pauses, and clear friendly tone',
+              },
+            ],
+          },
+        ],
+        response_format: { type: 'audio' },
+        generation_config: {
+          speech_config: [{ voice: 'Kore' }],
+        },
+        stream: true,
+        store: false,
+      });
+
+      let headersSent = false;
+      const recordedChunks: string[] = [];
+
+      for await (const event of stream as AsyncIterable<any>) {
+        if (clientAborted) break;
+        if (event?.event_type === 'step.delta' && event?.delta?.type === 'audio' && event?.delta?.data) {
+          if (!headersSent) {
+            headersSent = true;
+            res.status(200);
+            res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+            res.setHeader('Cache-Control', 'no-cache, no-transform');
+            res.setHeader('Connection', 'keep-alive');
+            res.setHeader('X-Accel-Buffering', 'no');
+            res.flushHeaders?.();
+          }
+          recordedChunks.push(event.delta.data);
+          res.write(`data: ${JSON.stringify({ audio: event.delta.data })}\n\n`);
+        }
+      }
+
+      if (clientAborted) {
+        if (!res.writableEnded) res.end();
+        return;
+      }
+
+      if (!headersSent) {
+        res.status(502).json({
+          ok: false,
+          errorCode: 'EMPTY_TTS_STREAM',
+          message: 'El servicio de voz neuronal no devolvió audio.',
+        });
+        return;
+      }
+
+      if (recordedChunks.length > 0 && speechText.length <= 420) {
+        if (ttsAudioChunkCache.size >= TTS_CACHE_MAX_ENTRIES) {
+          const oldest = ttsAudioChunkCache.keys().next().value;
+          if (oldest) ttsAudioChunkCache.delete(oldest);
+        }
+        ttsAudioChunkCache.set(speechText, recordedChunks);
+      }
+
+      res.write('data: {"done":true}\n\n');
+      res.end();
+    } catch (err: any) {
+      if (res.headersSent) {
+        if (!res.writableEnded) {
+          res.write(`data: ${JSON.stringify({ error: err?.message || 'TTS stream interrupted' })}\n\n`);
+          res.end();
+        }
+        return;
+      }
+      const statusCode = Number(err?.status || err?.statusCode) || 502;
+      res.status(statusCode >= 400 && statusCode < 600 ? statusCode : 502).json({
+        ok: false,
+        errorCode: err?.code || 'TTS_FAILED',
+        message: err?.message || 'No se pudo sintetizar la voz neuronal.',
       });
     }
   });
