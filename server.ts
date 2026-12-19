@@ -1279,12 +1279,46 @@ async function createApp() {
     }
 
     let clientAborted = false;
-    req.on('close', () => {
-      clientAborted = true;
+    let timedOut = false;
+    res.on('close', () => {
+      if (!res.writableEnded) {
+        clientAborted = true;
+      }
     });
 
+    const firstChunkTimeout = setTimeout(() => {
+      if (!res.headersSent && !clientAborted) {
+        timedOut = true;
+        clientAborted = true;
+        if (!res.writableEnded) {
+          res.status(504).json({
+            ok: false,
+            errorCode: 'TTS_UPSTREAM_TIMEOUT',
+            message: 'El servicio de voz neuronal demoró demasiado en responder.',
+          });
+        }
+      }
+    }, 8000);
+
+    const totalStreamTimeout = setTimeout(() => {
+      if (!res.writableEnded && !clientAborted) {
+        timedOut = true;
+        clientAborted = true;
+        if (res.headersSent) {
+          res.write('data: {"done":true}\n\n');
+          res.end();
+        } else {
+          res.status(504).json({
+            ok: false,
+            errorCode: 'TTS_STREAM_TIMEOUT',
+            message: 'Se agotó el tiempo máximo de síntesis de voz.',
+          });
+        }
+      }
+    }, 15000);
+
     try {
-      const stream = await audioAi.interactions.create({
+      const streamPromise = audioAi.interactions.create({
         model: 'gemini-3.8-flash-lite-tts',
         input: [
           {
@@ -1307,13 +1341,21 @@ async function createApp() {
         store: false,
       });
 
+      const stream = await Promise.race([
+        streamPromise,
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(Object.assign(new Error('TTS create timeout'), { status: 504, code: 'TTS_CREATE_TIMEOUT' })), 7800)
+        ),
+      ]);
+
       let headersSent = false;
       const recordedChunks: string[] = [];
 
       for await (const event of stream as AsyncIterable<any>) {
-        if (clientAborted) break;
+        if (clientAborted || timedOut) break;
         if (event?.event_type === 'step.delta' && event?.delta?.type === 'audio' && event?.delta?.data) {
           if (!headersSent) {
+            clearTimeout(firstChunkTimeout);
             headersSent = true;
             res.status(200);
             res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
@@ -1327,7 +1369,10 @@ async function createApp() {
         }
       }
 
-      if (clientAborted) {
+      clearTimeout(firstChunkTimeout);
+      clearTimeout(totalStreamTimeout);
+
+      if (clientAborted || timedOut) {
         if (!res.writableEnded) res.end();
         return;
       }
@@ -1349,9 +1394,17 @@ async function createApp() {
         ttsAudioChunkCache.set(speechText, recordedChunks);
       }
 
-      res.write('data: {"done":true}\n\n');
-      res.end();
+      if (!res.writableEnded) {
+        res.write('data: {"done":true}\n\n');
+        res.end();
+      }
     } catch (err: any) {
+      clearTimeout(firstChunkTimeout);
+      clearTimeout(totalStreamTimeout);
+      if (clientAborted || timedOut) {
+        if (!res.writableEnded) res.end();
+        return;
+      }
       if (res.headersSent) {
         if (!res.writableEnded) {
           res.write(`data: ${JSON.stringify({ error: err?.message || 'TTS stream interrupted' })}\n\n`);

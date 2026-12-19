@@ -25,6 +25,8 @@ import {
   eliminarMensajeChat,
   subscribeToSolicitudesTransporte,
   actualizarEstadoSolicitud,
+  purgeExpiredSolicitudes24h,
+  isSolicitudOlderThan24h,
   subscribeToHabilitacionesChofer,
   habilitarChoferConClaveAdmin,
   revocarHabilitacionChofer,
@@ -214,14 +216,31 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
     const unsubUsuarios = subscribeToUsuarios((list) => setUsuarios(list));
     const unsubReportes = subscribeToReportes((list) => setReportes(list));
-    const unsubSolicitudes = subscribeToSolicitudesTransporte((list) => setSolicitudes(list));
+    const unsubSolicitudes = subscribeToSolicitudesTransporte((list) => {
+      const fresh = list.filter((s) => !isSolicitudOlderThan24h(s));
+      setSolicitudes(fresh);
+      if (fresh.length < list.length) {
+        void purgeExpiredSolicitudes24h(list, { allowRemoteDelete: true });
+      }
+    });
     const unsubHabilitaciones = subscribeToHabilitacionesChofer((list) => setHabilitaciones(list));
     const unsubCodigos = suscribirCodigosHabilitacion((list) => setFirestoreCodigos(list));
     const unsubDisp = subscribeToDriversDisponibilidad((map) => setDriversDispMap(map));
 
+    const purgeInterval = window.setInterval(() => {
+      setSolicitudes((prev) => {
+        const fresh = prev.filter((s) => !isSolicitudOlderThan24h(s));
+        if (fresh.length < prev.length) {
+          void purgeExpiredSolicitudes24h(prev, { allowRemoteDelete: true });
+        }
+        return fresh;
+      });
+    }, 15 * 60 * 1000);
+
     obtenerMetricasEnTiempoReal().then((m) => setMetricas(m));
 
     return () => {
+      window.clearInterval(purgeInterval);
       unsubUsuarios();
       unsubReportes();
       unsubSolicitudes();
@@ -1988,11 +2007,21 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       {/* TAB 5: VIAJES Y TRANSPORTE ALTERNATIVO */}
       {activeTab === 'solicitudes' && (
         <div className="space-y-3">
-          <h3 className="text-sm font-black text-white flex items-center gap-2">
-            <Car className="w-4 h-4 text-[#FFF19A]" />
-            <span>Solicitudes de Transporte Alternativo (solicitudes_transporte)</span>
-          </h3>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-black text-white flex items-center gap-2">
+              <Car className="w-4 h-4 text-[#FFF19A]" />
+              <span>Solicitudes de Transporte Alternativo (solicitudes_transporte)</span>
+            </h3>
+            <span className="text-[10px] font-bold text-[#9299A5] px-2 py-0.5 rounded-lg bg-white/5 border border-white/10">
+              Auto-borrado automático a las 24 hs
+            </span>
+          </div>
 
+          {solicitudes.length === 0 ? (
+            <div className="p-6 rounded-2xl bg-[#202329] border-2 border-dashed border-white/15 text-center text-xs text-[#9299A5]">
+              No hay solicitudes de transporte alternativo vigentes en las últimas 24 horas.
+            </div>
+          ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {solicitudes.map((sol) => (
               <div
@@ -2068,6 +2097,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               </div>
             ))}
           </div>
+          )}
         </div>
       )}
 

@@ -42,7 +42,17 @@ import { normalizeSosPhone } from '../../utils/sosWhatsapp';
 import { normalizeCityName, resolvePassengerCity } from '../../utils/cityResolver';
 import { playMicroSound } from '../../utils/soundEffects';
 import {
+  claimPrewarmedSpeechRecognition,
+  discardPrewarmedSpeechRecognition,
+  getInFlightMicPrime,
+  getMobileMicPermissionState,
+  getSpeechRecognitionCtor,
+  isIosDevice,
+  isMobileBrowser,
+  primeMobileMicrophoneOnUserGesture,
   resumeSharedAudioBundle,
+  setPreferredAudioSession,
+  subscribeMobileMicPermissionChange,
   unlockMobileVoiceOnUserGesture,
 } from '../../utils/mobileVoiceAudio';
 
@@ -188,15 +198,21 @@ function pickMostNaturalSpanishVoice(voices: SpeechSynthesisVoice[]): SpeechSynt
   if (!voices.length) return null;
   const esVoices = voices.filter((v) => v.lang.toLowerCase().startsWith('es'));
   if (!esVoices.length) return null;
+  const isMobile = isMobileBrowser();
 
   const scoreVoice = (v: SpeechSynthesisVoice): number => {
     const lang = v.lang.toLowerCase();
     const name = v.name.toLowerCase();
     let score = 0;
-    if (!v.localService) score += 45;
-    if (/natural|neural|online|google|wavenet|studio|premium|enhanced/.test(name)) score += 35;
+    // En Chrome Android / iOS las voces locales responden instantáneo y no se cuelgan esperando red
+    if (isMobile) {
+      if (v.localService) score += 40;
+    } else {
+      if (!v.localService) score += 45;
+    }
+    if (/natural|neural|online|google|wavenet|studio|premium|enhanced/.test(name)) score += 28;
     if (/helena|elena|tomas|paulina|sabina|dalia|laura|monica|camila|sofia/.test(name)) score += 15;
-    if (lang.startsWith('es-ar')) score += 30;
+    if (lang.startsWith('es-ar')) score += 32;
     else if (lang.startsWith('es-419') || lang.startsWith('es-uy')) score += 24;
     else if (lang.startsWith('es-us') || lang.startsWith('es-mx')) score += 18;
     else if (lang.startsWith('es-es')) score += 12;
@@ -220,7 +236,12 @@ const BARGE_IN_SHORT_CUES = new Set([
   'basta',
   'silencio',
   'callate',
-  'pantalla',
+  'mapa',
+  'sos',
+  'chat',
+  'ticket',
+  'viajante',
+  'publicidad',
   'si',
 ]);
 
@@ -277,7 +298,14 @@ const SINGLE_WORD_TOPICS = new Set([
   'rotiseria',
   'ayuda',
   'resumen',
-  'pantalla',
+  'mapa',
+  'taxis',
+  'motos',
+  'sos',
+  'viajante',
+  'chat',
+  'ticket',
+  'publicidad',
   'volver',
   'politicas',
   'politica',
@@ -433,19 +461,31 @@ function getAdaptiveWebSpeechRate(level: number): number {
 }
 
 function getAdaptiveTtsDeadlineMs(level: number): number {
-  if (level >= 2) return 150;
-  if (level === 1) return 200;
-  return 260;
+  // Tiempo realista para que el stream neuronal responda el primer chunk en redes móviles sin abortarse prematuramente
+  if (level >= 2) return 850;
+  if (level === 1) return 1200;
+  return 1800;
 }
 
-function isInstantScreenShortcut(raw: string): boolean {
-  const norm = normalizeUppaText(raw);
-  if (!norm) return false;
-  return (
-    norm === 'pantalla' ||
-    /^(ir a |volver a |abrir )?(la )?pantalla( principal)?$/.test(norm) ||
-    /^(ir al|volver al|abrir el) mapa$/.test(norm)
-  );
+function resolveInstantVoiceNavShortcut(raw: string): UppaAssistantResponse['uiAction'] {
+  const norm = normalizeUppaText(raw).replace(/&/g, ' y ').replace(/\s+/g, ' ').trim();
+  if (!norm) return 'none';
+  if (
+    /^(que |como |donde |cual |cuanto |cuando |por que |hay |explicame |contame |decime )/.test(norm) &&
+    !/\b(ir|volver|abrir|llevame|pasame|entrar|mostrar|ver)\b/.test(norm)
+  ) {
+    return 'none';
+  }
+  const prefix =
+    '^(?:ir a |ir al |volver a |volver al |abrir |abrir el |abrir la |mostrar |mostrar el |mostrar la |ver |ver el |ver la |llevame a |llevame al |pasame a |pasame al |entrar a |entrar al |activar |modo |seccion )?';
+  if (new RegExp(`${prefix}(?:mapa|el mapa|mapa principal)$`).test(norm)) return 'open_map';
+  if (new RegExp(`${prefix}(?:taxis y motos|taxi y moto|taxis motos)$`).test(norm)) return 'open_taxis';
+  if (new RegExp(`${prefix}(?:sos|s o s|boton sos|boton rojo sos|alerta sos)$`).test(norm)) return 'open_sos';
+  if (new RegExp(`${prefix}(?:viajante|modo viajante|seccion viajante)$`).test(norm)) return 'open_viajante';
+  if (new RegExp(`${prefix}(?:chat|chat comunitario|chat zonal|el chat)$`).test(norm)) return 'open_chat';
+  if (new RegExp(`${prefix}(?:ticket|tickets|abrir ticket|mis tickets)$`).test(norm)) return 'open_ticket';
+  if (new RegExp(`${prefix}(?:publicidad|la publicidad|banner publicitario)$`).test(norm)) return 'open_publicidad';
+  return 'none';
 }
 
 function isInstantVoiceMuteShortcut(raw: string): boolean {
@@ -508,7 +548,7 @@ function isLikelyAssistantEcho(
 
   // Preguntas directas o comandos explícitos corresponden al usuario (solo se filtran si repiten 5+ palabras idénticas de la ventana activa)
   if (
-    /^(que |cual |cuando |donde |como |cuanto |hay |puedo |quiero |necesito |decime |contame |explicame |tengo |me decis |sabes |dame |pasame |mandame |pedir |prestar |pausar |activar |silenciar |ir al |volver |pantalla\b)/.test(
+    /^(que |cual |cuando |donde |como |cuanto |hay |puedo |quiero |necesito |decime |contame |explicame |tengo |me decis |sabes |dame |pasame |mandame |pedir |prestar |pausar |activar |silenciar |ir al |volver |mapa\b|taxis\b|sos\b|viajante\b|chat\b|ticket\b|publicidad\b)/.test(
       heardNorm
     )
   ) {
@@ -586,6 +626,10 @@ export interface ControlVozSectionProps {
   onOpenTren: () => void;
   onOpenChat: () => void;
   onOpenStops: () => void;
+  onOpenSos?: () => void;
+  onOpenViajante?: () => void;
+  onOpenTicket?: () => void;
+  onOpenPublicidad?: () => void;
   onHandsFreeNavigateAway?: () => void;
   onSwitchToPasajero?: () => Promise<boolean>;
   onTransportRequestCreated?: () => void;
@@ -621,6 +665,10 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
   onOpenTren,
   onOpenChat,
   onOpenStops,
+  onOpenSos,
+  onOpenViajante,
+  onOpenTicket,
+  onOpenPublicidad,
   onHandsFreeNavigateAway,
   onSwitchToPasajero,
   onTransportRequestCreated,
@@ -716,6 +764,11 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
   const isMicPausedStandbyRef = useRef<boolean>(false);
   const voiceMutedRef = useRef<boolean>(false);
   const micDeniedRef = useRef<boolean>(false);
+  const needsGestureMicUnlockRef = useRef<boolean>(false);
+  const useContinuousModeRef = useRef<boolean>(!isIosDevice());
+  const recStartWatchdogRef = useRef<number | null>(null);
+  const spokenMicDeniedOnceRef = useRef<boolean>(false);
+  const isPrimingMicRef = useRef<boolean>(false);
 
   const currentSpokenTextNormRef = useRef<string>('');
   const currentActiveSentenceNormRef = useRef<string>('');
@@ -737,7 +790,10 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
   const latestInterimRef = useRef<string>('');
   const webSpeechCancelTimerRef = useRef<number | null>(null);
   const webSpeechWatchdogTimerRef = useRef<number | null>(null);
+  const webSpeechKeepAliveTimerRef = useRef<number | null>(null);
   const audioPlaybackWatchdogRef = useRef<number | null>(null);
+  const activeUtteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
+  const lastSpeechCancelAtRef = useRef<number>(0);
   const pendingFirstGestureSpeakRef = useRef<string | null>(null);
   const preferredSpanishVoiceRef = useRef<SpeechSynthesisVoice | null>(null);
   const ttsCircuitOpenUntilRef = useRef<number>(0);
@@ -926,25 +982,46 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
     }
   }, []);
 
-  const pauseRecognitionNow = useCallback(() => {
-    clearRestartMicTimer();
-    clearBargeInPromptTimer();
-    clearInterimCommitTimer();
-    if (recognitionRef.current) {
-      try {
-        recognitionRef.current.onend = null;
-        recognitionRef.current.onresult = null;
-        recognitionRef.current.onerror = null;
-        recognitionRef.current.stop();
-      } catch {}
-      recognitionRef.current = null;
+  const clearRecStartWatchdog = useCallback(() => {
+    if (recStartWatchdogRef.current !== null) {
+      window.clearTimeout(recStartWatchdogRef.current);
+      recStartWatchdogRef.current = null;
     }
-    isListeningRef.current = false;
-    if (isMountedRef.current) {
-      setIsListening(false);
-      setIsUserVoiceDetected(false);
-    }
-  }, [clearBargeInPromptTimer, clearInterimCommitTimer, clearRestartMicTimer]);
+  }, []);
+
+  const pauseRecognitionNow = useCallback(
+    (forceAbort = false) => {
+      clearRestartMicTimer();
+      clearBargeInPromptTimer();
+      clearInterimCommitTimer();
+      clearRecStartWatchdog();
+      if (recognitionRef.current) {
+        try {
+          recognitionRef.current.onstart = null;
+          recognitionRef.current.onend = null;
+          recognitionRef.current.onresult = null;
+          recognitionRef.current.onerror = null;
+          if (forceAbort && typeof recognitionRef.current.abort === 'function') {
+            recognitionRef.current.abort();
+          } else {
+            recognitionRef.current.stop();
+          }
+        } catch {}
+        recognitionRef.current = null;
+      }
+      isListeningRef.current = false;
+      if (isMountedRef.current) {
+        setIsListening(false);
+        setIsUserVoiceDetected(false);
+      }
+    },
+    [
+      clearBargeInPromptTimer,
+      clearInterimCommitTimer,
+      clearRecStartWatchdog,
+      clearRestartMicTimer,
+    ]
+  );
 
   const clearWebSpeechTimers = useCallback(() => {
     if (webSpeechCancelTimerRef.current !== null) {
@@ -954,6 +1031,10 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
     if (webSpeechWatchdogTimerRef.current !== null) {
       window.clearTimeout(webSpeechWatchdogTimerRef.current);
       webSpeechWatchdogTimerRef.current = null;
+    }
+    if (webSpeechKeepAliveTimerRef.current !== null) {
+      window.clearInterval(webSpeechKeepAliveTimerRef.current);
+      webSpeechKeepAliveTimerRef.current = null;
     }
     if (audioPlaybackWatchdogRef.current !== null) {
       window.clearTimeout(audioPlaybackWatchdogRef.current);
@@ -986,12 +1067,22 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
     scheduledEndRef.current = 0;
     streamDoneRef.current = true;
 
+    if (activeUtteranceRef.current) {
+      try {
+        activeUtteranceRef.current.onstart = null;
+        activeUtteranceRef.current.onend = null;
+        activeUtteranceRef.current.onerror = null;
+      } catch {}
+      activeUtteranceRef.current = null;
+    }
+
     try {
       if (
         typeof window !== 'undefined' &&
         'speechSynthesis' in window &&
         (window.speechSynthesis.speaking || window.speechSynthesis.pending)
       ) {
+        lastSpeechCancelAtRef.current = Date.now();
         window.speechSynthesis.cancel();
       }
     } catch {}
@@ -1004,7 +1095,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
   const executeUiAction = useCallback(
     (action: UppaAssistantResponse['uiAction']) => {
       if (!action || action === 'none') return;
-      pauseRecognitionNow();
+      pauseRecognitionNow(true);
       stopSpeaking();
       onHandsFreeNavigateAway?.();
       if (action === 'open_map') onBackToMap();
@@ -1012,14 +1103,22 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
       else if (action === 'open_stops') onOpenStops();
       else if (action === 'open_taxis') onOpenTaxis();
       else if (action === 'open_chat') onOpenChat();
+      else if (action === 'open_sos') (onOpenSos ? onOpenSos() : onBackToMap());
+      else if (action === 'open_viajante') (onOpenViajante ? onOpenViajante() : onOpenTaxis());
+      else if (action === 'open_ticket') (onOpenTicket ? onOpenTicket() : onBackToMap());
+      else if (action === 'open_publicidad') (onOpenPublicidad ? onOpenPublicidad() : onBackToMap());
     },
     [
       onBackToMap,
       onHandsFreeNavigateAway,
       onOpenChat,
+      onOpenPublicidad,
+      onOpenSos,
       onOpenStops,
       onOpenTaxis,
+      onOpenTicket,
       onOpenTren,
+      onOpenViajante,
       pauseRecognitionNow,
       stopSpeaking,
     ]
@@ -1058,6 +1157,8 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
         isMountedRef.current &&
         micEnabledRef.current &&
         !micDeniedRef.current &&
+        !needsGestureMicUnlockRef.current &&
+        !isPrimingMicRef.current &&
         !isMicPausedStandbyRef.current &&
         !isListeningRef.current
       ) {
@@ -1066,12 +1167,15 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
             isMountedRef.current &&
             micEnabledRef.current &&
             !micDeniedRef.current &&
+            !needsGestureMicUnlockRef.current &&
+            !isPrimingMicRef.current &&
             !isMicPausedStandbyRef.current &&
             !isListeningRef.current
           ) {
+            setPreferredAudioSession('play-and-record');
             startContinuousListeningRef.current();
           }
-        }, 70);
+        }, isMobileBrowser() ? 140 : 70);
       }
     },
     [clearWebSpeechTimers, executeUiAction, stopMeterLoop]
@@ -1079,22 +1183,58 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
 
   const startContinuousListening = useCallback(() => {
     clearRestartMicTimer();
+    clearRecStartWatchdog();
     if (!isMountedRef.current) return;
-    if (!micEnabledRef.current || micDeniedRef.current) return;
+    if (!micEnabledRef.current || micDeniedRef.current || isPrimingMicRef.current) return;
     if (isListeningRef.current || recognitionRef.current) return;
 
-    const SpeechRecognitionCtor =
-      (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if (!SpeechRecognitionCtor) return;
+    const prewarmed = claimPrewarmedSpeechRecognition();
+    const SpeechRecognitionCtor = getSpeechRecognitionCtor();
+    if (!prewarmed && !SpeechRecognitionCtor) return;
+
+    setPreferredAudioSession('play-and-record');
 
     try {
-      const rec = new SpeechRecognitionCtor() as SpeechRecognitionInstanceLike;
-      rec.lang = 'es-AR';
-      rec.interimResults = true;
-      rec.continuous = true;
-      rec.maxAlternatives = 1;
+      const rec = (
+        prewarmed ? prewarmed.rec : new SpeechRecognitionCtor!()
+      ) as SpeechRecognitionInstanceLike;
+
+      if (!prewarmed) {
+        rec.lang = 'es-AR';
+        rec.interimResults = true;
+        rec.continuous = useContinuousModeRef.current;
+        rec.maxAlternatives = 1;
+      }
 
       const processedIdx = new Set<number>();
+
+      const handlePermissionError = (errorCode: string) => {
+        const permState = getMobileMicPermissionState();
+        if (permState === 'denied') {
+          micDeniedRef.current = true;
+          needsGestureMicUnlockRef.current = false;
+        } else {
+          // Error por falta de gesto táctil o colisión temporal de sesión de audio en móviles: NO deshabilitar de por vida
+          needsGestureMicUnlockRef.current = true;
+          if (isMobileBrowser() && useContinuousModeRef.current) {
+            useContinuousModeRef.current = false;
+          }
+        }
+        if (recognitionRef.current === rec) {
+          recognitionRef.current = null;
+        }
+        isListeningRef.current = false;
+        clearRecStartWatchdog();
+        if (isMountedRef.current) {
+          setIsListening(false);
+          setIsUserVoiceDetected(false);
+        }
+        if (errorCode === 'not-allowed' || errorCode === 'service-not-allowed') {
+          if (permState === 'denied' && !spokenMicDeniedOnceRef.current && isMountedRef.current) {
+            spokenMicDeniedOnceRef.current = true;
+          }
+        }
+      };
 
       const dispatchVoiceQuery = (phrase: string) => {
         const clean = phrase.trim();
@@ -1139,16 +1279,25 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
         sendMessageRef.current(clean);
       };
 
-      rec.onstart = () => {
+      const handleStart = () => {
+        clearRecStartWatchdog();
         if (!isMountedRef.current) return;
         consecutiveRecErrorsRef.current = 0;
+        needsGestureMicUnlockRef.current = false;
+        micDeniedRef.current = false;
         isListeningRef.current = true;
         setIsListening(true);
       };
 
-      rec.onresult = (e: SpeechRecognitionEventLike) => {
+      const handleResult = (e: SpeechRecognitionEventLike) => {
+        clearRecStartWatchdog();
         if (!isMountedRef.current) return;
         consecutiveRecErrorsRef.current = 0;
+        needsGestureMicUnlockRef.current = false;
+        if (!isListeningRef.current) {
+          isListeningRef.current = true;
+          setIsListening(true);
+        }
         let interimPhrase = '';
         let finalizedPhrase = '';
 
@@ -1170,8 +1319,9 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
         const candidateText = finalizedPhrase || interimPhrase;
         if (!candidateText) return;
 
-        // 0. Salida ultra rápida por voz ("pantalla" / "pantalla principal") en <100ms sin esperar TTS ni isFinal
-        if (isInstantScreenShortcut(candidateText)) {
+        // 0. Navegación ultra rápida por voz ("mapa", "taxis & motos", "sos", "viajante", "chat", "ticket", "publicidad") en <100ms sin esperar TTS ni isFinal
+        const instantNavAction = resolveInstantVoiceNavShortcut(candidateText);
+        if (instantNavAction !== 'none') {
           latestInterimRef.current = '';
           hasUserInteractedRef.current = true;
           writeUppaVoiceSession(userIdRef.current, {
@@ -1186,16 +1336,16 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
             at: Date.now(),
           };
           playMicroSound('ui_tap');
-          executeUiAction('open_map');
+          executeUiAction(instantNavAction);
           return;
         }
 
-        // Si el micrófono está en pausa por voz ("pausar micrófono"), solo escucha reactivación o pantalla
+        // Si el micrófono está en pausa por voz ("pausar micrófono"), solo escucha reactivación o mapa
         if (isMicPausedStandbyRef.current) {
           if (!finalizedPhrase) return;
           const normWake = normalizeUppaText(finalizedPhrase);
           const wantsWake =
-            /\b(activar microfono|reanudar microfono|abrir microfono|prender microfono|encender microfono|volve a escuchar|pantalla|ir al mapa)\b/.test(
+            /\b(activar microfono|reanudar microfono|abrir microfono|prender microfono|encender microfono|volve a escuchar|mapa|ir al mapa)\b/.test(
               normWake
             );
           if (!wantsWake) return;
@@ -1264,7 +1414,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
 
           clearInterimCommitTimer();
           if (looksCompleteEnough) {
-            // Atajo ultrarrápido (~160ms) para consultas directas ("qué hora es", clima rápido, comercio puntual)
+            // Atajo ultrarrápido (~110ms) para consultas directas ("qué hora es", clima rápido, comercio puntual)
             clearBargeInPromptTimer();
             const level = interruptionLevelRef.current;
             const isFastShortcutCue =
@@ -1288,7 +1438,6 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
               }
             }, pauseCommitMs);
           } else if (bargeInSilencedRef.current) {
-            // El usuario interrumpió con un saludo o cue corto ("hola", "uppa", "espera") o una palabra incompleta: darle margen por si sigue hablando antes de decir "¡Sí, [Nombre], decime!"
             clearBargeInPromptTimer();
             const promptWaitMs = isPureAttentionCue ? 780 : 1150;
             bargeInPromptTimerRef.current = window.setTimeout(() => {
@@ -1329,25 +1478,36 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
         }
       };
 
+      rec.onstart = handleStart;
+      rec.onresult = handleResult;
+
       rec.onerror = (e: { error?: string }) => {
+        clearRecStartWatchdog();
         if (!isMountedRef.current) return;
         isListeningRef.current = false;
         setIsListening(false);
         setIsUserVoiceDetected(false);
 
-        if (e?.error === 'not-allowed' || e?.error === 'service-not-allowed') {
-          micDeniedRef.current = true;
-          micEnabledRef.current = false;
-          recognitionRef.current = null;
+        const errCode = e?.error || '';
+        if (errCode === 'not-allowed' || errCode === 'service-not-allowed') {
+          handlePermissionError(errCode);
           return;
         }
 
-        if (e?.error !== 'no-speech') {
+        if (errCode === 'aborted' && isSpeakingRef.current) {
+          return;
+        }
+
+        if (errCode !== 'no-speech') {
           consecutiveRecErrorsRef.current = Math.min(6, consecutiveRecErrorsRef.current + 1);
+          if ((errCode === 'audio-capture' || errCode === 'aborted') && isMobileBrowser() && useContinuousModeRef.current) {
+            useContinuousModeRef.current = false;
+          }
         }
       };
 
       rec.onend = () => {
+        clearRecStartWatchdog();
         isListeningRef.current = false;
         if (recognitionRef.current === rec) {
           recognitionRef.current = null;
@@ -1379,19 +1539,75 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
           }
         }
 
-        if (micEnabledRef.current && !micDeniedRef.current) {
-          const backoffSchedule = [120, 350, 750, 1400];
+        if (
+          micEnabledRef.current &&
+          !micDeniedRef.current &&
+          !needsGestureMicUnlockRef.current &&
+          !isPrimingMicRef.current &&
+          !isMicPausedStandbyRef.current
+        ) {
+          const backoffSchedule = [90, 260, 600, 1200];
           const idx = Math.min(consecutiveRecErrorsRef.current, backoffSchedule.length - 1);
           const delayMs = backoffSchedule[idx];
           restartMicTimerRef.current = window.setTimeout(() => {
+            restartMicTimerRef.current = null;
             startContinuousListening();
           }, delayMs);
         }
       };
 
       recognitionRef.current = rec;
-      rec.start();
+
+      // Si adoptamos una instancia precalentada desde el click de "Control Voz", reproducir estado y resultados acumulados
+      if (prewarmed) {
+        if (prewarmed.errorCode === 'not-allowed' || prewarmed.errorCode === 'service-not-allowed') {
+          handlePermissionError(prewarmed.errorCode);
+          return;
+        }
+        if (prewarmed.started) {
+          handleStart();
+        }
+        if (prewarmed.bufferedResults.length > 0) {
+          for (const bufferedEvent of prewarmed.bufferedResults) {
+            handleResult(bufferedEvent as SpeechRecognitionEventLike);
+          }
+        }
+      } else {
+        rec.start();
+      }
+
+      // Watchdog de arranque para móviles: si SpeechRecognition queda colgado sin disparar onstart ni onresult, abortar y reintentar
+      if (!isListeningRef.current) {
+        recStartWatchdogRef.current = window.setTimeout(() => {
+          recStartWatchdogRef.current = null;
+          if (!isMountedRef.current || isListeningRef.current || recognitionRef.current !== rec) {
+            return;
+          }
+          if (document.visibilityState !== 'visible' || !micEnabledRef.current || micDeniedRef.current || isMicPausedStandbyRef.current) {
+            return;
+          }
+          try {
+            rec.onstart = null;
+            rec.onresult = null;
+            rec.onerror = null;
+            rec.onend = null;
+            rec.abort();
+          } catch {}
+          recognitionRef.current = null;
+          if (isMobileBrowser() && useContinuousModeRef.current) {
+            useContinuousModeRef.current = false;
+          }
+          consecutiveRecErrorsRef.current = Math.min(6, consecutiveRecErrorsRef.current + 1);
+          if (!needsGestureMicUnlockRef.current && !isPrimingMicRef.current) {
+            restartMicTimerRef.current = window.setTimeout(() => {
+              restartMicTimerRef.current = null;
+              startContinuousListening();
+            }, 180);
+          }
+        }, 2600);
+      }
     } catch {
+      clearRecStartWatchdog();
       recognitionRef.current = null;
       isListeningRef.current = false;
       consecutiveRecErrorsRef.current = Math.min(6, consecutiveRecErrorsRef.current + 1);
@@ -1400,6 +1616,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
   }, [
     clearBargeInPromptTimer,
     clearInterimCommitTimer,
+    clearRecStartWatchdog,
     clearRestartMicTimer,
     executeUiAction,
     setVoiceEnergyVar,
@@ -1439,8 +1656,9 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
 
       try {
         const synth = window.speechSynthesis;
-        const needsCancelDelay = synth.speaking || synth.pending;
-        if (needsCancelDelay) {
+        const hadActiveQueue = synth.speaking || synth.pending;
+        if (hadActiveQueue) {
+          lastSpeechCancelAtRef.current = Date.now();
           synth.cancel();
         }
         try {
@@ -1455,33 +1673,63 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
         const targetRate = getAdaptiveWebSpeechRate(speechLevel);
         currentSpeechRateRef.current = targetRate;
         let idx = 0;
+        let retriedWithoutCustomVoice = false;
 
-        const speakNextSentence = () => {
-          clearWebSpeechTimers();
+        // Keep-alive contra el congelamiento silencioso de Chrome Android e iOS Safari en locuciones extensas
+        webSpeechKeepAliveTimerRef.current = window.setInterval(() => {
+          if (myGen !== speechGenRef.current || !isMountedRef.current) {
+            clearWebSpeechTimers();
+            return;
+          }
+          try {
+            if (synth.paused) synth.resume();
+          } catch {}
+        }, 4000);
+
+        const speakSentenceItem = (sentence: string, forceDefaultVoice: boolean) => {
           if (!isMountedRef.current || myGen !== speechGenRef.current || voiceMutedRef.current) {
             finishSpeakingSession(myGen);
             return;
           }
-          if (idx >= sentences.length) {
-            finishSpeakingSession(myGen);
-            return;
-          }
 
-          const sentence = sentences[idx++];
           const utterance = new SpeechSynthesisUtterance(sentence);
-          utterance.lang = preferredVoice?.lang || 'es-AR';
+          utterance.lang = (!forceDefaultVoice && preferredVoice?.lang) || 'es-AR';
           utterance.rate = targetRate;
           utterance.pitch = 1.02;
-          if (preferredVoice) utterance.voice = preferredVoice;
+          if (!forceDefaultVoice && preferredVoice) {
+            utterance.voice = preferredVoice;
+          }
+
+          // Retener referencia fuerte en ref para evitar recolección de basura en Chrome Android (bug clásico de onend perdido)
+          activeUtteranceRef.current = utterance;
 
           let started = false;
-          // Watchdog de arranque para móviles que bloquean speechSynthesis sin gesto previo
-          const startGuardMs = 2400;
+          const startGuardMs = isMobileBrowser() ? 2800 : 2400;
+          if (webSpeechWatchdogTimerRef.current !== null) {
+            window.clearTimeout(webSpeechWatchdogTimerRef.current);
+          }
           webSpeechWatchdogTimerRef.current = window.setTimeout(() => {
             if (myGen !== speechGenRef.current || started) return;
+            if (!forceDefaultVoice && preferredVoice && !retriedWithoutCustomVoice) {
+              retriedWithoutCustomVoice = true;
+              try {
+                lastSpeechCancelAtRef.current = Date.now();
+                synth.cancel();
+              } catch {}
+              webSpeechCancelTimerRef.current = window.setTimeout(() => {
+                webSpeechCancelTimerRef.current = null;
+                if (myGen === speechGenRef.current) {
+                  speakSentenceItem(sentence, true);
+                }
+              }, 120);
+              return;
+            }
             pendingFirstGestureSpeakRef.current = text;
             try {
-              if (synth.speaking || synth.pending) synth.cancel();
+              if (synth.speaking || synth.pending) {
+                lastSpeechCancelAtRef.current = Date.now();
+                synth.cancel();
+              }
             } catch {}
             finishSpeakingSession(myGen);
           }, startGuardMs);
@@ -1489,15 +1737,17 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
           utterance.onstart = () => {
             if (myGen !== speechGenRef.current) return;
             started = true;
-            clearWebSpeechTimers();
+            if (webSpeechWatchdogTimerRef.current !== null) {
+              window.clearTimeout(webSpeechWatchdogTimerRef.current);
+              webSpeechWatchdogTimerRef.current = null;
+            }
             pendingFirstGestureSpeakRef.current = null;
             currentActiveSentenceNormRef.current = normalizeUppaText(sentence);
             isSpeakingRef.current = true;
             if (isMountedRef.current) setIsSpeaking(true);
             startFallbackEnergyLoop();
 
-            // Watchdog de finalización por si iOS/Android omite onend
-            const maxSentenceMs = Math.max(5000, Math.min(20000, sentence.length * 120 + 2800));
+            const maxSentenceMs = Math.max(5000, Math.min(20000, sentence.length * 125 + 3000));
             webSpeechWatchdogTimerRef.current = window.setTimeout(() => {
               if (myGen === speechGenRef.current) {
                 speakNextSentence();
@@ -1506,26 +1756,70 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
           };
           utterance.onend = () => {
             if (myGen !== speechGenRef.current) return;
-            clearWebSpeechTimers();
+            if (activeUtteranceRef.current === utterance) activeUtteranceRef.current = null;
+            if (webSpeechWatchdogTimerRef.current !== null) {
+              window.clearTimeout(webSpeechWatchdogTimerRef.current);
+              webSpeechWatchdogTimerRef.current = null;
+            }
             speakNextSentence();
           };
-          utterance.onerror = () => {
+          utterance.onerror = (ev: any) => {
             if (myGen !== speechGenRef.current) return;
-            clearWebSpeechTimers();
+            if (activeUtteranceRef.current === utterance) activeUtteranceRef.current = null;
+            const errName = String(ev?.error || '');
+            if (errName === 'canceled' || errName === 'interrupted') {
+              finishSpeakingSession(myGen);
+              return;
+            }
+            if (!forceDefaultVoice && preferredVoice && !retriedWithoutCustomVoice) {
+              retriedWithoutCustomVoice = true;
+              webSpeechCancelTimerRef.current = window.setTimeout(() => {
+                webSpeechCancelTimerRef.current = null;
+                if (myGen === speechGenRef.current) {
+                  speakSentenceItem(sentence, true);
+                }
+              }, 110);
+              return;
+            }
             finishSpeakingSession(myGen);
           };
 
+          try {
+            if (synth.paused) synth.resume();
+          } catch {}
           synth.speak(utterance);
         };
 
-        if (needsCancelDelay) {
-          // Android Chrome descarta .speak() si se invoca en el mismo tick que .cancel()
+        const speakNextSentence = () => {
+          if (webSpeechWatchdogTimerRef.current !== null) {
+            window.clearTimeout(webSpeechWatchdogTimerRef.current);
+            webSpeechWatchdogTimerRef.current = null;
+          }
+          if (!isMountedRef.current || myGen !== speechGenRef.current || voiceMutedRef.current) {
+            finishSpeakingSession(myGen);
+            return;
+          }
+          if (idx >= sentences.length) {
+            finishSpeakingSession(myGen);
+            return;
+          }
+          const nextSentence = sentences[idx++];
+          speakSentenceItem(nextSentence, retriedWithoutCustomVoice);
+        };
+
+        // Chrome Android descarta synth.speak() si se invoca menos de ~120ms después de synth.cancel() (incluso el cancel de stopSpeaking)
+        const elapsedSinceCancel = Date.now() - lastSpeechCancelAtRef.current;
+        const requiredDelayMs = hadActiveQueue || elapsedSinceCancel < 140
+          ? Math.max(95, 140 - elapsedSinceCancel)
+          : 0;
+
+        if (requiredDelayMs > 0) {
           webSpeechCancelTimerRef.current = window.setTimeout(() => {
             webSpeechCancelTimerRef.current = null;
             if (myGen === speechGenRef.current) {
               speakNextSentence();
             }
-          }, 50);
+          }, requiredDelayMs);
         } else {
           speakNextSentence();
         }
@@ -1566,9 +1860,12 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
       }
 
       // Mantener micrófono SIEMPRE abierto durante el habla para permitir interrupción instantánea
+      setPreferredAudioSession('play-and-record');
       if (
         micEnabledRef.current &&
         !micDeniedRef.current &&
+        !needsGestureMicUnlockRef.current &&
+        !isPrimingMicRef.current &&
         !isMicPausedStandbyRef.current &&
         !isListeningRef.current
       ) {
@@ -1587,42 +1884,45 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
       isSpeakingRef.current = true;
       if (isMountedRef.current) setIsSpeaking(true);
 
-      // Reproducción instantánea 0ms si el audio ya está cacheado en memoria del cliente
+      // Reproducción instantánea 0ms si el audio ya está cacheado en memoria del cliente y AudioContext está running
       const cachedBuffers = ttsBufferCacheRef.current.get(cacheKey);
       if (cachedBuffers && cachedBuffers.length > 0) {
         try {
           const audioSetup = await ensureAudioAnalyser();
-          if (audioSetup && audioSetup.ctx.state === 'running' && myGen === speechGenRef.current) {
-            const { ctx, analyser } = audioSetup;
-            startAnalyserMeterLoop();
-            let nextStart = ctx.currentTime + 0.01;
-            let totalMs = 0;
-            streamDoneRef.current = true;
-            for (const buf of cachedBuffers) {
-              const src = ctx.createBufferSource();
-              src.buffer = buf;
-              src.playbackRate.value = audioRate;
-              src.connect(analyser);
-              activeSourcesRef.current.add(src);
-              src.onended = () => {
-                activeSourcesRef.current.delete(src);
-                if (myGen === speechGenRef.current && activeSourcesRef.current.size === 0) {
-                  finishSpeakingSession(myGen);
-                }
-              };
-              src.start(nextStart);
-              const sliceSec = buf.duration / audioRate;
-              nextStart += sliceSec;
-              totalMs += sliceSec * 1000;
-            }
-            scheduledEndRef.current = nextStart;
-            audioPlaybackWatchdogRef.current = window.setTimeout(() => {
-              if (myGen === speechGenRef.current && isSpeakingRef.current) {
-                finishSpeakingSession(myGen);
-              }
-            }, Math.max(4000, Math.round(totalMs) + 3500));
+          if (myGen !== speechGenRef.current) return;
+          if (!audioSetup || audioSetup.ctx.state !== 'running') {
+            speakWithNaturalWebSpeech(clean, myGen, speechLevel);
             return;
           }
+          const { ctx, analyser } = audioSetup;
+          startAnalyserMeterLoop();
+          let nextStart = ctx.currentTime + 0.01;
+          let totalMs = 0;
+          streamDoneRef.current = true;
+          for (const buf of cachedBuffers) {
+            const src = ctx.createBufferSource();
+            src.buffer = buf;
+            src.playbackRate.value = audioRate;
+            src.connect(analyser);
+            activeSourcesRef.current.add(src);
+            src.onended = () => {
+              activeSourcesRef.current.delete(src);
+              if (myGen === speechGenRef.current && activeSourcesRef.current.size === 0) {
+                finishSpeakingSession(myGen);
+              }
+            };
+            src.start(nextStart);
+            const sliceSec = buf.duration / audioRate;
+            nextStart += sliceSec;
+            totalMs += sliceSec * 1000;
+          }
+          scheduledEndRef.current = nextStart;
+          audioPlaybackWatchdogRef.current = window.setTimeout(() => {
+            if (myGen === speechGenRef.current && isSpeakingRef.current) {
+              finishSpeakingSession(myGen);
+            }
+          }, Math.max(4000, Math.round(totalMs) + 3500));
+          return;
         } catch {}
       }
 
@@ -1689,8 +1989,12 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
 
         const contentType = response.headers.get('content-type') || '';
         if (!response.ok || !response.body || !contentType.includes('text/event-stream')) {
-          ttsCircuitOpenUntilRef.current = Date.now() + 180_000;
-          throw new Error('Neural TTS unavailable, using local prosody fallback');
+          if (response.status >= 500 || response.status === 429) {
+            ttsCircuitOpenUntilRef.current = Date.now() + 45_000;
+          } else {
+            ttsCircuitOpenUntilRef.current = Date.now() + 180_000;
+          }
+          throw new Error(`Neural TTS HTTP ${response.status}`);
         }
 
         const { ctx, analyser } = audioSetup;
@@ -1726,6 +2030,12 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
 
         const schedulePcmBase64 = (b64: string) => {
           if (myGen !== speechGenRef.current || deadlineTriggered) return;
+          if (ctx.state !== 'running') {
+            if (!playedNeuralAudio) {
+              throw new Error('AudioContext suspended before playback');
+            }
+            return;
+          }
           const binary = window.atob(b64);
           const rawLen = binary.length;
           if (rawLen === 0) return;
@@ -2338,44 +2648,169 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
     };
   }, []);
 
-  // Al abrirse Control Voz: abrir micrófono continuo desde el primer instante (para interrupción durante la introducción)
+  // Al abrirse Control Voz: abrir micrófono continuo automático en móviles/desktop (respetando permiso en vuelo)
   // y disparar análisis determinístico automático + lectura humana solo si todavía no tuvo interacción previa tras activarse.
   useEffect(() => {
     if (hasStartedInitialAnalysisRef.current) return;
     hasStartedInitialAnalysisRef.current = true;
 
-    const curContext = contextDataRef.current;
+    setPreferredAudioSession('play-and-record');
+
+    const startInitialSpeech = (delayMs = 0) => {
+      if (!isMountedRef.current) return;
+      const run = () => {
+        if (!isMountedRef.current || isSpeakingRef.current) return;
+        const curContext = contextDataRef.current;
+        const priorSession = readUppaVoiceSession(userIdRef.current);
+        if (priorSession.activated && priorSession.interacted) {
+          hasUserInteractedRef.current = true;
+          void speakText(generateUppaReentryPrompt(curContext), 'none', 'instant_shortcut');
+          return;
+        }
+        writeUppaVoiceSession(userIdRef.current, {
+          activated: true,
+          interacted: false,
+          memory: memoryStateRef.current,
+        });
+        const startup = generateUppaStartupAnalysis(curContext);
+        void speakText(startup.spokenReply, 'none');
+      };
+      if (delayMs > 0) {
+        window.setTimeout(run, delayMs);
+      } else {
+        run();
+      }
+    };
+
+    const inFlightPrime = getInFlightMicPrime();
+    if (inFlightPrime) {
+      // El cartel nativo de permiso del celular está abierto: esperar confirmación antes de hablar para no interferir
+      isPrimingMicRef.current = true;
+      void inFlightPrime.then((status) => {
+        isPrimingMicRef.current = false;
+        if (!isMountedRef.current) return;
+        if (status === 'granted') {
+          micDeniedRef.current = false;
+          needsGestureMicUnlockRef.current = false;
+          micEnabledRef.current = true;
+          spokenMicDeniedOnceRef.current = false;
+          if (!isMicPausedStandbyRef.current) {
+            startContinuousListening();
+          }
+          startInitialSpeech(isMobileBrowser() ? 180 : 60);
+          return;
+        }
+        if (status === 'denied') {
+          micDeniedRef.current = true;
+          needsGestureMicUnlockRef.current = false;
+          if (!spokenMicDeniedOnceRef.current) {
+            spokenMicDeniedOnceRef.current = true;
+            void speakText(
+              'El micrófono está bloqueado en tu navegador. Habilitalo desde el candado de la barra superior y tocá el círculo para hablar.',
+              'none',
+              'instant_shortcut'
+            );
+          }
+          return;
+        }
+        if (getSpeechRecognitionCtor() && !isMicPausedStandbyRef.current) {
+          startContinuousListening();
+        }
+        startInitialSpeech(isMobileBrowser() ? 180 : 40);
+      });
+      return;
+    }
+
+    const permState = getMobileMicPermissionState();
+    if (permState === 'granted') {
+      micDeniedRef.current = false;
+      needsGestureMicUnlockRef.current = false;
+      if (micEnabledRef.current && !isMicPausedStandbyRef.current) {
+        startContinuousListening();
+      }
+      startInitialSpeech(isMobileBrowser() ? 220 : 0);
+      return;
+    }
+
+    if (permState === 'denied') {
+      micDeniedRef.current = true;
+      if (!spokenMicDeniedOnceRef.current) {
+        spokenMicDeniedOnceRef.current = true;
+        void speakText(
+          'El micrófono está bloqueado en tu navegador. Habilitalo desde el candado de la barra superior y tocá el círculo para hablar.',
+          'none',
+          'instant_shortcut'
+        );
+      }
+      return;
+    }
+
+    // Sin permiso confirmado ni promesa en vuelo: intentar habilitación automática inmediata (y respaldo por SpeechRecognition)
+    if (typeof navigator !== 'undefined' && typeof navigator.mediaDevices?.getUserMedia === 'function') {
+      isPrimingMicRef.current = true;
+      void primeMobileMicrophoneOnUserGesture().then((status) => {
+        isPrimingMicRef.current = false;
+        if (!isMountedRef.current) return;
+        if (status === 'granted') {
+          micDeniedRef.current = false;
+          needsGestureMicUnlockRef.current = false;
+          micEnabledRef.current = true;
+          spokenMicDeniedOnceRef.current = false;
+          if (!isMicPausedStandbyRef.current) {
+            startContinuousListening();
+          }
+          startInitialSpeech(isMobileBrowser() ? 180 : 40);
+        } else if (status === 'denied') {
+          // Si el navegador móvil exigió un gesto nuevo, dejar listo para activar automáticamente al próximo toque
+          micDeniedRef.current = getMobileMicPermissionState() === 'denied';
+          needsGestureMicUnlockRef.current = !micDeniedRef.current;
+          startInitialSpeech(40);
+        } else {
+          if (getSpeechRecognitionCtor() && !isMicPausedStandbyRef.current) {
+            startContinuousListening();
+          }
+          startInitialSpeech(isMobileBrowser() ? 180 : 40);
+        }
+      });
+      return;
+    }
 
     if (micEnabledRef.current && !micDeniedRef.current && !isMicPausedStandbyRef.current) {
       startContinuousListening();
     }
-
-    const priorSession = readUppaVoiceSession(userIdRef.current);
-    if (priorSession.activated && priorSession.interacted) {
-      hasUserInteractedRef.current = true;
-      void speakText(generateUppaReentryPrompt(curContext), 'none', 'instant_shortcut');
-      return;
-    }
-
-    writeUppaVoiceSession(userIdRef.current, {
-      activated: true,
-      interacted: false,
-      memory: memoryStateRef.current,
-    });
-    const startup = generateUppaStartupAnalysis(curContext);
-    void speakText(startup.spokenReply, 'none');
+    startInitialSpeech(isMobileBrowser() ? 220 : 0);
   }, [speakText, startContinuousListening]);
 
-  // Resiliencia 24/7: reanudar audio y escucha continua al volver del bloqueo o segundo plano, desbloquear en primer toque y supervisar sesiones colgadas
+  // Resiliencia 24/7: reanudar audio y escucha continua al volver del bloqueo o segundo plano,
+  // reaccionar en automático cuando el usuario habilita el permiso en ajustes, y supervisar sesiones colgadas
   useEffect(() => {
     if (typeof document === 'undefined' || typeof window === 'undefined') return;
 
+    const unsubscribePerm = subscribeMobileMicPermissionChange((nextState) => {
+      if (!isMountedRef.current) return;
+      if (nextState === 'granted') {
+        micDeniedRef.current = false;
+        needsGestureMicUnlockRef.current = false;
+        micEnabledRef.current = true;
+        spokenMicDeniedOnceRef.current = false;
+        if (!isMicPausedStandbyRef.current && !isPrimingMicRef.current && !isListeningRef.current) {
+          setPreferredAudioSession('play-and-record');
+          startContinuousListening();
+        }
+      } else if (nextState === 'denied') {
+        micDeniedRef.current = true;
+      }
+    });
+
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible' && isMountedRef.current) {
+        setPreferredAudioSession('play-and-record');
         void resumeSharedAudioBundle();
         if (
           micEnabledRef.current &&
           !micDeniedRef.current &&
+          !needsGestureMicUnlockRef.current &&
+          !isPrimingMicRef.current &&
           !isMicPausedStandbyRef.current &&
           !isListeningRef.current
         ) {
@@ -2384,19 +2819,44 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
       }
     };
 
-    const handleFirstGestureUnlock = () => {
+    const handleFirstGestureUnlock = (event: Event) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest?.('button')) {
+        return;
+      }
+
       unlockMobileVoiceOnUserGesture();
       const pendingSpeech = pendingFirstGestureSpeakRef.current;
       if (pendingSpeech && isMountedRef.current && !isSpeakingRef.current && !voiceMutedRef.current) {
         pendingFirstGestureSpeakRef.current = null;
         void speakText(pendingSpeech, 'none', 'instant_shortcut');
       }
-      if (
-        micEnabledRef.current &&
-        !micDeniedRef.current &&
-        !isMicPausedStandbyRef.current &&
-        !isListeningRef.current
-      ) {
+
+      if (isMicPausedStandbyRef.current || isPrimingMicRef.current) return;
+
+      if (needsGestureMicUnlockRef.current && !micDeniedRef.current) {
+        isPrimingMicRef.current = true;
+        void primeMobileMicrophoneOnUserGesture({ forceRetry: true }).then((status) => {
+          isPrimingMicRef.current = false;
+          if (!isMountedRef.current) return;
+          if (status === 'granted') {
+            micDeniedRef.current = false;
+            needsGestureMicUnlockRef.current = false;
+            micEnabledRef.current = true;
+            spokenMicDeniedOnceRef.current = false;
+            if (!isMicPausedStandbyRef.current) {
+              startContinuousListening();
+            }
+          } else if (status === 'denied') {
+            micDeniedRef.current = getMobileMicPermissionState() === 'denied';
+          }
+        });
+        return;
+      }
+
+      if (micDeniedRef.current) return;
+
+      if (micEnabledRef.current && !isListeningRef.current && !recognitionRef.current) {
         startContinuousListening();
       }
     };
@@ -2407,11 +2867,14 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
       if (
         micEnabledRef.current &&
         !micDeniedRef.current &&
+        !needsGestureMicUnlockRef.current &&
+        !isPrimingMicRef.current &&
         !isMicPausedStandbyRef.current &&
         !isListeningRef.current &&
         !recognitionRef.current &&
         restartMicTimerRef.current === null
       ) {
+        setPreferredAudioSession('play-and-record');
         startContinuousListening();
       }
       if (isSpeakingRef.current && Date.now() - speechStartedAtRef.current > 45_000) {
@@ -2425,6 +2888,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
     window.addEventListener('touchstart', handleFirstGestureUnlock, { passive: true });
 
     return () => {
+      unsubscribePerm();
       window.clearInterval(livenessTimer);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('pageshow', handleVisibilityChange);
@@ -2438,17 +2902,20 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
       clearRestartMicTimer();
       clearBargeInPromptTimer();
       clearInterimCommitTimer();
+      clearRecStartWatchdog();
       clearWebSpeechTimers();
+      discardPrewarmedSpeechRecognition();
       if (voiceActivityDecayRef.current !== null) {
         window.clearTimeout(voiceActivityDecayRef.current);
       }
-      pauseRecognitionNow();
+      pauseRecognitionNow(true);
       stopSpeaking();
       // No cerrar el AudioContext compartido (mobileVoiceAudio.ts) al salir de Control Voz para que siga desbloqueado al volver en móviles
     };
   }, [
     clearBargeInPromptTimer,
     clearInterimCommitTimer,
+    clearRecStartWatchdog,
     clearRestartMicTimer,
     clearWebSpeechTimers,
     pauseRecognitionNow,
@@ -2475,20 +2942,43 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
       setIsVoiceMuted(false);
     }
 
-    if (micDeniedRef.current && typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
-      micDeniedRef.current = false;
-      micEnabledRef.current = true;
-      void navigator.mediaDevices
-        .getUserMedia({ audio: true })
-        .then((stream) => {
-          stream.getTracks().forEach((t) => t.stop());
-          if (isMountedRef.current) {
+    // Si falta permiso o el navegador móvil pidió gesto explícito, primero resolver el permiso antes de lanzar SpeechRecognition (evita colisión de hardware)
+    if (micDeniedRef.current || needsGestureMicUnlockRef.current) {
+      if (isSpeakingRef.current) {
+        stopSpeaking();
+      }
+      if (!isPrimingMicRef.current) {
+        isPrimingMicRef.current = true;
+        void primeMobileMicrophoneOnUserGesture({ forceRetry: true }).then((status) => {
+          isPrimingMicRef.current = false;
+          if (!isMountedRef.current) return;
+          if (status === 'granted') {
+            micDeniedRef.current = false;
+            needsGestureMicUnlockRef.current = false;
+            micEnabledRef.current = true;
+            spokenMicDeniedOnceRef.current = false;
+            startContinuousListening();
+            void speakText(
+              buildListeningAck(profileFirstNameRef.current),
+              'none',
+              'instant_shortcut'
+            );
+          } else if (status === 'denied') {
+            micDeniedRef.current = true;
+            void speakText(
+              'El micrófono está bloqueado en tu navegador. Habilitalo desde el candado de la barra superior y volvé a tocar el círculo.',
+              'none',
+              'instant_shortcut'
+            );
+          } else {
+            micDeniedRef.current = false;
+            needsGestureMicUnlockRef.current = false;
+            micEnabledRef.current = true;
             startContinuousListening();
           }
-        })
-        .catch(() => {
-          micDeniedRef.current = true;
         });
+      }
+      return;
     }
 
     if (isSpeakingRef.current) {
@@ -2500,17 +2990,19 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
       interruptionTimestampsRef.current = pruned;
       interruptionLevelRef.current = level;
       stopSpeaking();
-      micDeniedRef.current = false;
       micEnabledRef.current = true;
-      startContinuousListening();
+      if (!isPrimingMicRef.current) {
+        startContinuousListening();
+      }
       void speakText(buildListeningAck(profileFirstNameRef.current), 'none', 'instant_shortcut');
       return;
     }
 
-    if (!micEnabledRef.current || micDeniedRef.current || !isListeningRef.current) {
-      micDeniedRef.current = false;
+    if (!micEnabledRef.current || !isListeningRef.current) {
       micEnabledRef.current = true;
-      startContinuousListening();
+      if (!isPrimingMicRef.current) {
+        startContinuousListening();
+      }
       return;
     }
 
@@ -2527,12 +3019,13 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
           type="button"
           onClick={() => {
             playMicroSound('ui_tap');
-            pauseRecognitionNow();
+            discardPrewarmedSpeechRecognition();
+            pauseRecognitionNow(true);
             stopSpeaking();
             onBackToMap();
           }}
-          title="Volver a la pantalla principal"
-          aria-label="Volver a la pantalla principal"
+          title="Volver al mapa"
+          aria-label="Volver al mapa"
           className="min-h-[44px] min-w-[44px] rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100/80 flex items-center justify-center cursor-pointer transition-colors"
         >
           <ArrowLeft className="w-5 h-5" />

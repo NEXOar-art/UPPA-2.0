@@ -1810,6 +1810,112 @@ export async function reportarMensajeChat(salaId: string, mensajeId: string): Pr
 // ---------------------------------------------------------------------------
 export const SOLICITUD_TIMEOUT_MS = 12 * 60 * 1000; // 12 minutos
 export const SOLICITUD_ACEPTADA_MAX_VISIBILITY_MS = 16 * 60 * 1000; // 16 minutos de visibilidad tras ser aceptada (viaje realizado)
+export const SOLICITUD_ADMIN_RETENTION_MS = 24 * 60 * 60 * 1000; // 24 horas máximas de retención en Admin y Firestore
+
+export function getSolicitudCreatedMs(sol: Partial<SolicitudTransporteFirestore>): number {
+  const raw = sol.fechaSolicitud as any;
+  if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+  if (raw && typeof raw.toMillis === 'function') {
+    const ms = raw.toMillis();
+    if (Number.isFinite(ms)) return ms;
+  }
+  if (raw && typeof raw.seconds === 'number' && Number.isFinite(raw.seconds)) {
+    return raw.seconds * 1000;
+  }
+  if (typeof raw === 'string') {
+    const parsed = Date.parse(raw);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  const updated = sol.actualizadoEn as any;
+  if (typeof updated === 'number' && Number.isFinite(updated)) return updated;
+  if (updated && typeof updated.toMillis === 'function') {
+    const ms = updated.toMillis();
+    if (Number.isFinite(ms)) return ms;
+  }
+  if (updated && typeof updated.seconds === 'number' && Number.isFinite(updated.seconds)) {
+    return updated.seconds * 1000;
+  }
+  return Date.now();
+}
+
+export function isSolicitudOlderThan24h(
+  sol: SolicitudTransporteFirestore,
+  now: number = Date.now()
+): boolean {
+  const createdMs = getSolicitudCreatedMs(sol);
+  return now - createdMs >= SOLICITUD_ADMIN_RETENTION_MS;
+}
+
+const purgedSolicitudIdsInSession = new Set<string>();
+
+export async function purgeExpiredSolicitudes24h(
+  list: SolicitudTransporteFirestore[],
+  options?: { allowRemoteDelete?: boolean; now?: number }
+): Promise<{ active: SolicitudTransporteFirestore[]; purgedCount: number }> {
+  const now = options?.now ?? Date.now();
+  const active: SolicitudTransporteFirestore[] = [];
+  const expired: SolicitudTransporteFirestore[] = [];
+
+  for (const sol of list) {
+    if (isSolicitudOlderThan24h(sol, now)) {
+      expired.push(sol);
+    } else {
+      active.push(sol);
+    }
+  }
+
+  if (expired.length === 0) {
+    return { active, purgedCount: 0 };
+  }
+
+  setCached('solicitudes', active);
+
+  const expiredIds = expired.map((s) => s.id).filter(Boolean);
+  if (expiredIds.length > 0) {
+    try {
+      solicitudesBroadcastChannel?.postMessage({
+        type: 'DELETE_SOLICITUDES',
+        solicitudIds: expiredIds,
+      });
+    } catch {}
+    if (typeof window !== 'undefined') {
+      try {
+        window.dispatchEvent(
+          new CustomEvent('uppa-solicitudes-local-sync', {
+            detail: { deletedIds: expiredIds },
+          })
+        );
+      } catch {}
+    }
+  }
+
+  if (options?.allowRemoteDelete) {
+    const toDeleteRemote = expired
+      .filter((s) => s.id && !s.id.startsWith('sol-') && !purgedSolicitudIdsInSession.has(s.id))
+      .slice(0, 20);
+
+    if (toDeleteRemote.length > 0) {
+      try {
+        await ensureFirebaseAuthSession();
+      } catch {}
+
+      await Promise.allSettled(
+        toDeleteRemote.map(async (sol) => {
+          purgedSolicitudIdsInSession.add(sol.id);
+          try {
+            await deleteDoc(doc(db, COL_SOLICITUDES, sol.id));
+          } catch (err) {
+            // Si falta permiso o ya fue borrado por otra sesión, no bloquear la limpieza visual
+            purgedSolicitudIdsInSession.delete(sol.id);
+            reportFirestorePermissionIssue(err, OperationType.DELETE, `${COL_SOLICITUDES}/${sol.id}`);
+          }
+        })
+      );
+    }
+  }
+
+  return { active, purgedCount: expired.length };
+}
 
 export function isSolicitudExpired(sol: SolicitudTransporteFirestore, now: number = Date.now()): boolean {
   if (sol.estado === 'expirada') return true;
@@ -1942,7 +2048,7 @@ export function subscribeToSolicitudesTransporte(
   const initialSolicitudes = getCached<SolicitudTransporteFirestore[]>(
     'solicitudes',
     MOCK_INITIAL_SOLICITUDES
-  );
+  ).filter((s) => !isSolicitudOlderThan24h(s));
 
   return subscribeShared<SolicitudTransporteFirestore[]>(
     'col_solicitudes',
@@ -1952,16 +2058,21 @@ export function subscribeToSolicitudesTransporte(
       const handleBroadcast = (event: MessageEvent) => {
         if (event.data?.type === 'NEW_SOLICITUD') {
           const sol = event.data.solicitud as SolicitudTransporteFirestore;
-          if (sol) {
-            currentSolicitudes = [sol, ...currentSolicitudes.filter((s) => s.id !== sol.id)];
+          if (sol && !isSolicitudOlderThan24h(sol)) {
+            currentSolicitudes = [sol, ...currentSolicitudes.filter((s) => s.id !== sol.id && !isSolicitudOlderThan24h(s))];
             setCached('solicitudes', currentSolicitudes);
             emit(currentSolicitudes);
           }
         } else if (event.data?.type === 'UPDATE_SOLICITUD') {
           const { solicitudId, patch } = event.data;
-          currentSolicitudes = currentSolicitudes.map((s) =>
-            s.id === solicitudId ? { ...s, ...patch } : s
-          );
+          currentSolicitudes = currentSolicitudes
+            .map((s) => (s.id === solicitudId ? { ...s, ...patch } : s))
+            .filter((s) => !isSolicitudOlderThan24h(s));
+          setCached('solicitudes', currentSolicitudes);
+          emit(currentSolicitudes);
+        } else if (event.data?.type === 'DELETE_SOLICITUDES') {
+          const deletedSet = new Set<string>(event.data.solicitudIds || []);
+          currentSolicitudes = currentSolicitudes.filter((s) => !deletedSet.has(s.id));
           setCached('solicitudes', currentSolicitudes);
           emit(currentSolicitudes);
         }
@@ -1976,16 +2087,24 @@ export function subscribeToSolicitudesTransporte(
           solicitud?: SolicitudTransporteFirestore;
           solicitudId?: string;
           patch?: Partial<SolicitudTransporteFirestore>;
+          deletedIds?: string[];
         }>;
-        if (custom.detail?.solicitud) {
-          const incoming = custom.detail.solicitud;
-          currentSolicitudes = [incoming, ...currentSolicitudes.filter((s) => s.id !== incoming.id)];
+        if (custom.detail?.deletedIds && custom.detail.deletedIds.length > 0) {
+          const deletedSet = new Set(custom.detail.deletedIds);
+          currentSolicitudes = currentSolicitudes.filter((s) => !deletedSet.has(s.id));
           setCached('solicitudes', currentSolicitudes);
           emit(currentSolicitudes);
+        } else if (custom.detail?.solicitud) {
+          const incoming = custom.detail.solicitud;
+          if (!isSolicitudOlderThan24h(incoming)) {
+            currentSolicitudes = [incoming, ...currentSolicitudes.filter((s) => s.id !== incoming.id && !isSolicitudOlderThan24h(s))];
+            setCached('solicitudes', currentSolicitudes);
+            emit(currentSolicitudes);
+          }
         } else if (custom.detail?.solicitudId && custom.detail.patch) {
-          currentSolicitudes = currentSolicitudes.map((s) =>
-            s.id === custom.detail.solicitudId ? { ...s, ...custom.detail.patch } : s
-          );
+          currentSolicitudes = currentSolicitudes
+            .map((s) => (s.id === custom.detail.solicitudId ? { ...s, ...custom.detail.patch } : s))
+            .filter((s) => !isSolicitudOlderThan24h(s));
           setCached('solicitudes', currentSolicitudes);
           emit(currentSolicitudes);
         }
@@ -2003,19 +2122,27 @@ export function subscribeToSolicitudesTransporte(
             q,
             (snapshot) => {
               notifyFirestoreSyncHealthy(COL_SOLICITUDES);
-              const list: SolicitudTransporteFirestore[] = snapshot.docs.map((d) => ({
+              const rawList: SolicitudTransporteFirestore[] = snapshot.docs.map((d) => ({
                 id: d.id,
                 ...(d.data() as Omit<SolicitudTransporteFirestore, 'id'>),
               }));
-              currentSolicitudes = list;
-              setCached('solicitudes', list);
-              emit(list);
+              const freshList = rawList.filter((s) => !isSolicitudOlderThan24h(s));
+              currentSolicitudes = freshList;
+              setCached('solicitudes', freshList);
+              emit(freshList);
+              if (freshList.length < rawList.length) {
+                void purgeExpiredSolicitudes24h(rawList, { allowRemoteDelete: false });
+              }
             },
             (err) => {
               console.warn('Firestore solicitudes onSnapshot error/offline fallback:', err);
               reportFirestorePermissionIssue(err, OperationType.LIST, COL_SOLICITUDES);
               emitError(err);
-              emit(getCached<SolicitudTransporteFirestore[]>('solicitudes', currentSolicitudes));
+              emit(
+                getCached<SolicitudTransporteFirestore[]>('solicitudes', currentSolicitudes).filter(
+                  (s) => !isSolicitudOlderThan24h(s)
+                )
+              );
             }
           ),
         COL_SOLICITUDES

@@ -71,7 +71,12 @@ import { LINEA_204_ROUTE_ID, isLinea204Event } from './data/linea204Route';
 import { LIMA_ZARATE_ROUTE_ID, isLimaZarateEvent } from './data/limaZarateRoute';
 import { isColectoraMapEvent } from './utils/colectoraTraffic';
 import {
+  activateVoiceExperienceOnUserGesture,
+  discardPrewarmedSpeechRecognition,
+  isIosDevice,
   resumeSharedAudioBundle,
+  setPreferredAudioSession,
+  syncMobileMicPermissionState,
   unlockMobileVoiceOnUserGesture,
 } from './utils/mobileVoiceAudio';
 
@@ -1650,19 +1655,25 @@ export default function App() {
   const [isHandsFreeVoiceReturnActive, setIsHandsFreeVoiceReturnActive] = useState<boolean>(false);
   const globalVoiceReturnRecRef = useRef<any>(null);
 
-  const stopGlobalVoiceReturnMic = useCallback(() => {
+  const stopGlobalVoiceReturnMic = useCallback((useAbort = false) => {
     if (globalVoiceReturnRecRef.current) {
       try {
+        globalVoiceReturnRecRef.current.onstart = null;
         globalVoiceReturnRecRef.current.onend = null;
         globalVoiceReturnRecRef.current.onresult = null;
         globalVoiceReturnRecRef.current.onerror = null;
-        globalVoiceReturnRecRef.current.stop();
+        if (useAbort && typeof globalVoiceReturnRecRef.current.abort === 'function') {
+          globalVoiceReturnRecRef.current.abort();
+        } else {
+          globalVoiceReturnRecRef.current.stop();
+        }
       } catch {}
       globalVoiceReturnRecRef.current = null;
     }
   }, []);
 
   useEffect(() => {
+    void syncMobileMicPermissionState();
     const preloadTimer = window.setTimeout(() => {
       void import('./components/ccv/ControlVozSection');
     }, 900);
@@ -1671,15 +1682,17 @@ export default function App() {
 
   useEffect(() => {
     if (activeTab === 'ccv') {
-      stopGlobalVoiceReturnMic();
+      stopGlobalVoiceReturnMic(true);
       if (isHandsFreeVoiceReturnActive) {
         setIsHandsFreeVoiceReturnActive(false);
       }
       return;
     }
 
+    discardPrewarmedSpeechRecognition();
+
     if (!isHandsFreeVoiceReturnActive) {
-      stopGlobalVoiceReturnMic();
+      stopGlobalVoiceReturnMic(false);
       return;
     }
 
@@ -1699,10 +1712,11 @@ export default function App() {
       if (globalVoiceReturnRecRef.current) return;
 
       try {
+        setPreferredAudioSession('play-and-record');
         const rec = new SpeechRecognitionCtor();
         rec.lang = 'es-AR';
         rec.interimResults = true;
-        rec.continuous = true;
+        rec.continuous = !isIosDevice();
         rec.maxAlternatives = 1;
 
         rec.onstart = () => {
@@ -1732,8 +1746,8 @@ export default function App() {
             }
 
             if (
-              norm === 'pantalla' ||
-              /^(ir a |volver a |abrir )?(la )?pantalla( principal)?$/.test(norm)
+              norm === 'mapa' ||
+              /^(ir al|volver al|abrir el) mapa( principal)?$/.test(norm)
             ) {
               setIsStopsPanelOpen(false);
               setActiveTab('map');
@@ -1746,8 +1760,9 @@ export default function App() {
                 : /^(volver|regresar|volver al asistente|volver a uppa|control voz|control de voz)$/.test(norm)
             ) {
               cancelled = true;
+              stopGlobalVoiceReturnMic(true);
               unlockMobileVoiceOnUserGesture();
-              stopGlobalVoiceReturnMic();
+              activateVoiceExperienceOnUserGesture();
               setIsHandsFreeVoiceReturnActive(false);
               setIsStopsPanelOpen(false);
               setActiveTab('ccv');
@@ -1820,7 +1835,7 @@ export default function App() {
       window.removeEventListener('pageshow', handleReturnVisibility);
       if (bootTimer !== null) window.clearTimeout(bootTimer);
       if (restartTimer !== null) window.clearTimeout(restartTimer);
-      stopGlobalVoiceReturnMic();
+      stopGlobalVoiceReturnMic(true);
     };
   }, [activeTab, isHandsFreeVoiceReturnActive, stopGlobalVoiceReturnMic]);
   const [isMapLiveCardExpanded, setIsMapLiveCardExpanded] = useState(false);
@@ -7399,6 +7414,47 @@ export default function App() {
                   setActiveTab('map');
                   setIsStopsPanelOpen(true);
                 }}
+                onOpenSos={() => {
+                  setIsStopsPanelOpen(false);
+                  setActiveTab('map');
+                  if (activeSosWhatsAppUrl) {
+                    try {
+                      const link = document.createElement('a');
+                      link.href = activeSosWhatsAppUrl;
+                      link.target = '_blank';
+                      link.rel = 'noopener noreferrer';
+                      document.body.appendChild(link);
+                      link.click();
+                      document.body.removeChild(link);
+                    } catch {}
+                    showToast('SOS activado: abriendo alerta de emergencia por WhatsApp');
+                  } else {
+                    showToast('Cargá un contacto SOS opcional en tu ficha de Pasajero, Viajante o Prestador para activar el botón rojo SOS.');
+                  }
+                }}
+                onOpenViajante={() => {
+                  setIsStopsPanelOpen(false);
+                  if (activeRideRoleLock.isLocked && activeRideRoleLock.roleInRide !== 'viajante') {
+                    showToast(activeRideRoleLock.message);
+                    return;
+                  }
+                  if (!isViajanteProfile) {
+                    void handleSwitchRoleInSession('viajante');
+                  }
+                  setActiveTab('taxi');
+                }}
+                onOpenTicket={() => {
+                  setIsStopsPanelOpen(false);
+                  setActiveTab('map');
+                  setIsTicketModalOpen(true);
+                }}
+                onOpenPublicidad={() => {
+                  setIsStopsPanelOpen(false);
+                  setIdleSpotlightAd(null);
+                  setIsAdBannerEnabled(true);
+                  setActiveTab('map');
+                  showToast('Banner publicitario habilitado en el mapa');
+                }}
                 onHandsFreeNavigateAway={() => {
                   setIsHandsFreeVoiceReturnActive(true);
                   showToast('Decí "volver" para regresar al asistente UPPA');
@@ -7827,7 +7883,8 @@ export default function App() {
             <button
               type="button"
               onClick={() => {
-                unlockMobileVoiceOnUserGesture();
+                stopGlobalVoiceReturnMic(true);
+                activateVoiceExperienceOnUserGesture();
                 playMicroSound('ui_tap');
                 setIsStopsPanelOpen(false);
                 setActiveTab('ccv');
