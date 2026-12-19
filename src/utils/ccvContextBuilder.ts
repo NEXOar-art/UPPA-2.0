@@ -222,6 +222,7 @@ export interface CcvComercioSnapshot {
   whatsappUrl?: string;
   linkUrl?: string;
   discountBadge?: string;
+  flyerUrl?: string;
 }
 
 export interface CcvSegmentedChatMessage {
@@ -655,6 +656,7 @@ export function buildCcvPlatformContext(input: CcvContextBuildInput) {
       whatsappUrl: ad.whatsappUrl,
       linkUrl: ad.linkUrl,
       discountBadge: ad.discountBadge,
+      flyerUrl: ad.flyerUrl,
     }));
 
   // Hospital / guardia y estación de servicio más cercana para resguardo o emergencia

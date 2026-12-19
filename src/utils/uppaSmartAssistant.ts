@@ -48,6 +48,7 @@ export interface UppaConversationMemory {
   lastProviderCategory: 'auto' | 'moto' | 'delivery' | 'flete' | null;
   lastIntent: UppaIntent | null;
   lastRoleContext?: UppaRoleContext | null;
+  lastComercioId?: string | null;
 }
 
 export const INITIAL_UPPA_MEMORY: UppaConversationMemory = {
@@ -58,6 +59,7 @@ export const INITIAL_UPPA_MEMORY: UppaConversationMemory = {
   lastProviderCategory: null,
   lastIntent: null,
   lastRoleContext: null,
+  lastComercioId: null,
 };
 
 export interface UppaPedirPatch {
@@ -100,6 +102,7 @@ export interface UppaPrestarPatch {
 
 export interface UppaAssistantResponse {
   spokenReply: string;
+  writtenReply?: string;
   displaySummary: string[];
   workflowMode: 'general' | 'whatsapp_servicio' | 'pedir_transporte' | 'prestar_servicio';
   matchedProviderIds: string[];
@@ -626,6 +629,42 @@ const COMMERCE_STOP_TOKENS = new Set([
   'paso',
 ]);
 
+function extractFlyerBrandTokens(flyerUrl?: string): string[] {
+  if (!flyerUrl) return [];
+  const fileName = flyerUrl.split('/').pop() || '';
+  const withoutExt = fileName.replace(/\.[a-z0-9]+$/i, '').replace(/_[a-f0-9]{6,}$/i, '');
+  const rawTokens = normalizeUppaText(withoutExt)
+    .replace(/[-_/&+]/g, ' ')
+    .split(/\s+/)
+    .filter(
+      (t) =>
+        t.length >= 2 &&
+        t !== 'flyer' &&
+        t !== 'banner' &&
+        t !== 'img' &&
+        t !== 'image' &&
+        t !== 'ad' &&
+        t !== 'promo' &&
+        !COMMERCE_STOP_TOKENS.has(t)
+    );
+  return Array.from(new Set(rawTokens));
+}
+
+function getCleanWhatsappUrl(c: CcvComercioSnapshot): string | null {
+  if (c.whatsappUrl) {
+    const cleanBase = c.whatsappUrl.split('?')[0].trim();
+    if (/^https?:\/\/wa\.me\/\d{8,15}$/i.test(cleanBase)) {
+      return cleanBase;
+    }
+    return c.whatsappUrl;
+  }
+  const digits = String(c.phone || '').replace(/\D/g, '');
+  if (digits.length >= 8) {
+    return `https://wa.me/${digits}`;
+  }
+  return null;
+}
+
 function scoreComercioRelevance(
   normQuery: string,
   comercio: CcvComercioSnapshot,
@@ -658,9 +697,22 @@ function scoreComercioRelevance(
     score += 12;
   }
 
+  // 2b. Coincidencia por marca/nombre visible en el flyer (ej. "Todo Casero" en FLYER_TODO_CASERO)
+  const flyerTokens = extractFlyerBrandTokens(comercio.flyerUrl);
+  let matchedFlyerTokens = 0;
+  for (const tok of flyerTokens) {
+    if (tok.length >= 2 && new RegExp(`\\b${tok}\\b`).test(normalizedQuerySpaces)) {
+      matchedFlyerTokens += 1;
+      score += 14;
+    }
+  }
+  if (flyerTokens.length >= 2 && matchedFlyerTokens === flyerTokens.length) {
+    score += 18;
+  }
+
   // 3. Coincidencia por rubro/cluster comercial detectado
   const haystack = normalizeUppaText(
-    `${comercio.businessName} ${comercio.category} ${comercio.title} ${comercio.description} ${comercio.discountBadge || ''}`
+    `${comercio.businessName} ${comercio.category} ${comercio.title} ${comercio.description} ${comercio.discountBadge || ''} ${flyerTokens.join(' ')}`
   ).replace(/[-_/&+]/g, ' ');
   for (const rubric of matchedRubrics) {
     if (hasAnyKeyword(haystack, rubric.matchTerms)) {
@@ -678,7 +730,7 @@ function scoreComercioRelevance(
   );
   const metaTokens = new Set(
     tokenizeCommerceText(
-      `${comercio.category} ${comercio.title} ${comercio.description} ${comercio.discountBadge || ''}`
+      `${comercio.category} ${comercio.title} ${comercio.description} ${comercio.discountBadge || ''} ${flyerTokens.join(' ')}`
     ).filter((t) => (t.length >= 2 && (t === 'cv' || t === 'it')) || (t.length >= 4 && !COMMERCE_STOP_TOKENS.has(t)))
   );
   for (const qTok of queryContentTokens) {
@@ -766,6 +818,8 @@ export interface InterpretedQuery {
   asksReturnTrip: boolean;
   asksNews: boolean;
   isSpecificCommerceQuery?: boolean;
+  asksWhatsappOrContact?: boolean;
+  followUpComercioId?: string | null;
   isFastShortcut?: boolean;
   shortcutKind?: 'time_only' | 'date_only' | 'time_and_date' | 'quick_rain' | 'quick_temp' | 'quick_weather' | 'quick_train' | 'quick_bus' | 'quick_commerce';
   matchedClusterId?: string;
@@ -884,9 +938,9 @@ const UPPA_KNOWLEDGE_CLUSTERS: KnowledgeClusterPattern[] = [
   {
     id: 'cluster_publicidad_anuncios',
     intent: 'consultar_comercios',
-    phrasePatterns: [/\b(ver publicidad|mostrar publicidad|quiero anunciar|publicar mi negocio)\b/],
-    keywords: ['publicidad', 'publicidades', 'auspicio', 'auspiciante', 'anuncio', 'anuncios', 'banner'],
-    narrativeCues: [/\b(como promociono mi local|quiero aparecer en el banner|publicitar mi comercio)\b/],
+    phrasePatterns: [/\b(ver publicidad|mostrar publicidad|quiero anunciar|publicar mi negocio|los que publicitan|quienes publicitan|quienes anuncian)\b/],
+    keywords: ['publicidad', 'publicidades', 'publicita', 'publicitan', 'publicitar', 'auspicio', 'auspiciante', 'auspician', 'anuncio', 'anuncios', 'anuncian', 'anunciante', 'anunciantes', 'patrocinador', 'patrocinadores', 'banner'],
+    narrativeCues: [/\b(como promociono mi local|quiero aparecer en el banner|publicitar mi comercio|info de los que publicitan)\b/],
   },
 ];
 
@@ -2151,10 +2205,50 @@ export function interpretUppaQuery(
     };
   }
 
+  const asksWhatsappOrContact =
+    /\b(whatsapp|whatsap|whats\s*app|wsp|wasap|wapp|guasa|telefono|celular|numero|contacto|escribirle|mandarle|contactar|link|enlace|pagina|web)\b/.test(
+      norm
+    );
+  const mentionsAdvertiserKeyword = hasAnyKeyword(norm, [
+    'comercio',
+    'comercios',
+    'negocio',
+    'negocios',
+    'local',
+    'locales',
+    'tienda',
+    'tiendas',
+    'publicidad',
+    'publicidades',
+    'publicita',
+    'publicitan',
+    'publicitar',
+    'auspiciante',
+    'auspiciantes',
+    'auspician',
+    'anunciante',
+    'anunciantes',
+    'anuncian',
+    'patrocinador',
+    'patrocinadores',
+    'promo',
+    'promocion',
+    'promociones',
+  ]);
+  const isAdvertiserFollowUp =
+    !requestedProviderCat &&
+    !commerceCheck.isSpecific &&
+    !mentionsAdvertiserKeyword &&
+    asksWhatsappOrContact &&
+    Boolean(memory.lastComercioId) &&
+    memory.lastIntent === 'consultar_comercios';
+
   // 8. Prestadores (Auto Taxi, Moto Taxi, Delivery, Flete)
   if (
     requestedProviderCat !== null ||
     (!commerceCheck.isSpecific &&
+      !mentionsAdvertiserKeyword &&
+      !isAdvertiserFollowUp &&
       hasAnyKeyword(norm, [
         'prestador',
         'prestadores',
@@ -2181,24 +2275,8 @@ export function interpretUppaQuery(
     };
   }
 
-  // 9. Comercios / Directorio comercial / Publicidad (genérico o rubro/comercio específico)
-  if (
-    commerceCheck.isSpecific ||
-    hasAnyKeyword(norm, [
-      'comercio',
-      'comercios',
-      'negocio',
-      'negocios',
-      'local',
-      'locales',
-      'tienda',
-      'tiendas',
-      'publicidad',
-      'auspiciante',
-      'promo',
-      'promocion',
-    ])
-  ) {
+  // 9. Comercios / Directorio comercial / Publicidad (genérico, rubro/comercio específico o seguimiento de WhatsApp)
+  if (commerceCheck.isSpecific || mentionsAdvertiserKeyword || isAdvertiserFollowUp) {
     return {
       intent: 'consultar_comercios',
       line: null,
@@ -2211,7 +2289,9 @@ export function interpretUppaQuery(
       asksRecentReports,
       asksReturnTrip,
       asksNews,
-      isSpecificCommerceQuery: commerceCheck.isSpecific,
+      isSpecificCommerceQuery: commerceCheck.isSpecific || isAdvertiserFollowUp,
+      asksWhatsappOrContact,
+      followUpComercioId: isAdvertiserFollowUp ? memory.lastComercioId || null : null,
     };
   }
 
@@ -2955,6 +3035,8 @@ export function processUppaDeterministicQuery(params: {
     lastProviderCategory: interpreted.requestedProviderCat || memory.lastProviderCategory,
     lastIntent: interpreted.intent === 'admin_blocked' ? memory.lastIntent : interpreted.intent,
     lastRoleContext: detectedTurnRole,
+    lastComercioId:
+      interpreted.intent === 'consultar_comercios' ? memory.lastComercioId ?? null : memory.lastComercioId ?? null,
   };
 
   // 1. Bloqueo estricto de datos de administrador / credenciales
@@ -3869,7 +3951,7 @@ export function processUppaDeterministicQuery(params: {
     };
   }
 
-  // 10. Comercios / Directorio comercial registrado en UPPA (respuesta precisa SOLO del comercio consultado, nunca listado masivo irrelevante)
+  // 10. Comercios / Publicitantes registrados en UPPA (respuesta precisa SOLO del comercio consultado + WhatsApp directo bajo pedido o seguimiento)
   if (interpreted.intent === 'consultar_comercios') {
     const comercios = context.activeComercios;
     const cityNorm = normalizeUppaText(context.resolvedCity);
@@ -3878,7 +3960,31 @@ export function processUppaDeterministicQuery(params: {
       (normalizeUppaText(c.zone).includes('zarate') &&
         normalizeUppaText(c.zone).includes('campana'));
 
+    const asksContact = Boolean(
+      interpreted.asksWhatsappOrContact ||
+        /\b(whatsapp|whatsap|whats\s*app|wsp|wasap|wapp|guasa|telefono|celular|numero|contacto|escribirle|mandarle|contactar|link|enlace|pagina|web)\b/.test(
+          norm
+        )
+    );
+
     const specificCheck = detectSpecificCommerceQuery(norm, comercios);
+    const followUpMatch = interpreted.followUpComercioId
+      ? comercios.find((c) => c.id === interpreted.followUpComercioId) || null
+      : null;
+
+    const getComercioLabel = (c: CcvComercioSnapshot): string => {
+      const flyerToks = extractFlyerBrandTokens(c.flyerUrl);
+      if (flyerToks.length >= 2) {
+        const phrase = flyerToks.join(' ');
+        if (!normalizeUppaText(c.businessName).includes(phrase)) {
+          const pretty = flyerToks
+            .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+            .join(' ');
+          return `${c.businessName} (${pretty})`;
+        }
+      }
+      return c.businessName;
+    };
 
     const formatPreciseComercioDetails = (c: CcvComercioSnapshot): string => {
       const descPart = c.description ? ` ${c.description.replace(/\s+/g, ' ').trim()}` : '';
@@ -3886,28 +3992,93 @@ export function processUppaDeterministicQuery(params: {
         ? ` Promoción destacada: ${c.discountBadge.replace(/[^\p{L}\p{N}\s.,&+%/-]/gu, '').trim()}.`
         : '';
       const phonePart = c.phone ? ` Teléfono y WhatsApp: ${c.phone}.` : '';
-      return `${c.businessName}, rubro ${c.category} en ${c.zone}: ${c.title}.${descPart}${badgePart}${phonePart}`;
+      return `${getComercioLabel(c)}, rubro ${c.category} en ${c.zone}: ${c.title}.${descPart}${badgePart}${phonePart}`;
     };
 
-    if (specificCheck.isSpecific) {
-      const specificMatches = specificCheck.matchedComercios;
-      const localSpecific = specificMatches.filter(isZoneMatch);
-      const listToShow = localSpecific.length > 0 ? localSpecific : specificMatches;
-      const label = specificCheck.requestedLabel || 'ese comercio';
+    const formatWhatsappContactReply = (c: CcvComercioSnapshot): { spoken: string; written: string } => {
+      const label = getComercioLabel(c);
+      const waLink = getCleanWhatsappUrl(c);
+      const webPart = c.linkUrl ? `\nWeb: ${c.linkUrl}` : '';
+      if (c.phone) {
+        const spoken = `${nameVocative}el WhatsApp de ${label} es ${c.phone}.${waLink ? ' También te dejé el enlace directo acá abajo.' : ''}`;
+        const written = `${label} (${c.zone})\nWhatsApp: ${c.phone}${waLink ? `\nEnlace directo: ${waLink}` : ''}${webPart}`;
+        return { spoken, written };
+      }
+      if (waLink) {
+        return {
+          spoken: `${nameVocative}te dejé acá abajo el enlace directo de WhatsApp de ${label}.`,
+          written: `${label} (${c.zone})\nWhatsApp: ${waLink}${webPart}`,
+        };
+      }
+      return {
+        spoken: `${nameVocative}${label} no tiene un número de WhatsApp cargado en este momento.`,
+        written: `${label} no tiene un WhatsApp cargado en este momento.`,
+      };
+    };
+
+    const resolvedSpecificMatches =
+      followUpMatch && specificCheck.matchedComercios.length === 0
+        ? [followUpMatch]
+        : specificCheck.matchedComercios;
+
+    if (specificCheck.isSpecific || followUpMatch) {
+      const localSpecific = resolvedSpecificMatches.filter(isZoneMatch);
+      const listToShow = localSpecific.length > 0 ? localSpecific : resolvedSpecificMatches;
+      const label =
+        followUpMatch && listToShow.length === 1
+          ? getComercioLabel(followUpMatch)
+          : specificCheck.requestedLabel || 'ese comercio';
 
       if (listToShow.length > 0) {
         const primary = listToShow[0];
+        const memoryWithComercio: UppaConversationMemory = {
+          ...nextMemory,
+          lastComercioId: primary.id,
+        };
+
+        if (asksContact && listToShow.length === 1) {
+          const contactReply = formatWhatsappContactReply(primary);
+          const waLink = getCleanWhatsappUrl(primary);
+          return {
+            spokenReply: `${contactReply.spoken}${secondaryAddon}`,
+            writtenReply: `${contactReply.written}${secondaryAddon ? `\n\n${secondaryAddon.trim()}` : ''}`,
+            displaySummary: [
+              `${getComercioLabel(primary)} · WhatsApp ${primary.phone || 'disponible'}${waLink ? ` · ${waLink}` : ''}`,
+            ],
+            workflowMode: 'general',
+            matchedProviderIds: [],
+            matchedComercioIds: [primary.id],
+            uiAction: 'none',
+            responsePriority: 'instant_shortcut',
+            matchedClusterId: 'cluster_comercios_directorio',
+            updatedAtLabel,
+            updatedMemory: memoryWithComercio,
+          };
+        }
+
+        const primaryWa = getCleanWhatsappUrl(primary);
         const spokenReply =
           listToShow.length === 1
-            ? `${nameVocative}${formatPreciseComercioDetails(primary)}${secondaryAddon} Decí publicidad o mapa para ver su tarjeta.`
+            ? `${nameVocative}${formatPreciseComercioDetails(primary)}${secondaryAddon} Si querés, pedime su WhatsApp o decí publicidad.`
             : `${nameVocative}sobre ${label}, encontré ${listToShow.length} opciones exactas: ${listToShow
                 .map((c) => formatPreciseComercioDetails(c))
-                .join(' ')}${secondaryAddon} Decí publicidad o mapa para abrir su tarjeta.`;
+                .join(' ')}${secondaryAddon} Decime cuál te interesa si querés el WhatsApp directo.`;
+
+        const writtenReply =
+          listToShow.length === 1
+            ? `${formatPreciseComercioDetails(primary)}${primaryWa ? `\nWhatsApp directo: ${primaryWa}` : ''}${primary.linkUrl ? `\nWeb: ${primary.linkUrl}` : ''}${secondaryAddon ? `\n\n${secondaryAddon.trim()}` : ''}`
+            : `${listToShow
+                .map((c) => {
+                  const wa = getCleanWhatsappUrl(c);
+                  return `${formatPreciseComercioDetails(c)}${wa ? `\nWhatsApp: ${wa}` : ''}`;
+                })
+                .join('\n\n')}${secondaryAddon ? `\n\n${secondaryAddon.trim()}` : ''}`;
 
         return {
           spokenReply,
+          writtenReply,
           displaySummary: listToShow.map(
-            (c) => `${c.businessName} · ${c.category} (${c.zone})${c.phone ? ` · ${c.phone}` : ''}`
+            (c) => `${getComercioLabel(c)} · ${c.category} (${c.zone})${c.phone ? ` · ${c.phone}` : ''}`
           ),
           workflowMode: 'general',
           matchedProviderIds: [],
@@ -3916,7 +4087,7 @@ export function processUppaDeterministicQuery(params: {
           responsePriority: 'instant_shortcut',
           matchedClusterId: 'cluster_comercios_directorio',
           updatedAtLabel,
-          updatedMemory: nextMemory,
+          updatedMemory: memoryWithComercio,
         };
       }
 
@@ -3936,18 +4107,65 @@ export function processUppaDeterministicQuery(params: {
       };
     }
 
-    // Consulta genérica de comercios: NO recitar todos los detalles ni promociones irrelevantes; ofrecer solo los rubros disponibles para que el usuario elija el suyo
+    // Consulta genérica de quienes publicitan / comercios
     const localMatches = comercios.filter(isZoneMatch);
     const availablePool = localMatches.length > 0 ? localMatches : comercios;
 
     if (availablePool.length === 1) {
       const only = availablePool[0];
+      const memoryWithOnly: UppaConversationMemory = {
+        ...nextMemory,
+        lastComercioId: only.id,
+      };
+      if (asksContact) {
+        const contactReply = formatWhatsappContactReply(only);
+        return {
+          spokenReply: contactReply.spoken,
+          writtenReply: contactReply.written,
+          displaySummary: [`${getComercioLabel(only)} · WhatsApp ${only.phone || 'disponible'}`],
+          workflowMode: 'general',
+          matchedProviderIds: [],
+          matchedComercioIds: [only.id],
+          uiAction: 'none',
+          responsePriority: 'instant_shortcut',
+          matchedClusterId: 'cluster_comercios_directorio',
+          updatedAtLabel,
+          updatedMemory: memoryWithOnly,
+        };
+      }
+      const wa = getCleanWhatsappUrl(only);
       return {
-        spokenReply: `${nameVocative}${formatPreciseComercioDetails(only)} Decí publicidad o mapa para ver su tarjeta.`,
-        displaySummary: [`${only.businessName} · ${only.category} (${only.zone})`],
+        spokenReply: `${nameVocative}${formatPreciseComercioDetails(only)} Si querés, pedime su WhatsApp.`,
+        writtenReply: `${formatPreciseComercioDetails(only)}${wa ? `\nWhatsApp directo: ${wa}` : ''}`,
+        displaySummary: [`${getComercioLabel(only)} · ${only.category} (${only.zone})`],
         workflowMode: 'general',
         matchedProviderIds: [],
         matchedComercioIds: [only.id],
+        uiAction: 'none',
+        responsePriority: 'instant_shortcut',
+        matchedClusterId: 'cluster_comercios_directorio',
+        updatedAtLabel,
+        updatedMemory: memoryWithOnly,
+      };
+    }
+
+    if (asksContact && availablePool.length > 0) {
+      const spokenReply = `${nameVocative}estos son los WhatsApp de quienes publicitan en UPPA: ${availablePool
+        .map((c) => `${getComercioLabel(c)}: ${c.phone || 'sin teléfono cargado'}`)
+        .join('. ')}. Decime el nombre del que te interese si querés más detalle o el enlace directo.`;
+      const writtenReply = availablePool
+        .map((c) => {
+          const wa = getCleanWhatsappUrl(c);
+          return `${getComercioLabel(c)} (${c.category}): ${c.phone || 'sin número'}${wa ? `\nWhatsApp: ${wa}` : ''}`;
+        })
+        .join('\n\n');
+      return {
+        spokenReply,
+        writtenReply,
+        displaySummary: availablePool.map((c) => `${getComercioLabel(c)} · ${c.phone || 'sin número'}`),
+        workflowMode: 'general',
+        matchedProviderIds: [],
+        matchedComercioIds: availablePool.map((c) => c.id),
         uiAction: 'none',
         responsePriority: 'instant_shortcut',
         matchedClusterId: 'cluster_comercios_directorio',
@@ -3958,16 +4176,16 @@ export function processUppaDeterministicQuery(params: {
 
     const spokenReply =
       availablePool.length > 0
-        ? `${nameVocative}en UPPA tenés publicados ${availablePool.length} rubros: ${availablePool
-            .map((c) => `${c.businessName} (${c.category})`)
-            .join(', ')}. Decime cuál te interesa y te doy su detalle y contacto exacto.`
+        ? `${nameVocative}en UPPA tenés publicados ${availablePool.length} anunciantes: ${availablePool
+            .map((c) => `${getComercioLabel(c)} (${c.category})`)
+            .join(', ')}. Decime cuál te interesa y te doy su detalle y WhatsApp.`
         : `${nameVocative}por el momento no hay comercios activos publicados en tu localidad.${optionalReminder}`.trim();
 
     return {
       spokenReply,
       displaySummary:
         availablePool.length > 0
-          ? availablePool.map((c) => `${c.businessName} · ${c.category}`)
+          ? availablePool.map((c) => `${getComercioLabel(c)} · ${c.category}`)
           : ['Sin comercios activos registrados en este momento.'],
       workflowMode: 'general',
       matchedProviderIds: [],

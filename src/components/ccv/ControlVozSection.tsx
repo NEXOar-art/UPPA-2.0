@@ -296,6 +296,13 @@ const SINGLE_WORD_TOPICS = new Set([
   'ubicacion',
   'comercios',
   'rotiseria',
+  'casero',
+  'malvinas',
+  'nexo',
+  'whatsapp',
+  'wsp',
+  'publicitan',
+  'anunciantes',
   'ayuda',
   'resumen',
   'mapa',
@@ -1836,7 +1843,8 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
     async (
       text: string,
       queuedAction: UppaAssistantResponse['uiAction'] = 'none',
-      priority: 'instant_shortcut' | 'standard' = 'standard'
+      priority: 'instant_shortcut' | 'standard' = 'standard',
+      writtenTextOverride?: string
     ) => {
       const clean = text.trim();
       if (!clean) {
@@ -1852,7 +1860,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
         return;
       }
 
-      setAssistantReplyText(clean);
+      setAssistantReplyText((writtenTextOverride || clean).trim());
 
       stopSpeaking();
       pendingUiActionRef.current = queuedAction;
@@ -2625,7 +2633,8 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
       void speakText(
         result.spokenReply,
         result.uiAction,
-        result.responsePriority || 'standard'
+        result.responsePriority || 'standard',
+        result.writtenReply
       );
     },
     [speakText, stopSpeaking, submitPedirTransporte, submitPrestarServicio]

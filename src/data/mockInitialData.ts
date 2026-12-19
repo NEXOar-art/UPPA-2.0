@@ -371,7 +371,7 @@ export const MOCK_ADS: AdListing[] = [
     businessName: 'Rotisería Malvinas',
     category: 'Gastronomía & Viandas',
     title: 'Empanadas, pizzas caseras, minutas y viandas calientes',
-    description: 'Comidas caseras al paso y viandas familiares en Barrio Malvinas, Campana. Menú del día con entrega inmediata.',
+    description: 'Todo Casero: comidas caseras al paso y viandas familiares en Barrio Malvinas, Campana. Menú del día con entrega inmediata.',
     phone: '+54 9 3489 69-0058',
     linkUrl: 'https://rotiseria-malvinas.vercel.app',
     whatsappUrl: 'https://wa.me/5493489690058?text=Hola%20Rotiseria%20Malvinas,%20vengo%20desde%20la%20app%20UPPA',
