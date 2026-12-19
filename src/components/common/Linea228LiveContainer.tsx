@@ -56,6 +56,11 @@ import { AiMobilitySafetyDetails, ContextualNewsSnapshot } from './AiMobilitySaf
 import { WeatherDynamicBadge } from './WeatherDynamicBadge';
 import { formatLiveDateTimeParts } from '../../utils/liveDateTime';
 import { computeColectoraTrafficStatus, isColectoraMapEvent } from '../../utils/colectoraTraffic';
+import {
+  fetchTrafficNewsAlerts,
+  filterTrafficAlertsForCorridor,
+  TrafficNewsAlertItem,
+} from '../../services/trafficNewsService';
 
 interface BusReportEventSummary {
   direction?: string;
@@ -182,7 +187,26 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
   const [isAiDetailsOpen, setIsAiDetailsOpen] = useState(false);
   const [isInfoBadgeInline, setIsInfoBadgeInline] = useState(true);
   const [nowTs, setNowTs] = useState<number>(() => Date.now());
+  const [externalTrafficAlerts, setExternalTrafficAlerts] = useState<TrafficNewsAlertItem[]>([]);
   const isDismissedByCloseRef = useRef(false);
+
+  useEffect(() => {
+    let active = true;
+    const loadAlerts = async () => {
+      const payload = await fetchTrafficNewsAlerts();
+      if (active && payload?.items) {
+        setExternalTrafficAlerts(payload.items);
+      }
+    };
+    void loadAlerts();
+    const interval = window.setInterval(() => {
+      void loadAlerts();
+    }, 10 * 60 * 1000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, []);
 
   useEffect(() => {
     setIsAiDetailsOpen(false);
@@ -1099,8 +1123,27 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
     enabled: isVisible,
   });
 
+  const corridorTrafficAlerts = useMemo(
+    () => filterTrafficAlertsForCorridor(externalTrafficAlerts, activeCorridor),
+    [externalTrafficAlerts, activeCorridor]
+  );
+
   const allBannerSegments = useMemo<BannerNewsSegment[]>(() => {
-    const list = [...corridorAiMetrics.segments];
+    const list =
+      corridorTrafficAlerts.length > 0
+        ? corridorAiMetrics.segments.filter((seg) => seg.id !== 'quiet-corridor')
+        : [...corridorAiMetrics.segments];
+
+    for (const news of corridorTrafficAlerts) {
+      list.push({
+        id: news.id,
+        semaforo: news.severity,
+        tag: news.tag,
+        text: news.summary,
+        timestampMs: news.publishedAtMs || nowTs,
+      });
+    }
+
     if (geminiInsight?.bannerSummary) {
       let gemSemaforo: TrafficLightColor =
         geminiInsight.severity === 'critical'
@@ -1141,6 +1184,7 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
   }, [
     corridorAiMetrics.segments,
     corridorAiMetrics.clusterAnalysis.topSemaforo,
+    corridorTrafficAlerts,
     geminiInsight,
     nowTs,
   ]);

@@ -824,6 +824,596 @@ async function createApp() {
     }
   });
 
+  // =========================================================================
+  // NOTICIAS VIALES Y DE ALTO IMPACTO (360Noticia, La Voz de Zárate, El Día de Escobar, Infobae)
+  // Extrae exclusivamente texto plano resumido sobre choques, accidentes y eventos críticos
+  // que dificultan la circulación en vía pública o ruta para todas las líneas de colectivos.
+  // =========================================================================
+  type NewsSourceIdServer = '360noticia' | 'lavozdezarate' | 'eldiadeescobar' | 'infobae';
+  type NewsCorridorServer =
+    | 'all'
+    | 'zarate-campana'
+    | 'zarate-lujan'
+    | 'zarate-escobar'
+    | 'linea-194'
+    | 'linea-204'
+    | 'lima-zarate';
+
+  interface TrafficNewsItemServer {
+    id: string;
+    sourceId: NewsSourceIdServer;
+    sourceLabel: string;
+    category:
+      | 'alto_impacto'
+      | 'paro_transporte'
+      | 'corte_ruta'
+      | 'accidente_choque'
+      | 'clima_calzada'
+      | 'protesta_vial';
+    severity: 'rojo' | 'amarillo';
+    tag: string;
+    headline: string;
+    summary: string;
+    affectedCorridors: NewsCorridorServer[];
+    publishedAtMs: number;
+  }
+
+  interface TrafficNewsPayloadServer {
+    items: TrafficNewsItemServer[];
+    sourcesChecked: Array<{
+      id: NewsSourceIdServer;
+      label: string;
+      ok: boolean;
+      fetchedVia: 'direct' | 'rss' | 'rss_index' | 'error';
+      extractedCount: number;
+    }>;
+    fetchedAt: number;
+  }
+
+  const TRAFFIC_NEWS_CACHE_TTL_MS = 10 * 60 * 1000;
+  let trafficNewsCache: { expiresAt: number; payload: TrafficNewsPayloadServer } | null = null;
+  let trafficNewsLastSuccess: TrafficNewsPayloadServer | null = null;
+
+  const NEWS_UA =
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
+
+  function decodeHtmlEntitiesPlain(input: string): string {
+    return String(input || '')
+      .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/gi, '$1')
+      .replace(/&nbsp;/gi, ' ')
+      .replace(/&amp;/gi, '&')
+      .replace(/&quot;/gi, '"')
+      .replace(/&#39;|&apos;|&#x27;/gi, "'")
+      .replace(/&ldquo;|&rdquo;|&#8220;|&#8221;/gi, '"')
+      .replace(/&lsquo;|&rsquo;|&#8216;|&#8217;/gi, "'")
+      .replace(/&ndash;|&#8211;/gi, '-')
+      .replace(/&mdash;|&#8212;/gi, '-')
+      .replace(/&hellip;|&#8230;/gi, '...')
+      .replace(/&aacute;/gi, 'á')
+      .replace(/&eacute;/gi, 'é')
+      .replace(/&iacute;/gi, 'í')
+      .replace(/&oacute;/gi, 'ó')
+      .replace(/&uacute;/gi, 'ú')
+      .replace(/&ntilde;/gi, 'ñ')
+      .replace(/&Aacute;/g, 'Á')
+      .replace(/&Eacute;/g, 'É')
+      .replace(/&Iacute;/g, 'Í')
+      .replace(/&Oacute;/g, 'Ó')
+      .replace(/&Uacute;/g, 'Ú')
+      .replace(/&Ntilde;/g, 'Ñ')
+      .replace(/&#(\d+);/g, (_m, n) => {
+        const code = Number(n);
+        return Number.isFinite(code) && code >= 32 && code <= 1114111
+          ? String.fromCodePoint(code)
+          : ' ';
+      })
+      .replace(/&#x([0-9a-f]+);/gi, (_m, h) => {
+        const code = parseInt(h, 16);
+        return Number.isFinite(code) && code >= 32 && code <= 1114111
+          ? String.fromCodePoint(code)
+          : ' ';
+      });
+  }
+
+  function stripToSafePlainText(raw: string, maxLen = 220): string {
+    const noTags = decodeHtmlEntitiesPlain(raw)
+      .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+      .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/\s*[-–|]\s*(Diario\s+)?(La\s+Voz\s+de\s+Z[aá]rate|360\s*Noticia|El\s+D[ií]a\s+de\s+Escobar|Infobae).*$/i, '')
+      .replace(/[\u0000-\u001F\u007F]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (noTags.length <= maxLen) return noTags;
+    const cut = noTags.slice(0, maxLen).replace(/\s+\S*$/, '').trim();
+    return `${cut}...`;
+  }
+
+  function normalizeForTrafficMatch(raw: string): string {
+    return raw
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function parseRssItemsPlain(
+    xml: string,
+    maxItems = 50
+  ): Array<{ title: string; snippet: string; publishedAtMs: number }> {
+    const out: Array<{ title: string; snippet: string; publishedAtMs: number }> = [];
+    const itemRegex = /<item\b[^>]*>([\s\S]*?)<\/item>/gi;
+    let m: RegExpExecArray | null;
+    while ((m = itemRegex.exec(xml)) !== null && out.length < maxItems) {
+      const block = m[1];
+      const titleMatch = block.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i);
+      const descMatch = block.match(/<description\b[^>]*>([\s\S]*?)<\/description>/i);
+      const dateMatch = block.match(/<pubDate\b[^>]*>([\s\S]*?)<\/pubDate>/i);
+      const title = stripToSafePlainText(titleMatch?.[1] || '', 190);
+      if (title.length < 14) continue;
+      const snippet = stripToSafePlainText(descMatch?.[1] || '', 240);
+      const parsedMs = dateMatch?.[1] ? Date.parse(decodeHtmlEntitiesPlain(dateMatch[1]).trim()) : NaN;
+      out.push({
+        title,
+        snippet,
+        publishedAtMs: Number.isFinite(parsedMs) ? parsedMs : Date.now(),
+      });
+    }
+    return out;
+  }
+
+  function parseHtmlHeadlinesPlain(
+    html: string,
+    pattern: RegExp,
+    maxItems = 45
+  ): Array<{ title: string; snippet: string; publishedAtMs: number }> {
+    const seen = new Set<string>();
+    const out: Array<{ title: string; snippet: string; publishedAtMs: number }> = [];
+    let m: RegExpExecArray | null;
+    const now = Date.now();
+    while ((m = pattern.exec(html)) !== null && out.length < maxItems) {
+      const title = stripToSafePlainText(m[1] || '', 190);
+      if (title.length < 16) continue;
+      const key = normalizeForTrafficMatch(title);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ title, snippet: '', publishedAtMs: now });
+    }
+    return out;
+  }
+
+  function classifyAndSummarizeTrafficNews(
+    candidate: { title: string; snippet: string; publishedAtMs: number },
+    sourceId: NewsSourceIdServer,
+    sourceLabel: string
+  ): TrafficNewsItemServer | null {
+    const combinedNorm = normalizeForTrafficMatch(`${candidate.title} ${candidate.snippet}`);
+    const titleNorm = normalizeForTrafficMatch(candidate.title);
+
+    // Filtros estrictos para descartar notas sin impacto vial/público (espectáculos, deportes, eventos culturales, columnas)
+    const isOffTopic =
+      /\b(horoscopo|receta|farandula|gran hermano|show en vivo|papa noel|peatonal(?:es)? naviden|arbol(?:es)? de navidad|guacamayos|divorcio|entrega de certificados|curso de electricidad|gaming|lagrimal|teatro|pelicula|estreno|novela|cumpleanos|partido de futbol|torneo|champions|superliga|libertadores|boxeo|tenis|f1|formula 1|boca juniors|river plate|messi|colapinto|celebridades|moda)\b/.test(
+        titleNorm
+      );
+
+    // Descartar noticias exclusivamente del exterior (evita falsas alertas rojas de otros países en líneas locales)
+    const mentionsForeignOnly =
+      /\b(chile|uruguay|brasil|brazil|peru|mexico|colombia|venezuela|ecuador|bolivia|paraguay|espana|madrid|barcelona|francia|italia|alemania|reino unido|londres|estados unidos|ee\.?uu\.?|usa|miami|nueva york|ucrania|rusia|gaza|israel|iran|china|japon|corea)\b/.test(
+        titleNorm
+      ) &&
+      !/\b(argentina|buenos aires|amba|caba|zarate|campana|escobar|lima|lujan|ruta 9|panamericana|parana|litoral)\b/.test(
+        titleNorm
+      );
+    if (mentionsForeignOnly) {
+      return null;
+    }
+
+    // 1. Eventos críticos de alto impacto nacional/social que paralizan la vía pública
+    const isSaqueoOrSiege =
+      /\b(saqueo|saqueos|estado de sitio|toque de queda|disturbios|estallido social|saquean)\b/.test(
+        combinedNorm
+      );
+    const isParoNacional =
+      /\b(paro nacional|paro general|paro total|paro de colectivos|paro de transporte|paro de choferes|paro de trenes|huelga nacional|huelga general|sin colectivos|no circulan colectivos|paralizacion del transporte|paro de la uta|uta paro|medida de fuerza.*colectivo|colectivo.*medida de fuerza)\b/.test(
+        combinedNorm
+      );
+    const isCriticalCutOrDisaster =
+      /\b(corte total|ruta cortada|rutas cortadas|panamericana cortada|puente cortado|puente zarate.*cort|bloqueo total|derrumbe|explosion|incendio forestal|incendio en ruta|choque fatal|accidente fatal|vuelco fatal|colision multiple|conductor fallecido|una persona murio|murieron|murio.*choque|fallecio.*accidente|multiples heridos.*ruta|choque multiple|evacuacion masiva|colapso vial|caos de transito)\b/.test(
+        combinedNorm
+      );
+
+    // 2. Accidentes, choques y dificultades de circulación en vía pública o ruta
+    const isCrashOrAccident =
+      /\b(choque|chocaron|choco|colision|colisionaron|accidente|accidentes|siniestro vial|siniestros viales|vuelco|volco|camion volcado|auto volcado|atropello|atropellaron|despiste|despisto|triple choque|cadena de choques|impacto.*colectivo|contra un colectivo|choco.*colectivo|choco.*camion|accidente.*ruta|accidente.*panamericana)\b/.test(
+        titleNorm
+      );
+    const isRoadDisruption =
+      /\b(corte de transito|corte parcial|cortes de calle|calles cortadas|calle cortada|carril reducido|desvio de transito|desvios|embotellamiento|congestion vehicular|demoras en (?:el transito|panamericana|ruta)|ruta.*anegad|rutas.*afectad|caminos.*afectad|estado de las rutas|camino cortado|inundacion|inundaciones|anegamientos|anegadas|arbol caido|poste caido|alerta roja|alerta naranja.*tormenta|manifestacion|piquete|piquetes|marcha.*transito|protesta.*corta|acampe|bloqueo en ruta|bloqueo de ruta)\b/.test(
+        combinedNorm
+      );
+
+    // Rechazar si es fuera de tema o si no cumple ningún patrón vial/alto impacto
+    if (isOffTopic && !isSaqueoOrSiege && !isParoNacional && !isCriticalCutOrDisaster) {
+      return null;
+    }
+
+    let category: TrafficNewsItemServer['category'] | null = null;
+    let severity: 'rojo' | 'amarillo' = 'amarillo';
+    let tag = `TRÁNSITO · ${sourceLabel.toUpperCase()}`;
+    let impactTail = 'puede dificultar la circulación en vía pública o ruta';
+
+    if (isSaqueoOrSiege) {
+      category = 'alto_impacto';
+      severity = 'rojo';
+      tag = `ALERTA CRÍTICA · ${sourceLabel.toUpperCase()}`;
+      impactTail = 'alto impacto en vía pública, extremar precaución al circular';
+    } else if (isParoNacional) {
+      category = 'paro_transporte';
+      severity = 'rojo';
+      tag = `PARO · ${sourceLabel.toUpperCase()}`;
+      impactTail = 'puede afectar frecuencias y circulación de colectivos y rutas';
+    } else if (isCriticalCutOrDisaster) {
+      category = 'corte_ruta';
+      severity = 'rojo';
+      tag = `CORTE CRÍTICO · ${sourceLabel.toUpperCase()}`;
+      impactTail = 'dificulta gravemente la circulación en vía pública y ruta';
+    } else if (isCrashOrAccident) {
+      // Asegurar que mencione contexto vial o sea de portal local
+      const hasRoadContext =
+        /\b(ruta|panamericana|avenida|av\.|calle|puente|rotonda|colectivo|camion|auto|moto|peaton|ciclista|transito|esquina|cruce|km|autopista|acceso|bajada|subida|estacion|paso a nivel)\b/.test(
+          combinedNorm
+        );
+      if (!hasRoadContext && sourceId === 'infobae') {
+        return null;
+      }
+      category = 'accidente_choque';
+      severity = 'amarillo';
+      tag = `ACCIDENTE · ${sourceLabel.toUpperCase()}`;
+      impactTail = 'posibles demoras y desvíos en la circulación';
+    } else if (isRoadDisruption) {
+      const isWeatherRoad = /\b(inundacion|inundaciones|anegamiento|anegadas|anegad|arbol caido|poste caido|alerta roja|alerta naranja)\b/.test(
+        combinedNorm
+      );
+      const isProtest = /\b(manifestacion|piquete|piquetes|marcha|protesta|acampe|bloqueo)\b/.test(
+        combinedNorm
+      );
+      category = isWeatherRoad
+        ? 'clima_calzada'
+        : isProtest
+        ? 'protesta_vial'
+        : 'corte_ruta';
+      severity = isProtest ? 'amarillo' : 'amarillo';
+      tag = isWeatherRoad
+        ? `CALZADA · ${sourceLabel.toUpperCase()}`
+        : isProtest
+        ? `CORTES · ${sourceLabel.toUpperCase()}`
+        : `RUTAS · ${sourceLabel.toUpperCase()}`;
+      impactTail = isWeatherRoad
+        ? 'calzada y circulación comprometidas, viajar con precaución'
+        : 'puede generar desvíos y demoras en vía pública';
+    }
+
+    if (!category) return null;
+
+    // Descartar noticias demasiado viejas (más de 7 días para RSS con fecha real)
+    const maxAgeMs =
+      category === 'alto_impacto' || category === 'paro_transporte'
+        ? 5 * 24 * 60 * 60 * 1000
+        : 7 * 24 * 60 * 60 * 1000;
+    if (Date.now() - candidate.publishedAtMs > maxAgeMs) {
+      return null;
+    }
+
+    // Asignación inteligente a líneas de colectivos
+    const corridors = new Set<NewsCorridorServer>();
+    if (
+      isSaqueoOrSiege ||
+      isParoNacional ||
+      /\b(todo el pais|nacional|argentina|amba|provincia de buenos aires|ruta 9|panamericana|acceso norte|ruta nacional 9)\b/.test(
+        combinedNorm
+      )
+    ) {
+      corridors.add('all');
+    } else {
+      if (/\b(zarate|puente zarate|brazo largo|ruta 12|ruta 14|ruta 193)\b/.test(combinedNorm)) {
+        corridors.add('zarate-campana');
+        corridors.add('zarate-lujan');
+        corridors.add('zarate-escobar');
+        corridors.add('linea-194');
+        corridors.add('linea-204');
+        corridors.add('lima-zarate');
+      }
+      if (/\b(lima)\b/.test(combinedNorm)) {
+        corridors.add('lima-zarate');
+      }
+      if (/\b(campana|malvinas|otamendi|rio lujan|rotonda mcdonald|colectora|ruta 6)\b/.test(combinedNorm)) {
+        corridors.add('zarate-campana');
+        corridors.add('zarate-lujan');
+        corridors.add('zarate-escobar');
+        corridors.add('linea-194');
+        corridors.add('linea-204');
+      }
+      if (/\b(escobar|garin|maschwitz|matheu|loma verde|ruta 25)\b/.test(combinedNorm)) {
+        corridors.add('zarate-escobar');
+        corridors.add('linea-194');
+        corridors.add('linea-204');
+      }
+      if (/\b(lujan|capilla del senor|exaltacion|los cardales|open door)\b/.test(combinedNorm)) {
+        corridors.add('zarate-lujan');
+      }
+      if (corridors.size === 0) {
+        if (sourceId === '360noticia' || sourceId === 'lavozdezarate' || sourceId === 'eldiadeescobar') {
+          corridors.add('all');
+        } else {
+          // Noticias de Infobae sin mención local/nacional ni paro/saqueo/estado de sitio no deben ensuciar líneas locales
+          return null;
+        }
+      }
+    }
+
+    const cleanHeadline = stripToSafePlainText(candidate.title, 125).replace(/[.]+$/, '');
+    const summary = `${cleanHeadline}. Impacto: ${impactTail}.`;
+    const idSeed = normalizeForTrafficMatch(`${sourceId}_${cleanHeadline}`).replace(/[^a-z0-9]/g, '').slice(0, 40);
+
+    return {
+      id: `news_${idSeed}`,
+      sourceId,
+      sourceLabel,
+      category,
+      severity,
+      tag,
+      headline: cleanHeadline,
+      summary,
+      affectedCorridors: Array.from(corridors),
+      publishedAtMs: candidate.publishedAtMs,
+    };
+  }
+
+  async function fetchTextWithTimeout(url: string, timeoutMs = 7500): Promise<{ ok: boolean; status: number; text: string }> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const resp = await fetch(url, {
+        signal: controller.signal,
+        headers: {
+          Accept: 'text/html,application/rss+xml,application/xml;q=0.9,*/*;q=0.8',
+          'Accept-Language': 'es-AR,es;q=0.9',
+          'User-Agent': NEWS_UA,
+        },
+      });
+      if (!resp.ok) {
+        return { ok: false, status: resp.status, text: '' };
+      }
+      const text = await resp.text();
+      return { ok: true, status: resp.status, text };
+    } catch {
+      return { ok: false, status: 0, text: '' };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function deduplicateTrafficItems(items: TrafficNewsItemServer[]): TrafficNewsItemServer[] {
+    const kept: TrafficNewsItemServer[] = [];
+    const keptTokenSets: Set<string>[] = [];
+    const stop = new Set([
+      'el', 'la', 'los', 'las', 'de', 'del', 'en', 'un', 'una', 'por', 'para', 'con', 'que', 'se', 'y', 'a', 'al', 'es', 'son', 'fue', 'hoy', 'tras', 'luego', 'zona', 'ruta', 'rutas',
+    ]);
+    for (const item of items) {
+      const tokens = new Set(
+        normalizeForTrafficMatch(item.headline)
+          .split(/[^a-z0-9]+/)
+          .filter((t) => t.length >= 4 && !stop.has(t))
+      );
+      let isDup = false;
+      for (const prev of keptTokenSets) {
+        if (tokens.size === 0 || prev.size === 0) continue;
+        let overlap = 0;
+        for (const tok of tokens) {
+          if (prev.has(tok)) overlap += 1;
+        }
+        const ratio = overlap / Math.min(tokens.size, prev.size);
+        if (overlap >= 3 && ratio >= 0.65) {
+          isDup = true;
+          break;
+        }
+      }
+      if (!isDup) {
+        kept.push(item);
+        keptTokenSets.push(tokens);
+      }
+    }
+    return kept;
+  }
+
+  app.get('/api/news/traffic-alerts', async (req: Request, res: Response) => {
+    const forceRefresh = req.query.force === '1';
+    const nowReqMs = Date.now();
+    if (
+      trafficNewsCache &&
+      (trafficNewsCache.expiresAt > nowReqMs &&
+        (!forceRefresh || nowReqMs - trafficNewsCache.payload.fetchedAt < 30_000))
+    ) {
+      res.json({ ok: true, data: { ...trafficNewsCache.payload, cached: true } });
+      return;
+    }
+
+    try {
+      const [r360, rLavoz, rEscobar, rInfobaeSoc, rInfobaePol] = await Promise.all([
+        fetchTextWithTimeout('https://www.360noticia.com'),
+        fetchTextWithTimeout('https://www.diariolavozdezarate.com'),
+        fetchTextWithTimeout('https://eldiadeescobar.com.ar'),
+        fetchTextWithTimeout('https://www.infobae.com/arc/outboundfeeds/rss/category/sociedad/'),
+        fetchTextWithTimeout('https://www.infobae.com/arc/outboundfeeds/rss/category/politica/'),
+      ]);
+
+      const collected: TrafficNewsItemServer[] = [];
+      const sourcesChecked: TrafficNewsPayloadServer['sourcesChecked'] = [];
+
+      // 1. 360noticia.com
+      if (r360.ok && r360.text) {
+        const heads = parseHtmlHeadlinesPlain(
+          r360.text,
+          /<h2[^>]*class="[^"]*post-title[^"]*"[^>]*>\s*<a[^>]*>([\s\S]*?)<\/a>/gi
+        );
+        const matched = heads
+          .map((h) => classifyAndSummarizeTrafficNews(h, '360noticia', '360Noticia'))
+          .filter((x): x is TrafficNewsItemServer => x !== null);
+        collected.push(...matched);
+        sourcesChecked.push({
+          id: '360noticia',
+          label: '360Noticia',
+          ok: true,
+          fetchedVia: 'direct',
+          extractedCount: matched.length,
+        });
+      } else {
+        sourcesChecked.push({
+          id: '360noticia',
+          label: '360Noticia',
+          ok: false,
+          fetchedVia: 'error',
+          extractedCount: 0,
+        });
+      }
+
+      // 2. diariolavozdezarate.com (directo o índice RSS público si Cloudflare responde 403/503)
+      if (rLavoz.ok && rLavoz.text && !/Just a moment\.\.\./i.test(rLavoz.text)) {
+        const heads = parseHtmlHeadlinesPlain(
+          rLavoz.text,
+          /<h[1-3][^>]*>\s*(?:<a[^>]*>)?([\s\S]*?)(?:<\/a>)?\s*<\/h[1-3]>/gi
+        );
+        const matched = heads
+          .map((h) => classifyAndSummarizeTrafficNews(h, 'lavozdezarate', 'La Voz de Zárate'))
+          .filter((x): x is TrafficNewsItemServer => x !== null);
+        collected.push(...matched);
+        sourcesChecked.push({
+          id: 'lavozdezarate',
+          label: 'La Voz de Zárate',
+          ok: true,
+          fetchedVia: 'direct',
+          extractedCount: matched.length,
+        });
+      } else {
+        const rssFallback = await fetchTextWithTimeout(
+          'https://news.google.com/rss/search?q=site:diariolavozdezarate.com&hl=es-419&gl=AR&ceid=AR:es-419'
+        );
+        if (rssFallback.ok && rssFallback.text) {
+          const items = parseRssItemsPlain(rssFallback.text, 40);
+          const matched = items
+            .map((h) => classifyAndSummarizeTrafficNews(h, 'lavozdezarate', 'La Voz de Zárate'))
+            .filter((x): x is TrafficNewsItemServer => x !== null);
+          collected.push(...matched);
+          sourcesChecked.push({
+            id: 'lavozdezarate',
+            label: 'La Voz de Zárate',
+            ok: true,
+            fetchedVia: 'rss_index',
+            extractedCount: matched.length,
+          });
+        } else {
+          sourcesChecked.push({
+            id: 'lavozdezarate',
+            label: 'La Voz de Zárate',
+            ok: false,
+            fetchedVia: 'error',
+            extractedCount: 0,
+          });
+        }
+      }
+
+      // 3. eldiadeescobar.com.ar
+      if (rEscobar.ok && rEscobar.text) {
+        const heads = parseHtmlHeadlinesPlain(
+          rEscobar.text,
+          /<a[^>]*class="[^"]*\btitle\b[^"]*"[^>]*>([\s\S]*?)<\/a>/gi
+        );
+        const matched = heads
+          .map((h) => classifyAndSummarizeTrafficNews(h, 'eldiadeescobar', 'El Día de Escobar'))
+          .filter((x): x is TrafficNewsItemServer => x !== null);
+        collected.push(...matched);
+        sourcesChecked.push({
+          id: 'eldiadeescobar',
+          label: 'El Día de Escobar',
+          ok: true,
+          fetchedVia: 'direct',
+          extractedCount: matched.length,
+        });
+      } else {
+        sourcesChecked.push({
+          id: 'eldiadeescobar',
+          label: 'El Día de Escobar',
+          ok: false,
+          fetchedVia: 'error',
+          extractedCount: 0,
+        });
+      }
+
+      // 4. infobae.com (RSS Argentina Sociedad + Política)
+      if (rInfobaeSoc.ok || rInfobaePol.ok) {
+        const items = [
+          ...(rInfobaeSoc.ok ? parseRssItemsPlain(rInfobaeSoc.text, 50) : []),
+          ...(rInfobaePol.ok ? parseRssItemsPlain(rInfobaePol.text, 40) : []),
+        ];
+        const matched = items
+          .map((h) => classifyAndSummarizeTrafficNews(h, 'infobae', 'Infobae'))
+          .filter((x): x is TrafficNewsItemServer => x !== null);
+        collected.push(...matched);
+        sourcesChecked.push({
+          id: 'infobae',
+          label: 'Infobae',
+          ok: true,
+          fetchedVia: 'rss',
+          extractedCount: matched.length,
+        });
+      } else {
+        sourcesChecked.push({
+          id: 'infobae',
+          label: 'Infobae',
+          ok: false,
+          fetchedVia: 'error',
+          extractedCount: 0,
+        });
+      }
+
+      const rankSeverity = (s: 'rojo' | 'amarillo') => (s === 'rojo' ? 2 : 1);
+      collected.sort((a, b) => {
+        const sDiff = rankSeverity(b.severity) - rankSeverity(a.severity);
+        if (sDiff !== 0) return sDiff;
+        return b.publishedAtMs - a.publishedAtMs;
+      });
+
+      const finalItems = deduplicateTrafficItems(collected).slice(0, 8);
+      const nowMs = Date.now();
+      const payload: TrafficNewsPayloadServer = {
+        items: finalItems,
+        sourcesChecked,
+        fetchedAt: nowMs,
+      };
+
+      trafficNewsCache = {
+        expiresAt: nowMs + TRAFFIC_NEWS_CACHE_TTL_MS,
+        payload,
+      };
+      trafficNewsLastSuccess = payload;
+
+      res.json({ ok: true, data: { ...payload, cached: false } });
+    } catch (err: any) {
+      if (trafficNewsLastSuccess) {
+        res.json({
+          ok: true,
+          data: { ...trafficNewsLastSuccess, cached: true },
+        });
+        return;
+      }
+      res.status(502).json({
+        ok: false,
+        message: err?.message || 'No se pudieron obtener noticias viales externas.',
+      });
+    }
+  });
+
   app.post('/api/ai/mobility-insight', async (req: Request, res: Response) => {
     const ai = getGeminiClient();
     if (!ai) {
