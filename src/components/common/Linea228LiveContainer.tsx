@@ -58,7 +58,7 @@ import { formatLiveDateTimeParts } from '../../utils/liveDateTime';
 import { computeColectoraTrafficStatus, isColectoraMapEvent } from '../../utils/colectoraTraffic';
 import {
   fetchTrafficNewsAlerts,
-  filterTrafficAlertsForCorridor,
+  selectScheduledBannerTrafficAlerts,
   TrafficNewsAlertItem,
 } from '../../services/trafficNewsService';
 
@@ -81,6 +81,7 @@ interface BannerNewsSegment {
   text: string;
   timestampMs: number;
   exposureBadge?: string;
+  priorityBucket?: number;
 }
 
 interface Linea228LiveContainerProps {
@@ -1123,24 +1124,50 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
     enabled: isVisible,
   });
 
-  const corridorTrafficAlerts = useMemo(
-    () => filterTrafficAlertsForCorridor(externalTrafficAlerts, activeCorridor),
-    [externalTrafficAlerts, activeCorridor]
+  const scheduledTrafficAlerts = useMemo(
+    () => selectScheduledBannerTrafficAlerts(externalTrafficAlerts, activeCorridor, nowTs),
+    [externalTrafficAlerts, activeCorridor, nowTs]
   );
 
   const allBannerSegments = useMemo<BannerNewsSegment[]>(() => {
-    const list =
-      corridorTrafficAlerts.length > 0
+    // Prioridad estricta en banner:
+    // 7: Evento/reporte crítico (rojo) generado por usuarios de la plataforma
+    // 6: Noticia externa NUEVA crítica (rojo, primeros 10m)
+    // 5: Evento/reporte de atención (amarillo) generado por usuarios de la plataforma
+    // 4: Noticia externa NUEVA de atención (amarillo, primeros 10m)
+    // 3: Repetición cada 60m de noticia crítica vigente (hasta 8h)
+    // 2: Repetición cada 60m de noticia de atención vigente (hasta 8h)
+    // 1: Información verde/normal de la plataforma (GPS, normal, SUBE ok)
+    const userSegments: BannerNewsSegment[] = (
+      scheduledTrafficAlerts.length > 0
         ? corridorAiMetrics.segments.filter((seg) => seg.id !== 'quiet-corridor')
-        : [...corridorAiMetrics.segments];
+        : [...corridorAiMetrics.segments]
+    ).map((seg) => ({
+      ...seg,
+      priorityBucket:
+        seg.semaforo === 'rojo' ? 7 : seg.semaforo === 'amarillo' ? 5 : 1,
+    }));
 
-    for (const news of corridorTrafficAlerts) {
+    const list: BannerNewsSegment[] = [...userSegments];
+
+    for (const scheduled of scheduledTrafficAlerts) {
+      const { item: news, displayPhase, exposureBadge } = scheduled;
+      const bucket =
+        displayPhase === 'new'
+          ? news.severity === 'rojo'
+            ? 6
+            : 4
+          : news.severity === 'rojo'
+          ? 3
+          : 2;
       list.push({
         id: news.id,
         semaforo: news.severity,
         tag: news.tag,
         text: news.summary,
-        timestampMs: news.publishedAtMs || nowTs,
+        timestampMs: news.firstSeenAtMs || news.publishedAtMs || nowTs,
+        exposureBadge,
+        priorityBucket: bucket,
       });
     }
 
@@ -1173,18 +1200,22 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
             : 'GUÍA · NORMAL',
         text: geminiInsight.bannerSummary,
         timestampMs: nowTs,
+        priorityBucket: gemSemaforo === 'rojo' ? 7 : gemSemaforo === 'amarillo' ? 5 : 1,
       };
       list.push(geminiSeg);
     }
+
     return list.sort((a, b) => {
-      const rDiff = getTrafficLightRank(b.semaforo) - getTrafficLightRank(a.semaforo);
-      if (rDiff !== 0) return rDiff;
+      const bDiff =
+        (b.priorityBucket ?? getTrafficLightRank(b.semaforo)) -
+        (a.priorityBucket ?? getTrafficLightRank(a.semaforo));
+      if (bDiff !== 0) return bDiff;
       return b.timestampMs - a.timestampMs;
     });
   }, [
     corridorAiMetrics.segments,
     corridorAiMetrics.clusterAnalysis.topSemaforo,
-    corridorTrafficAlerts,
+    scheduledTrafficAlerts,
     geminiInsight,
     nowTs,
   ]);

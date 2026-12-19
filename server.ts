@@ -829,7 +829,12 @@ async function createApp() {
   // Extrae exclusivamente texto plano resumido sobre choques, accidentes y eventos críticos
   // que dificultan la circulación en vía pública o ruta para todas las líneas de colectivos.
   // =========================================================================
-  type NewsSourceIdServer = '360noticia' | 'lavozdezarate' | 'eldiadeescobar' | 'infobae';
+  type NewsSourceIdServer =
+    | '360noticia'
+    | 'lavozdezarate'
+    | 'eldiadeescobar'
+    | 'infobae'
+    | 'diariodelujan';
   type NewsCorridorServer =
     | 'all'
     | 'zarate-campana'
@@ -856,6 +861,10 @@ async function createApp() {
     summary: string;
     affectedCorridors: NewsCorridorServer[];
     publishedAtMs: number;
+    firstSeenAtMs?: number;
+    lastSeenAtMs?: number;
+    isStillActive?: boolean;
+    isPersisting?: boolean;
   }
 
   interface TrafficNewsPayloadServer {
@@ -871,8 +880,18 @@ async function createApp() {
   }
 
   const TRAFFIC_NEWS_CACHE_TTL_MS = 10 * 60 * 1000;
+  const TRAFFIC_NEWS_MAX_PERSISTENCE_MS = 8 * 60 * 60 * 1000;
   let trafficNewsCache: { expiresAt: number; payload: TrafficNewsPayloadServer } | null = null;
   let trafficNewsLastSuccess: TrafficNewsPayloadServer | null = null;
+  const trafficNewsRegistry = new Map<
+    string,
+    {
+      item: TrafficNewsItemServer;
+      firstSeenAtMs: number;
+      lastSeenAtMs: number;
+      isStillActive: boolean;
+    }
+  >();
 
   const NEWS_UA =
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
@@ -920,7 +939,7 @@ async function createApp() {
       .replace(/<script[\s\S]*?<\/script>/gi, ' ')
       .replace(/<style[\s\S]*?<\/style>/gi, ' ')
       .replace(/<[^>]+>/g, ' ')
-      .replace(/\s*[-–|]\s*(Diario\s+)?(La\s+Voz\s+de\s+Z[aá]rate|360\s*Noticia|El\s+D[ií]a\s+de\s+Escobar|Infobae).*$/i, '')
+      .replace(/\s*[-–|]\s*(Diario\s+)?(La\s+Voz\s+de\s+Z[aá]rate|360\s*Noticia|El\s+D[ií]a\s+de\s+Escobar|Infobae|Diario\s+de\s+Luj[aá]n|El\s+Diario).*$/i, '')
       .replace(/[\u0000-\u001F\u007F]/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
@@ -1139,11 +1158,21 @@ async function createApp() {
         corridors.add('linea-194');
         corridors.add('linea-204');
       }
-      if (/\b(lujan|capilla del senor|exaltacion|los cardales|open door)\b/.test(combinedNorm)) {
+      if (
+        /\b(lujan|capilla del senor|exaltacion|los cardales|open door|jauregui|cortinez|torres|ruta 5|ruta 7|acceso oeste)\b/.test(
+          combinedNorm
+        )
+      ) {
         corridors.add('zarate-lujan');
       }
       if (corridors.size === 0) {
-        if (sourceId === '360noticia' || sourceId === 'lavozdezarate' || sourceId === 'eldiadeescobar') {
+        if (sourceId === 'diariodelujan') {
+          corridors.add('zarate-lujan');
+        } else if (
+          sourceId === '360noticia' ||
+          sourceId === 'lavozdezarate' ||
+          sourceId === 'eldiadeescobar'
+        ) {
           corridors.add('all');
         } else {
           // Noticias de Infobae sin mención local/nacional ni paro/saqueo/estado de sitio no deben ensuciar líneas locales
@@ -1240,16 +1269,18 @@ async function createApp() {
     }
 
     try {
-      const [r360, rLavoz, rEscobar, rInfobaeSoc, rInfobaePol] = await Promise.all([
+      const [r360, rLavoz, rEscobar, rInfobaeSoc, rInfobaePol, rLujanFeed] = await Promise.all([
         fetchTextWithTimeout('https://www.360noticia.com'),
         fetchTextWithTimeout('https://www.diariolavozdezarate.com'),
         fetchTextWithTimeout('https://eldiadeescobar.com.ar'),
         fetchTextWithTimeout('https://www.infobae.com/arc/outboundfeeds/rss/category/sociedad/'),
         fetchTextWithTimeout('https://www.infobae.com/arc/outboundfeeds/rss/category/politica/'),
+        fetchTextWithTimeout('https://diariodelujan.com/feed/'),
       ]);
 
       const collected: TrafficNewsItemServer[] = [];
       const sourcesChecked: TrafficNewsPayloadServer['sourcesChecked'] = [];
+      const successfulSources = new Set<NewsSourceIdServer>();
 
       // 1. 360noticia.com
       if (r360.ok && r360.text) {
@@ -1261,6 +1292,7 @@ async function createApp() {
           .map((h) => classifyAndSummarizeTrafficNews(h, '360noticia', '360Noticia'))
           .filter((x): x is TrafficNewsItemServer => x !== null);
         collected.push(...matched);
+        successfulSources.add('360noticia');
         sourcesChecked.push({
           id: '360noticia',
           label: '360Noticia',
@@ -1288,6 +1320,7 @@ async function createApp() {
           .map((h) => classifyAndSummarizeTrafficNews(h, 'lavozdezarate', 'La Voz de Zárate'))
           .filter((x): x is TrafficNewsItemServer => x !== null);
         collected.push(...matched);
+        successfulSources.add('lavozdezarate');
         sourcesChecked.push({
           id: 'lavozdezarate',
           label: 'La Voz de Zárate',
@@ -1305,6 +1338,7 @@ async function createApp() {
             .map((h) => classifyAndSummarizeTrafficNews(h, 'lavozdezarate', 'La Voz de Zárate'))
             .filter((x): x is TrafficNewsItemServer => x !== null);
           collected.push(...matched);
+          successfulSources.add('lavozdezarate');
           sourcesChecked.push({
             id: 'lavozdezarate',
             label: 'La Voz de Zárate',
@@ -1333,6 +1367,7 @@ async function createApp() {
           .map((h) => classifyAndSummarizeTrafficNews(h, 'eldiadeescobar', 'El Día de Escobar'))
           .filter((x): x is TrafficNewsItemServer => x !== null);
         collected.push(...matched);
+        successfulSources.add('eldiadeescobar');
         sourcesChecked.push({
           id: 'eldiadeescobar',
           label: 'El Día de Escobar',
@@ -1360,6 +1395,7 @@ async function createApp() {
           .map((h) => classifyAndSummarizeTrafficNews(h, 'infobae', 'Infobae'))
           .filter((x): x is TrafficNewsItemServer => x !== null);
         collected.push(...matched);
+        successfulSources.add('infobae');
         sourcesChecked.push({
           id: 'infobae',
           label: 'Infobae',
@@ -1377,15 +1413,121 @@ async function createApp() {
         });
       }
 
+      // 5. diariodelujan.com (RSS /feed/ con respaldo directo HTML)
+      if (rLujanFeed.ok && /<item\b/i.test(rLujanFeed.text)) {
+        const items = parseRssItemsPlain(rLujanFeed.text, 40);
+        const matched = items
+          .map((h) => classifyAndSummarizeTrafficNews(h, 'diariodelujan', 'Diario de Luján'))
+          .filter((x): x is TrafficNewsItemServer => x !== null);
+        collected.push(...matched);
+        successfulSources.add('diariodelujan');
+        sourcesChecked.push({
+          id: 'diariodelujan',
+          label: 'Diario de Luján',
+          ok: true,
+          fetchedVia: 'rss',
+          extractedCount: matched.length,
+        });
+      } else {
+        const rLujanHtml = await fetchTextWithTimeout('https://diariodelujan.com/');
+        if (rLujanHtml.ok && rLujanHtml.text) {
+          const heads = parseHtmlHeadlinesPlain(
+            rLujanHtml.text,
+            /<h[1-3][^>]*>\s*(?:<a[^>]*>)?([\s\S]*?)(?:<\/a>)?\s*<\/h[1-3]>/gi
+          );
+          const matched = heads
+            .map((h) => classifyAndSummarizeTrafficNews(h, 'diariodelujan', 'Diario de Luján'))
+            .filter((x): x is TrafficNewsItemServer => x !== null);
+          collected.push(...matched);
+          successfulSources.add('diariodelujan');
+          sourcesChecked.push({
+            id: 'diariodelujan',
+            label: 'Diario de Luján',
+            ok: true,
+            fetchedVia: 'direct',
+            extractedCount: matched.length,
+          });
+        } else {
+          sourcesChecked.push({
+            id: 'diariodelujan',
+            label: 'Diario de Luján',
+            ok: false,
+            fetchedVia: 'error',
+            extractedCount: 0,
+          });
+        }
+      }
+
+      // Actualizar registro de vigencia (8 hs máximo desde firstSeenAtMs; se baja si deja de estar vigente en la fuente)
+      const nowMs = Date.now();
+      const dedupedFresh = deduplicateTrafficItems(collected);
+      const seenIdsThisFetch = new Set<string>();
+
+      for (const item of dedupedFresh) {
+        seenIdsThisFetch.add(item.id);
+        const existing = trafficNewsRegistry.get(item.id);
+        if (existing && nowMs - existing.firstSeenAtMs < TRAFFIC_NEWS_MAX_PERSISTENCE_MS) {
+          existing.item = {
+            ...item,
+            firstSeenAtMs: existing.firstSeenAtMs,
+            lastSeenAtMs: nowMs,
+            isStillActive: true,
+            isPersisting: nowMs - existing.firstSeenAtMs >= 10 * 60 * 1000,
+          };
+          existing.lastSeenAtMs = nowMs;
+          existing.isStillActive = true;
+        } else {
+          trafficNewsRegistry.set(item.id, {
+            item: {
+              ...item,
+              firstSeenAtMs: nowMs,
+              lastSeenAtMs: nowMs,
+              isStillActive: true,
+              isPersisting: false,
+            },
+            firstSeenAtMs: nowMs,
+            lastSeenAtMs: nowMs,
+            isStillActive: true,
+          });
+        }
+      }
+
+      for (const [id, entry] of trafficNewsRegistry.entries()) {
+        // Expirar definitivamente a las 8 hs desde primera detección
+        if (nowMs - entry.firstSeenAtMs >= TRAFFIC_NEWS_MAX_PERSISTENCE_MS) {
+          trafficNewsRegistry.delete(id);
+          continue;
+        }
+        // Si la fuente respondió OK y la noticia ya no figura publicada, perdió vigencia y se retira
+        if (successfulSources.has(entry.item.sourceId) && !seenIdsThisFetch.has(id)) {
+          entry.isStillActive = false;
+          entry.item.isStillActive = false;
+          trafficNewsRegistry.delete(id);
+        }
+      }
+
+      const activeItems = Array.from(trafficNewsRegistry.values())
+        .filter((e) => e.isStillActive)
+        .map((e) => ({
+          ...e.item,
+          firstSeenAtMs: e.firstSeenAtMs,
+          lastSeenAtMs: e.lastSeenAtMs,
+          isStillActive: true,
+          isPersisting: nowMs - e.firstSeenAtMs >= 10 * 60 * 1000,
+        }));
+
       const rankSeverity = (s: 'rojo' | 'amarillo') => (s === 'rojo' ? 2 : 1);
-      collected.sort((a, b) => {
+      activeItems.sort((a, b) => {
+        // Dar protagonismo a noticias más nuevas primero, luego severidad roja > amarilla
+        const aNew = (nowMs - (a.firstSeenAtMs || nowMs)) < 10 * 60 * 1000 ? 1 : 0;
+        const bNew = (nowMs - (b.firstSeenAtMs || nowMs)) < 10 * 60 * 1000 ? 1 : 0;
+        if (aNew !== bNew) return bNew - aNew;
         const sDiff = rankSeverity(b.severity) - rankSeverity(a.severity);
         if (sDiff !== 0) return sDiff;
-        return b.publishedAtMs - a.publishedAtMs;
+        return (b.firstSeenAtMs || b.publishedAtMs) - (a.firstSeenAtMs || a.publishedAtMs);
       });
 
-      const finalItems = deduplicateTrafficItems(collected).slice(0, 8);
-      const nowMs = Date.now();
+      const finalItems = activeItems.slice(0, 12);
       const payload: TrafficNewsPayloadServer = {
         items: finalItems,
         sourcesChecked,
