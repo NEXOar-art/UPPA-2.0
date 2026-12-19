@@ -30,11 +30,17 @@ interface SharedVoiceAudioBundle {
 }
 
 let sharedBundle: SharedVoiceAudioBundle | null = null;
+let sharedAudioEl: HTMLAudioElement | null = null;
+let sharedAudioElUnlocked = false;
 let mobileAudioUnlocked = false;
 let micPermissionState: MobileMicPermissionState = 'unknown';
 let micPermissionStatusRef: PermissionStatus | null = null;
 let inFlightMicPrime: Promise<'granted' | 'denied' | 'unsupported' | 'error'> | null = null;
 let prewarmedHandle: PrewarmedRecognitionHandle | null = null;
+
+// WAV silencioso válido (204 bytes: header RIFF/WAVE exacto + 80 muestras PCM 16-bit mono 8kHz en cero = 10ms silencio real)
+const SILENT_WAV_DATA_URI =
+  'data:audio/wav;base64,UklGRsQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YaAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
 
 const permissionListeners = new Set<(state: MobileMicPermissionState) => void>();
 
@@ -144,6 +150,68 @@ export function subscribeMobileMicPermissionChange(
   };
 }
 
+export function getSharedVoiceAudioElement(): HTMLAudioElement | null {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return null;
+  if (!sharedAudioEl) {
+    try {
+      const el = document.createElement('audio');
+      el.preload = 'auto';
+      el.setAttribute('playsinline', '');
+      el.setAttribute('webkit-playsinline', '');
+      (el as any).playsInline = true;
+      el.volume = 1;
+      el.muted = false;
+      sharedAudioEl = el;
+    } catch {
+      return null;
+    }
+  }
+  return sharedAudioEl;
+}
+
+export function buildWavBlobFromPcmChunks(
+  pcmChunks: Uint8Array[],
+  sampleRate = 24000
+): Blob {
+  let totalBytes = 0;
+  for (const chunk of pcmChunks) totalBytes += chunk.byteLength;
+  const evenBytes = totalBytes - (totalBytes % 2);
+  const buffer = new ArrayBuffer(44 + evenBytes);
+  const view = new DataView(buffer);
+
+  const writeStr = (offset: number, str: string) => {
+    for (let i = 0; i < str.length; i++) {
+      view.setUint8(offset + i, str.charCodeAt(i));
+    }
+  };
+
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + evenBytes, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true); // PCM chunk size
+  view.setUint16(20, 1, true); // audio format = PCM
+  view.setUint16(22, 1, true); // channels = 1 (mono)
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true); // byte rate
+  view.setUint16(32, 2, true); // block align
+  view.setUint16(34, 16, true); // bits per sample
+  writeStr(36, 'data');
+  view.setUint32(40, evenBytes, true);
+
+  const out = new Uint8Array(buffer, 44, evenBytes);
+  let writeOffset = 0;
+  for (const chunk of pcmChunks) {
+    const remaining = evenBytes - writeOffset;
+    if (remaining <= 0) break;
+    const toCopy = Math.min(chunk.byteLength, remaining);
+    out.set(chunk.subarray(0, toCopy), writeOffset);
+    writeOffset += toCopy;
+  }
+
+  return new Blob([buffer], { type: 'audio/wav' });
+}
+
 export function getSharedVoiceAudioBundle(): SharedVoiceAudioBundle | null {
   if (typeof window === 'undefined') return null;
   const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
@@ -151,7 +219,8 @@ export function getSharedVoiceAudioBundle(): SharedVoiceAudioBundle | null {
 
   if (!sharedBundle || sharedBundle.ctx.state === 'closed') {
     try {
-      const ctx = new AudioCtx({ sampleRate: 24000 });
+      // En móviles Android/iOS usar frecuencia nativa del hardware evita AudioContext silenciosos o mal ruteados
+      const ctx = isMobileBrowser() ? new AudioCtx() : new AudioCtx({ sampleRate: 24000 });
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 256;
       analyser.smoothingTimeConstant = 0.72;
@@ -203,6 +272,30 @@ export function unlockMobileVoiceOnUserGesture(): void {
         mobileAudioUnlocked = true;
       } catch {}
     }
+  }
+
+  // Desbloquear también el elemento <audio playsInline> compartido (muted=false sobre PCM en cero para abrir la ruta audible real en iOS/Android)
+  const el = getSharedVoiceAudioElement();
+  if (el && !sharedAudioElUnlocked) {
+    try {
+      el.muted = false;
+      el.volume = 1;
+      el.src = SILENT_WAV_DATA_URI;
+      const playRes = el.play();
+      if (playRes && typeof playRes.then === 'function') {
+        playRes
+          .then(() => {
+            sharedAudioElUnlocked = true;
+            try {
+              el.pause();
+              el.currentTime = 0;
+            } catch {}
+          })
+          .catch(() => {});
+      } else {
+        sharedAudioElUnlocked = true;
+      }
+    } catch {}
   }
 
   try {
