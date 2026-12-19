@@ -683,6 +683,8 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
   const [isVoiceMuted, setIsVoiceMuted] = useState(false);
   const [isUserVoiceDetected, setIsUserVoiceDetected] = useState(false);
   const [orbImageFailed, setOrbImageFailed] = useState(false);
+  const [assistantReplyText, setAssistantReplyText] = useState('');
+  const assistantReplyFieldRef = useRef<HTMLTextAreaElement | null>(null);
 
   const [activeWorkflow, setActiveWorkflow] = useState<
     'general' | 'whatsapp_servicio' | 'pedir_transporte' | 'prestar_servicio'
@@ -1850,6 +1852,8 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
         return;
       }
 
+      setAssistantReplyText(clean);
+
       stopSpeaking();
       pendingUiActionRef.current = queuedAction;
 
@@ -2631,6 +2635,12 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
     sendMessageRef.current = sendMessageToUppa;
   }, [sendMessageToUppa]);
 
+  useEffect(() => {
+    if (assistantReplyFieldRef.current) {
+      assistantReplyFieldRef.current.scrollTop = 0;
+    }
+  }, [assistantReplyText]);
+
   // Pre-cachear la voz española más natural apenas el navegador cargue la lista de voces
   useEffect(() => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
@@ -3250,8 +3260,29 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
         </div>
       </main>
 
-      {/* Pie vacío para centrar verticalmente la figura viva de UPPA sin botones de control */}
-      <div className="shrink-0 h-11" aria-hidden="true" />
+      {/* Campo limpio de respuesta en texto debajo de UPPA — solo el campo dentro de la tarjeta, sin botones */}
+      <div className="relative z-20 shrink-0 w-full px-4 sm:px-6 pb-4 sm:pb-6 flex justify-center">
+        <div
+          className={`w-full max-w-xl rounded-2xl border bg-slate-50/90 backdrop-blur-sm px-4 py-3 transition-all duration-300 ${
+            isSpeaking
+              ? 'border-sky-300/90 shadow-[0_8px_28px_rgba(14,165,233,0.12)]'
+              : isListening
+              ? 'border-emerald-200/90 shadow-[0_6px_22px_rgba(16,185,129,0.08)]'
+              : 'border-slate-200/90 shadow-sm'
+          }`}
+        >
+          <textarea
+            ref={assistantReplyFieldRef}
+            readOnly
+            rows={3}
+            value={assistantReplyText}
+            placeholder="La respuesta de UPPA aparecerá aquí..."
+            aria-label="Respuesta del asistente UPPA"
+            aria-live="polite"
+            className="w-full bg-transparent border-0 p-0 text-sm sm:text-[15px] leading-relaxed text-slate-800 placeholder:text-slate-400 resize-none overflow-y-auto focus:outline-none select-text cursor-text"
+          />
+        </div>
+      </div>
     </div>
   );
 };
