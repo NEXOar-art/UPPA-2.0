@@ -348,11 +348,13 @@ export function unlockMobileVoiceOnUserGesture(options?: {
   } catch {}
 }
 
-export async function resumeSharedAudioBundle(): Promise<SharedVoiceAudioBundle | null> {
+export async function resumeSharedAudioBundle(
+  audioSessionMode: 'play-and-record' | 'playback' = 'play-and-record'
+): Promise<SharedVoiceAudioBundle | null> {
   const bundle = getSharedVoiceAudioBundle();
   if (!bundle) return null;
   if (bundle.ctx.state === 'suspended') {
-    setPreferredAudioSession('play-and-record');
+    setPreferredAudioSession(audioSessionMode);
     try {
       await Promise.race([
         bundle.ctx.resume(),
@@ -629,25 +631,43 @@ function speakAnnouncementWebSpeechFallback(text: string): void {
   } catch {}
 }
 
-async function tryPlayWavViaSharedAudioContext(wavUrl: string, myOp: number): Promise<boolean> {
+async function tryPlayWavViaSharedAudioContext(
+  wavUrl: string,
+  myOp: number
+): Promise<'played' | 'ctx_unavailable' | 'server_failed' | 'cancelled'> {
+  const controller =
+    typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timeoutId =
+    controller && typeof window !== 'undefined'
+      ? window.setTimeout(() => controller.abort(), 4500)
+      : null;
   try {
-    const bundle = await resumeSharedAudioBundle();
-    if (!bundle || bundle.ctx.state !== 'running' || sharedAudioOpToken !== myOp) {
-      return false;
+    const bundle = await resumeSharedAudioBundle('playback');
+    if (sharedAudioOpToken !== myOp) return 'cancelled';
+    if (!bundle || bundle.ctx.state !== 'running') {
+      return 'ctx_unavailable';
     }
-    const resp = await fetch(wavUrl, { method: 'GET' });
-    if (!resp.ok || sharedAudioOpToken !== myOp) return false;
+    const resp = await fetch(wavUrl, {
+      method: 'GET',
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+    if (sharedAudioOpToken !== myOp) return 'cancelled';
+    if (!resp.ok) return 'server_failed';
     const arr = await resp.arrayBuffer();
-    if (sharedAudioOpToken !== myOp) return false;
+    if (sharedAudioOpToken !== myOp) return 'cancelled';
     const decoded = await bundle.ctx.decodeAudioData(arr.slice(0));
-    if (sharedAudioOpToken !== myOp) return false;
+    if (sharedAudioOpToken !== myOp) return 'cancelled';
     const src = bundle.ctx.createBufferSource();
     src.buffer = decoded;
     src.connect(bundle.analyser);
     src.start(0);
-    return true;
-  } catch {
-    return false;
+    return 'played';
+  } catch (err: any) {
+    if (sharedAudioOpToken !== myOp) return 'cancelled';
+    if (err?.name === 'AbortError') return 'server_failed';
+    return 'ctx_unavailable';
+  } finally {
+    if (timeoutId !== null) window.clearTimeout(timeoutId);
   }
 }
 
@@ -734,9 +754,15 @@ export function speakAnnouncementReliable(rawText: string): void {
     });
   };
 
-  void tryPlayWavViaSharedAudioContext(wavUrl, myOp).then((playedCtx) => {
-    if (!playedCtx) {
-      fallbackChain();
+  void tryPlayWavViaSharedAudioContext(wavUrl, myOp).then((outcome) => {
+    if (outcome === 'played' || outcome === 'cancelled' || sharedAudioOpToken !== myOp) {
+      return;
     }
+    if (outcome === 'server_failed') {
+      // Evitar re-pedir el mismo WAV fallido/lento: hablar de inmediato con SpeechSynthesis
+      speakAnnouncementWebSpeechFallback(clean);
+      return;
+    }
+    fallbackChain();
   });
 }

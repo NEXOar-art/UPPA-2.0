@@ -2099,7 +2099,7 @@ async function createApp() {
 
     try {
       const streamPromise = audioAi.interactions.create({
-        model: 'gemini-3.8-flash-lite-tts',
+        model: 'gemini-3.8-flash-tts',
         input: [
           {
             type: 'text',
@@ -2115,7 +2115,7 @@ async function createApp() {
         ],
         response_format: { type: 'audio' },
         generation_config: {
-          speech_config: [{ voice: 'Kore' }],
+          speech_config: [{ language: 'es-AR', voice: 'Kore' }],
         },
         stream: true,
         store: false,
@@ -2304,7 +2304,7 @@ async function createApp() {
 
     try {
       const streamPromise = audioAi.interactions.create({
-        model: 'gemini-3.8-flash-lite-tts',
+        model: 'gemini-3.8-flash-tts',
         input: [
           {
             type: 'text',
@@ -2320,7 +2320,7 @@ async function createApp() {
         ],
         response_format: { type: 'audio' },
         generation_config: {
-          speech_config: [{ voice: 'Kore' }],
+          speech_config: [{ language: 'es-AR', voice: 'Kore' }],
         },
         stream: true,
         store: false,
@@ -2329,7 +2329,7 @@ async function createApp() {
       const stream = await Promise.race([
         streamPromise,
         new Promise<never>((_, reject) =>
-          setTimeout(() => reject(Object.assign(new Error('TTS WAV timeout'), { status: 504 })), 15000)
+          setTimeout(() => reject(Object.assign(new Error('TTS WAV timeout'), { status: 504 })), 7000)
         ),
       ]);
 
