@@ -1985,7 +1985,7 @@ async function createApp() {
   });
 
   const ttsAudioChunkCache = new Map<string, string[]>();
-  const TTS_CACHE_MAX_ENTRIES = 60;
+  const TTS_CACHE_MAX_ENTRIES = 120;
 
   app.post('/api/ccv/tts', async (req: Request, res: Response) => {
     const rawText = String((req.body || {}).text || '').trim().slice(0, 1500);
@@ -2197,9 +2197,13 @@ async function createApp() {
 
   function sendWavWithRangeSupport(req: Request, res: Response, wavBuffer: Buffer): void {
     const total = wavBuffer.length;
+    res.removeHeader('Pragma');
+    res.removeHeader('Expires');
+    res.removeHeader('Surrogate-Control');
     res.setHeader('Content-Type', 'audio/wav');
     res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('Cache-Control', 'public, max-age=600');
+    const isHead = req.method === 'HEAD';
     const range = req.headers.range;
     if (range) {
       const m = /^bytes=(\d*)-(\d*)$/.exec(String(range).trim());
@@ -2210,16 +2214,37 @@ async function createApp() {
         res.status(206);
         res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
         res.setHeader('Content-Length', String(slice.length));
-        res.end(slice);
+        res.end(isHead ? undefined : slice);
         return;
       }
     }
     res.status(200);
     res.setHeader('Content-Length', String(total));
-    res.end(wavBuffer);
+    res.end(isHead ? undefined : wavBuffer);
   }
 
   // Endpoint binario WAV compatible con <audio src="..."> nativo en iOS Safari / Android Chrome / Samsung Internet
+  app.head('/api/ccv/tts.wav', (req: Request, res: Response) => {
+    const rawText = String(req.query.text || '').trim().slice(0, 1200);
+    const speechText = formatTextForHumanSpeech(rawText);
+    if (!speechText) {
+      res.status(400).end();
+      return;
+    }
+    res.removeHeader('Pragma');
+    res.removeHeader('Expires');
+    res.removeHeader('Surrogate-Control');
+    res.setHeader('Content-Type', 'audio/wav');
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('Cache-Control', 'public, max-age=600');
+    const cachedChunks = ttsAudioChunkCache.get(speechText);
+    if (cachedChunks && cachedChunks.length > 0) {
+      const wavBuffer = buildWavBufferFromBase64Chunks(cachedChunks, 24000);
+      res.setHeader('Content-Length', String(wavBuffer.length));
+    }
+    res.status(200).end();
+  });
+
   app.get('/api/ccv/tts.wav', async (req: Request, res: Response) => {
     const rawText = String(req.query.text || '').trim().slice(0, 1200);
     const speechText = formatTextForHumanSpeech(rawText);
@@ -2267,7 +2292,7 @@ async function createApp() {
       const stream = await Promise.race([
         streamPromise,
         new Promise<never>((_, reject) =>
-          setTimeout(() => reject(Object.assign(new Error('TTS WAV timeout'), { status: 504 })), 9000)
+          setTimeout(() => reject(Object.assign(new Error('TTS WAV timeout'), { status: 504 })), 15000)
         ),
       ]);
 
@@ -2283,7 +2308,7 @@ async function createApp() {
         return;
       }
 
-      if (speechText.length <= 420) {
+      if (speechText.length <= 650) {
         if (ttsAudioChunkCache.size >= TTS_CACHE_MAX_ENTRIES) {
           const oldest = ttsAudioChunkCache.keys().next().value;
           if (oldest) ttsAudioChunkCache.delete(oldest);

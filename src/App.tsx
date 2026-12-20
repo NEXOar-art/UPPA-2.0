@@ -1686,13 +1686,17 @@ export default function App() {
       unlockMobileVoiceOnUserGesture();
     };
     window.addEventListener('pointerdown', handleGlobalAudioUnlock, { passive: true, capture: true });
+    window.addEventListener('pointerup', handleGlobalAudioUnlock, { passive: true, capture: true });
     window.addEventListener('touchstart', handleGlobalAudioUnlock, { passive: true, capture: true });
+    window.addEventListener('touchend', handleGlobalAudioUnlock, { passive: true, capture: true });
     window.addEventListener('click', handleGlobalAudioUnlock, { passive: true, capture: true });
 
     return () => {
       window.clearTimeout(preloadTimer);
       window.removeEventListener('pointerdown', handleGlobalAudioUnlock, true);
+      window.removeEventListener('pointerup', handleGlobalAudioUnlock, true);
       window.removeEventListener('touchstart', handleGlobalAudioUnlock, true);
+      window.removeEventListener('touchend', handleGlobalAudioUnlock, true);
       window.removeEventListener('click', handleGlobalAudioUnlock, true);
     };
   }, []);

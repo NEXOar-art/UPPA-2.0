@@ -184,7 +184,7 @@ export function getSharedVoiceAudioElement(): HTMLAudioElement | null {
       (el as any).playsInline = true;
       el.volume = 1;
       el.muted = false;
-      el.className = 'sr-only pointer-events-none';
+      el.className = 'fixed bottom-0 left-0 w-px h-px opacity-0 pointer-events-none';
       if (document.body && !document.body.contains(el)) {
         document.body.appendChild(el);
       }
@@ -284,8 +284,9 @@ export function unlockMobileVoiceOnUserGesture(options?: {
 }): void {
   if (typeof window === 'undefined') return;
 
-  // En iOS 16.4+ / 17+ / 18+, play-and-record evita que speechSynthesis o WebAudio corten el micrófono
-  setPreferredAudioSession('play-and-record');
+  // Mantener playback por defecto fuera de la captura activa del micrófono:
+  // en iOS Safari 16.4+/17+/18+, play-and-record desvía los anuncios al auricular interno o los silencia.
+  setPreferredAudioSession('playback');
 
   const bundle = getSharedVoiceAudioBundle();
   if (bundle) {
@@ -311,7 +312,7 @@ export function unlockMobileVoiceOnUserGesture(options?: {
   // usando opToken para que el .then() del silencio NUNCA pause un audio real iniciado justo después.
   if (!options?.skipAudioElement) {
     const el = getSharedVoiceAudioElement();
-    if (el && !sharedAudioElUnlocked && el.paused) {
+    if (el && !sharedAudioElUnlocked && el.paused && el.readyState === 0) {
       const myUnlockToken = ++sharedAudioOpToken;
       try {
         el.muted = false;
@@ -539,7 +540,11 @@ export function activateVoiceExperienceOnUserGesture(): void {
   unlockMobileVoiceOnUserGesture();
 
   if (micPermissionState === 'granted') {
-    prewarmSpeechRecognitionOnUserGesture();
+    // En móviles NO precalentar SpeechRecognition antes del saludo de UPPA para evitar
+    // que Android/iOS bloqueen el foco de audio en modo llamada/auricular silencioso.
+    if (!isMobileBrowser()) {
+      prewarmSpeechRecognitionOnUserGesture();
+    }
     return;
   }
 
@@ -624,6 +629,28 @@ function speakAnnouncementWebSpeechFallback(text: string): void {
   } catch {}
 }
 
+async function tryPlayWavViaSharedAudioContext(wavUrl: string, myOp: number): Promise<boolean> {
+  try {
+    const bundle = await resumeSharedAudioBundle();
+    if (!bundle || bundle.ctx.state !== 'running' || sharedAudioOpToken !== myOp) {
+      return false;
+    }
+    const resp = await fetch(wavUrl, { method: 'GET' });
+    if (!resp.ok || sharedAudioOpToken !== myOp) return false;
+    const arr = await resp.arrayBuffer();
+    if (sharedAudioOpToken !== myOp) return false;
+    const decoded = await bundle.ctx.decodeAudioData(arr.slice(0));
+    if (sharedAudioOpToken !== myOp) return false;
+    const src = bundle.ctx.createBufferSource();
+    src.buffer = decoded;
+    src.connect(bundle.analyser);
+    src.start(0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Reproduce anuncios cortos (eventos de ubicación, bus_location, paradas) de forma fiable
  * en celulares iOS Safari / Android Chrome / Samsung Internet y desktop:
@@ -635,6 +662,7 @@ export function speakAnnouncementReliable(rawText: string): void {
   const clean = String(rawText || '').trim().slice(0, 320);
   if (!clean || typeof window === 'undefined') return;
 
+  setPreferredAudioSession('playback');
   unlockMobileVoiceOnUserGesture({ skipAudioElement: true });
 
   const el = getSharedVoiceAudioElement();
@@ -656,14 +684,18 @@ export function speakAnnouncementReliable(rawText: string): void {
       const triggerFallback = () => {
         if (fellBack || sharedAudioOpToken !== myOp) return;
         fellBack = true;
-        speakAnnouncementWebSpeechFallback(clean);
+        void tryPlayWavViaSharedAudioContext(wavUrl, myOp).then((playedCtx) => {
+          if (!playedCtx && sharedAudioOpToken === myOp) {
+            speakAnnouncementWebSpeechFallback(clean);
+          }
+        });
       };
 
       const startTimer = window.setTimeout(() => {
         if (el.paused && el.currentTime === 0) {
           triggerFallback();
         }
-      }, 5500);
+      }, 6000);
 
       el.onplay = () => {
         window.clearTimeout(startTimer);
@@ -688,5 +720,9 @@ export function speakAnnouncementReliable(rawText: string): void {
     } catch {}
   }
 
-  speakAnnouncementWebSpeechFallback(clean);
+  void tryPlayWavViaSharedAudioContext(wavUrl, myOp).then((playedCtx) => {
+    if (!playedCtx && sharedAudioOpToken === myOp) {
+      speakAnnouncementWebSpeechFallback(clean);
+    }
+  });
 }

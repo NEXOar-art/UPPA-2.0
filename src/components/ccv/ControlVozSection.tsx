@@ -199,6 +199,24 @@ function splitNaturalSentences(text: string): string[] {
   return safeChunks.length > 0 ? safeChunks : [clean];
 }
 
+function groupSentencesForMobileWavQueue(raw: string, maxChunkLen = 210): string[] {
+  const sentences = splitNaturalSentences(raw);
+  if (sentences.length <= 1) return sentences;
+  const groups: string[] = [];
+  let buf = '';
+  for (const s of sentences) {
+    const candidate = buf ? `${buf} ${s}` : s;
+    if (candidate.length <= maxChunkLen) {
+      buf = candidate;
+    } else {
+      if (buf) groups.push(buf);
+      buf = s;
+    }
+  }
+  if (buf) groups.push(buf);
+  return groups;
+}
+
 function pickMostNaturalSpanishVoice(voices: SpeechSynthesisVoice[]): SpeechSynthesisVoice | null {
   if (!voices.length) return null;
   const esVoices = voices.filter((v) => v.lang.toLowerCase().startsWith('es'));
@@ -2067,9 +2085,9 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
       const playWavBlobViaHtmlAudio = (wavBlob: Blob): Promise<boolean> =>
         playAudioSrcViaHtmlElement(URL.createObjectURL(wavBlob), true, 2400);
 
-      // En móviles: reproducir WAV cacheado al instante, o /api/ccv/tts.wav directo en el <audio playsInline> del DOM
-      // (evita perder el token de gesto táctil tras un await fetch() en iOS Safari / Android Chrome!)
-      if (onMobile) {
+      // En móviles: reproducir SIEMPRE por cola rápida de oraciones WAV (/api/ccv/tts.wav) en el <audio playsInline> del DOM
+      // (incluso para el análisis inicial de ~1000 caracteres!). La primera oración arranca en <1s y precarga la siguiente en paralelo.
+      if (onMobile && Date.now() >= ttsCircuitOpenUntilRef.current) {
         const cachedWavEarly = ttsWavCacheRef.current.get(cacheKey);
         if (cachedWavEarly) {
           if (didStopMobileMic) {
@@ -2078,18 +2096,192 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
           }
           const playedCached = await playWavBlobViaHtmlAudio(cachedWavEarly);
           if (playedCached || myGen !== speechGenRef.current) return;
-        } else if (clean.length <= 450 && Date.now() >= ttsCircuitOpenUntilRef.current) {
-          // Lanzar la reproducción HTTP audio/wav directamente (sincrónica dentro del gesto táctil si el usuario acaba de tocar)
-          const directPlayed = await playAudioSrcViaHtmlElement(
-            buildServerTtsWavUrl(clean),
-            false,
-            7500
-          );
-          if (directPlayed || myGen !== speechGenRef.current) return;
-          // Si falló el endpoint directo en <audio>, continuar al respaldo SSE -> WAV/AudioContext -> WebSpeech
-        } else if (didStopMobileMic) {
-          await new Promise<void>((resolve) => window.setTimeout(resolve, 75));
-          if (myGen !== speechGenRef.current) return;
+        } else {
+          const mobileChunks = groupSentencesForMobileWavQueue(clean, 210);
+          if (mobileChunks.length > 0) {
+            const prefetchedBlobs = new Map<number, Promise<Blob | null>>();
+            const startPrefetch = (idx: number) => {
+              if (idx >= mobileChunks.length || prefetchedBlobs.has(idx)) return;
+              const chunkText = mobileChunks[idx];
+              const chunkKey = normalizeUppaText(formatTextForLocalSpeech(chunkText));
+              const cachedChunk = ttsWavCacheRef.current.get(chunkKey);
+              if (cachedChunk) {
+                prefetchedBlobs.set(idx, Promise.resolve(cachedChunk));
+                return;
+              }
+              const p = fetch(buildServerTtsWavUrl(chunkText), { method: 'GET' })
+                .then(async (resp) => {
+                  if (!resp.ok) return null;
+                  const blob = await resp.blob();
+                  if (blob.size < 48) return null;
+                  if (ttsWavCacheRef.current.size >= 40) {
+                    const oldestKey = ttsWavCacheRef.current.keys().next().value;
+                    if (oldestKey) ttsWavCacheRef.current.delete(oldestKey);
+                  }
+                  ttsWavCacheRef.current.set(chunkKey, blob);
+                  return blob;
+                })
+                .catch(() => null);
+              prefetchedBlobs.set(idx, p);
+            };
+
+            const playOneMobileChunk = async (idx: number): Promise<boolean> => {
+              if (myGen !== speechGenRef.current || !isMountedRef.current) return true;
+              const chunkText = mobileChunks[idx];
+              const chunkKey = normalizeUppaText(formatTextForLocalSpeech(chunkText));
+              const el = getSharedVoiceAudioElement();
+              if (!el) return false;
+
+              let srcUrl = buildServerTtsWavUrl(chunkText);
+              let isObjUrl = false;
+              const cachedChunk = ttsWavCacheRef.current.get(chunkKey);
+              if (cachedChunk) {
+                srcUrl = URL.createObjectURL(cachedChunk);
+                isObjUrl = true;
+              } else if (prefetchedBlobs.has(idx)) {
+                const waited = await prefetchedBlobs.get(idx);
+                if (myGen !== speechGenRef.current) return true;
+                if (waited) {
+                  srcUrl = URL.createObjectURL(waited);
+                  isObjUrl = true;
+                }
+              }
+
+              // Precargar inmediatamente la oración siguiente mientras suena la actual (transición fluida)
+              if (idx + 1 < mobileChunks.length) {
+                startPrefetch(idx + 1);
+              }
+
+              const myOp = bumpSharedAudioOpToken();
+              if (activeHtmlAudioUrlRef.current && activeHtmlAudioUrlRef.current !== srcUrl) {
+                try {
+                  URL.revokeObjectURL(activeHtmlAudioUrlRef.current);
+                } catch {}
+                activeHtmlAudioUrlRef.current = null;
+              }
+              if (isObjUrl) activeHtmlAudioUrlRef.current = srcUrl;
+
+              el.onended = null;
+              el.onerror = null;
+              el.onplay = null;
+              el.muted = false;
+              el.volume = 1;
+              el.playbackRate = Math.max(0.85, Math.min(1.4, audioRate));
+              el.src = srcUrl;
+              try {
+                el.load();
+              } catch {}
+
+              const startedOk = await new Promise<boolean>((resolve) => {
+                let settled = false;
+                let endedFired = false;
+                const finish = (ok: boolean) => {
+                  if (settled) return;
+                  settled = true;
+                  if (guardTimer !== null) window.clearTimeout(guardTimer);
+                  resolve(ok);
+                };
+                const guardTimer: number | null = window.setTimeout(() => {
+                  if (!settled) finish(false);
+                }, idx === 0 ? 9500 : 8000);
+
+                el.onplay = () => {
+                  if (myGen !== speechGenRef.current || getSharedAudioOpToken() !== myOp) {
+                    finish(false);
+                    return;
+                  }
+                  pendingFirstGestureSpeakRef.current = null;
+                  startFallbackEnergyLoop();
+                  finish(true);
+                };
+                el.onerror = () => {
+                  if (getSharedAudioOpToken() !== myOp) return;
+                  finish(false);
+                };
+                el.onended = () => {
+                  if (endedFired) return;
+                  endedFired = true;
+                  if (guardTimer !== null) window.clearTimeout(guardTimer);
+                  if (myGen !== speechGenRef.current || getSharedAudioOpToken() !== myOp) return;
+                  if (idx + 1 < mobileChunks.length) {
+                    void playOneMobileChunk(idx + 1).then((okNext) => {
+                      if (!okNext && myGen === speechGenRef.current) {
+                        finishSpeakingSession(myGen);
+                      }
+                    });
+                  } else {
+                    finishSpeakingSession(myGen);
+                  }
+                  finish(true);
+                };
+
+                try {
+                  const p = el.play();
+                  if (p && typeof p.then === 'function') {
+                    p.then(() => {
+                      if (myGen === speechGenRef.current && getSharedAudioOpToken() === myOp) {
+                        pendingFirstGestureSpeakRef.current = null;
+                        startFallbackEnergyLoop();
+                        finish(true);
+                      }
+                    }).catch(() => finish(false));
+                  }
+                } catch {
+                  finish(false);
+                }
+
+                if (audioPlaybackWatchdogRef.current !== null) {
+                  window.clearTimeout(audioPlaybackWatchdogRef.current);
+                }
+                audioPlaybackWatchdogRef.current = window.setTimeout(() => {
+                  if (
+                    myGen === speechGenRef.current &&
+                    getSharedAudioOpToken() === myOp &&
+                    isSpeakingRef.current
+                  ) {
+                    if (idx + 1 < mobileChunks.length) {
+                      void playOneMobileChunk(idx + 1);
+                    } else {
+                      finishSpeakingSession(myGen);
+                    }
+                  }
+                }, Math.max(11000, Math.min(35000, chunkText.length * 145 + 7000)));
+              });
+
+              return startedOk;
+            };
+
+            const queueStarted = await playOneMobileChunk(0);
+            if (queueStarted || myGen !== speechGenRef.current) return;
+            // Si <audio> fue bloqueado o falló en la primera oración, intentar AudioContext o SSE -> WebSpeech
+            try {
+              const ctxBundle = await ensureAudioAnalyser();
+              if (ctxBundle && ctxBundle.ctx.state === 'running' && myGen === speechGenRef.current) {
+                const resp = await fetch(buildServerTtsWavUrl(mobileChunks[0]));
+                if (resp.ok) {
+                  const arr = await resp.arrayBuffer();
+                  const decoded = await ctxBundle.ctx.decodeAudioData(arr.slice(0));
+                  if (myGen === speechGenRef.current) {
+                    startAnalyserMeterLoop();
+                    const src = ctxBundle.ctx.createBufferSource();
+                    src.buffer = decoded;
+                    src.playbackRate.value = audioRate;
+                    src.connect(ctxBundle.analyser);
+                    activeSourcesRef.current.add(src);
+                    src.onended = () => {
+                      activeSourcesRef.current.delete(src);
+                      if (myGen === speechGenRef.current) finishSpeakingSession(myGen);
+                    };
+                    src.start(0);
+                    return;
+                  }
+                }
+              }
+            } catch {}
+            pendingFirstGestureSpeakRef.current = clean;
+            speakWithNaturalWebSpeech(clean, myGen, speechLevel);
+            return;
+          }
         }
       }
 
@@ -2935,7 +3127,8 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
     if (hasStartedInitialAnalysisRef.current) return;
     hasStartedInitialAnalysisRef.current = true;
 
-    setPreferredAudioSession('play-and-record');
+    const onMobile = isMobileBrowser();
+    setPreferredAudioSession(onMobile ? 'playback' : 'play-and-record');
 
     const startInitialSpeech = (delayMs = 0) => {
       if (!isMountedRef.current) return;
@@ -2975,10 +3168,11 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
           needsGestureMicUnlockRef.current = false;
           micEnabledRef.current = true;
           spokenMicDeniedOnceRef.current = false;
-          if (!isMicPausedStandbyRef.current) {
+          // En móviles NO abrir el micrófono antes de hablar: evita que Android/iOS bloqueen el altavoz o desvíen al auricular
+          if (!onMobile && !isMicPausedStandbyRef.current) {
             startContinuousListening();
           }
-          startInitialSpeech(isMobileBrowser() ? 180 : 60);
+          startInitialSpeech(onMobile ? 40 : 60);
           return;
         }
         if (status === 'denied') {
@@ -2994,10 +3188,10 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
           }
           return;
         }
-        if (getSpeechRecognitionCtor() && !isMicPausedStandbyRef.current) {
+        if (!onMobile && getSpeechRecognitionCtor() && !isMicPausedStandbyRef.current) {
           startContinuousListening();
         }
-        startInitialSpeech(isMobileBrowser() ? 180 : 40);
+        startInitialSpeech(40);
       });
       return;
     }
@@ -3006,10 +3200,11 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
     if (permState === 'granted') {
       micDeniedRef.current = false;
       needsGestureMicUnlockRef.current = false;
-      if (micEnabledRef.current && !isMicPausedStandbyRef.current) {
+      // En móviles hablar primero con sesión 'playback' limpia; al terminar, finishSpeakingSession activa el micrófono continuo automáticamente
+      if (!onMobile && micEnabledRef.current && !isMicPausedStandbyRef.current) {
         startContinuousListening();
       }
-      startInitialSpeech(isMobileBrowser() ? 220 : 0);
+      startInitialSpeech(0);
       return;
     }
 
@@ -3037,29 +3232,29 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
           needsGestureMicUnlockRef.current = false;
           micEnabledRef.current = true;
           spokenMicDeniedOnceRef.current = false;
-          if (!isMicPausedStandbyRef.current) {
+          if (!onMobile && !isMicPausedStandbyRef.current) {
             startContinuousListening();
           }
-          startInitialSpeech(isMobileBrowser() ? 180 : 40);
+          startInitialSpeech(40);
         } else if (status === 'denied') {
           // Si el navegador móvil exigió un gesto nuevo, dejar listo para activar automáticamente al próximo toque
           micDeniedRef.current = getMobileMicPermissionState() === 'denied';
           needsGestureMicUnlockRef.current = !micDeniedRef.current;
           startInitialSpeech(40);
         } else {
-          if (getSpeechRecognitionCtor() && !isMicPausedStandbyRef.current) {
+          if (!onMobile && getSpeechRecognitionCtor() && !isMicPausedStandbyRef.current) {
             startContinuousListening();
           }
-          startInitialSpeech(isMobileBrowser() ? 180 : 40);
+          startInitialSpeech(40);
         }
       });
       return;
     }
 
-    if (micEnabledRef.current && !micDeniedRef.current && !isMicPausedStandbyRef.current) {
+    if (!onMobile && micEnabledRef.current && !micDeniedRef.current && !isMicPausedStandbyRef.current) {
       startContinuousListening();
     }
-    startInitialSpeech(isMobileBrowser() ? 220 : 0);
+    startInitialSpeech(0);
   }, [speakText, startContinuousListening]);
 
   // Resiliencia 24/7: reanudar audio y escucha continua al volver del bloqueo o segundo plano,
@@ -3074,7 +3269,8 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
         needsGestureMicUnlockRef.current = false;
         micEnabledRef.current = true;
         spokenMicDeniedOnceRef.current = false;
-        if (!isMicPausedStandbyRef.current && !isPrimingMicRef.current && !isListeningRef.current) {
+        const mobileSpeaking = isMobileBrowser() && (isSpeakingRef.current || pausedForMobileSpeechRef.current);
+        if (!mobileSpeaking && !isMicPausedStandbyRef.current && !isPrimingMicRef.current && !isListeningRef.current) {
           setPreferredAudioSession('play-and-record');
           startContinuousListening();
         }
@@ -3085,9 +3281,11 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
 
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible' && isMountedRef.current) {
-        setPreferredAudioSession('play-and-record');
+        const mobileSpeaking = isMobileBrowser() && (isSpeakingRef.current || pausedForMobileSpeechRef.current);
+        setPreferredAudioSession(mobileSpeaking ? 'playback' : 'play-and-record');
         void resumeSharedAudioBundle();
         if (
+          !mobileSpeaking &&
           micEnabledRef.current &&
           !micDeniedRef.current &&
           !needsGestureMicUnlockRef.current &&
@@ -3111,9 +3309,11 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
       if (pendingSpeech && isMountedRef.current && !isSpeakingRef.current && !voiceMutedRef.current) {
         pendingFirstGestureSpeakRef.current = null;
         void speakText(pendingSpeech, 'none', 'instant_shortcut');
+        return;
       }
 
-      if (isMicPausedStandbyRef.current || isPrimingMicRef.current) return;
+      const mobileSpeaking = isMobileBrowser() && (isSpeakingRef.current || pausedForMobileSpeechRef.current);
+      if (mobileSpeaking || isMicPausedStandbyRef.current || isPrimingMicRef.current) return;
 
       if (needsGestureMicUnlockRef.current && !micDeniedRef.current) {
         isPrimingMicRef.current = true;
@@ -3125,7 +3325,9 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
             needsGestureMicUnlockRef.current = false;
             micEnabledRef.current = true;
             spokenMicDeniedOnceRef.current = false;
-            if (!isMicPausedStandbyRef.current) {
+            const stillMobileSpeaking =
+              isMobileBrowser() && (isSpeakingRef.current || pausedForMobileSpeechRef.current);
+            if (!stillMobileSpeaking && !isMicPausedStandbyRef.current) {
               startContinuousListening();
             }
           } else if (status === 'denied') {
@@ -3167,7 +3369,10 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
     document.addEventListener('visibilitychange', handleVisibilityChange);
     window.addEventListener('pageshow', handleVisibilityChange);
     window.addEventListener('pointerdown', handleFirstGestureUnlock, { passive: true });
+    window.addEventListener('pointerup', handleFirstGestureUnlock, { passive: true });
     window.addEventListener('touchstart', handleFirstGestureUnlock, { passive: true });
+    window.addEventListener('touchend', handleFirstGestureUnlock, { passive: true });
+    window.addEventListener('click', handleFirstGestureUnlock, { passive: true });
 
     return () => {
       unsubscribePerm();
@@ -3175,7 +3380,10 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('pageshow', handleVisibilityChange);
       window.removeEventListener('pointerdown', handleFirstGestureUnlock);
+      window.removeEventListener('pointerup', handleFirstGestureUnlock);
       window.removeEventListener('touchstart', handleFirstGestureUnlock);
+      window.removeEventListener('touchend', handleFirstGestureUnlock);
+      window.removeEventListener('click', handleFirstGestureUnlock);
     };
   }, [finishSpeakingSession, speakText, startContinuousListening]);
 
