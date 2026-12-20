@@ -5,6 +5,7 @@ import {
   CorridorRouteCatalogItem,
   UppaKnowledgeContext,
 } from './ccvContextBuilder';
+import { filterTrafficAlertsForCorridor } from '../services/trafficNewsService';
 
 export type UppaIntent =
   | 'admin_blocked'
@@ -2361,6 +2362,19 @@ export function interpretUppaQuery(
       'comunidad',
       'noticias',
       'novedades',
+      'noticia',
+      'diario',
+      'diarios',
+      'medios',
+      'paro',
+      'paros',
+      'saqueo',
+      'saqueos',
+      'estado de sitio',
+      'panamericana',
+      'ruta 9',
+      'ruta nueve',
+      'inundaciones',
     ])
   ) {
     return {
@@ -2797,10 +2811,17 @@ export function generateUppaStartupAnalysis(
   const segChatNote = latestSegChatNews
     ? ` Además, en el chat de tu línea ${latestSegChatNews.author} informó hace ${latestSegChatNews.minutesAgo} minutos que ${latestSegChatNews.text}.`
     : '';
+  const topExternalNews = s.corridorStatus.externalTrafficNews[0] || null;
+  const externalNewsHeadline = topExternalNews
+    ? topExternalNews.headline.trim().replace(/[.!?]+$/, '')
+    : '';
+  const externalNewsNote = topExternalNews
+    ? ` Aviso de ${topExternalNews.sourceLabel}: ${externalNewsHeadline}.`
+    : '';
   const corridorSentence =
     sightings.length > 0
-      ? `En ${corridorLabel}, el último colectivo fue reportado hace ${sightings[0].minutesAgo} minutos en ${sightings[0].street || 'tu zona'} (${sightings[0].direction === 'hacia_zarate' ? 'sentido Zárate' : 'vuelta'}), y la Rotonda McDonald's figura ${s.corridorStatus.rotondaStage.toLowerCase()}.${segChatNote}`
-      : `En ${corridorLabel} no hay avistamientos recientes de colectivos en este momento, y el tránsito en Rotonda McDonald's está ${s.corridorStatus.rotondaStage.toLowerCase()}.${segChatNote}`;
+      ? `En ${corridorLabel}, el último colectivo fue reportado hace ${sightings[0].minutesAgo} minutos en ${sightings[0].street || 'tu zona'} (${sightings[0].direction === 'hacia_zarate' ? 'sentido Zárate' : 'vuelta'}), y la Rotonda McDonald's figura ${s.corridorStatus.rotondaStage.toLowerCase()}.${externalNewsNote}${segChatNote}`
+      : `En ${corridorLabel} no hay avistamientos recientes de colectivos en este momento, y el tránsito en Rotonda McDonald's está ${s.corridorStatus.rotondaStage.toLowerCase()}.${externalNewsNote}${segChatNote}`;
 
   // 3. Tren Mitre (estación más cercana + noticias oficiales)
   const nearestTrainEntry =
@@ -2856,6 +2877,9 @@ export function generateUppaStartupAnalysis(
     sightings.length > 0
       ? `${corridorLabel}: último reporte hace ${sightings[0].minutesAgo} min · Rotonda ${s.corridorStatus.rotondaStage}`
       : `${corridorLabel}: sin reportes recientes de colectivos · Rotonda ${s.corridorStatus.rotondaStage}`,
+    ...(topExternalNews
+      ? [`Noticia vial (${topExternalNews.sourceLabel}): ${externalNewsHeadline}`]
+      : []),
     `Tren Mitre (${ctx.nearestStation.name}): ${
       nextBallester ? `Ballester ${nextBallester.departureTime} (${nextBallester.inLabel})` : 'Sin próximos a Ballester'
     } · ${nextZarate ? `Zárate ${nextZarate.departureTime} (${nextZarate.inLabel})` : 'Sin próximos a Zárate'}`,
@@ -4260,23 +4284,40 @@ export function processUppaDeterministicQuery(params: {
     };
   }
 
-  // 13. Tránsito, eventos activos y chat comunitario segmentado estrictamente por línea/ubicación
+  // 13. Tránsito, eventos activos, noticias externas segmentadas y chat comunitario
   if (interpreted.intent === 'consultar_transito_eventos') {
     const requestedCorridor =
       interpreted.line && interpreted.line !== 'mitre'
         ? s.allCorridorCatalog.find((c) => c.lineNumber === interpreted.line)
         : null;
-    const incidents = requestedCorridor
-      ? requestedCorridor.recentIncidents
+    const localityMatchedCorridor =
+      !requestedCorridor && interpreted.mentionedLocalities.length > 0
+        ? interpreted.mentionedLocalities.some((loc) => normalizeUppaText(loc).includes('lujan'))
+          ? s.allCorridorCatalog.find((c) => c.corridorId === 'zarate-lujan') || null
+          : interpreted.mentionedLocalities.some((loc) => normalizeUppaText(loc).includes('escobar'))
+          ? s.allCorridorCatalog.find((c) => c.corridorId === 'zarate-escobar') || null
+          : interpreted.mentionedLocalities.some((loc) => normalizeUppaText(loc).includes('lima'))
+          ? s.allCorridorCatalog.find((c) => c.corridorId === 'lima-zarate') || null
+          : interpreted.mentionedLocalities.some((loc) => normalizeUppaText(loc).includes('campana'))
+          ? s.allCorridorCatalog.find((c) => c.corridorId === 'zarate-campana') || null
+          : null
+        : null;
+    const effectiveCorridor = requestedCorridor || localityMatchedCorridor;
+    const incidents = effectiveCorridor
+      ? effectiveCorridor.recentIncidents
       : s.corridorStatus.incidentEvents;
-    const chatMsgs = requestedCorridor
-      ? requestedCorridor.recentChatMessages
+    const chatMsgs = effectiveCorridor
+      ? effectiveCorridor.recentChatMessages
       : s.corridorStatus.segmentedChatMessages;
-    const scopeLabel = requestedCorridor ? requestedCorridor.title : s.location.corridorTitle;
+    const externalNews = effectiveCorridor
+      ? filterTrafficAlertsForCorridor(s.allExternalTrafficNews, effectiveCorridor.corridorId)
+      : s.corridorStatus.externalTrafficNews;
+    const scopeLabel = effectiveCorridor ? effectiveCorridor.title : s.location.corridorTitle;
     const prioritizedMsg =
       [...chatMsgs].reverse().find((m) => m.isIncidentOrNews) ||
       chatMsgs[chatMsgs.length - 1] ||
       null;
+    const explicitlyWantsChat = hasAnyKeyword(norm, ['chat', 'comunidad', 'abrir chat']);
 
     const incText =
       incidents.length > 0
@@ -4284,18 +4325,34 @@ export function processUppaDeterministicQuery(params: {
             .slice(0, 2)
             .map((e) => `${e.title} en ${e.street || 'el corredor'} (hace ${e.minutesAgo} min)`)
             .join(', ')}.`
-        : `No hay cortes, accidentes ni alertas de tránsito activas en ${scopeLabel}.`;
+        : `No hay cortes ni incidentes reportados en el mapa de ${scopeLabel}.`;
+    const newsText =
+      externalNews.length > 0
+        ? `Según los medios consultados: ${externalNews
+            .slice(0, 3)
+            .map((n) => `${n.sourceLabel} informa ${n.headline.trim().replace(/[.!?]+$/, '')}`)
+            .join('; ')}.`
+        : `No hay alertas externas de alto impacto vigentes para ${scopeLabel} en este momento.`;
     const chatText = prioritizedMsg
-      ? `En el chat específico de ${scopeLabel}, ${prioritizedMsg.author} comentó hace ${prioritizedMsg.minutesAgo} minutos: "${prioritizedMsg.text}".`
-      : `Sin mensajes recientes en el chat específico de ${scopeLabel}.`;
+      ? `En el chat de ${scopeLabel}, ${prioritizedMsg.author} comentó hace ${prioritizedMsg.minutesAgo} minutos: "${prioritizedMsg.text}".`
+      : '';
 
     return {
-      spokenReply: `${nameVocative}en ${scopeLabel}, la Rotonda McDonald's está en estado ${s.corridorStatus.rotondaStage.toLowerCase()}. ${incText} ${chatText}${secondaryAddon} Te abro el chat zonal; decí volver para regresar conmigo, o mapa para ir al mapa.`,
+      spokenReply: `${nameVocative}en ${scopeLabel}, la Rotonda McDonald's está ${s.corridorStatus.rotondaStage.toLowerCase()}. ${newsText} ${incText} ${chatText}${secondaryAddon}${
+        explicitlyWantsChat
+          ? ' Te abro el chat zonal; decí volver para regresar conmigo, o mapa para ir al mapa.'
+          : ''
+      }`.trim(),
       displaySummary: [
         `Rotonda McDonald's: ${s.corridorStatus.rotondaStage} (${s.corridorStatus.rotondaSummary})`,
+        ...(externalNews.length > 0
+          ? externalNews
+              .slice(0, 3)
+              .map((n) => `Noticia (${n.sourceLabel}): ${n.headline.trim().replace(/[.!?]+$/, '')}`)
+          : [`Sin noticias viales externas activas para ${scopeLabel}`]),
         incidents.length > 0
           ? `Alertas mapa (${incidents.length}): ${incidents[0].title} · hace ${incidents[0].minutesAgo} min`
-          : `Sin cortes ni incidentes activos en ${scopeLabel}`,
+          : `Sin cortes ni incidentes activos en el mapa de ${scopeLabel}`,
         prioritizedMsg
           ? `Chat ${scopeLabel} (${prioritizedMsg.author}): "${prioritizedMsg.text}"`
           : `Sin mensajes recientes en el chat de ${scopeLabel}`,
@@ -4303,7 +4360,7 @@ export function processUppaDeterministicQuery(params: {
       workflowMode: 'general',
       matchedProviderIds: [],
       matchedComercioIds: [],
-      uiAction: 'open_chat',
+      uiAction: explicitlyWantsChat ? 'open_chat' : 'none',
       responsePriority: 'instant_shortcut',
       updatedAtLabel,
       updatedMemory: nextMemory,

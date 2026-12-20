@@ -651,12 +651,69 @@ async function tryPlayWavViaSharedAudioContext(wavUrl: string, myOp: number): Pr
   }
 }
 
+function tryPlayWavViaSharedHtmlElement(
+  wavUrl: string,
+  myOp: number,
+  onFail: () => void
+): void {
+  const el = getSharedVoiceAudioElement();
+  if (!el) {
+    onFail();
+    return;
+  }
+  try {
+    el.onended = null;
+    el.onerror = null;
+    el.onplay = null;
+    el.muted = false;
+    el.volume = 1;
+    el.playbackRate = 1;
+    el.src = wavUrl;
+    el.load();
+
+    let fellBack = false;
+    const triggerFail = () => {
+      if (fellBack || sharedAudioOpToken !== myOp) return;
+      fellBack = true;
+      onFail();
+    };
+
+    const startTimer = window.setTimeout(() => {
+      if (el.paused && el.currentTime === 0) {
+        triggerFail();
+      }
+    }, 5500);
+
+    el.onplay = () => {
+      window.clearTimeout(startTimer);
+      sharedAudioElUnlocked = true;
+    };
+    el.onerror = () => {
+      window.clearTimeout(startTimer);
+      triggerFail();
+    };
+    el.onended = () => {
+      window.clearTimeout(startTimer);
+    };
+
+    const playPromise = el.play();
+    if (playPromise && typeof playPromise.catch === 'function') {
+      playPromise.catch(() => {
+        window.clearTimeout(startTimer);
+        triggerFail();
+      });
+    }
+  } catch {
+    onFail();
+  }
+}
+
 /**
  * Reproduce anuncios cortos (eventos de ubicación, bus_location, paradas) de forma fiable
  * en celulares iOS Safari / Android Chrome / Samsung Internet y desktop:
- * 1. Usa el <audio playsInline> compartido montado en DOM apuntando a /api/ccv/tts.wav (audio real WAV con Content-Length).
- * 2. Si el elemento HTML5 es rechazado o no responde, decodifica vía AudioContext compartido.
- * 3. Como respaldo final, usa SpeechSynthesis con retraso post-cancel y referencia fuerte anti-GC.
+ * 1. AudioContext compartido (una vez desbloqueado en un toque, NUNCA vuelve a bloquearse aunque haya esperas async como GPS).
+ * 2. <audio playsInline> montado en DOM apuntando a /api/ccv/tts.wav.
+ * 3. Respaldo final SpeechSynthesis con retraso post-cancel y referencia fuerte anti-GC.
  */
 export function speakAnnouncementReliable(rawText: string): void {
   const clean = String(rawText || '').trim().slice(0, 320);
@@ -665,64 +722,21 @@ export function speakAnnouncementReliable(rawText: string): void {
   setPreferredAudioSession('playback');
   unlockMobileVoiceOnUserGesture({ skipAudioElement: true });
 
-  const el = getSharedVoiceAudioElement();
   const wavUrl = buildServerTtsWavUrl(clean);
   const myOp = ++sharedAudioOpToken;
 
-  if (el) {
-    try {
-      el.onended = null;
-      el.onerror = null;
-      el.onplay = null;
-      el.muted = false;
-      el.volume = 1;
-      el.playbackRate = 1;
-      el.src = wavUrl;
-      el.load();
-
-      let fellBack = false;
-      const triggerFallback = () => {
-        if (fellBack || sharedAudioOpToken !== myOp) return;
-        fellBack = true;
-        void tryPlayWavViaSharedAudioContext(wavUrl, myOp).then((playedCtx) => {
-          if (!playedCtx && sharedAudioOpToken === myOp) {
-            speakAnnouncementWebSpeechFallback(clean);
-          }
-        });
-      };
-
-      const startTimer = window.setTimeout(() => {
-        if (el.paused && el.currentTime === 0) {
-          triggerFallback();
-        }
-      }, 6000);
-
-      el.onplay = () => {
-        window.clearTimeout(startTimer);
-        sharedAudioElUnlocked = true;
-      };
-      el.onerror = () => {
-        window.clearTimeout(startTimer);
-        triggerFallback();
-      };
-      el.onended = () => {
-        window.clearTimeout(startTimer);
-      };
-
-      const playPromise = el.play();
-      if (playPromise && typeof playPromise.catch === 'function') {
-        playPromise.catch(() => {
-          window.clearTimeout(startTimer);
-          triggerFallback();
-        });
+  const fallbackChain = () => {
+    if (sharedAudioOpToken !== myOp) return;
+    tryPlayWavViaSharedHtmlElement(wavUrl, myOp, () => {
+      if (sharedAudioOpToken === myOp) {
+        speakAnnouncementWebSpeechFallback(clean);
       }
-      return;
-    } catch {}
-  }
+    });
+  };
 
   void tryPlayWavViaSharedAudioContext(wavUrl, myOp).then((playedCtx) => {
-    if (!playedCtx && sharedAudioOpToken === myOp) {
-      speakAnnouncementWebSpeechFallback(clean);
+    if (!playedCtx) {
+      fallbackChain();
     }
   });
 }

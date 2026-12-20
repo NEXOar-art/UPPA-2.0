@@ -18,6 +18,10 @@ import {
 import { UserLocation } from '../../utils/geolocation';
 import { buildCcvPlatformContext } from '../../utils/ccvContextBuilder';
 import {
+  fetchTrafficNewsAlerts,
+  TrafficNewsAlertItem,
+} from '../../services/trafficNewsService';
+import {
   generateUppaReentryPrompt,
   generateUppaStartupAnalysis,
   INITIAL_UPPA_MEMORY,
@@ -199,14 +203,19 @@ function splitNaturalSentences(text: string): string[] {
   return safeChunks.length > 0 ? safeChunks : [clean];
 }
 
-function groupSentencesForMobileWavQueue(raw: string, maxChunkLen = 210): string[] {
+function groupSentencesForMobileWavQueue(
+  raw: string,
+  firstMaxLen = 115,
+  restMaxLen = 210
+): string[] {
   const sentences = splitNaturalSentences(raw);
   if (sentences.length <= 1) return sentences;
   const groups: string[] = [];
   let buf = '';
   for (const s of sentences) {
+    const targetLimit = groups.length === 0 ? firstMaxLen : restMaxLen;
     const candidate = buf ? `${buf} ${s}` : s;
-    if (candidate.length <= maxChunkLen) {
+    if (candidate.length <= targetLimit) {
       buf = candidate;
     } else {
       if (buf) groups.push(buf);
@@ -878,6 +887,25 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
     };
   }, []);
 
+  const [externalTrafficAlerts, setExternalTrafficAlerts] = useState<TrafficNewsAlertItem[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    const syncNews = () => {
+      void fetchTrafficNewsAlerts().then((payload) => {
+        if (active && payload && Array.isArray(payload.items)) {
+          setExternalTrafficAlerts(payload.items);
+        }
+      });
+    };
+    syncNews();
+    const timer = window.setInterval(syncNews, 10 * 60 * 1000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, []);
+
   const contextData = useMemo(
     () =>
       buildCcvPlatformContext({
@@ -891,6 +919,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
         viajesProgramados,
         activeRequests,
         mitreOfficialState,
+        externalTrafficAlerts,
         ads,
         calificaciones,
         userSummary: {
@@ -915,6 +944,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
       viajesProgramados,
       activeRequests,
       mitreOfficialState,
+      externalTrafficAlerts,
       ads,
       calificaciones,
       resolvedProfileName,
@@ -1239,7 +1269,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
             setPreferredAudioSession('play-and-record');
             startContinuousListeningRef.current();
           }
-        }, isMobileBrowser() ? 180 : 70);
+        }, isMobileBrowser() ? 85 : 30);
       }
     },
     [clearWebSpeechTimers, executeUiAction, stopMeterLoop]
@@ -1486,15 +1516,15 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
               isUltraFastQueryShortcut(normInterim, activeComerciosRef.current);
             const pauseCommitMs = endsWithConnector
               ? level >= 2
-                ? 720
-                : 860
+                ? 340
+                : 420
               : isFastShortcutCue
-              ? 110
+              ? 40
               : level >= 2
-              ? 200
+              ? 100
               : level === 1
-              ? 260
-              : 340;
+              ? 125
+              : 155;
             interimCommitTimerRef.current = window.setTimeout(() => {
               interimCommitTimerRef.current = null;
               if (isMountedRef.current) {
@@ -1503,7 +1533,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
             }, pauseCommitMs);
           } else if (bargeInSilencedRef.current) {
             clearBargeInPromptTimer();
-            const promptWaitMs = isPureAttentionCue ? 780 : 1150;
+            const promptWaitMs = isPureAttentionCue ? 450 : 680;
             bargeInPromptTimerRef.current = window.setTimeout(() => {
               bargeInPromptTimerRef.current = null;
               if (
@@ -1611,7 +1641,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
           !isMicPausedStandbyRef.current &&
           !(isMobileBrowser() && (isSpeakingRef.current || pausedForMobileSpeechRef.current))
         ) {
-          const backoffSchedule = [90, 260, 600, 1200];
+          const backoffSchedule = [30, 100, 240, 500];
           const idx = Math.min(consecutiveRecErrorsRef.current, backoffSchedule.length - 1);
           const delayMs = backoffSchedule[idx];
           restartMicTimerRef.current = window.setTimeout(() => {
@@ -2085,19 +2115,54 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
       const playWavBlobViaHtmlAudio = (wavBlob: Blob): Promise<boolean> =>
         playAudioSrcViaHtmlElement(URL.createObjectURL(wavBlob), true, 2400);
 
-      // En móviles: reproducir SIEMPRE por cola rápida de oraciones WAV (/api/ccv/tts.wav) en el <audio playsInline> del DOM
-      // (incluso para el análisis inicial de ~1000 caracteres!). La primera oración arranca en <1s y precarga la siguiente en paralelo.
+      // En móviles: AudioContext PRIMARIO (una vez desbloqueado en cualquier toque permanece 'running' siempre,
+      // agenda cada oración sin pausas 0ms gap y evita bloqueos de <audio>.src en iOS/Android).
+      // Fallback 1: <audio playsInline> por cola WAV. Fallback 2: speechSynthesis seguro para móvil.
       if (onMobile && Date.now() >= ttsCircuitOpenUntilRef.current) {
         const cachedWavEarly = ttsWavCacheRef.current.get(cacheKey);
         if (cachedWavEarly) {
           if (didStopMobileMic) {
-            await new Promise<void>((resolve) => window.setTimeout(resolve, 60));
+            await new Promise<void>((resolve) => window.setTimeout(resolve, 25));
             if (myGen !== speechGenRef.current) return;
           }
+          try {
+            const ctxBundle = await ensureAudioAnalyser();
+            if (myGen !== speechGenRef.current) return;
+            if (ctxBundle && ctxBundle.ctx.state === 'running') {
+              const arr = await cachedWavEarly.arrayBuffer();
+              if (myGen !== speechGenRef.current) return;
+              const decoded = await ctxBundle.ctx.decodeAudioData(arr.slice(0));
+              if (myGen !== speechGenRef.current) return;
+              pendingFirstGestureSpeakRef.current = null;
+              startAnalyserMeterLoop();
+              const src = ctxBundle.ctx.createBufferSource();
+              src.buffer = decoded;
+              src.playbackRate.value = Math.max(0.85, Math.min(1.4, audioRate));
+              src.connect(ctxBundle.analyser);
+              activeSourcesRef.current.add(src);
+              const startAt = Math.max(ctxBundle.ctx.currentTime + 0.01, scheduledEndRef.current);
+              scheduledEndRef.current = startAt + decoded.duration / src.playbackRate.value;
+              src.onended = () => {
+                activeSourcesRef.current.delete(src);
+                if (myGen === speechGenRef.current) finishSpeakingSession(myGen);
+              };
+              src.start(startAt);
+              if (audioPlaybackWatchdogRef.current !== null) {
+                window.clearTimeout(audioPlaybackWatchdogRef.current);
+              }
+              audioPlaybackWatchdogRef.current = window.setTimeout(() => {
+                if (myGen === speechGenRef.current && isSpeakingRef.current) {
+                  finishSpeakingSession(myGen);
+                }
+              }, Math.max(4000, Math.round((decoded.duration / src.playbackRate.value) * 1000) + 3000));
+              return;
+            }
+          } catch {}
           const playedCached = await playWavBlobViaHtmlAudio(cachedWavEarly);
           if (playedCached || myGen !== speechGenRef.current) return;
         } else {
-          const mobileChunks = groupSentencesForMobileWavQueue(clean, 210);
+          // Oración 0 corta (≤115 chars) para arrancar ~2x más rápido; resto ≤210 chars.
+          const mobileChunks = groupSentencesForMobileWavQueue(clean, 115, 210);
           if (mobileChunks.length > 0) {
             const prefetchedBlobs = new Map<number, Promise<Blob | null>>();
             const startPrefetch = (idx: number) => {
@@ -2114,7 +2179,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
                   if (!resp.ok) return null;
                   const blob = await resp.blob();
                   if (blob.size < 48) return null;
-                  if (ttsWavCacheRef.current.size >= 40) {
+                  if (ttsWavCacheRef.current.size >= 48) {
                     const oldestKey = ttsWavCacheRef.current.keys().next().value;
                     if (oldestKey) ttsWavCacheRef.current.delete(oldestKey);
                   }
@@ -2125,6 +2190,102 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
               prefetchedBlobs.set(idx, p);
             };
 
+            // Prefetch en paralelo de la oración 0 y la oración 1 para respuesta ultrarrápida y cero silencio entre frases
+            startPrefetch(0);
+            if (mobileChunks.length > 1) startPrefetch(1);
+
+            const ctxBundle = await ensureAudioAnalyser().catch(() => null);
+            if (myGen !== speechGenRef.current || !isMountedRef.current) return;
+
+            if (ctxBundle && ctxBundle.ctx.state === 'running') {
+              const ctx = ctxBundle.ctx;
+              const rate = Math.max(0.85, Math.min(1.4, audioRate));
+              let queuedAny = false;
+              let loopCompleted = false;
+              let lastEndTime = Math.max(ctx.currentTime + 0.015, scheduledEndRef.current);
+              let failedChunkIdx = -1;
+
+              for (let idx = 0; idx < mobileChunks.length; idx++) {
+                if (myGen !== speechGenRef.current || !isMountedRef.current) return;
+                if (idx + 1 < mobileChunks.length) startPrefetch(idx + 1);
+                if (idx + 2 < mobileChunks.length) startPrefetch(idx + 2);
+                const blob = await prefetchedBlobs.get(idx);
+                if (myGen !== speechGenRef.current || !isMountedRef.current) return;
+                if (!blob) {
+                  if (!queuedAny) {
+                    failedChunkIdx = idx;
+                    break;
+                  }
+                  continue;
+                }
+                let decoded: AudioBuffer;
+                try {
+                  const arr = await blob.arrayBuffer();
+                  if (myGen !== speechGenRef.current || !isMountedRef.current) return;
+                  decoded = await ctx.decodeAudioData(arr.slice(0));
+                } catch {
+                  if (!queuedAny) {
+                    failedChunkIdx = idx;
+                    break;
+                  }
+                  continue;
+                }
+                if (ctx.state === 'suspended') {
+                  try {
+                    await ctx.resume();
+                  } catch {}
+                }
+                const src = ctx.createBufferSource();
+                src.buffer = decoded;
+                src.playbackRate.value = rate;
+                src.connect(ctxBundle.analyser);
+                activeSourcesRef.current.add(src);
+                const startAt = Math.max(ctx.currentTime + 0.012, lastEndTime);
+                lastEndTime = startAt + decoded.duration / rate;
+                scheduledEndRef.current = lastEndTime;
+                src.onended = () => {
+                  activeSourcesRef.current.delete(src);
+                  if (myGen !== speechGenRef.current) return;
+                  if (loopCompleted && activeSourcesRef.current.size === 0) {
+                    finishSpeakingSession(myGen);
+                  }
+                };
+                if (!queuedAny) {
+                  queuedAny = true;
+                  pendingFirstGestureSpeakRef.current = null;
+                  startAnalyserMeterLoop();
+                }
+                src.start(startAt);
+                if (audioPlaybackWatchdogRef.current !== null) {
+                  window.clearTimeout(audioPlaybackWatchdogRef.current);
+                }
+                const remainingMs = Math.max(
+                  4000,
+                  Math.round((lastEndTime - ctx.currentTime) * 1000) + 3200
+                );
+                audioPlaybackWatchdogRef.current = window.setTimeout(() => {
+                  if (myGen === speechGenRef.current && isSpeakingRef.current) {
+                    finishSpeakingSession(myGen);
+                  }
+                }, remainingMs);
+              }
+
+              loopCompleted = true;
+              if (queuedAny) {
+                if (activeSourcesRef.current.size === 0 && myGen === speechGenRef.current) {
+                  finishSpeakingSession(myGen);
+                }
+                return;
+              }
+              if (failedChunkIdx === 0) {
+                // Red/TTS devolvió vacío: saltar directo a speechSynthesis
+                pendingFirstGestureSpeakRef.current = clean;
+                speakWithNaturalWebSpeech(clean, myGen, speechLevel);
+                return;
+              }
+            }
+
+            // Fallback 1: <audio playsInline> en cola (reutiliza blobs ya prefetcheados)
             const playOneMobileChunk = async (idx: number): Promise<boolean> => {
               if (myGen !== speechGenRef.current || !isMountedRef.current) return true;
               const chunkText = mobileChunks[idx];
@@ -2147,7 +2308,6 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
                 }
               }
 
-              // Precargar inmediatamente la oración siguiente mientras suena la actual (transición fluida)
               if (idx + 1 < mobileChunks.length) {
                 startPrefetch(idx + 1);
               }
@@ -2183,7 +2343,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
                 };
                 const guardTimer: number | null = window.setTimeout(() => {
                   if (!settled) finish(false);
-                }, idx === 0 ? 9500 : 8000);
+                }, idx === 0 ? 8500 : 7000);
 
                 el.onplay = () => {
                   if (myGen !== speechGenRef.current || getSharedAudioOpToken() !== myOp) {
@@ -2245,7 +2405,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
                       finishSpeakingSession(myGen);
                     }
                   }
-                }, Math.max(11000, Math.min(35000, chunkText.length * 145 + 7000)));
+                }, Math.max(9500, Math.min(32000, chunkText.length * 135 + 6000)));
               });
 
               return startedOk;
@@ -2253,31 +2413,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
 
             const queueStarted = await playOneMobileChunk(0);
             if (queueStarted || myGen !== speechGenRef.current) return;
-            // Si <audio> fue bloqueado o falló en la primera oración, intentar AudioContext o SSE -> WebSpeech
-            try {
-              const ctxBundle = await ensureAudioAnalyser();
-              if (ctxBundle && ctxBundle.ctx.state === 'running' && myGen === speechGenRef.current) {
-                const resp = await fetch(buildServerTtsWavUrl(mobileChunks[0]));
-                if (resp.ok) {
-                  const arr = await resp.arrayBuffer();
-                  const decoded = await ctxBundle.ctx.decodeAudioData(arr.slice(0));
-                  if (myGen === speechGenRef.current) {
-                    startAnalyserMeterLoop();
-                    const src = ctxBundle.ctx.createBufferSource();
-                    src.buffer = decoded;
-                    src.playbackRate.value = audioRate;
-                    src.connect(ctxBundle.analyser);
-                    activeSourcesRef.current.add(src);
-                    src.onended = () => {
-                      activeSourcesRef.current.delete(src);
-                      if (myGen === speechGenRef.current) finishSpeakingSession(myGen);
-                    };
-                    src.start(0);
-                    return;
-                  }
-                }
-              }
-            } catch {}
+            // Fallback 2: speechSynthesis seguro para móvil
             pendingFirstGestureSpeakRef.current = clean;
             speakWithNaturalWebSpeech(clean, myGen, speechLevel);
             return;

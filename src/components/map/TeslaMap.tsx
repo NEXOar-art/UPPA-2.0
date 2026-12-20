@@ -941,6 +941,11 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
   ) => {
     if (gpsCalibrationStatus) return;
 
+    // Desbloquear audio/voz en móvil sincrónicamente dentro del toque del usuario
+    // ANTES de cualquier await (calibración GPS de hasta 3s) para que iOS/Android no expiren el gesto.
+    unlockSoundEffectsOnUserGesture();
+    unlockMobileVoiceOnUserGesture();
+
     const targetCorridor: CorridorId = overrideCorridor || currentCorridor;
     const isTargetZl = targetCorridor === 'zarate-lujan';
     const isTargetZe = targetCorridor === 'zarate-escobar';

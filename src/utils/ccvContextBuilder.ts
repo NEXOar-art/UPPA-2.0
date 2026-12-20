@@ -32,6 +32,10 @@ import {
   computeDriverAverageRating,
   getMessageTimestampMs,
 } from '../services/realtimeFirebaseService';
+import {
+  filterTrafficAlertsForCorridor,
+  TrafficNewsAlertItem,
+} from '../services/trafficNewsService';
 
 const MONTHS_ES = [
   'enero',
@@ -268,6 +272,7 @@ export interface CcvContextBuildInput {
   viajesProgramados: ViajeProgramadoFirestore[];
   activeRequests: SolicitudTransporteFirestore[];
   mitreOfficialState: MitreOfficialLiveState | null;
+  externalTrafficAlerts?: TrafficNewsAlertItem[];
   ads?: AdListing[];
   calificaciones?: CalificacionChoferFirestore[];
   userSummary: {
@@ -739,7 +744,14 @@ export function buildCcvPlatformContext(input: CcvContextBuildInput) {
         recentBusSightings,
         incidentEvents,
         segmentedChatMessages,
+        externalTrafficNews: filterTrafficAlertsForCorridor(
+          input.externalTrafficAlerts || [],
+          input.activeCorridor
+        ).slice(0, 6),
       },
+      allExternalTrafficNews: (input.externalTrafficAlerts || [])
+        .filter((item) => item.isStillActive !== false)
+        .slice(0, 12),
       allCorridorCatalog,
       trainMitre: {
         dayType: todayDayType,

@@ -216,6 +216,10 @@ function getOrCreateHowl(type: MicroSoundType, useHtml5 = false): Howl | null {
 export function unlockSoundEffectsOnUserGesture(): void {
   if (typeof window === 'undefined') return;
   try {
+    // Howler crea ctx recién al instanciar el primer Howl con html5:false; forzar creación garantiza desbloqueo real al primer toque.
+    if (!(Howler as unknown as { ctx?: AudioContext }).ctx) {
+      getOrCreateHowl('ui_tap', false);
+    }
     const ctx = (Howler as unknown as { ctx?: AudioContext }).ctx;
     if (ctx && ctx.state === 'suspended') {
       void ctx.resume().catch(() => {});
@@ -227,7 +231,9 @@ export function unlockSoundEffectsOnUserGesture(): void {
         src.buffer = silentBuf;
         src.connect(ctx.destination);
         src.start(0);
-        soundEffectsUnlocked = true;
+        if (ctx.state === 'running') {
+          soundEffectsUnlocked = true;
+        }
       } catch {}
     }
   } catch {}
@@ -240,11 +246,14 @@ export function unlockSoundEffectsOnUserGesture(): void {
 export function playMicroSound(type: MicroSoundType): void {
   try {
     const nowMs = Date.now();
-    if (lastPlayedAt[type] && nowMs - lastPlayedAt[type] < 260) {
+    if (lastPlayedAt[type] && nowMs - lastPlayedAt[type] < 220) {
       return;
     }
     lastPlayedAt[type] = nowMs;
 
+    if (!(Howler as unknown as { ctx?: AudioContext }).ctx) {
+      getOrCreateHowl(type, false);
+    }
     const ctx = (Howler as unknown as { ctx?: AudioContext }).ctx;
     if (ctx && ctx.state === 'suspended') {
       void ctx.resume().catch(() => {});
