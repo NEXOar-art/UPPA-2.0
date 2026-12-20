@@ -12,8 +12,8 @@ const CORRIDOR_ANCHOR_COORDS: Record<CorridorId, { lat: number; lng: number }> =
   'lima-zarate': { lat: -34.095, lng: -59.135 },
 };
 
-const WEATHER_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
-const WEATHER_GPS_MOVE_THRESHOLD_METERS = 1200;
+const WEATHER_REFRESH_INTERVAL_MS = 60 * 1000;
+const WEATHER_GPS_MOVE_THRESHOLD_METERS = 500;
 
 export function useGpsWeather(
   userLocation: UserLocation | null,
@@ -60,7 +60,7 @@ export function useGpsWeather(
         }
       }
 
-      const data = await fetchWeatherByGps(targetLat, targetLng, targetSource);
+      const data = await fetchWeatherByGps(targetLat, targetLng, targetSource, force);
       if (!cancelled && data) {
         lastFetchedRef.current = {
           lat: targetLat,

@@ -185,7 +185,8 @@ interface WeatherCacheEntry {
   };
 }
 
-const WEATHER_CACHE_TTL_MS = 5 * 60 * 1000;
+const WEATHER_CACHE_TTL_MS = 60 * 1000;
+const WEATHER_FORCE_MIN_COOLDOWN_MS = 15 * 1000;
 const WEATHER_CACHE_MAX_ENTRIES = 200;
 const weatherResponseCache = new Map<string, WeatherCacheEntry>();
 
@@ -335,9 +336,17 @@ async function createApp() {
       return;
     }
 
-    const cacheKey = `v2:${lat.toFixed(2)},${lng.toFixed(2)}`;
+    const forceRefresh = req.query.force === '1';
+    const gridLat = (Math.round(lat * 200) / 200).toFixed(3);
+    const gridLng = (Math.round(lng * 200) / 200).toFixed(3);
+    const cacheKey = `v3:${gridLat},${gridLng}`;
     const cached = weatherResponseCache.get(cacheKey);
-    if (cached && cached.expiresAt > Date.now()) {
+    const nowMs = Date.now();
+    if (
+      cached &&
+      cached.expiresAt > nowMs &&
+      (!forceRefresh || nowMs - cached.payload.fetchedAt < WEATHER_FORCE_MIN_COOLDOWN_MS)
+    ) {
       res.json({ ok: true, data: cached.payload, cached: true });
       return;
     }
@@ -350,6 +359,8 @@ async function createApp() {
         'current',
         'temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,pressure_msl,visibility,is_day,precipitation,rain,weather_code'
       );
+      url.searchParams.set('minutely_15', 'precipitation,rain,weather_code');
+      url.searchParams.set('forecast_minutely_15', '4');
       url.searchParams.set('hourly', 'precipitation_probability,precipitation,weather_code,visibility');
       url.searchParams.set('forecast_hours', '4');
       url.searchParams.set('timezone', 'auto');
@@ -385,6 +396,18 @@ async function createApp() {
             .map((v: unknown) => Number(v))
             .filter((n: number) => Number.isFinite(n))
         : [];
+      const minutely15Precip: number[] = Array.isArray(raw?.minutely_15?.precipitation)
+        ? raw.minutely_15.precipitation
+            .slice(0, 4)
+            .map((v: unknown) => Number(v))
+            .filter((n: number) => Number.isFinite(n))
+        : [];
+      const minutely15Rain: number[] = Array.isArray(raw?.minutely_15?.rain)
+        ? raw.minutely_15.rain
+            .slice(0, 4)
+            .map((v: unknown) => Number(v))
+            .filter((n: number) => Number.isFinite(n))
+        : [];
 
       const temperatureC = Math.round(Number(current.temperature_2m ?? 20));
       const apparentTemperatureC = Math.round(Number(current.apparent_temperature ?? temperatureC));
@@ -404,15 +427,29 @@ async function createApp() {
         : undefined;
       const isDay = Number(current.is_day ?? 1) === 1;
       const weatherCode = Number(current.weather_code ?? 0);
+      const imminentPrecipMm = Math.max(minutely15Precip[0] ?? 0, minutely15Rain[0] ?? 0);
+      const upcomingHourPrecipMm = Math.max(
+        ...minutely15Precip.slice(1, 4),
+        ...minutely15Rain.slice(1, 4),
+        0
+      );
       const precipitationMm = Math.max(
         Number(current.precipitation ?? 0),
         Number(current.rain ?? 0),
+        imminentPrecipMm,
         hourlyPrecip[0] ?? 0
       );
       const maxRainProb = hourlyProbs.length > 0 ? Math.round(Math.max(...hourlyProbs)) : 0;
       const rainProbability = Math.max(
         0,
-        Math.min(100, precipitationMm > 0.1 ? Math.max(maxRainProb, 80) : maxRainProb)
+        Math.min(
+          100,
+          precipitationMm > 0.1
+            ? Math.max(maxRainProb, 80)
+            : upcomingHourPrecipMm > 0.1
+            ? Math.max(maxRainProb, 60)
+            : maxRainProb
+        )
       );
 
       const classified = classifyWmoWeather(weatherCode, isDay, rainProbability, precipitationMm);
