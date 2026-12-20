@@ -899,10 +899,19 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
       });
     };
     syncNews();
+    const onResume = () => {
+      if (document.visibilityState === 'visible') {
+        syncNews();
+      }
+    };
+    window.addEventListener('focus', onResume);
+    document.addEventListener('visibilitychange', onResume);
     const timer = window.setInterval(syncNews, 10 * 60 * 1000);
     return () => {
       active = false;
       window.clearInterval(timer);
+      window.removeEventListener('focus', onResume);
+      document.removeEventListener('visibilitychange', onResume);
     };
   }, []);
 

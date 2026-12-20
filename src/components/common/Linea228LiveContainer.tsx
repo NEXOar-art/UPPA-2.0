@@ -200,12 +200,21 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
       }
     };
     void loadAlerts();
+    const onResume = () => {
+      if (document.visibilityState === 'visible') {
+        void loadAlerts();
+      }
+    };
+    window.addEventListener('focus', onResume);
+    document.addEventListener('visibilitychange', onResume);
     const interval = window.setInterval(() => {
       void loadAlerts();
     }, 10 * 60 * 1000);
     return () => {
       active = false;
       window.clearInterval(interval);
+      window.removeEventListener('focus', onResume);
+      document.removeEventListener('visibilitychange', onResume);
     };
   }, []);
 

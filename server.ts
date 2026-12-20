@@ -1038,13 +1038,13 @@ async function createApp() {
         combinedNorm
       );
     const isCriticalCutOrDisaster =
-      /\b(corte total|ruta cortada|rutas cortadas|panamericana cortada|puente cortado|puente zarate.*cort|bloqueo total|derrumbe|explosion|incendio forestal|incendio en ruta|choque fatal|accidente fatal|vuelco fatal|colision multiple|conductor fallecido|una persona murio|murieron|murio.*choque|fallecio.*accidente|multiples heridos.*ruta|choque multiple|evacuacion masiva|colapso vial|caos de transito)\b/.test(
+      /\b(corte total|corte total de ruta|ruta cortada|rutas cortadas|panamericana cortada|puente cortado|puente zarate.*cort|bloqueo total|derrumbe|explosion|incendio forestal|incendio en ruta|choque fatal|accidente fatal|vuelco fatal|siniestro fatal|colision multiple|conductor fallecido|una persona murio|murieron|murio.*choque|fallecio.*accidente|multiples heridos.*ruta|choque multiple|choque en cadena|evacuacion masiva|colapso vial|caos de transito|transito interrumpido|transito cortado)\b/.test(
         combinedNorm
       );
 
     // 2. Accidentes, choques y dificultades de circulación en vía pública o ruta
     const isCrashOrAccident =
-      /\b(choque|chocaron|choco|colision|colisionaron|accidente|accidentes|siniestro vial|siniestros viales|vuelco|volco|camion volcado|auto volcado|atropello|atropellaron|despiste|despisto|triple choque|cadena de choques|impacto.*colectivo|contra un colectivo|choco.*colectivo|choco.*camion|accidente.*ruta|accidente.*panamericana)\b/.test(
+      /\b(choque|chocaron|choco|colision|colisionaron|accidente|accidentes|siniestro vial|siniestros viales|vuelco|volco|camion volcado|auto volcado|atropello|atropellaron|despiste|despisto|triple choque|cadena de choques|incrustarse|incrusto|incrustaron|estrellarse|estrello|estrellaron|embistio|embistieron|impacto.*colectivo|impacto.*camion|contra un colectivo|contra un camion|choco.*colectivo|choco.*camion|accidente.*ruta|accidente.*panamericana|incendio de camion|camion incendiado|micro incendiado)\b/.test(
         titleNorm
       );
     const isRoadDisruption =

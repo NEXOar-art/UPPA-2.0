@@ -74,6 +74,14 @@ export function useGpsWeather(
 
     void loadWeather(false);
 
+    const onResume = () => {
+      if (document.visibilityState === 'visible') {
+        void loadWeather(false);
+      }
+    };
+    window.addEventListener('focus', onResume);
+    document.addEventListener('visibilitychange', onResume);
+
     const timer = window.setInterval(() => {
       void loadWeather(true);
     }, WEATHER_REFRESH_INTERVAL_MS);
@@ -81,6 +89,8 @@ export function useGpsWeather(
     return () => {
       cancelled = true;
       window.clearInterval(timer);
+      window.removeEventListener('focus', onResume);
+      document.removeEventListener('visibilitychange', onResume);
     };
   }, [targetLat, targetLng, targetSource]);
 
