@@ -74,11 +74,18 @@ import {
   activateVoiceExperienceOnUserGesture,
   discardPrewarmedSpeechRecognition,
   isIosDevice,
+  isMobileBrowser,
   resumeSharedAudioBundle,
   setPreferredAudioSession,
+  speakAnnouncementReliable,
+  subscribeMobileMicPermissionChange,
   syncMobileMicPermissionState,
   unlockMobileVoiceOnUserGesture,
 } from './utils/mobileVoiceAudio';
+import {
+  MAP_LINE_VOICE_LABELS,
+  parseMapLineVoiceCommand,
+} from './utils/uppaSmartAssistant';
 
 const TaxiMarketplace = lazy(() =>
   import('./components/taxi/TaxiMarketplace').then((m) => ({ default: m.TaxiMarketplace }))
@@ -183,7 +190,15 @@ import {
 import { ensureFirebaseAuthSession } from './config/firebase';
 
 import { getActiveRideRoleLock } from './utils/activeRideLock';
-import { buildSosWhatsAppUrl, normalizeSosPhone } from './utils/sosWhatsapp';
+import {
+  buildSosMessageText,
+  buildSosTelUrl,
+  buildSosWhatsAppUrl,
+  normalizeSosPhone,
+  parseSosVoiceAction,
+  resolveSosDispatchStrategy,
+  SosVoiceAction,
+} from './utils/sosWhatsapp';
 import { evaluateViajanteScheduledCompatibility } from './utils/sharedRideMatcher';
 import { checkPlatformFreshness } from './utils/cacheFreshness';
 import {
@@ -1654,6 +1669,12 @@ export default function App() {
 
   // Retorno manos libres por voz ("volver") cuando UPPA derivó al usuario a otra sección
   const [isHandsFreeVoiceReturnActive, setIsHandsFreeVoiceReturnActive] = useState<boolean>(false);
+  const isHandsFreeVoiceReturnActiveRef = useRef<boolean>(false);
+  isHandsFreeVoiceReturnActiveRef.current = isHandsFreeVoiceReturnActive;
+  // Escucha de emergencia SOS siempre lista en la sección "Mapa" (sin disparar navegación accidental por "volver")
+  const [isMapSosVoiceArmed, setIsMapSosVoiceArmed] = useState<boolean>(false);
+  const mapSosVoicePausedByUserRef = useRef<boolean>(false);
+  const mapSosMicDeniedRef = useRef<boolean>(false);
   const globalVoiceReturnRecRef = useRef<any>(null);
 
   const stopGlobalVoiceReturnMic = useCallback((useAbort = false) => {
@@ -1674,16 +1695,42 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    void syncMobileMicPermissionState();
+    const unsubscribeMicPerm = subscribeMobileMicPermissionChange((state) => {
+      if (state === 'granted') {
+        mapSosMicDeniedRef.current = false;
+        if (!mapSosVoicePausedByUserRef.current) {
+          setIsMapSosVoiceArmed(true);
+        }
+      } else if (state === 'denied') {
+        mapSosMicDeniedRef.current = true;
+        setIsMapSosVoiceArmed(false);
+      }
+    });
+    void syncMobileMicPermissionState().then((state) => {
+      if (state === 'granted' && !mapSosVoicePausedByUserRef.current) {
+        mapSosMicDeniedRef.current = false;
+        setIsMapSosVoiceArmed(true);
+      } else if (state === 'denied') {
+        mapSosMicDeniedRef.current = true;
+        setIsMapSosVoiceArmed(false);
+      }
+    });
     const preloadTimer = window.setTimeout(() => {
       void import('./components/ccv/ControlVozSection');
     }, 900);
 
     // Desbloqueo global de audio en móviles (iOS Safari / Android Chrome / Samsung Internet)
-    // para que sonidos de eventos de ubicación, alertas y la voz de UPPA suenen al primer toque.
+    // y activación automática del micrófono SOS en Mapa al primer toque si aún no tenía permiso previo.
     const handleGlobalAudioUnlock = () => {
       unlockSoundEffectsOnUserGesture();
       unlockMobileVoiceOnUserGesture();
+      if (
+        activeTabRef.current === 'map' &&
+        !mapSosVoicePausedByUserRef.current &&
+        !mapSosMicDeniedRef.current
+      ) {
+        setIsMapSosVoiceArmed(true);
+      }
     };
     window.addEventListener('pointerdown', handleGlobalAudioUnlock, { passive: true, capture: true });
     window.addEventListener('pointerup', handleGlobalAudioUnlock, { passive: true, capture: true });
@@ -1692,6 +1739,7 @@ export default function App() {
     window.addEventListener('click', handleGlobalAudioUnlock, { passive: true, capture: true });
 
     return () => {
+      unsubscribeMicPerm();
       window.clearTimeout(preloadTimer);
       window.removeEventListener('pointerdown', handleGlobalAudioUnlock, true);
       window.removeEventListener('pointerup', handleGlobalAudioUnlock, true);
@@ -1701,8 +1749,65 @@ export default function App() {
     };
   }, []);
 
+  const handleChangeCorridorRef = useRef<(corridor: CorridorId) => void>(() => {});
+  handleChangeCorridorRef.current = handleChangeCorridor;
+  const showToastRef = useRef<(msg: string) => void>(() => {});
+  const triggerSosEmergencyDispatchRef = useRef<(mode?: SosVoiceAction) => void>(() => {});
+  const lastSosVoiceActionRef = useRef<{ action: string; at: number }>({ action: '', at: 0 });
+  const lastMapVoiceSwitchRef = useRef<{ target: string; at: number }>({ target: '', at: 0 });
+  const mapVoiceHintPendingRef = useRef<boolean>(false);
+  const sosVoiceHintPendingRef = useRef<boolean>(false);
+  const sosVoiceHintDelayMsRef = useRef<number>(2400);
+  const [sosOverlayOpen, setSosOverlayOpen] = useState<boolean>(false);
+  const sosOverlayOpenRef = useRef<boolean>(false);
+  sosOverlayOpenRef.current = sosOverlayOpen;
+  const sosAuxilioLinkRef = useRef<HTMLAnchorElement | null>(null);
+  const [sosAuxilioFlash, setSosAuxilioFlash] = useState<boolean>(false);
+  const sosAuxilioFlashTimerRef = useRef<number | null>(null);
+  const [sosPopupBlockedHint, setSosPopupBlockedHint] = useState<boolean>(false);
+  const sosPopupBlockedTimerRef = useRef<number | null>(null);
+  const sosNavigateTimerRef = useRef<number | null>(null);
+  const clearSosPopupBlockedTimer = useCallback(() => {
+    if (sosPopupBlockedTimerRef.current !== null) {
+      window.clearTimeout(sosPopupBlockedTimerRef.current);
+      sosPopupBlockedTimerRef.current = null;
+    }
+  }, []);
+  const triggerAuxilioFlash = useCallback(() => {
+    setSosAuxilioFlash(true);
+    if (sosAuxilioFlashTimerRef.current !== null) {
+      window.clearTimeout(sosAuxilioFlashTimerRef.current);
+    }
+    sosAuxilioFlashTimerRef.current = window.setTimeout(() => {
+      sosAuxilioFlashTimerRef.current = null;
+      setSosAuxilioFlash(false);
+    }, 1600);
+  }, []);
+  useEffect(() => {
+    const clearHintOnLeave = () => {
+      if (document.visibilityState === 'hidden' || !document.hasFocus()) {
+        clearSosPopupBlockedTimer();
+        setSosPopupBlockedHint(false);
+      }
+    };
+    window.addEventListener('blur', clearHintOnLeave);
+    document.addEventListener('visibilitychange', clearHintOnLeave);
+    return () => {
+      window.removeEventListener('blur', clearHintOnLeave);
+      document.removeEventListener('visibilitychange', clearHintOnLeave);
+      clearSosPopupBlockedTimer();
+      if (sosAuxilioFlashTimerRef.current !== null) {
+        window.clearTimeout(sosAuxilioFlashTimerRef.current);
+      }
+      if (sosNavigateTimerRef.current !== null) {
+        window.clearTimeout(sosNavigateTimerRef.current);
+      }
+    };
+  }, [clearSosPopupBlockedTimer]);
+
   useEffect(() => {
     if (activeTab === 'ccv') {
+      mapSosVoicePausedByUserRef.current = false;
       stopGlobalVoiceReturnMic(true);
       if (isHandsFreeVoiceReturnActive) {
         setIsHandsFreeVoiceReturnActive(false);
@@ -1712,7 +1817,8 @@ export default function App() {
 
     discardPrewarmedSpeechRecognition();
 
-    if (!isHandsFreeVoiceReturnActive) {
+    const shouldListenForMapSos = activeTab === 'map' && isMapSosVoiceArmed;
+    if (!isHandsFreeVoiceReturnActive && !shouldListenForMapSos) {
       stopGlobalVoiceReturnMic(false);
       return;
     }
@@ -1761,9 +1867,51 @@ export default function App() {
               .trim();
 
             if (/\b(pausar microfono|apagar microfono|desactivar microfono|cerrar microfono)\b/.test(norm)) {
+              mapSosVoicePausedByUserRef.current = true;
               stopGlobalVoiceReturnMic();
+              setIsMapSosVoiceArmed(false);
               setIsHandsFreeVoiceReturnActive(false);
               return;
+            }
+
+            const sosAction = parseSosVoiceAction(txt, {
+              isFinal: Boolean(res.isFinal),
+              sosPanelOpen: sosOverlayOpenRef.current,
+              mapSosMode: activeTabRef.current === 'map',
+            });
+            if (sosAction) {
+              const nowMs = Date.now();
+              const prevSos = lastSosVoiceActionRef.current;
+              if (prevSos.action === sosAction && nowMs - prevSos.at < 1200) {
+                return;
+              }
+              lastSosVoiceActionRef.current = { action: sosAction, at: nowMs };
+              // En móvil pausar mic un instante para que la guía/confirmación por voz suene clara
+              if (isMobileBrowser()) {
+                try {
+                  rec.onend = null;
+                  rec.stop();
+                } catch {}
+                if (globalVoiceReturnRecRef.current === rec) {
+                  globalVoiceReturnRecRef.current = null;
+                }
+                triggerSosEmergencyDispatchRef.current(sosAction);
+                if (restartTimer !== null) window.clearTimeout(restartTimer);
+                restartTimer = window.setTimeout(() => {
+                  restartTimer = null;
+                  if (!cancelled && activeTabRef.current !== 'ccv') {
+                    startReturnRec();
+                  }
+                }, sosAction === 'open_panel' ? 1700 : 1800);
+              } else {
+                triggerSosEmergencyDispatchRef.current(sosAction);
+              }
+              return;
+            }
+
+            // Solo escuchar navegación manos libres ("mapa", cambio de líneas, "volver") si el usuario vino desde UPPA
+            if (!isHandsFreeVoiceReturnActiveRef.current) {
+              continue;
             }
 
             if (
@@ -1772,6 +1920,57 @@ export default function App() {
             ) {
               setIsStopsPanelOpen(false);
               setActiveTab('map');
+              window.setTimeout(() => {
+                window.dispatchEvent(new CustomEvent('uppa-linea228-open-from-map-btn'));
+                window.dispatchEvent(new CustomEvent('uppa-map-show-controls'));
+              }, 60);
+              return;
+            }
+
+            const lineTarget = parseMapLineVoiceCommand(txt, { isFinal: Boolean(res.isFinal) });
+            if (lineTarget) {
+              const nowMs = Date.now();
+              const prev = lastMapVoiceSwitchRef.current;
+              if (prev.target === lineTarget && nowMs - prev.at < 1800) {
+                return;
+              }
+              lastMapVoiceSwitchRef.current = { target: lineTarget, at: nowMs };
+              const meta = MAP_LINE_VOICE_LABELS[lineTarget];
+              setIsStopsPanelOpen(false);
+              setActiveTab('map');
+              if (lineTarget === 'tren-mitre') {
+                setIsTrainCorridorActive(true);
+              } else {
+                setIsTrainCorridorActive(false);
+                handleChangeCorridorRef.current(lineTarget);
+              }
+              playMicroSound('ui_tap');
+              showToastRef.current(meta.toastLabel);
+              window.setTimeout(() => {
+                window.dispatchEvent(new CustomEvent('uppa-map-fit-route'));
+                window.dispatchEvent(new CustomEvent('uppa-linea228-open-from-map-btn'));
+                window.dispatchEvent(new CustomEvent('uppa-map-show-controls'));
+              }, 70);
+              // Confirmación por voz breve y sin bloquear en móvil
+              if (isMobileBrowser()) {
+                try {
+                  rec.onend = null;
+                  rec.stop();
+                } catch {}
+                if (globalVoiceReturnRecRef.current === rec) {
+                  globalVoiceReturnRecRef.current = null;
+                }
+                speakAnnouncementReliable(meta.spokenLabel);
+                if (restartTimer !== null) window.clearTimeout(restartTimer);
+                restartTimer = window.setTimeout(() => {
+                  restartTimer = null;
+                  if (!cancelled && activeTabRef.current !== 'ccv') {
+                    startReturnRec();
+                  }
+                }, 1800);
+              } else {
+                speakAnnouncementReliable(meta.spokenLabel);
+              }
               return;
             }
 
@@ -1795,7 +1994,9 @@ export default function App() {
         rec.onerror = (e: any) => {
           if (e?.error === 'not-allowed' || e?.error === 'service-not-allowed') {
             cancelled = true;
+            mapSosMicDeniedRef.current = true;
             stopGlobalVoiceReturnMic();
+            setIsMapSosVoiceArmed(false);
             setIsHandsFreeVoiceReturnActive(false);
             return;
           }
@@ -1823,6 +2024,14 @@ export default function App() {
       } catch {
         globalVoiceReturnRecRef.current = null;
         consecutiveErrors = Math.min(6, consecutiveErrors + 1);
+        if (!cancelled && restartTimer === null) {
+          restartTimer = window.setTimeout(() => {
+            restartTimer = null;
+            if (!cancelled && activeTabRef.current !== 'ccv') {
+              startReturnRec();
+            }
+          }, 450);
+        }
       }
     };
 
@@ -1843,9 +2052,36 @@ export default function App() {
       ) {
         startReturnRec();
       }
-    }, 4500);
+    }, 2000);
 
-    bootTimer = window.setTimeout(startReturnRec, 120);
+    bootTimer = window.setTimeout(() => {
+      if (sosVoiceHintPendingRef.current) {
+        sosVoiceHintPendingRef.current = false;
+        mapVoiceHintPendingRef.current = false;
+        const hintDelay = sosVoiceHintDelayMsRef.current;
+        restartTimer = window.setTimeout(() => {
+          restartTimer = null;
+          if (!cancelled && activeTabRef.current !== 'ccv') {
+            startReturnRec();
+          }
+        }, isMobileBrowser() ? hintDelay : 200);
+        return;
+      }
+      if (mapVoiceHintPendingRef.current) {
+        mapVoiceHintPendingRef.current = false;
+        speakAnnouncementReliable(
+          'En el mapa podés decir 228 Zárate Escobar, Luján, Lima, Campana, línea 194, 204 o tren Mitre, y volver para regresar.'
+        );
+        restartTimer = window.setTimeout(() => {
+          restartTimer = null;
+          if (!cancelled && activeTabRef.current !== 'ccv') {
+            startReturnRec();
+          }
+        }, isMobileBrowser() ? 4200 : 250);
+        return;
+      }
+      startReturnRec();
+    }, 120);
     document.addEventListener('visibilitychange', handleReturnVisibility);
     window.addEventListener('pageshow', handleReturnVisibility);
 
@@ -1858,7 +2094,7 @@ export default function App() {
       if (restartTimer !== null) window.clearTimeout(restartTimer);
       stopGlobalVoiceReturnMic(true);
     };
-  }, [activeTab, isHandsFreeVoiceReturnActive, stopGlobalVoiceReturnMic]);
+  }, [activeTab, isHandsFreeVoiceReturnActive, isMapSosVoiceArmed, stopGlobalVoiceReturnMic]);
   const [isMapLiveCardExpanded, setIsMapLiveCardExpanded] = useState(false);
   const [isHeaderMenuOpen, setIsHeaderMenuOpen] = useState(false);
   const [isHeaderMenuHovered, setIsHeaderMenuHovered] = useState(false);
@@ -2921,6 +3157,7 @@ export default function App() {
       toastTimerRef.current = null;
     }, 3000);
   };
+  showToastRef.current = showToast;
 
   const latestCommunityMessage = communityChatList.length > 0 ? communityChatList[communityChatList.length - 1] : null;
 
@@ -4081,22 +4318,39 @@ export default function App() {
     return sorted[0] || null;
   }, [solicitudesList, currentUser.id, currentUser.uid, currentUser.name, currentUser.nombre, isDriverUser, isViajanteProfile, requestNowTick]);
 
-  // Botón rojo SOS del panel inferior: habilitado si Pasajero, Viajante o Prestador de Servicio cargó un WhatsApp SOS
-  const activeSosWhatsAppUrl = useMemo(() => {
+  // Objetivo SOS unificado: WhatsApp + teléfono directo + texto formateado (con fallback a perfil sosTelefono y 911)
+  const activeSosTarget = useMemo(() => {
     if (currentUser.role === 'admin' || currentUser.rol === 'administrador') {
-      return null;
+      return {
+        phoneDigits: null as string | null,
+        whatsappUrl: null as string | null,
+        telUrl: 'tel:911',
+        messageText: buildSosMessageText({
+          userName: currentUser.name || currentUser.nombre || '',
+          userLocation,
+        }),
+      };
     }
 
     const userName = currentUser.name || currentUser.nombre || '';
 
+    const makeResult = (rawPhone: string | undefined | null, roleLabel: string, solicitud?: SolicitudTransporteFirestore | null, origen?: string | null, destino?: string | null) => {
+      const phoneDigits = normalizeSosPhone(rawPhone) || null;
+      const ctx = { userName, roleLabel, userLocation, solicitud, origen, destino };
+      return {
+        phoneDigits,
+        whatsappUrl: phoneDigits ? buildSosWhatsAppUrl(phoneDigits, ctx) : null,
+        telUrl: buildSosTelUrl(phoneDigits),
+        messageText: buildSosMessageText(ctx),
+      };
+    };
+
     if (isDriverUser) {
-      const driverSosPhone = normalizeSosPhone(
+      const driverSosPhone =
         userHabilitacionRecord?.sosTelefono ||
-          driverSession?.sosTelefono ||
-          currentUser.sosTelefono ||
-          myDriverActiveRide?.choferSosTelefono
-      );
-      if (!driverSosPhone) return null;
+        driverSession?.sosTelefono ||
+        currentUser.sosTelefono ||
+        myDriverActiveRide?.choferSosTelefono;
       const sosServiceLabel =
         resolvedDriverServiceType === 'delivery'
           ? 'Prestador Delivery'
@@ -4105,13 +4359,9 @@ export default function App() {
           : resolvedDriverServiceType === 'moto'
           ? 'Prestador Moto'
           : 'Prestador Auto';
-      return buildSosWhatsAppUrl(driverSosPhone, {
-        userName,
-        roleLabel: sosServiceLabel,
-        userLocation,
-        solicitud: myDriverActiveRide,
-      });
+      return makeResult(driverSosPhone, sosServiceLabel, myDriverActiveRide);
     }
+
     const myIds = new Set([currentUser.id, currentUser.uid].filter(Boolean) as string[]);
     const rawCleanName = userName.trim().toLowerCase();
     const myCleanName =
@@ -4161,15 +4411,9 @@ export default function App() {
               (myCleanName && latestSol.nombrePasajero?.trim().toLowerCase() === myCleanName))
         );
         const sosNumber = isTitularInSol
-          ? latestSol.pasajeroSosTelefono || latestSol.viajanteSosTelefono
-          : latestSol.viajanteSosTelefono;
-        if (!normalizeSosPhone(sosNumber)) return null;
-        return buildSosWhatsAppUrl(sosNumber, {
-          userName,
-          roleLabel: 'Viajante',
-          userLocation,
-          solicitud: latestSol,
-        });
+          ? latestSol.pasajeroSosTelefono || latestSol.viajanteSosTelefono || currentUser.sosTelefono
+          : latestSol.viajanteSosTelefono || currentUser.sosTelefono;
+        return makeResult(sosNumber, 'Viajante', latestSol);
       }
 
       const myActiveVps = viajesProgramadosList
@@ -4197,26 +4441,20 @@ export default function App() {
         .sort((a, b) => toMs(b.actualizadoEn || b.creadoEn) - toMs(a.actualizadoEn || a.creadoEn));
 
       const latestVp = myActiveVps[0];
-      if (!latestVp || !normalizeSosPhone(latestVp.viajanteSosTelefono)) return null;
-      return buildSosWhatsAppUrl(latestVp.viajanteSosTelefono, {
-        userName,
-        roleLabel: 'Viajante',
-        userLocation,
-        origen: latestVp.direccionEspera || latestVp.origen,
-        destino: latestVp.destino,
-      });
+      return makeResult(
+        latestVp?.viajanteSosTelefono || currentUser.sosTelefono,
+        'Viajante',
+        null,
+        latestVp?.direccionEspera || latestVp?.origen,
+        latestVp?.destino
+      );
     }
 
-    if (!myLiveActiveSolicitud || !normalizeSosPhone(myLiveActiveSolicitud.pasajeroSosTelefono)) {
-      return null;
-    }
-
-    return buildSosWhatsAppUrl(myLiveActiveSolicitud.pasajeroSosTelefono, {
-      userName,
-      roleLabel: 'Pasajero',
-      userLocation,
-      solicitud: myLiveActiveSolicitud,
-    });
+    return makeResult(
+      myLiveActiveSolicitud?.pasajeroSosTelefono || currentUser.sosTelefono,
+      'Pasajero',
+      myLiveActiveSolicitud
+    );
   }, [
     isDriverUser,
     isViajanteProfile,
@@ -4239,6 +4477,170 @@ export default function App() {
     userLocation,
     requestNowTick,
   ]);
+  const activeSosWhatsAppUrl = activeSosTarget.whatsappUrl;
+
+  triggerSosEmergencyDispatchRef.current = (mode: SosVoiceAction = 'open_panel') => {
+    const comingFromCcv = activeTabRef.current === 'ccv';
+    setIsStopsPanelOpen(false);
+    setActiveTab('map');
+    playMicroSound('driver_near');
+    setSosOverlayOpen(true);
+    setIsHandsFreeVoiceReturnActive(true);
+
+    // Copiar mensaje SOS completo al portapapeles como respaldo inmediato
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        void navigator.clipboard.writeText(activeSosTarget.messageText).catch(() => {});
+      }
+    } catch {}
+
+    const clickExternal = (href: string, newTab: boolean) => {
+      try {
+        const link = document.createElement('a');
+        link.href = href;
+        if (newTab) {
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+        }
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+      } catch {}
+    };
+
+    const isInIframe = (() => {
+      try {
+        return window.self !== window.top;
+      } catch {
+        return true;
+      }
+    })();
+    const hasUserActivation = Boolean((navigator as any).userActivation?.isActive);
+    const dispatchStrategy = resolveSosDispatchStrategy({
+      hasUserActivation,
+      isInIframe,
+    });
+
+    const openExternalHref = (
+      href: string,
+      opts?: { preferAnchorRef?: boolean; isWhatsApp?: boolean }
+    ): 'opened' | 'blocked_hint' => {
+      clearSosPopupBlockedTimer();
+      setSosPopupBlockedHint(false);
+
+      if (dispatchStrategy === 'same_tab_assign') {
+        if (sosNavigateTimerRef.current !== null) {
+          window.clearTimeout(sosNavigateTimerRef.current);
+        }
+        sosNavigateTimerRef.current = window.setTimeout(() => {
+          sosNavigateTimerRef.current = null;
+          try {
+            window.location.assign(href);
+          } catch {
+            clickExternal(href, true);
+          }
+        }, 50);
+        return 'opened';
+      }
+
+      if (opts?.preferAnchorRef && sosAuxilioLinkRef.current) {
+        try {
+          sosAuxilioLinkRef.current.click();
+        } catch {
+          clickExternal(href, true);
+        }
+      } else {
+        clickExternal(href, true);
+      }
+
+      if (opts?.isWhatsApp && dispatchStrategy === 'iframe_blank_with_hint') {
+        sosPopupBlockedTimerRef.current = window.setTimeout(() => {
+          sosPopupBlockedTimerRef.current = null;
+          if (document.visibilityState === 'visible' && document.hasFocus()) {
+            setSosPopupBlockedHint(true);
+            showToastRef.current(
+              'En la vista previa tocá "Auxilio" para abrir WhatsApp (en enlace directo abre solo)'
+            );
+            speakAnnouncementReliable('Tocá el botón Auxilio para abrir WhatsApp.');
+          }
+        }, 1100);
+        return 'blocked_hint';
+      }
+
+      return 'opened';
+    };
+
+    const openAuxilioWhatsApp = (): 'missing' | 'opened' | 'blocked_hint' => {
+      if (!activeSosTarget.whatsappUrl) return 'missing';
+      triggerAuxilioFlash();
+      return openExternalHref(activeSosTarget.whatsappUrl, {
+        preferAnchorRef: true,
+        isWhatsApp: true,
+      });
+    };
+
+    if (mode === 'call_911') {
+      if (comingFromCcv) {
+        sosVoiceHintPendingRef.current = true;
+        sosVoiceHintDelayMsRef.current = 1700;
+        mapVoiceHintPendingRef.current = false;
+      }
+      if (dispatchStrategy === 'same_tab_assign') {
+        try {
+          window.location.assign('tel:911');
+        } catch {
+          clickExternal('tel:911', false);
+        }
+      } else {
+        clickExternal('tel:911', false);
+      }
+      showToastRef.current('Llamar 911: abriendo marcador de emergencia');
+      speakAnnouncementReliable('Abriendo llamada de emergencia al 911.');
+      return;
+    }
+
+    if (mode === 'auxilio') {
+      if (comingFromCcv) {
+        sosVoiceHintPendingRef.current = true;
+        sosVoiceHintDelayMsRef.current = 1800;
+        mapVoiceHintPendingRef.current = false;
+      }
+      const waResult = openAuxilioWhatsApp();
+      if (waResult === 'opened' || waResult === 'blocked_hint') {
+        showToastRef.current('Auxilio: abriendo WhatsApp con toda tu información y ubicación');
+        if (waResult === 'opened') {
+          speakAnnouncementReliable('Auxilio activado. Abriendo WhatsApp.');
+        }
+      } else {
+        showToastRef.current(
+          'Cargá un número SOS en tu perfil para usar Auxilio por WhatsApp, o decí "Llamar 911".'
+        );
+        speakAnnouncementReliable(
+          'No tenés contacto SOS cargado para Auxilio. Decí llamar 911 para emergencias.'
+        );
+      }
+      return;
+    }
+
+    // mode === 'open_panel': abrir WhatsApp de inmediato con toda la información y ubicación, y mantener panel con "Auxilio" y "Llamar 911"
+    if (comingFromCcv) {
+      sosVoiceHintPendingRef.current = true;
+      sosVoiceHintDelayMsRef.current = 1700;
+      mapVoiceHintPendingRef.current = false;
+    }
+    const waResult = openAuxilioWhatsApp();
+    if (waResult === 'opened' || waResult === 'blocked_hint') {
+      showToastRef.current('SOS activado: abriendo WhatsApp con toda tu información y ubicación');
+      if (waResult === 'opened') {
+        speakAnnouncementReliable('Decí Auxilio o Llamar 911.');
+      }
+    } else {
+      showToastRef.current('SOS activado: decí "Llamar 911" o cargá un contacto SOS para usar "Auxilio"');
+      speakAnnouncementReliable(
+        'SOS activado. No tenés contacto SOS cargado. Decí Llamar 911.'
+      );
+    }
+  };
 
   // Solicitudes pendientes activas para alarma global en todas las secciones para prestadores disponibles
   // Delivery y Flete funcionan por WhatsApp directo sin proceso de viaje (nunca disparan alarmas de pedidos).
@@ -5355,6 +5757,99 @@ export default function App() {
             senderName={currentUser.nombre || currentUser.name}
           />
         )}
+
+      {/* Panel de Despacho Rápido SOS (se abre automáticamente por comando de voz "SOS") */}
+      <AnimatePresence>
+        {sosOverlayOpen && (
+          <motion.div
+            initial={{ opacity: 0, y: -14, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -10, scale: 0.96 }}
+            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+            role="alertdialog"
+            aria-label="Emergencia SOS activada"
+            className="fixed top-20 left-1/2 -translate-x-1/2 z-[85] w-[92vw] max-w-sm rounded-3xl bg-[#2A0505]/95 border-2 border-[#FF3B3B] shadow-[0_18px_50px_rgba(220,0,0,0.45)] backdrop-blur-xl p-4 text-white"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-2xl bg-[#E50000] border border-white/60 flex items-center justify-center shrink-0">
+                  <PhoneCall className="w-5 h-5 text-white animate-pulse" strokeWidth={2.5} />
+                </div>
+                <div>
+                  <p className="text-sm font-black tracking-wide text-white">SOS ACTIVADO</p>
+                  <p className="text-[11px] text-red-100/90 leading-snug">
+                    {activeSosTarget.whatsappUrl
+                      ? sosPopupBlockedHint
+                        ? 'En la vista previa tocá "Auxilio" o permití ventanas emergentes para abrir WhatsApp (en el enlace directo abre solo):'
+                        : 'Decí "Auxilio" (WhatsApp con tu ubicación) o "Llamar 911":'
+                      : 'Decí "Llamar 911" o cargá un contacto SOS para usar "Auxilio":'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  clearSosPopupBlockedTimer();
+                  setSosPopupBlockedHint(false);
+                  setSosOverlayOpen(false);
+                }}
+                aria-label="Cerrar panel SOS"
+                className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/90 text-xs font-bold shrink-0"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="mt-3 flex gap-2">
+              {activeSosTarget.whatsappUrl ? (
+                <a
+                  ref={sosAuxilioLinkRef}
+                  href={activeSosTarget.whatsappUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => {
+                    clearSosPopupBlockedTimer();
+                    setSosPopupBlockedHint(false);
+                    triggerAuxilioFlash();
+                    try {
+                      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+                        void navigator.clipboard.writeText(activeSosTarget.messageText).catch(() => {});
+                      }
+                    } catch {}
+                  }}
+                  className={`flex-1 py-2.5 px-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black text-center flex items-center justify-center gap-1.5 transition-all ${
+                    sosPopupBlockedHint
+                      ? 'ring-2 ring-[#FFF19A] scale-[1.03] bg-emerald-500 animate-pulse'
+                      : sosAuxilioFlash
+                      ? 'ring-2 ring-white scale-[1.03] bg-emerald-500'
+                      : ''
+                  }`}
+                >
+                  Auxilio
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() =>
+                    showToast(
+                      'Cargá un contacto SOS opcional en tu ficha de Pasajero, Viajante o Prestador para habilitar Auxilio por WhatsApp.'
+                    )
+                  }
+                  className="flex-1 py-2.5 px-3 rounded-2xl bg-emerald-900/60 border border-emerald-400/30 text-emerald-100/75 text-xs font-black text-center flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  Auxilio
+                </button>
+              )}
+              <a
+                href="tel:911"
+                className="flex-1 py-2.5 px-3 rounded-2xl bg-white text-[#9B0000] hover:bg-red-50 text-xs font-black text-center flex items-center justify-center gap-1.5 transition-colors"
+              >
+                <PhoneCall className="w-3.5 h-3.5" />
+                Llamar 911
+              </a>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Toast Notification */}
       <AnimatePresence>
@@ -7427,7 +7922,14 @@ export default function App() {
                 isDriverProfile={isDriverRoleProfile}
                 hasActiveRideLock={activeRideRoleLock.isLocked}
                 activeRideLockMessage={activeRideRoleLock.message}
-                onBackToMap={() => setActiveTab('map')}
+                onBackToMap={() => {
+                  setActiveTab('map');
+                  mapVoiceHintPendingRef.current = true;
+                  window.setTimeout(() => {
+                    window.dispatchEvent(new CustomEvent('uppa-linea228-open-from-map-btn'));
+                    window.dispatchEvent(new CustomEvent('uppa-map-show-controls'));
+                  }, 60);
+                }}
                 onOpenTaxis={() => setActiveTab('taxi')}
                 onOpenTren={() => setActiveTab('tren')}
                 onOpenChat={() => setActiveTab('chat')}
@@ -7435,23 +7937,10 @@ export default function App() {
                   setActiveTab('map');
                   setIsStopsPanelOpen(true);
                 }}
-                onOpenSos={() => {
-                  setIsStopsPanelOpen(false);
-                  setActiveTab('map');
-                  if (activeSosWhatsAppUrl) {
-                    try {
-                      const link = document.createElement('a');
-                      link.href = activeSosWhatsAppUrl;
-                      link.target = '_blank';
-                      link.rel = 'noopener noreferrer';
-                      document.body.appendChild(link);
-                      link.click();
-                      document.body.removeChild(link);
-                    } catch {}
-                    showToast('SOS activado: abriendo alerta de emergencia por WhatsApp');
-                  } else {
-                    showToast('Cargá un contacto SOS opcional en tu ficha de Pasajero, Viajante o Prestador para activar el botón rojo SOS.');
-                  }
+                onOpenSos={(mode?: SosVoiceAction) => {
+                  const chosen = mode || 'open_panel';
+                  lastSosVoiceActionRef.current = { action: chosen, at: Date.now() };
+                  triggerSosEmergencyDispatchRef.current(chosen);
                 }}
                 onOpenViajante={() => {
                   setIsStopsPanelOpen(false);
@@ -7478,7 +7967,9 @@ export default function App() {
                 }}
                 onHandsFreeNavigateAway={() => {
                   setIsHandsFreeVoiceReturnActive(true);
-                  showToast('Decí "volver" para regresar al asistente UPPA');
+                  showToast(
+                    'Manos libres: decí "228 Zárate-Escobar", "228 Zárate-Luján", "228 Zárate-Lima", "228 Zárate-Campana", "Línea 194", "Línea 204", "Tren Mitre" o "volver"'
+                  );
                 }}
                 onSwitchToPasajero={async () => {
                   if (activeRideRoleLock.isLocked) {
@@ -7744,8 +8235,8 @@ export default function App() {
               href={activeSosWhatsAppUrl}
               target="_blank"
               rel="noopener noreferrer"
-              data-tooltip="SOS: Abrir WhatsApp directo con tu contacto de emergencia asignado"
-              aria-label="SOS: Enviar alerta por WhatsApp"
+              data-tooltip='SOS: Tocá o decí "SOS", "Auxilio", "Emergencia" o "Socorro" para abrir WhatsApp directo'
+              aria-label="SOS: Enviar alerta por WhatsApp o activar por voz"
               className="relative w-[48px] h-[48px] sm:w-[54px] sm:h-[54px] rounded-full bg-gradient-to-b from-[#FF2A2A] via-[#E50000] to-[#B00000] border-2 border-white text-white uppa-sos-active-btn hover:brightness-110 active:scale-95 flex flex-col items-center justify-center shrink-0 transition-all cursor-pointer mx-auto"
             >
               <span className="absolute -inset-1 rounded-full border-2 border-[#FF3B3B] animate-ping pointer-events-none opacity-75" />

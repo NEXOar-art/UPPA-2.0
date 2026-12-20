@@ -42,7 +42,11 @@ import {
 } from '../../services/driverActivationService';
 import { calculateDriverSafetyIndex } from '../../utils/driverSafety';
 import { isValidDni, normalizeDni } from '../../utils/dniPrivacy';
-import { normalizeSosPhone } from '../../utils/sosWhatsapp';
+import {
+  normalizeSosPhone,
+  parseSosVoiceAction,
+  SosVoiceAction,
+} from '../../utils/sosWhatsapp';
 import { normalizeCityName, resolvePassengerCity } from '../../utils/cityResolver';
 import { playMicroSound } from '../../utils/soundEffects';
 import {
@@ -519,7 +523,9 @@ function resolveInstantVoiceNavShortcut(raw: string): UppaAssistantResponse['uiA
     '^(?:ir a |ir al |volver a |volver al |abrir |abrir el |abrir la |mostrar |mostrar el |mostrar la |ver |ver el |ver la |llevame a |llevame al |pasame a |pasame al |entrar a |entrar al |activar |modo |seccion )?';
   if (new RegExp(`${prefix}(?:mapa|el mapa|mapa principal)$`).test(norm)) return 'open_map';
   if (new RegExp(`${prefix}(?:taxis y motos|taxi y moto|taxis motos)$`).test(norm)) return 'open_taxis';
-  if (new RegExp(`${prefix}(?:sos|s o s|boton sos|boton rojo sos|alerta sos)$`).test(norm)) return 'open_sos';
+  if (parseSosVoiceAction(raw, { isFinal: true })) {
+    return 'open_sos';
+  }
   if (new RegExp(`${prefix}(?:viajante|modo viajante|seccion viajante)$`).test(norm)) return 'open_viajante';
   if (new RegExp(`${prefix}(?:chat|chat comunitario|chat zonal|el chat)$`).test(norm)) return 'open_chat';
   if (new RegExp(`${prefix}(?:ticket|tickets|abrir ticket|mis tickets)$`).test(norm)) return 'open_ticket';
@@ -665,7 +671,7 @@ export interface ControlVozSectionProps {
   onOpenTren: () => void;
   onOpenChat: () => void;
   onOpenStops: () => void;
-  onOpenSos?: () => void;
+  onOpenSos?: (mode?: SosVoiceAction) => void;
   onOpenViajante?: () => void;
   onOpenTicket?: () => void;
   onOpenPublicidad?: () => void;
@@ -1196,7 +1202,11 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
       else if (action === 'open_stops') onOpenStops();
       else if (action === 'open_taxis') onOpenTaxis();
       else if (action === 'open_chat') onOpenChat();
-      else if (action === 'open_sos') (onOpenSos ? onOpenSos() : onBackToMap());
+      else if (action === 'open_sos') {
+        const mode = parseSosVoiceAction(lastDispatchedNormRef.current.text) || 'open_panel';
+        if (onOpenSos) onOpenSos(mode);
+        else onBackToMap();
+      }
       else if (action === 'open_viajante') (onOpenViajante ? onOpenViajante() : onOpenTaxis());
       else if (action === 'open_ticket') (onOpenTicket ? onOpenTicket() : onBackToMap());
       else if (action === 'open_publicidad') (onOpenPublicidad ? onOpenPublicidad() : onBackToMap());
@@ -1422,8 +1432,13 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
         const candidateText = finalizedPhrase || interimPhrase;
         if (!candidateText) return;
 
-        // 0. Navegación ultra rápida por voz ("mapa", "taxis & motos", "sos", "viajante", "chat", "ticket", "publicidad") en <100ms sin esperar TTS ni isFinal
-        const instantNavAction = resolveInstantVoiceNavShortcut(candidateText);
+        // 0. Navegación ultra rápida por voz ("auxilio", "sos", "emergencia", "mapa", "taxis & motos", "viajante", "chat", "ticket", "publicidad") en <100ms sin esperar TTS ni isFinal
+        const matchedSosNow = parseSosVoiceAction(candidateText, {
+          isFinal: Boolean(finalizedPhrase),
+        });
+        const instantNavAction = matchedSosNow
+          ? 'open_sos'
+          : resolveInstantVoiceNavShortcut(candidateText);
         if (instantNavAction !== 'none') {
           latestInterimRef.current = '';
           hasUserInteractedRef.current = true;
@@ -1952,9 +1967,9 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
         return;
       }
 
-      // Si es salida a pantalla principal, ejecutamos sin bloquear por síntesis de audio
-      if (queuedAction === 'open_map') {
-        executeUiAction('open_map');
+      // Si es salida a pantalla principal o emergencia SOS, ejecutamos de inmediato (0ms) sin esperar síntesis de voz
+      if (queuedAction === 'open_map' || queuedAction === 'open_sos') {
+        executeUiAction(queuedAction);
         return;
       }
 
