@@ -144,6 +144,7 @@ import {
   stopViajanteMatchAlarm,
   startSharedAcceptanceAlarm,
   stopSharedAcceptanceAlarm,
+  unlockSoundEffectsOnUserGesture,
 } from './utils/soundEffects';
 import {
   ActiveDriverSession,
@@ -1677,7 +1678,23 @@ export default function App() {
     const preloadTimer = window.setTimeout(() => {
       void import('./components/ccv/ControlVozSection');
     }, 900);
-    return () => window.clearTimeout(preloadTimer);
+
+    // Desbloqueo global de audio en móviles (iOS Safari / Android Chrome / Samsung Internet)
+    // para que sonidos de eventos de ubicación, alertas y la voz de UPPA suenen al primer toque.
+    const handleGlobalAudioUnlock = () => {
+      unlockSoundEffectsOnUserGesture();
+      unlockMobileVoiceOnUserGesture();
+    };
+    window.addEventListener('pointerdown', handleGlobalAudioUnlock, { passive: true, capture: true });
+    window.addEventListener('touchstart', handleGlobalAudioUnlock, { passive: true, capture: true });
+    window.addEventListener('click', handleGlobalAudioUnlock, { passive: true, capture: true });
+
+    return () => {
+      window.clearTimeout(preloadTimer);
+      window.removeEventListener('pointerdown', handleGlobalAudioUnlock, true);
+      window.removeEventListener('touchstart', handleGlobalAudioUnlock, true);
+      window.removeEventListener('click', handleGlobalAudioUnlock, true);
+    };
   }, []);
 
   useEffect(() => {
@@ -7884,6 +7901,7 @@ export default function App() {
               type="button"
               onClick={() => {
                 stopGlobalVoiceReturnMic(true);
+                unlockSoundEffectsOnUserGesture();
                 activateVoiceExperienceOnUserGesture();
                 playMicroSound('ui_tap');
                 setIsStopsPanelOpen(false);

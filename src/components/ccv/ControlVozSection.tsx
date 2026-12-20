@@ -42,11 +42,14 @@ import { normalizeSosPhone } from '../../utils/sosWhatsapp';
 import { normalizeCityName, resolvePassengerCity } from '../../utils/cityResolver';
 import { playMicroSound } from '../../utils/soundEffects';
 import {
+  buildServerTtsWavUrl,
   buildWavBlobFromPcmChunks,
+  bumpSharedAudioOpToken,
   claimPrewarmedSpeechRecognition,
   discardPrewarmedSpeechRecognition,
   getInFlightMicPrime,
   getMobileMicPermissionState,
+  getSharedAudioOpToken,
   getSharedVoiceAudioElement,
   getSpeechRecognitionCtor,
   isIosDevice,
@@ -470,10 +473,10 @@ function getAdaptiveWebSpeechRate(level: number): number {
 }
 
 function getAdaptiveTtsDeadlineMs(level: number): number {
-  // Margen realista para que /api/ccv/tts entregue audio neuronal en redes móviles (cache ~2ms, stream nuevo ~0.4-3s)
-  if (level >= 2) return 3800;
-  if (level === 1) return 4500;
-  return 5500;
+  // Margen realista para que /api/ccv/tts entregue audio neuronal en redes móviles (cache ~2ms, stream nuevo ~0.5-3s)
+  if (level >= 2) return 5500;
+  if (level === 1) return 6800;
+  return 8000;
 }
 
 function resolveInstantVoiceNavShortcut(raw: string): UppaAssistantResponse['uiAction'] {
@@ -1081,6 +1084,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
     scheduledEndRef.current = 0;
     streamDoneRef.current = true;
 
+    bumpSharedAudioOpToken();
     const sharedAudioEl = getSharedVoiceAudioElement();
     if (sharedAudioEl) {
       try {
@@ -1910,9 +1914,11 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
 
       // En móviles Android/iOS, liberar brevemente el micrófono mientras UPPA habla evita que el sistema silencie el altavoz o desvíe al auricular
       const onMobile = isMobileBrowser();
+      let didStopMobileMic = false;
       if (onMobile) {
         pausedForMobileSpeechRef.current = true;
         if (recognitionRef.current || isListeningRef.current) {
+          didStopMobileMic = true;
           clearRestartMicTimer();
           clearRecStartWatchdog();
           const activeRec = recognitionRef.current;
@@ -1961,24 +1967,33 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
       isSpeakingRef.current = true;
       if (isMountedRef.current) setIsSpeaking(true);
 
-      const playWavBlobViaHtmlAudio = async (wavBlob: Blob): Promise<boolean> => {
+      const playAudioSrcViaHtmlElement = async (
+        srcUrl: string,
+        isObjectUrl: boolean,
+        startTimeoutMs = 4500
+      ): Promise<boolean> => {
         const el = getSharedVoiceAudioElement();
         if (!el || myGen !== speechGenRef.current) return false;
-        if (activeHtmlAudioUrlRef.current) {
+        const myOp = bumpSharedAudioOpToken();
+        if (activeHtmlAudioUrlRef.current && activeHtmlAudioUrlRef.current !== srcUrl) {
           try {
             URL.revokeObjectURL(activeHtmlAudioUrlRef.current);
           } catch {}
           activeHtmlAudioUrlRef.current = null;
         }
-        const blobUrl = URL.createObjectURL(wavBlob);
-        activeHtmlAudioUrlRef.current = blobUrl;
+        if (isObjectUrl) {
+          activeHtmlAudioUrlRef.current = srcUrl;
+        }
         el.onended = null;
         el.onerror = null;
         el.onplay = null;
         el.muted = false;
         el.volume = 1;
         el.playbackRate = Math.max(0.85, Math.min(1.4, audioRate));
-        el.src = blobUrl;
+        el.src = srcUrl;
+        try {
+          el.load();
+        } catch {}
 
         return new Promise<boolean>((resolve) => {
           let settled = false;
@@ -1986,7 +2001,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
             if (!settled) {
               finish(false);
             }
-          }, 1800);
+          }, startTimeoutMs);
           const clearStartGuard = () => {
             if (playStartGuard !== null) {
               window.clearTimeout(playStartGuard);
@@ -2000,7 +2015,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
             resolve(ok);
           };
           el.onplay = () => {
-            if (myGen !== speechGenRef.current) {
+            if (myGen !== speechGenRef.current || getSharedAudioOpToken() !== myOp) {
               finish(false);
               return;
             }
@@ -2010,46 +2025,72 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
           };
           el.onended = () => {
             clearStartGuard();
-            if (myGen !== speechGenRef.current) return;
+            if (myGen !== speechGenRef.current || getSharedAudioOpToken() !== myOp) return;
             finishSpeakingSession(myGen);
             finish(true);
           };
           el.onerror = () => {
+            if (getSharedAudioOpToken() !== myOp) return;
             finish(false);
           };
-          const p = el.play();
-          if (p && typeof p.then === 'function') {
-            p.then(() => {
-              if (myGen === speechGenRef.current) {
-                pendingFirstGestureSpeakRef.current = null;
-                startFallbackEnergyLoop();
-                finish(true);
-              }
-            }).catch(() => finish(false));
+          try {
+            const p = el.play();
+            if (p && typeof p.then === 'function') {
+              p.then(() => {
+                if (myGen === speechGenRef.current && getSharedAudioOpToken() === myOp) {
+                  pendingFirstGestureSpeakRef.current = null;
+                  startFallbackEnergyLoop();
+                  finish(true);
+                }
+              }).catch(() => finish(false));
+            }
+          } catch {
+            finish(false);
+            return;
           }
           // Watchdog de seguridad para <audio>
           if (audioPlaybackWatchdogRef.current !== null) {
             window.clearTimeout(audioPlaybackWatchdogRef.current);
           }
           audioPlaybackWatchdogRef.current = window.setTimeout(() => {
-            if (myGen === speechGenRef.current && isSpeakingRef.current) {
+            if (
+              myGen === speechGenRef.current &&
+              getSharedAudioOpToken() === myOp &&
+              isSpeakingRef.current
+            ) {
               finishSpeakingSession(myGen);
             }
-          }, Math.max(12000, Math.min(45000, clean.length * 140 + 6000)));
+          }, Math.max(12000, Math.min(48000, clean.length * 145 + 7000)));
         });
       };
 
-      // Dar un instante a Android/iOS para soltar el foco del micrófono antes de disparar audio en altavoz
-      if (onMobile) {
-        await new Promise<void>((resolve) => window.setTimeout(resolve, 90));
-        if (myGen !== speechGenRef.current) return;
-      }
+      const playWavBlobViaHtmlAudio = (wavBlob: Blob): Promise<boolean> =>
+        playAudioSrcViaHtmlElement(URL.createObjectURL(wavBlob), true, 2400);
 
-      // Reproducción instantánea 0ms si el audio WAV ya está cacheado (ideal en móviles si AudioContext falla)
-      const cachedWav = ttsWavCacheRef.current.get(cacheKey);
-      if (cachedWav && onMobile) {
-        const played = await playWavBlobViaHtmlAudio(cachedWav);
-        if (played || myGen !== speechGenRef.current) return;
+      // En móviles: reproducir WAV cacheado al instante, o /api/ccv/tts.wav directo en el <audio playsInline> del DOM
+      // (evita perder el token de gesto táctil tras un await fetch() en iOS Safari / Android Chrome!)
+      if (onMobile) {
+        const cachedWavEarly = ttsWavCacheRef.current.get(cacheKey);
+        if (cachedWavEarly) {
+          if (didStopMobileMic) {
+            await new Promise<void>((resolve) => window.setTimeout(resolve, 60));
+            if (myGen !== speechGenRef.current) return;
+          }
+          const playedCached = await playWavBlobViaHtmlAudio(cachedWavEarly);
+          if (playedCached || myGen !== speechGenRef.current) return;
+        } else if (clean.length <= 450 && Date.now() >= ttsCircuitOpenUntilRef.current) {
+          // Lanzar la reproducción HTTP audio/wav directamente (sincrónica dentro del gesto táctil si el usuario acaba de tocar)
+          const directPlayed = await playAudioSrcViaHtmlElement(
+            buildServerTtsWavUrl(clean),
+            false,
+            7500
+          );
+          if (directPlayed || myGen !== speechGenRef.current) return;
+          // Si falló el endpoint directo en <audio>, continuar al respaldo SSE -> WAV/AudioContext -> WebSpeech
+        } else if (didStopMobileMic) {
+          await new Promise<void>((resolve) => window.setTimeout(resolve, 75));
+          if (myGen !== speechGenRef.current) return;
+        }
       }
 
       // Reproducción instantánea 0ms si el AudioBuffer está cacheado y AudioContext está running
@@ -2059,8 +2100,9 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
           const audioSetup = await ensureAudioAnalyser();
           if (myGen !== speechGenRef.current) return;
           if (!audioSetup || audioSetup.ctx.state !== 'running') {
-            if (cachedWav) {
-              const played = await playWavBlobViaHtmlAudio(cachedWav);
+            const cachedWavDesktop = ttsWavCacheRef.current.get(cacheKey);
+            if (cachedWavDesktop) {
+              const played = await playWavBlobViaHtmlAudio(cachedWavDesktop);
               if (played || myGen !== speechGenRef.current) return;
             }
             speakWithNaturalWebSpeech(clean, myGen, speechLevel);

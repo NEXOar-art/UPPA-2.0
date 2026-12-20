@@ -29,7 +29,12 @@ import {
   playMicroSound,
   startPassengerApproachAlarm,
   stopPassengerApproachAlarm,
+  unlockSoundEffectsOnUserGesture,
 } from '../../utils/soundEffects';
+import {
+  speakAnnouncementReliable,
+  unlockMobileVoiceOnUserGesture,
+} from '../../utils/mobileVoiceAudio';
 import { MAP_CONFIG } from '../../config/api';
 import {
   Crosshair,
@@ -738,19 +743,16 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
 
   const speakStopAnnouncement = (stop: BusStop, mode: 'select' | 'gps' = 'select') => {
     try {
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-        const spokenName = formatStopNameForSpeech(stop.name);
-        const seqPart = stop.sequence ? `Parada ${stop.sequence}, ` : 'Parada ';
-        const text =
-          mode === 'gps'
-            ? `Iniciando guía GPS hacia ${seqPart}${spokenName}`
-            : `${seqPart}${spokenName}`;
-        const utterance = new SpeechSynthesisUtterance(text);
-        utterance.lang = 'es-AR';
-        utterance.rate = 1.05;
-        window.speechSynthesis.speak(utterance);
-      }
+      unlockSoundEffectsOnUserGesture();
+      unlockMobileVoiceOnUserGesture({ skipAudioElement: true });
+      playMicroSound('ui_tap');
+      const spokenName = formatStopNameForSpeech(stop.name);
+      const seqPart = stop.sequence ? `Parada ${stop.sequence}, ` : 'Parada ';
+      const text =
+        mode === 'gps'
+          ? `Iniciando guía GPS hacia ${seqPart}${spokenName}`
+          : `${seqPart}${spokenName}`;
+      speakAnnouncementReliable(text);
     } catch {}
   };
 
@@ -1282,29 +1284,26 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
     }
 
     try {
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-        const speechText =
-          evOpt.type === 'bus_location'
-            ? `Colectivo ${dirFullLabel} registrado en el mapa. Velocidad: ${preciseFix.speedKmH} kilómetros por hora.`
-            : `Evento publicado en el mapa para todos los usuarios en ${
-                isTargetZl
-                  ? 'Zárate Luján'
-                  : isTargetZe
-                  ? 'Zárate Escobar'
-                  : isTarget194
-                  ? 'Línea 194 Zárate Once'
-                  : isTarget204
-                  ? 'Línea 204 Zárate Escobar'
-                  : isTargetLz
-                  ? 'Lima Zárate'
-                  : 'Zárate Campana'
-              }: ${evOpt.label}`;
-        const utterance = new SpeechSynthesisUtterance(speechText);
-        utterance.lang = 'es-AR';
-        utterance.rate = 1.05;
-        window.speechSynthesis.speak(utterance);
-      }
+      unlockSoundEffectsOnUserGesture();
+      unlockMobileVoiceOnUserGesture({ skipAudioElement: true });
+      playMicroSound(evOpt.type === 'bus_location' ? 'driver_near' : 'step_progress');
+      const speechText =
+        evOpt.type === 'bus_location'
+          ? `Colectivo ${dirFullLabel} registrado en el mapa. Velocidad: ${preciseFix.speedKmH} kilómetros por hora.`
+          : `Evento publicado en el mapa para todos los usuarios en ${
+              isTargetZl
+                ? 'Zárate Luján'
+                : isTargetZe
+                ? 'Zárate Escobar'
+                : isTarget194
+                ? 'Línea 194 Zárate Once'
+                : isTarget204
+                ? 'Línea 204 Zárate Escobar'
+                : isTargetLz
+                ? 'Lima Zárate'
+                : 'Zárate Campana'
+            }: ${evOpt.label}`;
+      speakAnnouncementReliable(speechText);
     } catch {}
 
     const headingSuffix =

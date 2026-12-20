@@ -32,11 +32,15 @@ interface SharedVoiceAudioBundle {
 let sharedBundle: SharedVoiceAudioBundle | null = null;
 let sharedAudioEl: HTMLAudioElement | null = null;
 let sharedAudioElUnlocked = false;
+let sharedAudioOpToken = 0;
 let mobileAudioUnlocked = false;
 let micPermissionState: MobileMicPermissionState = 'unknown';
 let micPermissionStatusRef: PermissionStatus | null = null;
 let inFlightMicPrime: Promise<'granted' | 'denied' | 'unsupported' | 'error'> | null = null;
 let prewarmedHandle: PrewarmedRecognitionHandle | null = null;
+let announcementActiveUtterance: SpeechSynthesisUtterance | null = null;
+let announcementCancelTimer: number | null = null;
+let announcementKeepAliveTimer: number | null = null;
 
 // WAV silencioso válido (204 bytes: header RIFF/WAVE exacto + 80 muestras PCM 16-bit mono 8kHz en cero = 10ms silencio real)
 const SILENT_WAV_DATA_URI =
@@ -150,6 +154,24 @@ export function subscribeMobileMicPermissionChange(
   };
 }
 
+export function bumpSharedAudioOpToken(): number {
+  sharedAudioOpToken += 1;
+  return sharedAudioOpToken;
+}
+
+export function getSharedAudioOpToken(): number {
+  return sharedAudioOpToken;
+}
+
+export function isSharedAudioElementUnlocked(): boolean {
+  return sharedAudioElUnlocked;
+}
+
+export function buildServerTtsWavUrl(text: string): string {
+  const clean = String(text || '').trim().slice(0, 1000);
+  return `/api/ccv/tts.wav?text=${encodeURIComponent(clean)}`;
+}
+
 export function getSharedVoiceAudioElement(): HTMLAudioElement | null {
   if (typeof window === 'undefined' || typeof document === 'undefined') return null;
   if (!sharedAudioEl) {
@@ -158,13 +180,22 @@ export function getSharedVoiceAudioElement(): HTMLAudioElement | null {
       el.preload = 'auto';
       el.setAttribute('playsinline', '');
       el.setAttribute('webkit-playsinline', '');
+      el.setAttribute('aria-hidden', 'true');
       (el as any).playsInline = true;
       el.volume = 1;
       el.muted = false;
+      el.className = 'sr-only pointer-events-none';
+      if (document.body && !document.body.contains(el)) {
+        document.body.appendChild(el);
+      }
       sharedAudioEl = el;
     } catch {
       return null;
     }
+  } else if (document.body && !document.body.contains(sharedAudioEl)) {
+    try {
+      document.body.appendChild(sharedAudioEl);
+    } catch {}
   }
   return sharedAudioEl;
 }
@@ -248,7 +279,9 @@ export function getSharedVoiceAudioBundle(): SharedVoiceAudioBundle | null {
  * (por ejemplo, al tocar el botón "Control Voz" o tocar el orbe) para desbloquear
  * reproducción de audio, sesión play-and-record y síntesis de voz en iOS Safari y Android Chrome.
  */
-export function unlockMobileVoiceOnUserGesture(): void {
+export function unlockMobileVoiceOnUserGesture(options?: {
+  skipAudioElement?: boolean;
+}): void {
   if (typeof window === 'undefined') return;
 
   // En iOS 16.4+ / 17+ / 18+, play-and-record evita que speechSynthesis o WebAudio corten el micrófono
@@ -274,28 +307,34 @@ export function unlockMobileVoiceOnUserGesture(): void {
     }
   }
 
-  // Desbloquear también el elemento <audio playsInline> compartido (muted=false sobre PCM en cero para abrir la ruta audible real en iOS/Android)
-  const el = getSharedVoiceAudioElement();
-  if (el && !sharedAudioElUnlocked) {
-    try {
-      el.muted = false;
-      el.volume = 1;
-      el.src = SILENT_WAV_DATA_URI;
-      const playRes = el.play();
-      if (playRes && typeof playRes.then === 'function') {
-        playRes
-          .then(() => {
-            sharedAudioElUnlocked = true;
-            try {
-              el.pause();
-              el.currentTime = 0;
-            } catch {}
-          })
-          .catch(() => {});
-      } else {
-        sharedAudioElUnlocked = true;
-      }
-    } catch {}
+  // Desbloquear también el elemento <audio playsInline> compartido montado en DOM
+  // usando opToken para que el .then() del silencio NUNCA pause un audio real iniciado justo después.
+  if (!options?.skipAudioElement) {
+    const el = getSharedVoiceAudioElement();
+    if (el && !sharedAudioElUnlocked && el.paused) {
+      const myUnlockToken = ++sharedAudioOpToken;
+      try {
+        el.muted = false;
+        el.volume = 1;
+        el.src = SILENT_WAV_DATA_URI;
+        const playRes = el.play();
+        if (playRes && typeof playRes.then === 'function') {
+          playRes
+            .then(() => {
+              sharedAudioElUnlocked = true;
+              if (sharedAudioOpToken === myUnlockToken) {
+                try {
+                  el.pause();
+                  el.currentTime = 0;
+                } catch {}
+              }
+            })
+            .catch(() => {});
+        } else {
+          sharedAudioElUnlocked = true;
+        }
+      } catch {}
+    }
   }
 
   try {
@@ -507,4 +546,147 @@ export function activateVoiceExperienceOnUserGesture(): void {
   // Si todavía no se otorgó el permiso (o se desconoce en iOS Safari), pedir permiso nativo sincrónicamente dentro del toque
   // sin lanzar rec.start() en paralelo para evitar colisiones de hardware en móviles.
   void primeMobileMicrophoneOnUserGesture();
+}
+
+function speakAnnouncementWebSpeechFallback(text: string): void {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  try {
+    const synth = window.speechSynthesis;
+    if (announcementCancelTimer !== null) {
+      window.clearTimeout(announcementCancelTimer);
+      announcementCancelTimer = null;
+    }
+    if (announcementKeepAliveTimer !== null) {
+      window.clearInterval(announcementKeepAliveTimer);
+      announcementKeepAliveTimer = null;
+    }
+    const hadActive = synth.speaking || synth.pending;
+    if (hadActive) {
+      try {
+        synth.cancel();
+      } catch {}
+    }
+
+    const run = () => {
+      try {
+        if (synth.paused) synth.resume();
+        const utterance = new SpeechSynthesisUtterance(text);
+        const voices = synth.getVoices();
+        const esLocal = voices.find((v) => v.lang.toLowerCase().startsWith('es') && v.localService);
+        const esAr = voices.find((v) => v.lang.toLowerCase().startsWith('es-ar'));
+        const esAny = voices.find((v) => v.lang.toLowerCase().startsWith('es'));
+        const picked = (isMobileBrowser() ? esLocal || esAr : esAr || esLocal) || esAny;
+        utterance.lang = picked?.lang || 'es-AR';
+        utterance.rate = 1.04;
+        if (picked) utterance.voice = picked;
+
+        // Referencia fuerte global contra recolección de basura en Chrome Android
+        announcementActiveUtterance = utterance;
+        utterance.onend = () => {
+          if (announcementActiveUtterance === utterance) announcementActiveUtterance = null;
+          if (announcementKeepAliveTimer !== null) {
+            window.clearInterval(announcementKeepAliveTimer);
+            announcementKeepAliveTimer = null;
+          }
+        };
+        utterance.onerror = () => {
+          if (announcementActiveUtterance === utterance) announcementActiveUtterance = null;
+          if (announcementKeepAliveTimer !== null) {
+            window.clearInterval(announcementKeepAliveTimer);
+            announcementKeepAliveTimer = null;
+          }
+        };
+
+        announcementKeepAliveTimer = window.setInterval(() => {
+          try {
+            if (synth.paused) synth.resume();
+          } catch {}
+        }, 3500);
+        window.setTimeout(() => {
+          if (announcementKeepAliveTimer !== null && !synth.speaking) {
+            window.clearInterval(announcementKeepAliveTimer);
+            announcementKeepAliveTimer = null;
+          }
+        }, 12000);
+
+        synth.speak(utterance);
+      } catch {}
+    };
+
+    if (hadActive) {
+      announcementCancelTimer = window.setTimeout(() => {
+        announcementCancelTimer = null;
+        run();
+      }, 150);
+    } else {
+      run();
+    }
+  } catch {}
+}
+
+/**
+ * Reproduce anuncios cortos (eventos de ubicación, bus_location, paradas) de forma fiable
+ * en celulares iOS Safari / Android Chrome / Samsung Internet y desktop:
+ * 1. Usa el <audio playsInline> compartido montado en DOM apuntando a /api/ccv/tts.wav (audio real WAV con Content-Length).
+ * 2. Si el elemento HTML5 es rechazado o no responde, decodifica vía AudioContext compartido.
+ * 3. Como respaldo final, usa SpeechSynthesis con retraso post-cancel y referencia fuerte anti-GC.
+ */
+export function speakAnnouncementReliable(rawText: string): void {
+  const clean = String(rawText || '').trim().slice(0, 320);
+  if (!clean || typeof window === 'undefined') return;
+
+  unlockMobileVoiceOnUserGesture({ skipAudioElement: true });
+
+  const el = getSharedVoiceAudioElement();
+  const wavUrl = buildServerTtsWavUrl(clean);
+  const myOp = ++sharedAudioOpToken;
+
+  if (el) {
+    try {
+      el.onended = null;
+      el.onerror = null;
+      el.onplay = null;
+      el.muted = false;
+      el.volume = 1;
+      el.playbackRate = 1;
+      el.src = wavUrl;
+      el.load();
+
+      let fellBack = false;
+      const triggerFallback = () => {
+        if (fellBack || sharedAudioOpToken !== myOp) return;
+        fellBack = true;
+        speakAnnouncementWebSpeechFallback(clean);
+      };
+
+      const startTimer = window.setTimeout(() => {
+        if (el.paused && el.currentTime === 0) {
+          triggerFallback();
+        }
+      }, 5500);
+
+      el.onplay = () => {
+        window.clearTimeout(startTimer);
+        sharedAudioElUnlocked = true;
+      };
+      el.onerror = () => {
+        window.clearTimeout(startTimer);
+        triggerFallback();
+      };
+      el.onended = () => {
+        window.clearTimeout(startTimer);
+      };
+
+      const playPromise = el.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.catch(() => {
+          window.clearTimeout(startTimer);
+          triggerFallback();
+        });
+      }
+      return;
+    } catch {}
+  }
+
+  speakAnnouncementWebSpeechFallback(clean);
 }

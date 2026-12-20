@@ -1124,18 +1124,28 @@ async function createApp() {
       return null;
     }
 
-    // Asignación inteligente a líneas de colectivos
+    // Asignación estricta e inteligente a líneas de colectivos según corredor observado
     const corridors = new Set<NewsCorridorServer>();
-    if (
+    const isNationalOrTrunk =
       isSaqueoOrSiege ||
       isParoNacional ||
-      /\b(todo el pais|nacional|argentina|amba|provincia de buenos aires|ruta 9|panamericana|acceso norte|ruta nacional 9)\b/.test(
+      /\b(todo el pais|a nivel nacional|en todo el territorio|paro nacional|estado de sitio|toque de queda|ruta 9|ruta nacional 9|panamericana|acceso norte|autopista panamericana)\b/.test(
+        titleNorm
+      ) ||
+      /\b(todo el pais|a nivel nacional|en todo el territorio|ruta nacional 9|autopista panamericana|panamericana)\b/.test(
         combinedNorm
-      )
-    ) {
+      );
+
+    if (isNationalOrTrunk) {
       corridors.add('all');
     } else {
-      if (/\b(zarate|puente zarate|brazo largo|ruta 12|ruta 14|ruta 193)\b/.test(combinedNorm)) {
+      const mentionsZarate = /\b(zarate|puente zarate|brazo largo|ruta 12|ruta 14|ruta 193)\b/.test(combinedNorm);
+      const mentionsLima = /\b(lima)\b/.test(combinedNorm);
+      const mentionsCampana = /\b(campana|malvinas|otamendi|rio lujan|rotonda mcdonald|colectora|ruta 6)\b/.test(combinedNorm);
+      const mentionsEscobar = /\b(escobar|garin|maschwitz|matheu|loma verde|ruta 25)\b/.test(combinedNorm);
+      const mentionsLujan = /\b(lujan|capilla del senor|exaltacion|los cardales|open door|jauregui|cortinez|torres|ruta 5|ruta 7|acceso oeste)\b/.test(combinedNorm);
+
+      if (mentionsZarate) {
         corridors.add('zarate-campana');
         corridors.add('zarate-lujan');
         corridors.add('zarate-escobar');
@@ -1143,39 +1153,40 @@ async function createApp() {
         corridors.add('linea-204');
         corridors.add('lima-zarate');
       }
-      if (/\b(lima)\b/.test(combinedNorm)) {
+      if (mentionsLima) {
         corridors.add('lima-zarate');
       }
-      if (/\b(campana|malvinas|otamendi|rio lujan|rotonda mcdonald|colectora|ruta 6)\b/.test(combinedNorm)) {
+      if (mentionsCampana) {
         corridors.add('zarate-campana');
-        corridors.add('zarate-lujan');
         corridors.add('zarate-escobar');
         corridors.add('linea-194');
         corridors.add('linea-204');
       }
-      if (/\b(escobar|garin|maschwitz|matheu|loma verde|ruta 25)\b/.test(combinedNorm)) {
+      if (mentionsEscobar) {
         corridors.add('zarate-escobar');
         corridors.add('linea-194');
         corridors.add('linea-204');
       }
-      if (
-        /\b(lujan|capilla del senor|exaltacion|los cardales|open door|jauregui|cortinez|torres|ruta 5|ruta 7|acceso oeste)\b/.test(
-          combinedNorm
-        )
-      ) {
+      if (mentionsLujan) {
         corridors.add('zarate-lujan');
       }
+
       if (corridors.size === 0) {
         if (sourceId === 'diariodelujan') {
           corridors.add('zarate-lujan');
-        } else if (
-          sourceId === '360noticia' ||
-          sourceId === 'lavozdezarate' ||
-          sourceId === 'eldiadeescobar'
-        ) {
-          corridors.add('all');
+        } else if (sourceId === 'eldiadeescobar') {
+          corridors.add('zarate-escobar');
+          corridors.add('linea-194');
+          corridors.add('linea-204');
+        } else if (sourceId === 'lavozdezarate' || sourceId === '360noticia') {
+          corridors.add('zarate-campana');
+          corridors.add('zarate-lujan');
+          corridors.add('zarate-escobar');
+          corridors.add('linea-194');
+          corridors.add('linea-204');
+          corridors.add('lima-zarate');
         } else {
-          // Noticias de Infobae sin mención local/nacional ni paro/saqueo/estado de sitio no deben ensuciar líneas locales
+          // Noticias de Infobae sin impacto nacional ni mención a ninguno de los corredores se descartan
           return null;
         }
       }
@@ -2150,6 +2161,145 @@ async function createApp() {
         errorCode: err?.code || 'TTS_FAILED',
         message: err?.message || 'No se pudo sintetizar la voz neuronal.',
       });
+    }
+  });
+
+  function buildWavBufferFromBase64Chunks(chunks: string[], sampleRate = 24000): Buffer {
+    const rawBufs = chunks.map((b64) => Buffer.from(b64, 'base64'));
+    let totalBytes = 0;
+    for (const b of rawBufs) totalBytes += b.byteLength;
+    const evenBytes = totalBytes - (totalBytes % 2);
+    const wav = Buffer.allocUnsafe(44 + evenBytes);
+    wav.write('RIFF', 0, 4, 'ascii');
+    wav.writeUInt32LE(36 + evenBytes, 4);
+    wav.write('WAVE', 8, 4, 'ascii');
+    wav.write('fmt ', 12, 4, 'ascii');
+    wav.writeUInt32LE(16, 16);
+    wav.writeUInt16LE(1, 20);
+    wav.writeUInt16LE(1, 22);
+    wav.writeUInt32LE(sampleRate, 24);
+    wav.writeUInt32LE(sampleRate * 2, 28);
+    wav.writeUInt16LE(2, 32);
+    wav.writeUInt16LE(16, 34);
+    wav.write('data', 36, 4, 'ascii');
+    wav.writeUInt32LE(evenBytes, 40);
+
+    let offset = 44;
+    for (const b of rawBufs) {
+      const remaining = 44 + evenBytes - offset;
+      if (remaining <= 0) break;
+      const toCopy = Math.min(b.byteLength, remaining);
+      b.copy(wav, offset, 0, toCopy);
+      offset += toCopy;
+    }
+    return wav;
+  }
+
+  function sendWavWithRangeSupport(req: Request, res: Response, wavBuffer: Buffer): void {
+    const total = wavBuffer.length;
+    res.setHeader('Content-Type', 'audio/wav');
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('Cache-Control', 'public, max-age=600');
+    const range = req.headers.range;
+    if (range) {
+      const m = /^bytes=(\d*)-(\d*)$/.exec(String(range).trim());
+      if (m) {
+        const start = m[1] ? Math.min(total - 1, Math.max(0, parseInt(m[1], 10))) : 0;
+        const end = m[2] ? Math.min(total - 1, Math.max(start, parseInt(m[2], 10))) : total - 1;
+        const slice = wavBuffer.subarray(start, end + 1);
+        res.status(206);
+        res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
+        res.setHeader('Content-Length', String(slice.length));
+        res.end(slice);
+        return;
+      }
+    }
+    res.status(200);
+    res.setHeader('Content-Length', String(total));
+    res.end(wavBuffer);
+  }
+
+  // Endpoint binario WAV compatible con <audio src="..."> nativo en iOS Safari / Android Chrome / Samsung Internet
+  app.get('/api/ccv/tts.wav', async (req: Request, res: Response) => {
+    const rawText = String(req.query.text || '').trim().slice(0, 1200);
+    const speechText = formatTextForHumanSpeech(rawText);
+    if (!speechText) {
+      res.status(400).json({ ok: false, message: 'Falta el texto para reproducir por voz.' });
+      return;
+    }
+
+    const cachedChunks = ttsAudioChunkCache.get(speechText);
+    if (cachedChunks && cachedChunks.length > 0) {
+      sendWavWithRangeSupport(req, res, buildWavBufferFromBase64Chunks(cachedChunks, 24000));
+      return;
+    }
+
+    const audioAi = getGeminiAudioClient();
+    if (!audioAi) {
+      res.status(503).json({ ok: false, errorCode: 'GEMINI_API_KEY_MISSING' });
+      return;
+    }
+
+    try {
+      const streamPromise = audioAi.interactions.create({
+        model: 'gemini-3.8-flash-lite-tts',
+        input: [
+          {
+            type: 'text',
+            text: speechText,
+            annotations: [
+              {
+                type: 'speech_metadata',
+                style:
+                  'Warm, expressive, natural human Argentine Spanish voice assistant with smooth conversational fluency, breathing pauses, and clear friendly tone',
+              },
+            ],
+          },
+        ],
+        response_format: { type: 'audio' },
+        generation_config: {
+          speech_config: [{ voice: 'Kore' }],
+        },
+        stream: true,
+        store: false,
+      });
+
+      const stream = await Promise.race([
+        streamPromise,
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(Object.assign(new Error('TTS WAV timeout'), { status: 504 })), 9000)
+        ),
+      ]);
+
+      const recordedChunks: string[] = [];
+      for await (const event of stream as AsyncIterable<any>) {
+        if (event?.event_type === 'step.delta' && event?.delta?.type === 'audio' && event?.delta?.data) {
+          recordedChunks.push(event.delta.data);
+        }
+      }
+
+      if (recordedChunks.length === 0) {
+        res.status(502).json({ ok: false, errorCode: 'EMPTY_TTS_STREAM' });
+        return;
+      }
+
+      if (speechText.length <= 420) {
+        if (ttsAudioChunkCache.size >= TTS_CACHE_MAX_ENTRIES) {
+          const oldest = ttsAudioChunkCache.keys().next().value;
+          if (oldest) ttsAudioChunkCache.delete(oldest);
+        }
+        ttsAudioChunkCache.set(speechText, recordedChunks);
+      }
+
+      sendWavWithRangeSupport(req, res, buildWavBufferFromBase64Chunks(recordedChunks, 24000));
+    } catch (err: any) {
+      const statusCode = Number(err?.status || err?.statusCode) || 502;
+      if (!res.headersSent) {
+        res.status(statusCode >= 400 && statusCode < 600 ? statusCode : 502).json({
+          ok: false,
+          errorCode: err?.code || 'TTS_WAV_FAILED',
+        });
+      }
     }
   });
 

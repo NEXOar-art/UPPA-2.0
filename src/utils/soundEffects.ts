@@ -175,21 +175,34 @@ function encodeWavBase64(totalSec: number, tones: ToneSegment[]): string {
 }
 
 const howlCache: Partial<Record<MicroSoundType, Howl>> = {};
+const howlHtml5Cache: Partial<Record<MicroSoundType, Howl>> = {};
+const wavUriCache: Partial<Record<MicroSoundType, string>> = {};
 let lastPlayedAt: Record<string, number> = {};
+let soundEffectsUnlocked = false;
 
-function getOrCreateHowl(type: MicroSoundType): Howl | null {
+function getWavUriForType(type: MicroSoundType): string {
+  if (!wavUriCache[type]) {
+    const recipe = SOUND_RECIPES[type];
+    wavUriCache[type] = encodeWavBase64(recipe.totalSec, recipe.tones);
+  }
+  return wavUriCache[type]!;
+}
+
+function getOrCreateHowl(type: MicroSoundType, useHtml5 = false): Howl | null {
   if (typeof window === 'undefined') return null;
-  if (howlCache[type]) return howlCache[type]!;
+  const cache = useHtml5 ? howlHtml5Cache : howlCache;
+  if (cache[type]) return cache[type]!;
   try {
     const recipe = SOUND_RECIPES[type];
-    const wavUri = encodeWavBase64(recipe.totalSec, recipe.tones);
+    const wavUri = getWavUriForType(type);
     const howl = new Howl({
       src: [wavUri],
       format: ['wav'],
       volume: recipe.volume,
       preload: true,
+      html5: useHtml5,
     });
-    howlCache[type] = howl;
+    cache[type] = howl;
     return howl;
   } catch {
     return null;
@@ -197,8 +210,32 @@ function getOrCreateHowl(type: MicroSoundType): Howl | null {
 }
 
 /**
+ * Desbloquea Howler/WebAudio en el primer gesto táctil del usuario para que todos los sonidos
+ * (confirmación de eventos de ubicación, alertas de viaje, taps) funcionen en móviles iOS/Android.
+ */
+export function unlockSoundEffectsOnUserGesture(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const ctx = (Howler as unknown as { ctx?: AudioContext }).ctx;
+    if (ctx && ctx.state === 'suspended') {
+      void ctx.resume().catch(() => {});
+    }
+    if (ctx && !soundEffectsUnlocked) {
+      try {
+        const silentBuf = ctx.createBuffer(1, 1, 22050);
+        const src = ctx.createBufferSource();
+        src.buffer = silentBuf;
+        src.connect(ctx.destination);
+        src.start(0);
+        soundEffectsUnlocked = true;
+      } catch {}
+    }
+  } catch {}
+}
+
+/**
  * Reproduce micro-sonidos con Howler.js a partir de audio procedural WAV en memoria (cero 404).
- * En caso de restricción del entorno, degrada silenciosamente sin errores.
+ * Si AudioContext sigue suspendido en móvil, usa respaldo HTML5 <audio> para garantizar salida audible.
  */
 export function playMicroSound(type: MicroSoundType): void {
   try {
@@ -208,7 +245,21 @@ export function playMicroSound(type: MicroSoundType): void {
     }
     lastPlayedAt[type] = nowMs;
 
-    const howl = getOrCreateHowl(type);
+    const ctx = (Howler as unknown as { ctx?: AudioContext }).ctx;
+    if (ctx && ctx.state === 'suspended') {
+      void ctx.resume().catch(() => {});
+    }
+
+    const useHtml5Fallback = Boolean(!ctx || ctx.state !== 'running');
+    if (useHtml5Fallback) {
+      const html5Howl = getOrCreateHowl(type, true);
+      if (html5Howl) {
+        html5Howl.play();
+        return;
+      }
+    }
+
+    const howl = getOrCreateHowl(type, false);
     if (howl) {
       howl.play();
     }
