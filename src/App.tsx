@@ -204,6 +204,8 @@ import {
 } from './utils/sosWhatsapp';
 import { evaluateViajanteScheduledCompatibility } from './utils/sharedRideMatcher';
 import { checkPlatformFreshness } from './utils/cacheFreshness';
+import { PWAInstallButton } from './components/common/PWAInstallButton';
+import { OfflineIndicator } from './components/common/OfflineIndicator';
 import {
   MapPin,
   Car,
@@ -1615,7 +1617,15 @@ export default function App() {
   }, []);
 
   // Active View / Tabs ('tren' desde estación, 'ccv' desde Control Voz inferior)
-  const [activeTab, setActiveTab] = useState<'map' | 'taxi' | 'chat' | 'admin' | 'tren' | 'ccv'>('map');
+  const [activeTab, setActiveTab] = useState<'map' | 'taxi' | 'chat' | 'admin' | 'tren' | 'ccv'>(() => {
+    try {
+      const tabParam = new URLSearchParams(window.location.search).get('tab');
+      if (tabParam === 'map' || tabParam === 'taxi' || tabParam === 'chat' || tabParam === 'admin' || tabParam === 'tren' || tabParam === 'ccv') {
+        return tabParam;
+      }
+    } catch {}
+    return 'map';
+  });
   const [selectedTrainStation, setSelectedTrainStation] = useState<string>('campana');
   const activeTabRef = useRef(activeTab);
   activeTabRef.current = activeTab;
@@ -6216,6 +6226,13 @@ export default function App() {
 
             {isHeaderMenuOpen && (
               <div className="absolute right-0 top-full mt-2 w-68 max-w-[calc(100vw-1rem)] rounded-2xl uppa-glass-ios p-2 z-50 uppa-blur-pop space-y-1">
+                <PWAInstallButton
+                  variant="menu"
+                  onAction={() => {
+                    setIsHeaderMenuOpen(false);
+                    setIsHeaderMenuHovered(false);
+                  }}
+                />
                 <button
                   disabled={activeRideRoleLock.isLocked || Boolean(myDriverActiveRide)}
                   onClick={() => {
@@ -8959,6 +8976,8 @@ export default function App() {
           </div>
         </div>
       )}
+      <PWAInstallButton variant="toast" />
+      <OfflineIndicator />
     </div>
   );
 }

@@ -73,9 +73,18 @@ export function ensureCleanClientCaches(): void {
       localStorage.setItem(CACHE_SCHEMA_KEY, UPPA_CACHE_SCHEMA_VERSION);
     }
   } catch {}
+}
 
-  // 2. Desregistrar cualquier Service Worker previo y limpiar CacheStorage para evitar bundles viejos
-  void purgeBrowserServiceWorkersAndCaches();
+export async function triggerServiceWorkerUpdateCheck(): Promise<void> {
+  if (typeof window === 'undefined') return;
+  try {
+    if ('serviceWorker' in navigator && typeof navigator.serviceWorker.getRegistration === 'function') {
+      const reg = await navigator.serviceWorker.getRegistration();
+      if (reg && typeof reg.update === 'function') {
+        await reg.update().catch(() => undefined);
+      }
+    }
+  } catch {}
 }
 
 export async function checkPlatformFreshness(options?: {
@@ -83,6 +92,9 @@ export async function checkPlatformFreshness(options?: {
 }): Promise<boolean> {
   if (typeof window === 'undefined') return false;
   const currentBuildId = getClientBuildId();
+
+  // Pedir verificación silenciosa de actualización al Service Worker de la PWA
+  void triggerServiceWorkerUpdateCheck();
 
   const tryFetchJson = async (url: string): Promise<{ version?: string; buildId?: string } | null> => {
     try {
