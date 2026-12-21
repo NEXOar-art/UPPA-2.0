@@ -1382,21 +1382,43 @@ export function interpretUppaQuery(
       'modo silencio',
       'pone silencio',
       'poner silencio',
+      'guarda silencio',
+      'guardar silencio',
       'silenciar',
+      'silencia',
+      'silenciate',
       'mutear',
+      'mutea',
+      'muteate',
       'pausar voz del asistente',
       'pausar la voz del asistente',
+      'pausar asistente',
+      'pausar el asistente',
       'pausar voz',
       'pausar tu voz',
       'silenciar voz del asistente',
+      'silenciar asistente',
+      'silenciar el asistente',
       'silenciar voz uppa',
       'silenciar voz',
       'apagar voz',
+      'apaga la voz',
+      'apagar asistente',
+      'apagar el asistente',
       'desactivar voz',
+      'desactivar asistente',
+      'desactivar el asistente',
       'deja de hablar',
+      'dejame de hablar',
       'no hables',
+      'no hables mas',
       'callate',
-    ])
+      'basta ya',
+      'sin voz',
+    ]) ||
+    /^(mute|basta|calla|sh+h*|quieto|quieta|calma|calmate|stop|para|para ya|frena|frenate|detenete|detente|corta|cortala|interrumpir)$/.test(
+      norm
+    )
   ) {
     return {
       intent: 'comando_voz_control',
@@ -1417,32 +1439,56 @@ export function interpretUppaQuery(
   if (
     hasAnyKeyword(norm, [
       'quitar silencio',
+      'quita silencio',
       'sacar silencio',
+      'saca silencio',
+      'salir del silencio',
+      'desactivar silencio',
+      'apagar silencio',
       'desmutear',
-      'desmutear asistente',
-      'desmutear el asistente',
+      'desmutea',
+      'desmuteate',
+      'desilenciar',
+      'desilencia',
       'habilitar asistente',
       'habilitar el asistente',
+      'habilita el asistente',
+      'habilita asistente',
       'habilitar asitente',
       'habilitar el asitente',
       'activar asistente',
       'activar el asistente',
+      'activa el asistente',
       'activar asitente',
       'reactivar asistente',
       'reactivar el asistente',
+      'reactiva el asistente',
       'reactivar asitente',
       'encender asistente',
+      'encende el asistente',
       'prender asistente',
+      'prende el asistente',
+      'reanudar asistente',
       'habilitar voz del asistente',
       'activar voz del asistente',
       'activar voz',
+      'activa la voz',
       'reanudar voz',
       'encender voz',
+      'prender voz',
       'habilitar voz',
+      'habilita voz',
       'con voz',
       'volve a hablar',
+      'volver a hablar',
       'habla de nuevo',
-    ])
+      'segui hablando',
+      'podes hablar',
+      'ya podes hablar',
+    ]) ||
+    /^(habilitar|habilita|reanudar|reanuda|habla|hablame|hablar|segui|continua|continuar|escuchame|te escucho)$/.test(
+      norm
+    )
   ) {
     return {
       intent: 'comando_voz_control',
@@ -2971,10 +3017,10 @@ export function parseMapLineVoiceCommand(
 }
 
 const COMMAND_REMINDER_FULL =
-  'Recordá que podés ir directo por voz diciendo mapa, taxis y motos, sos, viajante, chat, ticket o publicidad; y usar silencio o habilitar asistente para controlar mi voz. Además, en el mapa podés decir asistente para volver acá o cambiar de línea manos libres diciendo 228 Zárate Escobar, 228 Zárate Luján, 228 Zárate Lima, 228 Zárate Campana, línea 194, línea 204 o tren Mitre.';
+  'Recordá que podés mutearme en cualquier momento diciendo silencio, cállate, basta o mutear; y para volver a conversar decime habilitar asistente, desmutear o hablá. También podés ir directo por voz diciendo mapa, taxis y motos, sos, viajante, chat, ticket o publicidad, o cambiar de línea diciendo 228 Zárate Escobar, Luján, Lima, Campana, línea 194, línea 204 o tren Mitre.';
 
 const COMMAND_REMINDER_SHORT =
-  'Acordate: en el mapa podés decir asistente, 228 Zárate Escobar, Luján, Lima, Campana, línea 194, línea 204 o tren Mitre, o silencio y habilitar asistente.';
+  'Acordate: podés decir silencio, cállate o mutear para callarme, y habilitar asistente, desmutear o hablá para que vuelva a conversar.';
 
 // ==========================================
 // ANÁLISIS AUTOMÁTICO DE APERTURA POR UBICACIÓN
@@ -3126,8 +3172,8 @@ export function generateUppaStartupAnalysis(
     : `Por ahora no hay taxis, motos, delivery ni fletes activos en línea en este instante.`;
 
   const openingSentence = omitGreeting
-    ? `${nameVocative}acá tenés el resumen actualizado de tu zona a las ${s.dateTime.timeStr}.`
-    : `¡Hola${nameGreet}! Soy UPPA, tu asistente por voz${roleTitle}. Si hablás en cualquier momento me detengo para escucharte. Hoy es ${s.dateTime.dayName} ${s.dateTime.day} de ${s.dateTime.month} y son las ${s.dateTime.timeStr}.`;
+    ? `${nameVocative}acá tenés el resumen actualizado de tu zona a las ${s.dateTime.timeStr}. Podés interrumpirme cuando quieras, mutearme con silencio, cállate o mutear, y volver a habilitarme diciendo habilitar asistente, desmutear o hablá.`
+    : `¡Hola${nameGreet}! Soy UPPA, tu asistente por voz${roleTitle}. Podés interrumpirme en cualquier momento hablando o tocando el círculo. Cuando quieras podés mutearme diciendo silencio, cállate, basta o mutear, y desmutearme para que conversemos otra vez diciendo habilitar asistente, desmutear o hablá. Hoy es ${s.dateTime.dayName} ${s.dateTime.day} de ${s.dateTime.month} y son las ${s.dateTime.timeStr}.`;
 
   const spokenReply = [
     openingSentence,
@@ -3389,11 +3435,20 @@ export function processUppaDeterministicQuery(params: {
       pause_mic: `${nameVocative}micrófono en pausa. Cuando quieras hablar de nuevo, decime activar micrófono.`,
       resume_mic: `¡Sí${nameComma}, acá estoy! Micrófono activo.${optionalReminder}`,
       mute_voice: '',
-      unmute_voice: `Voz activada de nuevo${nameComma}. Te escucho, decime qué necesitás.`,
+      unmute_voice: `¡Listo${nameComma}! Ya estoy habilitado de nuevo y te escucho. Decime qué necesitás.`,
+    };
+    const summaryMap: Partial<Record<NonNullable<UppaAssistantResponse['voiceControlAction']>, string[]>> = {
+      mute_voice: [
+        'Asistente en silencio.',
+        'Decí "habilitar asistente", "desmutear" o "hablá" (o tocá Activar voz) para conversar otra vez.',
+      ],
+      unmute_voice: [
+        'Asistente habilitado. Podés interrumpirme en cualquier momento o decir "silencio", "cállate" o "mutear".',
+      ],
     };
     return {
       spokenReply: spokenMap[action].trim(),
-      displaySummary: [],
+      displaySummary: summaryMap[action] || [],
       workflowMode: activeWorkflow,
       matchedProviderIds: [],
       matchedComercioIds: [],

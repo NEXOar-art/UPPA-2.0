@@ -119,45 +119,47 @@ export function parseVoiceMuteCommand(
 
   // Ignorar preguntas informativas
   if (
-    /^(que |como |donde |cual |cuanto |cuando |por que |quien |hay |explicame |contame )/.test(norm)
+    /^(que |como |donde |cual |cuanto |cuando |por que |quien |hay |explicame |contame que |contame como |decime que |decime como )/.test(
+      norm
+    )
   ) {
     return null;
   }
 
   const words = norm.split(' ');
 
-  // Reactivar voz (incluye "HABILITAR ASISTENTE" y variante "habilitar asitente")
+  // Reactivar / habilitar / desmutear / volver a hablar
   if (
-    /^(?:(?:por\s+favor\s+)?(?:quitar|sacar|desactivar|apagar)\s+(?:el\s+)?(?:modo\s+)?silencio|(?:activar|reactivar|reanudar|encender|prender|habilitar|volver\s+a\s+activar)\s+(?:la\s+|el\s+)?(?:voz(?:\s+(?:del\s+asis?tente|uppa|de\s+uppa))?|asis?tente(?:\s+uppa|\s+de\s+voz|\s+por\s+voz)?)|desmutear(?:\s+(?:la\s+)?voz|\s+(?:el\s+)?asis?tente)?|volve\s+a\s+hablar|habla\s+de\s+nuevo|con\s+voz)(?:\s+(?:por\s+favor|ahora|ya))?$/.test(
+    /^(?:(?:por\s+favor\s+)?(?:quitar|quita|sacar|saca|desactivar|desactiva|apagar|apaga|salir\s+del?)\s+(?:el\s+)?(?:modo\s+)?silencio|(?:activar|activa|reactivar|reactiva|reanudar|reanuda|encender|encende|prender|prende|habilitar|habilita|volver\s+a\s+activar)\s+(?:la\s+|el\s+)?(?:voz(?:\s+(?:del\s+asis?tente|uppa|de\s+uppa))?|asis?tente(?:\s+uppa|\s+de\s+voz|\s+por\s+voz)?)|(?:desmutear|desmutea|desmuteate|desilenciar|desilencia)(?:\s+(?:la\s+)?voz|\s+(?:el\s+)?asis?tente|\s+uppa)?|(?:habilitar|habilita|reanudar|reanuda|habla|hablame|hablar|segui|continua|continuar|escuchame|te\s+escucho|con\s+voz|podes\s+hablar|ya\s+podes\s+hablar|volve\s+a\s+hablar|volver\s+a\s+hablar|habla\s+de\s+nuevo|segui\s+hablando))(?:\s+(?:por\s+favor|ahora|ya|de\s+nuevo|otra\s+vez))*$/.test(
       norm
     ) ||
     (words.length <= 6 &&
-      /\b(habilitar (?:el )?asis?tente|activar (?:el )?asis?tente|reactivar (?:el )?asis?tente|encender (?:el )?asis?tente|prender (?:el )?asis?tente|desmutear (?:el )?asis?tente|habilitar voz del asis?tente)\b/.test(
+      /\b(habilitar (?:el )?asis?tente|habilita (?:el )?asis?tente|activar (?:el )?asis?tente|activa (?:el )?asis?tente|reactivar (?:el )?asis?tente|encender (?:el )?asis?tente|prender (?:el )?asis?tente|desmutear(?: (?:el )?asis?tente| (?:la )?voz)?|desmuteate|desilenciar|habilitar voz(?: del asis?tente)?|activar voz(?: del asis?tente)?)\b/.test(
         norm
       ) &&
       (isFinal || words.length <= 4)) ||
     (isFinal &&
       words.length <= 6 &&
-      /\b(quitar silencio|sacar silencio|activar voz|reanudar voz|encender voz|habilitar voz|desmutear|volve a hablar|habla de nuevo)\b/.test(
+      /\b(quitar silencio|quita silencio|sacar silencio|saca silencio|salir del silencio|reanudar voz|reanudar asistente|encender voz|prender voz|volve a hablar|volver a hablar|habla de nuevo|segui hablando|podes hablar)\b/.test(
         norm
       ))
   ) {
     return 'unmute';
   }
 
-  // Silenciar voz (incluye "SILENCIO" directo, incluso en interim)
+  // Silenciar / mutear / callar / interrumpir (evita falsos positivos con "para Zárate")
   if (
-    /^(?:(?:poner|pone|pon|activar|modo|en|hacer|guarda|guardar)\s+)?(?:el\s+)?(?:silencio|mutear|mute|silenciar)(?:\s+(?:la\s+)?(?:voz|asistente|uppa|del\s+asistente|por\s+favor|ahora|ya))*$/.test(
+    /^(?:(?:poner|pone|pon|activar|activa|modo|en|hacer|hace|guarda|guardar)\s+)?(?:el\s+)?(?:silencio|mutear|mute|mutea|muteate|silenciar|silencia|silenciate)(?:\s+(?:la\s+|el\s+)?(?:voz|asis?tente|uppa|del\s+asis?tente|por\s+favor|ahora|ya))*$/.test(
       norm
     ) ||
-    /^(?:pausar|apagar|desactivar)\s+(?:la\s+)?voz(?:\s+(?:del\s+asistente|de\s+uppa|uppa))?(?:\s+(?:por\s+favor|ahora|ya))*$/.test(
+    /^(?:pausar|pausa|apagar|apaga|desactivar|desactiva)\s+(?:la\s+|el\s+)?(?:voz(?:\s+(?:del\s+asis?tente|de\s+uppa|uppa))?|asis?tente(?:\s+uppa|\s+de\s+voz)?)(?:\s+(?:por\s+favor|ahora|ya))*$/.test(
       norm
     ) ||
-    /^(?:no\s+hables(?:\s+mas)?|deja\s+de\s+hablar|callate)(?:\s+(?:por\s+favor|ahora|ya))?$/.test(
+    /^(?:no\s+hables(?:\s+mas)?|deja\s+de\s+hablar|dejame\s+de\s+hablar|sin\s+voz|callate|calla|basta|basta\s+ya|sh+h*|quieto|quieta|calma|calmate|stop|para|para\s+ya|para\s+un\s+poco|frena|frenate|detenete|detente|corta|cortala|interrumpir)(?:\s+(?:por\s+favor|ahora|ya|un\s+momento|un\s+segundo|asis?tente|uppa))*$/.test(
       norm
     ) ||
     (words.length <= 6 &&
-      /\b(silencio|modo silencio|en silencio|silenciar voz|silenciar asistente|pausar voz|apagar voz|desactivar voz|deja de hablar|no hables|callate|mutear)\b/.test(
+      /\b(silencio|modo silencio|en silencio|guarda silencio|silenciar voz|silenciar asis?tente|pausar voz|pausar asis?tente|apagar voz|apagar asis?tente|desactivar voz|desactivar asis?tente|deja de hablar|no hables|callate|mutear|muteate|mutea|sin voz|basta ya)\b/.test(
         norm
       ) &&
       (isFinal || words.length <= 3))

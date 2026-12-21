@@ -81,6 +81,7 @@ import {
   setGlobalAssistantVoiceMuted,
   setPreferredAudioSession,
   speakAnnouncementReliable,
+  stopAllAnnouncementsNow,
   subscribeMobileMicPermissionChange,
   syncMobileMicPermissionState,
   unlockMobileVoiceOnUserGesture,
@@ -200,6 +201,11 @@ import {
   normalizeSosPhone,
   parseSosVoiceAction,
   resolveSosDispatchStrategy,
+  SOS_NO_WHATSAPP_CALL_911_DELAY_MS,
+  SOS_NO_WHATSAPP_NOTICE_1_TEXT,
+  SOS_NO_WHATSAPP_NOTICE_2_TEXT,
+  SOS_NO_WHATSAPP_SECOND_NOTICE_DELAY_MS,
+  SOS_NO_WHATSAPP_SILENCE_DELAY_MS,
   SosVoiceAction,
 } from './utils/sosWhatsapp';
 import { evaluateViajanteScheduledCompatibility } from './utils/sharedRideMatcher';
@@ -1775,16 +1781,32 @@ export default function App() {
   const sosOverlayOpenRef = useRef<boolean>(false);
   sosOverlayOpenRef.current = sosOverlayOpen;
   const sosAuxilioLinkRef = useRef<HTMLAnchorElement | null>(null);
+  const sosCall911LinkRef = useRef<HTMLAnchorElement | null>(null);
   const [sosAuxilioFlash, setSosAuxilioFlash] = useState<boolean>(false);
   const sosAuxilioFlashTimerRef = useRef<number | null>(null);
   const [sosPopupBlockedHint, setSosPopupBlockedHint] = useState<boolean>(false);
   const sosPopupBlockedTimerRef = useRef<number | null>(null);
   const sosNavigateTimerRef = useRef<number | null>(null);
+  const [sosNoWhatsappStage, setSosNoWhatsappStage] = useState<'idle' | 'notice_1' | 'notice_2' | 'silent_911'>('idle');
+  const sosNoWhatsappActiveRef = useRef<boolean>(false);
+  const sosNoWhatsappEscalatedRef = useRef<boolean>(false);
+  const sosNoWhatsappTimersRef = useRef<number[]>([]);
   const clearSosPopupBlockedTimer = useCallback(() => {
     if (sosPopupBlockedTimerRef.current !== null) {
       window.clearTimeout(sosPopupBlockedTimerRef.current);
       sosPopupBlockedTimerRef.current = null;
     }
+  }, []);
+  const cancelSosNoWhatsappSequence = useCallback((resetEscalated = true) => {
+    if (sosNoWhatsappTimersRef.current.length > 0) {
+      sosNoWhatsappTimersRef.current.forEach((id) => window.clearTimeout(id));
+      sosNoWhatsappTimersRef.current = [];
+    }
+    sosNoWhatsappActiveRef.current = false;
+    if (resetEscalated) {
+      sosNoWhatsappEscalatedRef.current = false;
+    }
+    setSosNoWhatsappStage('idle');
   }, []);
   const triggerAuxilioFlash = useCallback(() => {
     setSosAuxilioFlash(true);
@@ -1809,6 +1831,7 @@ export default function App() {
       window.removeEventListener('blur', clearHintOnLeave);
       document.removeEventListener('visibilitychange', clearHintOnLeave);
       clearSosPopupBlockedTimer();
+      cancelSosNoWhatsappSequence(true);
       if (sosAuxilioFlashTimerRef.current !== null) {
         window.clearTimeout(sosAuxilioFlashTimerRef.current);
       }
@@ -1816,7 +1839,7 @@ export default function App() {
         window.clearTimeout(sosNavigateTimerRef.current);
       }
     };
-  }, [clearSosPopupBlockedTimer]);
+  }, [cancelSosNoWhatsappSequence, clearSosPopupBlockedTimer]);
 
   useEffect(() => {
     if (activeTab === 'ccv') {
@@ -4634,15 +4657,24 @@ export default function App() {
       });
     };
 
-    if (mode === 'call_911') {
-      if (comingFromCcv) {
-        sosVoiceHintPendingRef.current = true;
-        sosVoiceHintDelayMsRef.current = 1700;
-        mapVoiceHintPendingRef.current = false;
-      }
+    const dial911Now = (speakConfirmation: boolean) => {
       if (dispatchStrategy === 'same_tab_assign') {
         try {
           window.location.assign('tel:911');
+        } catch {
+          if (sosCall911LinkRef.current) {
+            try {
+              sosCall911LinkRef.current.click();
+            } catch {
+              clickExternal('tel:911', false);
+            }
+          } else {
+            clickExternal('tel:911', false);
+          }
+        }
+      } else if (sosCall911LinkRef.current) {
+        try {
+          sosCall911LinkRef.current.click();
         } catch {
           clickExternal('tel:911', false);
         }
@@ -4650,7 +4682,61 @@ export default function App() {
         clickExternal('tel:911', false);
       }
       showToastRef.current('Llamar 911: abriendo marcador de emergencia');
-      speakAnnouncementReliable('Abriendo llamada de emergencia al 911.');
+      if (speakConfirmation) {
+        speakAnnouncementReliable('Abriendo llamada de emergencia al 911.');
+      }
+    };
+
+    const startNoWhatsappTwoNoticesThen911 = () => {
+      // Si ya avisó 2 veces y escaló al 911, o si la secuencia ya está en curso, NO volver a hablar
+      if (sosNoWhatsappActiveRef.current || sosNoWhatsappEscalatedRef.current) {
+        return;
+      }
+      cancelSosNoWhatsappSequence(false);
+      sosNoWhatsappActiveRef.current = true;
+      sosNoWhatsappEscalatedRef.current = false;
+      setSosNoWhatsappStage('notice_1');
+      stopAllAnnouncementsNow();
+      showToastRef.current('Sin WhatsApp SOS (aviso 1/2): pasando al 911...');
+      speakAnnouncementReliable(SOS_NO_WHATSAPP_NOTICE_1_TEXT);
+
+      const t2 = window.setTimeout(() => {
+        if (!sosOverlayOpenRef.current || !sosNoWhatsappActiveRef.current) return;
+        setSosNoWhatsappStage('notice_2');
+        stopAllAnnouncementsNow();
+        showToastRef.current('Sin WhatsApp SOS (aviso 2/2): haciendo silencio y pasando al 911...');
+        speakAnnouncementReliable(SOS_NO_WHATSAPP_NOTICE_2_TEXT);
+      }, SOS_NO_WHATSAPP_SECOND_NOTICE_DELAY_MS);
+
+      const tSilence = window.setTimeout(() => {
+        if (!sosOverlayOpenRef.current || !sosNoWhatsappActiveRef.current) return;
+        // Silencio estricto antes de pasar la llamada al 911
+        stopAllAnnouncementsNow();
+        setSosNoWhatsappStage('silent_911');
+        showToastRef.current('Silencio · Pasando al 911...');
+      }, SOS_NO_WHATSAPP_SILENCE_DELAY_MS);
+
+      const t911 = window.setTimeout(() => {
+        if (!sosOverlayOpenRef.current || !sosNoWhatsappActiveRef.current) return;
+        sosNoWhatsappActiveRef.current = false;
+        sosNoWhatsappEscalatedRef.current = true;
+        sosNoWhatsappTimersRef.current = [];
+        setSosNoWhatsappStage('silent_911');
+        stopAllAnnouncementsNow();
+        dial911Now(false);
+      }, SOS_NO_WHATSAPP_CALL_911_DELAY_MS);
+
+      sosNoWhatsappTimersRef.current = [t2, tSilence, t911];
+    };
+
+    if (mode === 'call_911') {
+      cancelSosNoWhatsappSequence(true);
+      if (comingFromCcv) {
+        sosVoiceHintPendingRef.current = true;
+        sosVoiceHintDelayMsRef.current = 1700;
+        mapVoiceHintPendingRef.current = false;
+      }
+      dial911Now(true);
       return;
     }
 
@@ -4662,17 +4748,13 @@ export default function App() {
       }
       const waResult = openAuxilioWhatsApp();
       if (waResult === 'opened' || waResult === 'blocked_hint') {
+        cancelSosNoWhatsappSequence(true);
         showToastRef.current('Auxilio: abriendo WhatsApp con toda tu información y ubicación');
         if (waResult === 'opened') {
           speakAnnouncementReliable('Auxilio activado. Abriendo WhatsApp.');
         }
       } else {
-        showToastRef.current(
-          'Cargá un número SOS en tu perfil para usar Auxilio por WhatsApp, o decí "Llamar 911".'
-        );
-        speakAnnouncementReliable(
-          'No tenés contacto SOS cargado para Auxilio. Decí llamar 911 para emergencias.'
-        );
+        startNoWhatsappTwoNoticesThen911();
       }
       return;
     }
@@ -4685,15 +4767,13 @@ export default function App() {
     }
     const waResult = openAuxilioWhatsApp();
     if (waResult === 'opened' || waResult === 'blocked_hint') {
+      cancelSosNoWhatsappSequence(true);
       showToastRef.current('SOS activado: abriendo WhatsApp con toda tu información y ubicación');
       if (waResult === 'opened') {
         speakAnnouncementReliable('Decí Auxilio o Llamar 911.');
       }
     } else {
-      showToastRef.current('SOS activado: decí "Llamar 911" o cargá un contacto SOS para usar "Auxilio"');
-      speakAnnouncementReliable(
-        'SOS activado. No tenés contacto SOS cargado. Decí Llamar 911.'
-      );
+      startNoWhatsappTwoNoticesThen911();
     }
   };
 
@@ -5837,6 +5917,12 @@ export default function App() {
                       ? sosPopupBlockedHint
                         ? 'En la vista previa tocá "Auxilio" o permití ventanas emergentes para abrir WhatsApp (en el enlace directo abre solo):'
                         : 'Decí "Auxilio" (WhatsApp con tu ubicación) o "Llamar 911":'
+                      : sosNoWhatsappStage === 'notice_1'
+                      ? 'Sin WhatsApp SOS (aviso 1/2): pasando al 911…'
+                      : sosNoWhatsappStage === 'notice_2'
+                      ? 'Sin WhatsApp SOS (aviso 2/2): silencio y pasando al 911…'
+                      : sosNoWhatsappStage === 'silent_911'
+                      ? 'Silencio · Pasando al 911. Tocá "Llamar 911" si no abre solo:'
                       : 'Decí "Llamar 911" o cargá un contacto SOS para usar "Auxilio":'}
                   </p>
                 </div>
@@ -5845,6 +5931,8 @@ export default function App() {
                 type="button"
                 onClick={() => {
                   clearSosPopupBlockedTimer();
+                  cancelSosNoWhatsappSequence(true);
+                  stopAllAnnouncementsNow();
                   setSosPopupBlockedHint(false);
                   setSosOverlayOpen(false);
                 }}
@@ -5863,6 +5951,7 @@ export default function App() {
                   rel="noopener noreferrer"
                   onClick={() => {
                     clearSosPopupBlockedTimer();
+                    cancelSosNoWhatsappSequence(true);
                     setSosPopupBlockedHint(false);
                     triggerAuxilioFlash();
                     try {
@@ -5895,8 +5984,17 @@ export default function App() {
                 </button>
               )}
               <a
+                ref={sosCall911LinkRef}
                 href="tel:911"
-                className="flex-1 py-2.5 px-3 rounded-2xl bg-white text-[#9B0000] hover:bg-red-50 text-xs font-black text-center flex items-center justify-center gap-1.5 transition-colors"
+                onClick={() => {
+                  cancelSosNoWhatsappSequence(true);
+                  stopAllAnnouncementsNow();
+                }}
+                className={`flex-1 py-2.5 px-3 rounded-2xl bg-white text-[#9B0000] hover:bg-red-50 text-xs font-black text-center flex items-center justify-center gap-1.5 transition-all ${
+                  !activeSosTarget.whatsappUrl && sosNoWhatsappStage === 'silent_911'
+                    ? 'ring-2 ring-[#FFF19A] scale-[1.03] animate-pulse'
+                    : ''
+                }`}
               >
                 <PhoneCall className="w-3.5 h-3.5" />
                 Llamar 911

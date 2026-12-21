@@ -109,6 +109,15 @@ export function resolveSosDispatchStrategy(params: {
   return 'iframe_blank_with_hint';
 }
 
+export const SOS_NO_WHATSAPP_MAX_NOTICES = 2;
+export const SOS_NO_WHATSAPP_NOTICE_1_TEXT =
+  'SOS activado. No tenés un WhatsApp de emergencia registrado. Aviso uno de dos: voy a pasar al 911.';
+export const SOS_NO_WHATSAPP_NOTICE_2_TEXT =
+  'Aviso dos de dos. No hay WhatsApp registrado. Haciendo silencio y pasando al 911.';
+export const SOS_NO_WHATSAPP_SECOND_NOTICE_DELAY_MS = 5200;
+export const SOS_NO_WHATSAPP_SILENCE_DELAY_MS = 9800;
+export const SOS_NO_WHATSAPP_CALL_911_DELAY_MS = 10800;
+
 export function isSosTtsEchoTranscript(rawText: string): boolean {
   const norm = String(rawText || '')
     .normalize('NFD')
@@ -118,7 +127,7 @@ export function isSosTtsEchoTranscript(rawText: string): boolean {
     .replace(/\s+/g, ' ')
     .trim();
   if (!norm) return false;
-  return /\b(sos activado deci auxilio|deci auxilio o llamar|auxilio activado abriendo whatsapp|no tenes contacto sos cargado|abriendo whatsapp con tu ubicacion y alerta)\b/.test(
+  return /\b(sos activado deci auxilio|deci auxilio o llamar|auxilio activado abriendo whatsapp|no tenes contacto sos cargado|no tenes un whatsapp de emergencia|no hay whatsapp registrado|aviso uno de dos|aviso dos de dos|haciendo silencio y pasando al 911|voy a pasar al 911|abriendo llamada de emergencia al 911|abriendo whatsapp con tu ubicacion y alerta)\b/.test(
     norm
   );
 }

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Mic } from 'lucide-react';
+import { ArrowLeft, Hand, Mic, Volume2, VolumeX } from 'lucide-react';
 import {
   AdListing,
   CalificacionChoferFirestore,
@@ -22,7 +22,6 @@ import {
   TrafficNewsAlertItem,
 } from '../../services/trafficNewsService';
 import {
-  generateUppaReentryPrompt,
   generateUppaStartupAnalysis,
   INITIAL_UPPA_MEMORY,
   normalizeUppaText,
@@ -1469,8 +1468,39 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
           if (!wantsWake) return;
         }
 
-        // Silencio instantáneo de voz si dice "silencio" / "pausar voz" incluso en interim
+        // Silencio / mutear / interrumpir por voz (protegido contra eco del propio reporte al explicar comandos)
         if (isInstantVoiceMuteShortcut(candidateText, Boolean(finalizedPhrase))) {
+          if (isSpeakingRef.current) {
+            const elapsedMs = Date.now() - speechStartedAtRef.current;
+            const normCand = normalizeUppaText(candidateText);
+            const candWords = normCand.split(/\s+/).filter(Boolean);
+            const approxChar = Math.max(
+              0,
+              Math.round(elapsedMs * 0.0155 * currentSpeechRateRef.current)
+            );
+            const activeWin =
+              currentActiveSentenceNormRef.current ||
+              currentSpokenTextNormRef.current.slice(
+                Math.max(0, approxChar - 90),
+                Math.max(0, approxChar + 130)
+              );
+            const isEchoMulti =
+              candWords.length >= 2 &&
+              isLikelyAssistantEcho(
+                candidateText,
+                currentSpokenTextNormRef.current,
+                elapsedMs,
+                currentActiveSentenceNormRef.current,
+                currentSpeechRateRef.current
+              );
+            const isEchoSingle =
+              candWords.length === 1 &&
+              Boolean(activeWin) &&
+              activeWin.includes(normCand);
+            if (isEchoMulti || isEchoSingle) {
+              return;
+            }
+          }
           latestInterimRef.current = '';
           clearBargeInPromptTimer();
           clearInterimCommitTimer();
@@ -1482,11 +1512,18 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
           setGlobalAssistantVoiceMuted(true);
           setIsVoiceMuted(true);
           stopSpeaking();
+          setAssistantReplyText(
+            'Asistente en silencio. Decí "habilitar asistente", "desmutear" o "hablá" (o tocá Activar voz) para conversar otra vez.'
+          );
+          if (isMobileBrowser() && !isListeningRef.current && !isPrimingMicRef.current && !micDeniedRef.current) {
+            micEnabledRef.current = true;
+            startContinuousListening();
+          }
           playMicroSound('ui_tap');
           return;
         }
 
-        // Reactivación instantánea de voz si está silenciada
+        // Reactivación / desmuteo instantáneo de voz si está silenciada
         if (
           voiceMutedRef.current &&
           parseVoiceMuteCommand(candidateText, { isFinal: Boolean(finalizedPhrase) }) === 'unmute'
@@ -1502,7 +1539,11 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
           setGlobalAssistantVoiceMuted(false);
           setIsVoiceMuted(false);
           playMicroSound('ui_tap');
-          void speakText('Voz activada. ¿En qué te ayudo?', 'none', 'instant_shortcut');
+          void speakText(
+            '¡Listo! Ya estoy habilitado de nuevo y te escucho. Decime qué necesitás.',
+            'none',
+            'instant_shortcut'
+          );
           return;
         }
 
@@ -3318,18 +3359,23 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
       const run = () => {
         if (!isMountedRef.current || isSpeakingRef.current) return;
         const curContext = contextDataRef.current;
-        const priorSession = readUppaVoiceSession(userIdRef.current);
-        if (priorSession.activated && priorSession.interacted) {
-          hasUserInteractedRef.current = true;
-          void speakText(generateUppaReentryPrompt(curContext), 'none', 'instant_shortcut');
-          return;
-        }
         writeUppaVoiceSession(userIdRef.current, {
           activated: true,
           interacted: false,
           memory: memoryStateRef.current,
         });
         const startup = generateUppaStartupAnalysis(curContext);
+        setAssistantReplyText(startup.spokenReply);
+        if (voiceMutedRef.current) {
+          setAssistantReplyText(
+            `${startup.spokenReply}\n\n(Asistente en silencio · Decí "habilitar asistente", "desmutear" o "hablá", o tocá Activar voz para escucharlo.)`
+          );
+          if (isMobileBrowser() && !isListeningRef.current && !isPrimingMicRef.current && !micDeniedRef.current) {
+            micEnabledRef.current = true;
+            startContinuousListening();
+          }
+          return;
+        }
         void speakText(startup.spokenReply, 'none');
       };
       if (delayMs > 0) {
@@ -3393,13 +3439,14 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
 
     if (permState === 'denied') {
       micDeniedRef.current = true;
-      if (!spokenMicDeniedOnceRef.current) {
-        spokenMicDeniedOnceRef.current = true;
-        void speakText(
-          'El micrófono está bloqueado en tu navegador. Habilitalo desde el candado de la barra superior y tocá el círculo para hablar.',
-          'none',
-          'instant_shortcut'
+      const startupDenied = generateUppaStartupAnalysis(contextDataRef.current);
+      if (voiceMutedRef.current) {
+        setAssistantReplyText(
+          `${startupDenied.spokenReply}\n\n(Asistente en silencio · Tocá Activar voz para escucharlo.)`
         );
+      } else if (!spokenMicDeniedOnceRef.current) {
+        spokenMicDeniedOnceRef.current = true;
+        void speakText(startupDenied.spokenReply, 'none');
       }
       return;
     }
@@ -3664,11 +3711,25 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
       interruptionTimestampsRef.current = pruned;
       interruptionLevelRef.current = level;
       stopSpeaking();
+      bargeInSilencedRef.current = false;
+      clearBargeInPromptTimer();
       micEnabledRef.current = true;
-      if (!isPrimingMicRef.current) {
+      setAssistantReplyText('Te escucho… decime qué necesitás.');
+      if (!isPrimingMicRef.current && !micDeniedRef.current) {
         startContinuousListening();
       }
-      void speakText(buildListeningAck(profileFirstNameRef.current), 'none', 'instant_shortcut');
+      return;
+    }
+
+    if (voiceMutedRef.current) {
+      voiceMutedRef.current = false;
+      setGlobalAssistantVoiceMuted(false);
+      setIsVoiceMuted(false);
+      void speakText(
+        '¡Listo! Ya estoy habilitado de nuevo y te escucho. Decime qué necesitás.',
+        'none',
+        'instant_shortcut'
+      );
       return;
     }
 
@@ -3681,14 +3742,57 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
     }
 
     void speakText(buildListeningAck(profileFirstNameRef.current), 'none', 'instant_shortcut');
-  }, [ensureAudioAnalyser, speakText, startContinuousListening, stopSpeaking]);
+  }, [clearBargeInPromptTimer, ensureAudioAnalyser, speakText, startContinuousListening, stopSpeaking]);
+
+  const handleInterruptNow = useCallback(() => {
+    playMicroSound('ui_tap');
+    unlockMobileVoiceOnUserGesture();
+    clearBargeInPromptTimer();
+    clearInterimCommitTimer();
+    bargeInSilencedRef.current = false;
+    stopSpeaking();
+    setAssistantReplyText('Interrumpido · Te escucho, decime qué necesitás.');
+    if (!micDeniedRef.current && !isPrimingMicRef.current) {
+      micEnabledRef.current = true;
+      startContinuousListening();
+    }
+  }, [clearBargeInPromptTimer, clearInterimCommitTimer, startContinuousListening, stopSpeaking]);
+
+  const handleToggleVoiceMute = useCallback(() => {
+    playMicroSound('ui_tap');
+    unlockMobileVoiceOnUserGesture();
+    clearBargeInPromptTimer();
+    clearInterimCommitTimer();
+    if (!voiceMutedRef.current) {
+      voiceMutedRef.current = true;
+      setGlobalAssistantVoiceMuted(true);
+      setIsVoiceMuted(true);
+      stopSpeaking();
+      setAssistantReplyText(
+        'Asistente en silencio. Decí "habilitar asistente", "desmutear" o "hablá" (o tocá Activar voz) para conversar otra vez.'
+      );
+      if (!micDeniedRef.current && !isPrimingMicRef.current && !isListeningRef.current) {
+        micEnabledRef.current = true;
+        startContinuousListening();
+      }
+      return;
+    }
+    voiceMutedRef.current = false;
+    setGlobalAssistantVoiceMuted(false);
+    setIsVoiceMuted(false);
+    void speakText(
+      '¡Listo! Ya estoy habilitado de nuevo y te escucho. Decime qué necesitás.',
+      'none',
+      'instant_shortcut'
+    );
+  }, [clearBargeInPromptTimer, clearInterimCommitTimer, speakText, startContinuousListening, stopSpeaking]);
 
   const isWaveActive = !isMicPausedStandby && (isListening || isSpeaking);
 
   return (
     <div className="flex-1 w-full h-full bg-white text-slate-900 flex flex-col justify-between overflow-hidden relative select-none touch-manipulation pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
-      {/* Barra superior minimalista únicamente para escape táctil opcional sin botones de silencio ni pausa */}
-      <header className="relative z-20 shrink-0 px-4 sm:px-6 pt-3 sm:pt-4 flex items-center justify-start">
+      {/* Barra superior con volver al mapa y controles rápidos de interrumpir / silenciar / activar voz */}
+      <header className="relative z-20 shrink-0 px-3 sm:px-6 pt-3 sm:pt-4 flex items-center justify-between gap-2">
         <button
           type="button"
           onClick={() => {
@@ -3704,6 +3808,42 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
         >
           <ArrowLeft className="w-5 h-5" />
         </button>
+
+        <div className="flex items-center gap-2">
+          {isSpeaking && (
+            <button
+              type="button"
+              onClick={handleInterruptNow}
+              aria-label="Interrumpir al asistente"
+              className="min-h-[40px] px-3 rounded-full border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-extrabold flex items-center gap-1.5 cursor-pointer transition-colors shadow-xs"
+            >
+              <Hand className="w-3.5 h-3.5 shrink-0" />
+              <span>Interrumpir</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleToggleVoiceMute}
+            aria-label={isVoiceMuted ? 'Activar voz del asistente' : 'Silenciar asistente'}
+            className={`min-h-[40px] px-3 rounded-full border text-xs font-extrabold flex items-center gap-1.5 cursor-pointer transition-colors shadow-xs ${
+              isVoiceMuted
+                ? 'border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800'
+                : 'border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700'
+            }`}
+          >
+            {isVoiceMuted ? (
+              <>
+                <Volume2 className="w-3.5 h-3.5 shrink-0" />
+                <span>Activar voz</span>
+              </>
+            ) : (
+              <>
+                <VolumeX className="w-3.5 h-3.5 shrink-0" />
+                <span>Silenciar</span>
+              </>
+            )}
+          </button>
+        </div>
       </header>
 
       {/* Escenario Central Vivo — Únicamente la imagen interactiva de UPPA sin texto ni tarjetas */}
@@ -3924,11 +4064,13 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
         </div>
       </main>
 
-      {/* Campo limpio de respuesta en texto debajo de UPPA — solo el campo dentro de la tarjeta, sin botones */}
-      <div className="relative z-20 shrink-0 w-full px-4 sm:px-6 pb-4 sm:pb-6 flex justify-center">
+      {/* Campo limpio de respuesta en texto debajo de UPPA + recordatorio breve de comandos de voz */}
+      <div className="relative z-20 shrink-0 w-full px-4 sm:px-6 pb-3 sm:pb-5 flex flex-col items-center gap-2">
         <div
           className={`w-full max-w-xl rounded-2xl border bg-slate-50/90 backdrop-blur-sm px-4 py-3 transition-all duration-300 ${
-            isSpeaking
+            isVoiceMuted
+              ? 'border-amber-300/90 shadow-xs'
+              : isSpeaking
               ? 'border-sky-300/90 shadow-[0_8px_28px_rgba(14,165,233,0.12)]'
               : isListening
               ? 'border-emerald-200/90 shadow-[0_6px_22px_rgba(16,185,129,0.08)]'
@@ -3946,6 +4088,15 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
             className="w-full bg-transparent border-0 p-0 text-sm sm:text-[15px] leading-relaxed text-slate-800 placeholder:text-slate-400 resize-none overflow-y-auto focus:outline-none select-text cursor-text"
           />
         </div>
+        <p className="w-full max-w-xl text-center text-[11px] leading-snug text-slate-500 font-medium px-1">
+          Comandos: <strong className="text-slate-700">“Silencio”</strong> ·{' '}
+          <strong className="text-slate-700">“Cállate”</strong> ·{' '}
+          <strong className="text-slate-700">“Mutear”</strong> ·{' '}
+          <strong className="text-slate-700">“Basta”</strong> ·{' '}
+          <strong className="text-slate-700">“Habilitar asistente”</strong> ·{' '}
+          <strong className="text-slate-700">“Desmutear”</strong> ·{' '}
+          <strong className="text-slate-700">“Hablá”</strong>
+        </p>
       </div>
     </div>
   );
