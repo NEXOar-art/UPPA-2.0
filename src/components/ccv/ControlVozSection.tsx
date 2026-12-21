@@ -60,10 +60,13 @@ import {
   getSharedAudioOpToken,
   getSharedVoiceAudioElement,
   getSpeechRecognitionCtor,
+  isGlobalAssistantVoiceMuted,
   isIosDevice,
   isMobileBrowser,
+  parseVoiceMuteCommand,
   primeMobileMicrophoneOnUserGesture,
   resumeSharedAudioBundle,
+  setGlobalAssistantVoiceMuted,
   setPreferredAudioSession,
   subscribeMobileMicPermissionChange,
   unlockMobileVoiceOnUserGesture,
@@ -533,12 +536,8 @@ function resolveInstantVoiceNavShortcut(raw: string): UppaAssistantResponse['uiA
   return 'none';
 }
 
-function isInstantVoiceMuteShortcut(raw: string): boolean {
-  const norm = normalizeUppaText(raw);
-  if (!norm) return false;
-  return /\b(pausar voz del asistente|pausar la voz del asistente|pausar voz|silenciar voz del asistente|silenciar voz uppa|silenciar voz)\b/.test(
-    norm
-  );
+function isInstantVoiceMuteShortcut(raw: string, isFinal = true): boolean {
+  return parseVoiceMuteCommand(raw, { isFinal }) === 'mute';
 }
 
 function isUltraFastQueryShortcut(
@@ -725,7 +724,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
   const [isListening, setIsListening] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [isMicPausedStandby, setIsMicPausedStandby] = useState(false);
-  const [isVoiceMuted, setIsVoiceMuted] = useState(false);
+  const [isVoiceMuted, setIsVoiceMuted] = useState<boolean>(() => isGlobalAssistantVoiceMuted());
   const [isUserVoiceDetected, setIsUserVoiceDetected] = useState(false);
   const [orbImageFailed, setOrbImageFailed] = useState(false);
   const [assistantReplyText, setAssistantReplyText] = useState('');
@@ -809,7 +808,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
   const isListeningRef = useRef<boolean>(false);
   const micEnabledRef = useRef<boolean>(true);
   const isMicPausedStandbyRef = useRef<boolean>(false);
-  const voiceMutedRef = useRef<boolean>(false);
+  const voiceMutedRef = useRef<boolean>(isGlobalAssistantVoiceMuted());
   const micDeniedRef = useRef<boolean>(false);
   const needsGestureMicUnlockRef = useRef<boolean>(false);
   const useContinuousModeRef = useRef<boolean>(!isIosDevice());
@@ -878,6 +877,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
 
   useEffect(() => {
     voiceMutedRef.current = isVoiceMuted;
+    setGlobalAssistantVoiceMuted(isVoiceMuted);
   }, [isVoiceMuted]);
 
   useEffect(() => {
@@ -1469,8 +1469,8 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
           if (!wantsWake) return;
         }
 
-        // Silencio instantáneo de voz si dice "pausar voz" incluso en interim
-        if (isInstantVoiceMuteShortcut(candidateText)) {
+        // Silencio instantáneo de voz si dice "silencio" / "pausar voz" incluso en interim
+        if (isInstantVoiceMuteShortcut(candidateText, Boolean(finalizedPhrase))) {
           latestInterimRef.current = '';
           clearBargeInPromptTimer();
           clearInterimCommitTimer();
@@ -1479,9 +1479,30 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
             at: Date.now(),
           };
           voiceMutedRef.current = true;
+          setGlobalAssistantVoiceMuted(true);
           setIsVoiceMuted(true);
           stopSpeaking();
           playMicroSound('ui_tap');
+          return;
+        }
+
+        // Reactivación instantánea de voz si está silenciada
+        if (
+          voiceMutedRef.current &&
+          parseVoiceMuteCommand(candidateText, { isFinal: Boolean(finalizedPhrase) }) === 'unmute'
+        ) {
+          latestInterimRef.current = '';
+          clearBargeInPromptTimer();
+          clearInterimCommitTimer();
+          lastDispatchedNormRef.current = {
+            text: normalizeUppaText(candidateText),
+            at: Date.now(),
+          };
+          voiceMutedRef.current = false;
+          setGlobalAssistantVoiceMuted(false);
+          setIsVoiceMuted(false);
+          playMicroSound('ui_tap');
+          void speakText('Voz activada. ¿En qué te ayudo?', 'none', 'instant_shortcut');
           return;
         }
 
@@ -3206,6 +3227,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
         }
         if (result.voiceControlAction === 'mute_voice') {
           voiceMutedRef.current = true;
+          setGlobalAssistantVoiceMuted(true);
           setIsVoiceMuted(true);
           stopSpeaking();
           playMicroSound('ui_tap');
@@ -3213,6 +3235,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
         }
         if (result.voiceControlAction === 'unmute_voice') {
           voiceMutedRef.current = false;
+          setGlobalAssistantVoiceMuted(false);
           setIsVoiceMuted(false);
           if (result.spokenReply) void speakText(result.spokenReply, 'none', 'instant_shortcut');
           return;
@@ -3589,6 +3612,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
     }
     if (voiceMutedRef.current) {
       voiceMutedRef.current = false;
+      setGlobalAssistantVoiceMuted(false);
       setIsVoiceMuted(false);
     }
 

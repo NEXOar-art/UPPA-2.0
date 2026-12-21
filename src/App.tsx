@@ -73,9 +73,12 @@ import { isColectoraMapEvent } from './utils/colectoraTraffic';
 import {
   activateVoiceExperienceOnUserGesture,
   discardPrewarmedSpeechRecognition,
+  isGlobalAssistantVoiceMuted,
   isIosDevice,
   isMobileBrowser,
+  parseVoiceMuteCommand,
   resumeSharedAudioBundle,
+  setGlobalAssistantVoiceMuted,
   setPreferredAudioSession,
   speakAnnouncementReliable,
   subscribeMobileMicPermissionChange,
@@ -1874,6 +1877,27 @@ export default function App() {
               return;
             }
 
+            const muteCmd = parseVoiceMuteCommand(txt, { isFinal: Boolean(res.isFinal) });
+            if (muteCmd === 'mute') {
+              if (!isGlobalAssistantVoiceMuted()) {
+                setGlobalAssistantVoiceMuted(true);
+                playMicroSound('ui_tap');
+                showToastRef.current(
+                  'Silencio activado: el asistente no hablará (decí "Habilitar asistente" para reactivarlo)'
+                );
+              }
+              return;
+            }
+            if (muteCmd === 'unmute') {
+              if (isGlobalAssistantVoiceMuted()) {
+                setGlobalAssistantVoiceMuted(false);
+                playMicroSound('ui_tap');
+                showToastRef.current('Asistente habilitado');
+                speakAnnouncementReliable('Asistente habilitado.');
+              }
+              return;
+            }
+
             const sosAction = parseSosVoiceAction(txt, {
               isFinal: Boolean(res.isFinal),
               sosPanelOpen: sosOverlayOpenRef.current,
@@ -1906,6 +1930,27 @@ export default function App() {
               } else {
                 triggerSosEmergencyDispatchRef.current(sosAction);
               }
+              return;
+            }
+
+            // Comando directo "asistente" disponible SIEMPRE desde Mapa (sin requerir venir de UPPA)
+            if (
+              res.isFinal
+                ? /^(?:(?:ir\s+a(?:l)?|abrir(?:\s+el)?|mostrar(?:\s+el)?|pasar\s+a(?:l)?)\s+)?(?:asis?tente(?:\s+uppa|\s+de\s+voz|\s+por\s+voz)?|control\s+(?:de\s+)?voz|uppa)$/.test(
+                    norm
+                  ) || /\b(?:ir al asis?tente|abrir asis?tente|abrir el asis?tente|abrir uppa)\b/.test(norm)
+                : /^(?:asis?tente|ir al asis?tente|abrir asis?tente|control voz|control de voz)$/.test(
+                    norm
+                  )
+            ) {
+              cancelled = true;
+              stopGlobalVoiceReturnMic(true);
+              unlockMobileVoiceOnUserGesture();
+              activateVoiceExperienceOnUserGesture();
+              playMicroSound('ui_tap');
+              setIsHandsFreeVoiceReturnActive(false);
+              setIsStopsPanelOpen(false);
+              setActiveTab('ccv');
               return;
             }
 
@@ -8402,8 +8447,8 @@ export default function App() {
                 setIsStopsPanelOpen(false);
                 setActiveTab('ccv');
               }}
-              data-tooltip="CCV: Control de Contexto por Voz inteligente"
-              aria-label="Control Voz"
+              data-tooltip="Asistente por voz inteligente (decí &quot;Asistente&quot; desde el mapa)"
+              aria-label="Asistente"
               className={`min-w-0 min-h-[52px] sm:min-h-[56px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 uppa-micro-lift ${
                 activeTab === 'ccv'
                   ? 'bg-white border-white text-[#101114] shadow-[0_6px_18px_rgba(255,255,255,0.45)]'
@@ -8412,7 +8457,7 @@ export default function App() {
             >
               <Mic className="w-5 h-5 shrink-0" />
               <span className="text-[10px] sm:text-xs font-black leading-tight whitespace-nowrap shrink-0">
-                Control Voz
+                Asistente
               </span>
             </button>
           );

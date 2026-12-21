@@ -36,6 +36,10 @@ import {
   filterTrafficAlertsForCorridor,
   TrafficNewsAlertItem,
 } from '../services/trafficNewsService';
+import {
+  analyzeLiveCommunityChat,
+  LiveSentimentTone,
+} from './sentiment';
 
 const MONTHS_ES = [
   'enero',
@@ -95,7 +99,7 @@ function normalizeChatTextForSeg(raw: string): string {
 }
 
 function isChatIncidentOrNewsText(txtNorm: string): boolean {
-  return /\b(averi\w*|rompi\w*|roto|descompu\w*|qued\w*|parado|parada en|detenid\w*|varad\w*|choque|accidente|corte|cortad\w*|demora\w*|retraso|desvi\w*|suspendi\w*|sin servicio|no pasa|no viene|lleno|completo|trabado|congestion|inund\w*|pinch\w*|fuego|incendio)\b/.test(
+  return /\b(averi\w*|rompi\w*|roto|descompu\w*|qued\w*|parado|parada en|detenid\w*|varad\w*|choque|choco|chocaron|accidente\w*|siniestro\w*|vuelco|volc\w*|incrust\w*|atropell\w*|corte|cortad\w*|piquete\w*|manifestaci\w*|demora\w*|retraso\w*|atras\w*|tardando|muy tarde|lento|desvi\w*|suspendi\w*|sin servicio|no pasa|no viene|lleno|completo|trabado|congestion\w*|embotellamiento|atasc\w*|semaforo\w*|obra\w*|calzada|inund\w*|pinch\w*|fuego|incendio)\b/.test(
     txtNorm
   );
 }
@@ -240,6 +244,19 @@ export interface CcvSegmentedChatMessage {
   directionHint?: 'campana_a_zarate' | 'zarate_a_campana' | null;
 }
 
+export interface CcvCorridorSentimentSummary {
+  hasRealData: boolean;
+  tone: LiveSentimentTone;
+  statusShortLabel: string;
+  score: number | null;
+  evaluatedIncidentMessages: number;
+  activeIncidentEvents: number;
+  positiveCount: number;
+  negativeCount: number;
+  neutralCount: number;
+  estimatedDelayMinutes: number | null;
+}
+
 export interface CorridorRouteCatalogItem {
   corridorId: CorridorId;
   lineNumber: '228' | '194' | '204' | 'lima';
@@ -259,6 +276,48 @@ export interface CorridorRouteCatalogItem {
     minutesAgo: number;
   }>;
   recentChatMessages: CcvSegmentedChatMessage[];
+  trafficIncidentChats: CcvSegmentedChatMessage[];
+  sentimentSummary: CcvCorridorSentimentSummary;
+}
+
+export interface CcvSharedRequestSummary {
+  id: string;
+  passengerName: string;
+  origin: string;
+  destination: string;
+  date?: string;
+  time?: string;
+  isBetweenViajantes: boolean;
+  isWorkTrip: boolean;
+  companyDestination: string | null;
+  hasLinkedViajante: boolean;
+  linkedViajanteName: string | null;
+}
+
+export interface CcvScheduledTripSummary {
+  id: string;
+  viajanteName: string;
+  origin: string;
+  destination: string;
+  date: string;
+  time: string;
+  dayOfWeek: string;
+  isSharedEnabled: boolean;
+  isBackgroundPublished: boolean;
+  isWorkTrip: boolean;
+  companyDestination: string | null;
+  hasPendingProposal: boolean;
+  linkedPassengerName: string | null;
+  notes?: string;
+}
+
+export interface CcvWorkTripSummary {
+  source: 'solicitud' | 'programado';
+  userName: string;
+  origin: string;
+  destination: string;
+  company: string | null;
+  scheduleLabel: string;
 }
 
 export interface CcvContextBuildInput {
@@ -373,10 +432,51 @@ export function buildCcvPlatformContext(input: CcvContextBuildInput) {
     };
   };
 
-  const segmentedChatMessages: CcvSegmentedChatMessage[] = recentValidChats
-    .filter((m) => chatBelongsToCorridor(m, input.activeCorridor))
+  const buildCorridorSentimentSummary = (
+    corridorRawChats: MensajeChatFirestore[],
+    corridorIncidentEvents: MapEvent[],
+    corridorId: CorridorId
+  ): CcvCorridorSentimentSummary => {
+    const strictIncidentChats = corridorRawChats.filter((m) =>
+      isChatIncidentOrNewsText(normalizeChatTextForSeg(m.texto || ''))
+    );
+    const report = analyzeLiveCommunityChat(
+      strictIncidentChats,
+      corridorIncidentEvents,
+      nowMs,
+      corridorId
+    );
+    return {
+      hasRealData: report.hasRealData,
+      tone: report.tone,
+      statusShortLabel: report.statusShortLabel,
+      score: report.score,
+      evaluatedIncidentMessages: strictIncidentChats.length,
+      activeIncidentEvents: corridorIncidentEvents.length,
+      positiveCount: report.positiveCount,
+      negativeCount: report.negativeCount,
+      neutralCount: report.neutralCount,
+      estimatedDelayMinutes: report.estimatedDelayMinutes,
+    };
+  };
+
+  const activeCorridorRawChats = recentValidChats.filter((m) =>
+    chatBelongsToCorridor(m, input.activeCorridor)
+  );
+  const segmentedChatMessages: CcvSegmentedChatMessage[] = activeCorridorRawChats
     .slice(-10)
     .map(toSegmentedChatItem);
+  const trafficIncidentChats: CcvSegmentedChatMessage[] = segmentedChatMessages.filter(
+    (m) => m.isIncidentOrNews
+  );
+  const activeCorridorIncidentRawEvents = activeCorridorEvents.filter(
+    (ev) => ev.type !== 'bus_location'
+  );
+  const activeCorridorSentimentSummary = buildCorridorSentimentSummary(
+    activeCorridorRawChats,
+    activeCorridorIncidentRawEvents,
+    input.activeCorridor
+  );
 
   // Estación de Tren Mitre más cercana + próximos horarios en ambos sentidos
   let nearestStation = MITRE_FULL_ROUTE_STATIONS[2]; // Campana por defecto
@@ -606,11 +706,17 @@ export function buildCcvPlatformContext(input: CcvContextBuildInput) {
   ];
 
   const allCorridorCatalog: CorridorRouteCatalogItem[] = corridorMetaSpecs.map((spec) => {
-    const corrEvs = allNonExpiredEvents.filter((ev) => getEventCorridor(ev) === spec.corridorId);
-    const corrChats = recentValidChats
-      .filter((m) => chatBelongsToCorridor(m, spec.corridorId))
-      .slice(-8)
-      .map(toSegmentedChatItem);
+    const corrEvs = allNonExpiredEvents.filter(
+      (ev) =>
+        getEventCorridor(ev) === spec.corridorId ||
+        (spec.corridorId === 'zarate-campana' && isColectoraMapEvent(ev))
+    );
+    const corrRawChats = recentValidChats.filter((m) =>
+      chatBelongsToCorridor(m, spec.corridorId)
+    );
+    const corrChats = corrRawChats.slice(-8).map(toSegmentedChatItem);
+    const corrTrafficIncidentChats = corrChats.filter((m) => m.isIncidentOrNews);
+    const corrIncidentRawEvs = corrEvs.filter((ev) => ev.type !== 'bus_location');
     return {
       corridorId: spec.corridorId,
       lineNumber: spec.lineNumber,
@@ -627,8 +733,7 @@ export function buildCcvPlatformContext(input: CcvContextBuildInput) {
           minutesAgo: Math.max(0, Math.round((nowMs - (ev.createdAtMs || nowMs)) / 60000)),
           speedKmH: ev.velocidadKmH,
         })),
-      recentIncidents: corrEvs
-        .filter((ev) => ev.type !== 'bus_location')
+      recentIncidents: corrIncidentRawEvs
         .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0))
         .slice(0, 4)
         .map((ev) => ({
@@ -638,6 +743,12 @@ export function buildCcvPlatformContext(input: CcvContextBuildInput) {
           minutesAgo: Math.max(0, Math.round((nowMs - (ev.createdAtMs || nowMs)) / 60000)),
         })),
       recentChatMessages: corrChats,
+      trafficIncidentChats: corrTrafficIncidentChats,
+      sentimentSummary: buildCorridorSentimentSummary(
+        corrRawChats,
+        corrIncidentRawEvs,
+        spec.corridorId
+      ),
     };
   });
 
@@ -679,17 +790,117 @@ export function buildCcvPlatformContext(input: CcvContextBuildInput) {
     distKm: Number(getExactDistanceKm(uLat, uLng, g.lat, g.lng).toFixed(1)),
   })).sort((a, b) => a.distKm - b.distKm)[0] || null;
 
-  // Viajes compartidos abiertos
+  // Viajes compartidos publicados, programados y destinos laborales (sin exponer DNI ni teléfonos privados)
+  const detectWorkTrip = (
+    isFlag?: boolean,
+    company?: string | null,
+    destination?: string,
+    notes?: string
+  ): { isWorkTrip: boolean; companyDestination: string | null } => {
+    const cleanCompany = String(company || '').trim();
+    if (cleanCompany) {
+      return { isWorkTrip: true, companyDestination: cleanCompany };
+    }
+    const haystack = normalizeChatTextForSeg(`${destination || ''} ${notes || ''}`);
+    const knownWorkplaces: Array<{ pattern: RegExp; label: string }> = [
+      { pattern: /\b(tenaris|siderca)\b/, label: 'Tenaris Siderca' },
+      { pattern: /\b(axion)\b/, label: 'Axion Energy' },
+      { pattern: /\b(toyota)\b/, label: 'Toyota' },
+      { pattern: /\b(honda)\b/, label: 'Honda' },
+      { pattern: /\b(atucha)\b/, label: 'Central Atucha' },
+      { pattern: /\b(parque industrial|zona industrial)\b/, label: 'Parque Industrial' },
+      { pattern: /\b(holcim)\b/, label: 'Holcim' },
+      { pattern: /\b(puerto\s+(?:de\s+)?(?:zarate|campana))\b/, label: 'Puerto' },
+      { pattern: /\b(fabrica|planta|trabajo|laboral|oficina|empresa|turno)\b/, label: '' },
+    ];
+    for (const wp of knownWorkplaces) {
+      if (wp.pattern.test(haystack)) {
+        return { isWorkTrip: true, companyDestination: wp.label || null };
+      }
+    }
+    if (isFlag) {
+      return { isWorkTrip: true, companyDestination: null };
+    }
+    return { isWorkTrip: false, companyDestination: null };
+  };
+
+  const openSharedRequests: CcvSharedRequestSummary[] = input.activeRequests
+    .filter((r) => r.estado === 'pendiente' && Boolean(r.viajeCompartido))
+    .slice(0, 10)
+    .map((r) => {
+      const workMeta = detectWorkTrip(r.viajeLaboral, r.empresaDestino, r.destino);
+      return {
+        id: r.id,
+        passengerName: (r.nombrePasajero || 'Usuario').trim(),
+        origin: (r.origen || 'Sin origen especificado').trim(),
+        destination: (r.destino || 'Sin destino especificado').trim(),
+        date: r.viajeCompartidoFecha || undefined,
+        time: r.viajeCompartidoHora || undefined,
+        isBetweenViajantes: Boolean(r.esEntreViajantes),
+        isWorkTrip: workMeta.isWorkTrip,
+        companyDestination: workMeta.companyDestination,
+        hasLinkedViajante: Boolean(r.viajanteNombre),
+        linkedViajanteName: r.viajanteNombre ? r.viajanteNombre.trim() : null,
+      };
+    });
+
+  const scheduledTrips: CcvScheduledTripSummary[] = input.viajesProgramados
+    .filter((v) => v.estado === 'activo')
+    .slice(0, 10)
+    .map((v) => {
+      const workMeta = detectWorkTrip(v.viajeLaboral, v.empresaDestino, v.destino, v.notas);
+      return {
+        id: v.id,
+        viajanteName: (v.viajanteNombre || 'Viajante').trim(),
+        origin: (v.origen || 'Sin origen especificado').trim(),
+        destination: (v.destino || 'Sin destino especificado').trim(),
+        date: v.fecha || '',
+        time: v.hora || '',
+        dayOfWeek: v.diaSemana || '',
+        isSharedEnabled: v.viajeCompartido !== false,
+        isBackgroundPublished: Boolean(v.publicadoSegundoPlano),
+        isWorkTrip: workMeta.isWorkTrip,
+        companyDestination: workMeta.companyDestination,
+        hasPendingProposal: v.propuestaEstado === 'pendiente',
+        linkedPassengerName: v.pasajeroVinculadoNombre ? v.pasajeroVinculadoNombre.trim() : null,
+        notes: v.notas ? v.notas.trim().slice(0, 120) : undefined,
+      };
+    });
+
+  const workTrips: CcvWorkTripSummary[] = [
+    ...openSharedRequests
+      .filter((r) => r.isWorkTrip)
+      .map((r) => ({
+        source: 'solicitud' as const,
+        userName: r.passengerName,
+        origin: r.origin,
+        destination: r.destination,
+        company: r.companyDestination,
+        scheduleLabel:
+          r.date || r.time
+            ? [r.date, r.time ? `${r.time} hs` : ''].filter(Boolean).join(' ')
+            : 'ahora / viaje abierto',
+      })),
+    ...scheduledTrips
+      .filter((v) => v.isWorkTrip)
+      .map((v) => ({
+        source: 'programado' as const,
+        userName: v.viajanteName,
+        origin: v.origin,
+        destination: v.destination,
+        company: v.companyDestination,
+        scheduleLabel:
+          [v.dayOfWeek, v.date, v.time ? `${v.time} hs` : ''].filter(Boolean).join(' ') ||
+          'horario programado',
+      })),
+  ].slice(0, 10);
+
   const sharedDestinations = Array.from(
     new Set([
-      ...input.viajesProgramados
-        .filter((v) => v.estado === 'activo' && v.destino)
-        .map((v) => v.destino),
-      ...input.activeRequests
-        .filter((r) => r.estado === 'pendiente' && r.viajeCompartido && r.destino)
-        .map((r) => r.destino),
+      ...scheduledTrips.map((v) => v.destination).filter(Boolean),
+      ...openSharedRequests.map((r) => r.destination).filter(Boolean),
     ])
-  ).slice(0, 6);
+  ).slice(0, 8);
 
   return {
     snapshot: {
@@ -744,6 +955,8 @@ export function buildCcvPlatformContext(input: CcvContextBuildInput) {
         recentBusSightings,
         incidentEvents,
         segmentedChatMessages,
+        trafficIncidentChats,
+        sentimentSummary: activeCorridorSentimentSummary,
         externalTrafficNews: filterTrafficAlertsForCorridor(
           input.externalTrafficAlerts || [],
           input.activeCorridor
@@ -781,7 +994,11 @@ export function buildCcvPlatformContext(input: CcvContextBuildInput) {
         openSharedRequestsCount: input.activeRequests.filter(
           (r) => r.estado === 'pendiente' && r.viajeCompartido
         ).length,
+        workTripsCount: workTrips.length,
         sharedDestinations,
+        openSharedRequests,
+        scheduledTrips,
+        workTrips,
       },
     },
     activeProviders,

@@ -899,9 +899,11 @@ const UPPA_KNOWLEDGE_CLUSTERS: KnowledgeClusterPattern[] = [
   {
     id: 'cluster_viaje_compartido',
     intent: 'consultar_viaje_compartido',
-    phrasePatterns: [/\b(viaje compartido|como funciona viajante|agendar un viaje)\b/],
-    keywords: ['viajante', 'viajantes', 'compartido', 'compartir viaje', 'programado', 'agendar'],
-    narrativeCues: [/\b(dividir gastos|ahorrar en el viaje|ir acompanado|compartir el auto|viajar todos los dias juntos)\b/],
+    phrasePatterns: [
+      /\b(viaje compartido|viajes compartidos|como funciona viajante|agendar un viaje|destino laboral|viaje laboral|viajes laborales|alguien publico.*viaje|alguien programo.*viaje|alguien va.*trabajo|alguien va.*tenaris|alguien va.*siderca|alguien va.*toyota|alguien va.*axion|alguien va.*parque industrial|alguien va.*atucha)\b/,
+    ],
+    keywords: ['viajante', 'viajantes', 'compartido', 'compartir viaje', 'programado', 'agendar', 'laboral', 'laborales'],
+    narrativeCues: [/\b(dividir gastos|ahorrar en el viaje|ir acompanado|compartir el auto|viajar todos los dias juntos|companeros de trabajo|mismo destino laboral)\b/],
   },
   {
     id: 'cluster_seguridad_confianza',
@@ -1375,6 +1377,13 @@ export function interpretUppaQuery(
 
   if (
     hasAnyKeyword(norm, [
+      'silencio',
+      'en silencio',
+      'modo silencio',
+      'pone silencio',
+      'poner silencio',
+      'silenciar',
+      'mutear',
       'pausar voz del asistente',
       'pausar la voz del asistente',
       'pausar voz',
@@ -1385,6 +1394,7 @@ export function interpretUppaQuery(
       'apagar voz',
       'desactivar voz',
       'deja de hablar',
+      'no hables',
       'callate',
     ])
   ) {
@@ -1406,10 +1416,30 @@ export function interpretUppaQuery(
 
   if (
     hasAnyKeyword(norm, [
+      'quitar silencio',
+      'sacar silencio',
+      'desmutear',
+      'desmutear asistente',
+      'desmutear el asistente',
+      'habilitar asistente',
+      'habilitar el asistente',
+      'habilitar asitente',
+      'habilitar el asitente',
+      'activar asistente',
+      'activar el asistente',
+      'activar asitente',
+      'reactivar asistente',
+      'reactivar el asistente',
+      'reactivar asitente',
+      'encender asistente',
+      'prender asistente',
+      'habilitar voz del asistente',
       'activar voz del asistente',
       'activar voz',
       'reanudar voz',
       'encender voz',
+      'habilitar voz',
+      'con voz',
       'volve a hablar',
       'habla de nuevo',
     ])
@@ -1481,6 +1511,18 @@ export function interpretUppaQuery(
     'como se solicita',
     'como tomo',
     'como llamo',
+    'como accedo',
+    'como acceder',
+    'como entro',
+    'como entrar',
+    'como me uno',
+    'como unirme',
+    'como participo',
+    'como participar',
+    'como publico',
+    'como publicar',
+    'como programo',
+    'como programar',
     'explicame',
     'explica',
     'detall',
@@ -1806,17 +1848,42 @@ export function interpretUppaQuery(
     };
   }
 
-  // 2a. Consultas explicativas sobre Viaje Compartido / Viajante (prioridad si pregunta por compartido)
-  if (
+  // 2a. Consultas sobre Viaje Compartido, Viajes Programados y Destinos Laborales
+  const asksSharedRideOrScheduledOrWork =
     hasAnyKeyword(norm, [
       'viaje compartido',
       'viajes compartidos',
       'viajante',
       'viajantes',
       'compartir viaje',
+      'compartir un viaje',
       'viaje programado',
+      'viajes programados',
       'agendar viaje',
-    ]) &&
+      'agendar un viaje',
+      'programar viaje',
+      'programar un viaje',
+      'destino laboral',
+      'destinos laborales',
+      'viaje laboral',
+      'viajes laborales',
+      'companero de trabajo',
+      'companeros de trabajo',
+      'publico un viaje',
+      'publico viaje',
+      'publicaron viaje',
+      'publicaron un viaje',
+      'programo un viaje',
+      'programo viaje',
+      'programaron viaje',
+      'programaron un viaje',
+    ]) ||
+    /\b(alguien|hay\s+algun(?:o|a)?|hay\s+usuarios?)\b.*\b(publico|publicado|programo|programado|agendo|agendado|compartido|comparte|va\s+a(?:l)?|yendo\s+a(?:l)?)\b.*\b(viaje|trabajo|laboral|planta|fabrica|oficina|empresa|tenaris|siderca|axion|toyota|honda|atucha|parque\s+industrial|puerto|holcim)\b/.test(
+      norm
+    );
+
+  if (
+    asksSharedRideOrScheduledOrWork &&
     (asksExplanationDetail ||
       !hasAnyKeyword(norm, ['pedir un auto', 'pedir auto', 'pedir taxi', 'solicitar transporte']))
   ) {
@@ -2295,15 +2362,23 @@ export function interpretUppaQuery(
     };
   }
 
-  // 10. Viaje compartido / Viajantes
+  // 10. Viaje compartido / Viajes programados / Destinos laborales
   if (
     hasAnyKeyword(norm, [
       'viaje compartido',
+      'viajes compartidos',
       'viajante',
       'viajantes',
       'compartido',
       'compartir viaje',
       'viaje programado',
+      'viajes programados',
+      'destino laboral',
+      'destinos laborales',
+      'viaje laboral',
+      'viajes laborales',
+      'alguien publico',
+      'alguien programo',
     ])
   ) {
     return {
@@ -2318,6 +2393,7 @@ export function interpretUppaQuery(
       asksRecentReports,
       asksReturnTrip,
       asksNews,
+      asksFormOrProcessDetail: asksExplanationDetail,
     };
   }
 
@@ -2895,10 +2971,10 @@ export function parseMapLineVoiceCommand(
 }
 
 const COMMAND_REMINDER_FULL =
-  'Recordá que podés ir directo por voz diciendo mapa, taxis y motos, sos, viajante, chat, ticket o publicidad. Además, en el mapa tenés comandos manos libres para cambiar de línea sin volver: decí 228 Zárate Escobar, 228 Zárate Luján, 228 Zárate Lima, 228 Zárate Campana, línea 194, línea 204 o tren Mitre; y en cualquier momento decí volver para regresar conmigo.';
+  'Recordá que podés ir directo por voz diciendo mapa, taxis y motos, sos, viajante, chat, ticket o publicidad; y usar silencio o habilitar asistente para controlar mi voz. Además, en el mapa podés decir asistente para volver acá o cambiar de línea manos libres diciendo 228 Zárate Escobar, 228 Zárate Luján, 228 Zárate Lima, 228 Zárate Campana, línea 194, línea 204 o tren Mitre.';
 
 const COMMAND_REMINDER_SHORT =
-  'Acordate: en el mapa podés decir 228 Zárate Escobar, Luján, Lima, Campana, línea 194, línea 204 o tren Mitre, o volver para regresar conmigo.';
+  'Acordate: en el mapa podés decir asistente, 228 Zárate Escobar, Luján, Lima, Campana, línea 194, línea 204 o tren Mitre, o silencio y habilitar asistente.';
 
 // ==========================================
 // ANÁLISIS AUTOMÁTICO DE APERTURA POR UBICACIÓN
@@ -2941,26 +3017,78 @@ export function generateUppaStartupAnalysis(
       : `En ${city} ahora hace ${w.temperatureC} grados con cielo ${w.conditionLabel.toLowerCase()}.`
     : `Tu ubicación detectada es ${city}.`;
 
-  // 2. Corredor activo (solo datos y chat estrictamente segmentados para SU línea/corredor)
+  // 2. Corredor activo: eventos, análisis de sentimiento y mensajes de chat ESTRICTAMENTE filtrados
+  // a esta línea y solo sobre retrasos, accidentes en vía pública o problemas de tránsito + requests externos
   const sightings = s.corridorStatus.recentBusSightings;
+  const incidentEvents = s.corridorStatus.incidentEvents;
   const corridorLabel = s.location.corridorTitle;
-  const latestSegChatNews = [...s.corridorStatus.segmentedChatMessages]
-    .reverse()
-    .find((m) => m.isIncidentOrNews);
+  const sentimentSummary = s.corridorStatus.sentimentSummary;
+  const strictIncidentChats = s.corridorStatus.trafficIncidentChats;
+  const latestSegChatNews = [...strictIncidentChats].reverse()[0] || null;
+
+  const formatSentimentLine = (
+    sum: typeof sentimentSummary
+  ): string => {
+    if (!sum.hasRealData && sum.evaluatedIncidentMessages === 0 && sum.activeIncidentEvents === 0) {
+      return `Sentimiento de tránsito en ${corridorLabel}: sin mensajes de retrasos, accidentes ni problemas viales recientes.`;
+    }
+    const scorePart = sum.score !== null ? `, puntaje ${sum.score}/100` : '';
+    const delayPart =
+      sum.estimatedDelayMinutes !== null && sum.estimatedDelayMinutes > 0
+        ? `, demora estimada ~${sum.estimatedDelayMinutes} min`
+        : '';
+    const countsPart = ` (${sum.evaluatedIncidentMessages} msj. de incidentes: ${sum.negativeCount} neg., ${sum.neutralCount} neu., ${sum.positiveCount} pos.${
+      sum.activeIncidentEvents > 0 ? ` · ${sum.activeIncidentEvents} eventos mapa` : ''
+    })`;
+    return `Sentimiento de tránsito en ${corridorLabel}: ${sum.statusShortLabel}${scorePart}${delayPart}${countsPart}.`;
+  };
+
+  const sentimentSpokenNote =
+    sentimentSummary.hasRealData ||
+    sentimentSummary.evaluatedIncidentMessages > 0 ||
+    sentimentSummary.activeIncidentEvents > 0
+      ? ` El análisis de sentimiento de ${corridorLabel} sobre retrasos, accidentes y tránsito marca ${sentimentSummary.statusShortLabel.toLowerCase()}${
+          sentimentSummary.score !== null ? ` con ${sentimentSummary.score} sobre 100` : ''
+        }${
+          sentimentSummary.estimatedDelayMinutes !== null && sentimentSummary.estimatedDelayMinutes > 0
+            ? ` y demora estimada de ${sentimentSummary.estimatedDelayMinutes} minutos`
+            : ''
+        } (${sentimentSummary.evaluatedIncidentMessages} mensajes viales analizados).`
+      : ` En ${corridorLabel} no se registran mensajes recientes de retrasos, accidentes ni problemas de tránsito para el análisis de sentimiento.`;
+
+  const eventsSpokenNote =
+    incidentEvents.length > 0
+      ? ` Hay ${incidentEvents.length} evento${incidentEvents.length === 1 ? '' : 's'} activo${incidentEvents.length === 1 ? '' : 's'} en el mapa: ${incidentEvents
+          .slice(0, 2)
+          .map((e) => `${e.title} en ${e.street || 'el corredor'} (hace ${e.minutesAgo} min)`)
+          .join('; ')}.`
+      : ' No hay cortes ni accidentes reportados en el mapa de tu línea.';
+
   const segChatNote = latestSegChatNews
-    ? ` Además, en el chat de tu línea ${latestSegChatNews.author} informó hace ${latestSegChatNews.minutesAgo} minutos que ${latestSegChatNews.text}.`
+    ? ` En el chat exclusivo de ${corridorLabel} (solo alertas de tránsito), ${latestSegChatNews.author} reportó hace ${latestSegChatNews.minutesAgo} minutos: ${latestSegChatNews.text}.`
     : '';
-  const topExternalNews = s.corridorStatus.externalTrafficNews[0] || null;
-  const externalNewsHeadline = topExternalNews
-    ? topExternalNews.headline.trim().replace(/[.!?]+$/, '')
-    : '';
-  const externalNewsNote = topExternalNews
-    ? ` Aviso de ${topExternalNews.sourceLabel}: ${externalNewsHeadline}.`
-    : '';
+
+  const corridorExternalNews = s.corridorStatus.externalTrafficNews.slice(0, 3);
+  const corridorExternalKeys = new Set(
+    corridorExternalNews.map((n) => `${n.sourceLabel}|${n.headline}`)
+  );
+  const otherExternalNews = s.allExternalTrafficNews
+    .filter((n) => !corridorExternalKeys.has(`${n.sourceLabel}|${n.headline}`))
+    .slice(0, 3);
+
+  const externalNewsNote =
+    corridorExternalNews.length > 0
+      ? ` Avisos de medios consultados para tu línea: ${corridorExternalNews
+          .map((n) => `${n.sourceLabel} informa ${n.headline.trim().replace(/[.!?]+$/, '')}`)
+          .join('; ')}.`
+      : otherExternalNews.length > 0
+      ? ` No hay alertas de prensa específicas para ${corridorLabel}, pero los portales consultados registran ${otherExternalNews.length} noticia${otherExternalNews.length === 1 ? '' : 's'} vial${otherExternalNews.length === 1 ? '' : 'es'} en otras zonas.`
+      : '';
+
   const corridorSentence =
     sightings.length > 0
-      ? `En ${corridorLabel}, el último colectivo fue reportado hace ${sightings[0].minutesAgo} minutos en ${sightings[0].street || 'tu zona'} (${sightings[0].direction === 'hacia_zarate' ? 'sentido Zárate' : 'vuelta'}), y la Rotonda McDonald's figura ${s.corridorStatus.rotondaStage.toLowerCase()}.${externalNewsNote}${segChatNote}`
-      : `En ${corridorLabel} no hay avistamientos recientes de colectivos en este momento, y el tránsito en Rotonda McDonald's está ${s.corridorStatus.rotondaStage.toLowerCase()}.${externalNewsNote}${segChatNote}`;
+      ? `En ${corridorLabel}, el último colectivo fue reportado hace ${sightings[0].minutesAgo} minutos en ${sightings[0].street || 'tu zona'} (${sightings[0].direction === 'hacia_zarate' ? 'sentido Zárate' : 'vuelta'}), y la Rotonda McDonald's figura ${s.corridorStatus.rotondaStage.toLowerCase()}.${eventsSpokenNote}${sentimentSpokenNote}${segChatNote}${externalNewsNote}`
+      : `En ${corridorLabel} no hay avistamientos recientes de colectivos en este momento, y el tránsito en Rotonda McDonald's está ${s.corridorStatus.rotondaStage.toLowerCase()}.${eventsSpokenNote}${sentimentSpokenNote}${segChatNote}${externalNewsNote}`;
 
   // 3. Tren Mitre (estación más cercana + noticias oficiales)
   const nearestTrainEntry =
@@ -2988,7 +3116,11 @@ export function generateUppaStartupAnalysis(
   // 4. Prestadores y viaje compartido (filtrado según rol Viajante)
   const totalProviders = autos + motos + delivery + flete;
   const providersSentence = isViajanteProfile
-    ? `En modo Viajante hay ${autos} Auto Taxi activos para Viaje Compartido, ${s.sharedRides.openSharedRequestsCount} pedidos compartidos abiertos y ${s.sharedRides.activeViajantesCount} viajes programados.`
+    ? `En modo Viajante hay ${autos} Auto Taxi activos para Viaje Compartido, ${s.sharedRides.openSharedRequestsCount} pedidos compartidos publicados, ${s.sharedRides.activeViajantesCount} viajes programados${
+        s.sharedRides.workTripsCount > 0
+          ? ` y ${s.sharedRides.workTripsCount} con destino laboral`
+          : ''
+      }.`
     : totalProviders > 0
     ? `Hay ${autos} Auto Taxi, ${motos} Moto Taxi, ${delivery} Delivery y ${flete} Flete activos en la plataforma.`
     : `Por ahora no hay taxis, motos, delivery ni fletes activos en línea en este instante.`;
@@ -3016,14 +3148,42 @@ export function generateUppaStartupAnalysis(
     sightings.length > 0
       ? `${corridorLabel}: último reporte hace ${sightings[0].minutesAgo} min · Rotonda ${s.corridorStatus.rotondaStage}`
       : `${corridorLabel}: sin reportes recientes de colectivos · Rotonda ${s.corridorStatus.rotondaStage}`,
-    ...(topExternalNews
-      ? [`Noticia vial (${topExternalNews.sourceLabel}): ${externalNewsHeadline}`]
+    incidentEvents.length > 0
+      ? `Eventos mapa (${corridorLabel}): ${incidentEvents
+          .slice(0, 2)
+          .map((e) => `${e.title} (${e.street || 'corredor'}, hace ${e.minutesAgo}m)`)
+          .join(' · ')}`
+      : `Eventos mapa (${corridorLabel}): sin cortes ni accidentes activos`,
+    formatSentimentLine(sentimentSummary),
+    ...(strictIncidentChats.length > 0
+      ? strictIncidentChats
+          .slice(-2)
+          .reverse()
+          .map(
+            (m) =>
+              `Alerta chat ${corridorLabel} (${m.author}, hace ${m.minutesAgo}m): "${m.text}"`
+          )
+      : []),
+    ...(corridorExternalNews.length > 0
+      ? corridorExternalNews.map(
+          (n) => `Medio (${n.sourceLabel}): ${n.headline.trim().replace(/[.!?]+$/, '')}`
+        )
+      : []),
+    ...(otherExternalNews.length > 0
+      ? otherExternalNews
+          .slice(0, 2)
+          .map(
+            (n) =>
+              `Otras zonas (${n.sourceLabel}): ${n.headline.trim().replace(/[.!?]+$/, '')}`
+          )
       : []),
     `Tren Mitre (${ctx.nearestStation.name}): ${
       nextBallester ? `Ballester ${nextBallester.departureTime} (${nextBallester.inLabel})` : 'Sin próximos a Ballester'
     } · ${nextZarate ? `Zárate ${nextZarate.departureTime} (${nextZarate.inLabel})` : 'Sin próximos a Zárate'}`,
     isViajanteProfile
-      ? `Viajante: ${autos} Auto Taxi p/ Viaje Compartido · ${s.sharedRides.openSharedRequestsCount} pedidos abiertos`
+      ? `Viajante: ${autos} Auto Taxi · ${s.sharedRides.openSharedRequestsCount} compartidos · ${s.sharedRides.activeViajantesCount} programados${
+          s.sharedRides.workTripsCount > 0 ? ` · ${s.sharedRides.workTripsCount} laborales` : ''
+        }`
       : `Servicios activos: ${autos} Auto Taxi · ${motos} Moto Taxi · ${delivery} Delivery · ${flete} Flete`,
   ];
 
@@ -3964,9 +4124,9 @@ export function processUppaDeterministicQuery(params: {
         ? 'zarate_a_campana'
         : null;
 
-    // Extraer únicamente mensajes de chat de las líneas consultadas (nunca mezclar chat de 204 en 228 ni viceversa)
+    // Extraer únicamente alertas de retraso/accidente/tránsito de las líneas consultadas (nunca mezclar líneas ni charla general)
     const rawMatchedChats = matchedCorridors.flatMap((c) =>
-      (c.recentChatMessages || []).map((m) => ({ ...m, lineTitle: c.title }))
+      (c.trafficIncidentChats || []).map((m) => ({ ...m, lineTitle: c.title }))
     );
     const sortedMatchedChats = [...rawMatchedChats].sort((a, b) => {
       const dirScoreA = requestedDirHint && a.directionHint === requestedDirHint ? 2 : 0;
@@ -3990,6 +4150,32 @@ export function processUppaDeterministicQuery(params: {
         ? ` Además figura una alerta en el mapa sobre ${allIncidents[0].title} en ${allIncidents[0].street || 'el corredor'} hace ${allIncidents[0].minutesAgo} minutos.`
         : '';
 
+    const primaryCorridor = matchedCorridors[0];
+    const primarySentiment = primaryCorridor?.sentimentSummary;
+    const sentimentClause =
+      primaryCorridor &&
+      primarySentiment &&
+      (primarySentiment.hasRealData ||
+        primarySentiment.evaluatedIncidentMessages > 0 ||
+        primarySentiment.activeIncidentEvents > 0)
+        ? ` El sentimiento de tránsito de ${primaryCorridor.title} sobre retrasos, accidentes y demoras marca ${primarySentiment.statusShortLabel.toLowerCase()}${
+            primarySentiment.score !== null ? ` (${primarySentiment.score}/100` : ' ('
+          }${primarySentiment.evaluatedIncidentMessages} msj. viales analizados${
+            primarySentiment.estimatedDelayMinutes !== null && primarySentiment.estimatedDelayMinutes > 0
+              ? `, demora ~${primarySentiment.estimatedDelayMinutes} min`
+              : ''
+          }).`
+        : '';
+    const primaryExternalNews = primaryCorridor
+      ? filterTrafficAlertsForCorridor(s.allExternalTrafficNews, primaryCorridor.corridorId).slice(0, 2)
+      : [];
+    const externalNewsClause =
+      primaryExternalNews.length > 0
+        ? ` Avisos de medios: ${primaryExternalNews
+            .map((n) => `${n.sourceLabel} informa ${n.headline.trim().replace(/[.!?]+$/, '')}`)
+            .join('; ')}.`
+        : '';
+
     const w = s.weather;
     const isRain = Boolean(w && (w.isRaining || w.isHighRainRisk));
     const rainAddon =
@@ -4003,8 +4189,8 @@ export function processUppaDeterministicQuery(params: {
     if (interpreted.asksHowLongWait && allSightings.length === 0) {
       const lineNames = matchedCorridors.map((c) => c.title).join(', ');
       spokenReply = isFastCompact
-        ? `${nameVocative}no hay ubicación GPS reciente para ${lineNames} en este momento, así que no puedo calcular los minutos sin inventarlos.${chatNewsClause}${rainAddon}`.trim()
-        : `${nameVocative}no hay una ubicación reciente reportada por la comunidad para ${lineNames} en este momento, por eso no puedo calcular cuántos minutos faltan exactamente sin inventar el dato.${chatNewsClause}${mapIncidentClause} Podés consultar las paradas del recorrido o pedir un transporte alternativo.${rainAddon}${optionalReminder}`.trim();
+        ? `${nameVocative}no hay ubicación GPS reciente para ${lineNames} en este momento, así que no puedo calcular los minutos sin inventarlos.${chatNewsClause}${sentimentClause}${rainAddon}`.trim()
+        : `${nameVocative}no hay una ubicación reciente reportada por la comunidad para ${lineNames} en este momento, por eso no puedo calcular cuántos minutos faltan exactamente sin inventar el dato.${chatNewsClause}${sentimentClause}${mapIncidentClause}${externalNewsClause} Podés consultar las paradas del recorrido o pedir un transporte alternativo.${rainAddon}${optionalReminder}`.trim();
     } else if (topChatNews && (topChatNews.isIncidentOrNews || interpreted.asksRecentReports || interpreted.asksNews)) {
       const lineTitle = matchedCorridors[0].title;
       const sightingNote =
@@ -4015,7 +4201,7 @@ export function processUppaDeterministicQuery(params: {
         topChatNews.isIncidentOrNews
           ? ' Conviene contemplar posibles demoras en esa línea por ese aviso reciente.'
           : ''
-      }${mapIncidentClause}${sightingNote} Esta información corresponde exclusivamente a ${lineTitle}.${rainAddon}${optionalReminder}`.trim();
+      }${sentimentClause}${mapIncidentClause}${externalNewsClause}${sightingNote} Esta información corresponde exclusivamente a ${lineTitle}.${rainAddon}${optionalReminder}`.trim();
     } else if (filterOrigin && filterDest) {
       const names = matchedCorridors.map((c) => `Línea ${c.lineNumber.toUpperCase()} (${c.title})`).join(', ');
       const reportTxt =
@@ -4025,15 +4211,15 @@ export function processUppaDeterministicQuery(params: {
           ? ''
           : 'Por ahora no hay reportes comunitarios recientes de ubicación en vivo para ese tramo.';
       spokenReply = isFastCompact
-        ? `${nameVocative}entre ${filterOrigin} y ${filterDest} tenés ${names}. ${reportTxt}${chatNewsClause}${rainAddon}`.trim()
-        : `${nameVocative}para viajar entre ${filterOrigin} y ${filterDest} tenés registradas opciones compatibles: ${names}. ${reportTxt}${chatNewsClause}${mapIncidentClause} ¿Querés consultar paradas, ver reportes o pedir un servicio alternativo?${rainAddon}${optionalReminder}`.trim();
+        ? `${nameVocative}entre ${filterOrigin} y ${filterDest} tenés ${names}. ${reportTxt}${chatNewsClause}${sentimentClause}${rainAddon}`.trim()
+        : `${nameVocative}para viajar entre ${filterOrigin} y ${filterDest} tenés registradas opciones compatibles: ${names}. ${reportTxt}${chatNewsClause}${sentimentClause}${mapIncidentClause}${externalNewsClause} ¿Querés consultar paradas, ver reportes o pedir un servicio alternativo?${rainAddon}${optionalReminder}`.trim();
     } else if (allSightings.length > 0) {
       const latest = allSightings[0];
       spokenReply = `${nameVocative}para ${matchedCorridors[0].title}, el último reporte comunitario confirmado es de hace ${latest.minutesAgo} minutos en ${latest.street || 'el recorrido'}${
         latest.speedKmH ? `, circulando a ${latest.speedKmH} kilómetros por hora` : ''
-      }. En Rotonda McDonald's el tránsito está ${s.corridorStatus.rotondaStage.toLowerCase()}.${chatNewsClause}${mapIncidentClause}${rainAddon}${optionalReminder}`.trim();
+      }. En Rotonda McDonald's el tránsito está ${s.corridorStatus.rotondaStage.toLowerCase()}.${sentimentClause}${chatNewsClause}${mapIncidentClause}${externalNewsClause}${rainAddon}${optionalReminder}`.trim();
     } else {
-      spokenReply = `${nameVocative}en ${matchedCorridors[0].title} (${matchedCorridors[0].stopsCount} paradas registradas) no hay avistamientos recientes de colectivos en los últimos minutos. El tránsito de Rotonda McDonald's se encuentra ${s.corridorStatus.rotondaStage.toLowerCase()}.${chatNewsClause}${mapIncidentClause}${rainAddon}${optionalReminder}`.trim();
+      spokenReply = `${nameVocative}en ${matchedCorridors[0].title} (${matchedCorridors[0].stopsCount} paradas registradas) no hay avistamientos recientes de colectivos en los últimos minutos. El tránsito de Rotonda McDonald's se encuentra ${s.corridorStatus.rotondaStage.toLowerCase()}.${sentimentClause}${chatNewsClause}${mapIncidentClause}${externalNewsClause}${rainAddon}${optionalReminder}`.trim();
     }
 
     const colSecondary =
@@ -4043,9 +4229,19 @@ export function processUppaDeterministicQuery(params: {
       spokenReply: `${spokenReply}${colSecondary}`.trim(),
       displaySummary: [
         ...matchedCorridors.slice(0, 3).map(formatCorridorMatchSummary),
-        ...(topChatNews
-          ? [`Chat ${topChatNews.lineTitle} (${topChatNews.author}): "${topChatNews.text}"`]
+        ...(primaryCorridor && primarySentiment
+          ? [
+              `Sentimiento (${primaryCorridor.title}): ${primarySentiment.statusShortLabel}${
+                primarySentiment.score !== null ? ` (${primarySentiment.score}/100)` : ''
+              } · ${primarySentiment.evaluatedIncidentMessages} msj. de retrasos/accidentes/tránsito`,
+            ]
           : []),
+        ...(topChatNews
+          ? [`Alerta chat ${topChatNews.lineTitle} (${topChatNews.author}): "${topChatNews.text}"`]
+          : []),
+        ...primaryExternalNews.map(
+          (n) => `Medio (${n.sourceLabel}): ${n.headline.trim().replace(/[.!?]+$/, '')}`
+        ),
         `Tránsito Rotonda McDonald's: ${s.corridorStatus.rotondaStage} · Parada cercana: ${
           context.nearestStop ? `${context.nearestStop.name} (${context.nearestStop.distMeters} m)` : 'N/D'
         }`,
@@ -4361,37 +4557,178 @@ export function processUppaDeterministicQuery(params: {
     };
   }
 
-  // 11. Viaje Compartido y Viajantes (estado en vivo + explicación completa paso a paso)
+  // 11. Viaje Compartido, Viajes Programados y Destinos Laborales (detalle en vivo + guía real de acceso y pasos)
   if (interpreted.intent === 'consultar_viaje_compartido') {
     const sh = s.sharedRides;
     const autos = s.providers.counts.auto;
-    const destText =
-      sh.sharedDestinations.length > 0
-        ? `Destinos publicados ahora: ${sh.sharedDestinations.join(', ')}.`
-        : 'Por el momento no hay destinos compartidos publicados en vivo.';
+    const openReqs = sh.openSharedRequests || [];
+    const scheduled = sh.scheduledTrips || [];
+    const workTrips = sh.workTrips || [];
 
-    const liveStatus = `${nameVocative}en Viaje Compartido ahora hay ${sh.activeViajantesCount} viajes programados por viajantes y ${sh.openSharedRequestsCount} solicitudes compartidas abiertas, con ${autos} Auto Taxi activos en la plataforma. ${destText}`;
+    // Detectar si el usuario preguntó por una empresa o destino concreto (ej. "Tenaris", "Toyota", "Axion", "Parque Industrial")
+    const workTargetKeywords = [
+      { key: 'tenaris', label: 'Tenaris' },
+      { key: 'siderca', label: 'Siderca' },
+      { key: 'axion', label: 'Axion' },
+      { key: 'toyota', label: 'Toyota' },
+      { key: 'honda', label: 'Honda' },
+      { key: 'atucha', label: 'Atucha' },
+      { key: 'holcim', label: 'Holcim' },
+      { key: 'parque industrial', label: 'Parque Industrial' },
+      { key: 'puerto', label: 'Puerto' },
+    ];
+    const requestedWorkTarget = workTargetKeywords.find((wk) => norm.includes(wk.key)) || null;
+    const requestedDestNorm = interpreted.destination ? normalizeUppaText(interpreted.destination) : '';
+    const filterTerm = requestedWorkTarget?.key || requestedDestNorm || '';
 
-    const fullSharedGuide =
-      'Te cuento en detalle cómo funciona el Viaje Compartido y cómo completar el formulario. Primero, el Viaje Compartido solo está disponible para Auto Taxi cuando hay autos activos en línea, y permite que un Pasajero y un Viajante compartan un mismo recorrido compatible para dividir el costo del viaje. Si sos Pasajero y querés publicar uno, llenás el formulario de Pedir Transporte con tu Origen, tu Destino, elegís Auto Taxi y activás la casilla de Viaje Compartido; luego completás tu nombre completo, tu DNI de 7 a 9 dígitos que queda privado, tu teléfono o WhatsApp y un contacto SOS opcional, aceptás Política y Descargo y lo enviás. Si preferís actuar como Viajante, cambiás tu perfil a Viajante y podés sumarte a un pedido compatible en vivo o entrar a Agendar Viaje en segundo plano cargando fecha, horario, zona de salida, destino, nombre y DNI privado: el testigo se enciende en ámbar con alarma sonora apenas detecta coincidencia y pasa a verde cuando se empareja. Por seguridad, al aceptar un chofer verificado se genera un Código de Viaje único que validan antes de subir, y al abordar el auto ambos tocan SUBIR AL VEHICULO para avanzar con seguimiento en vivo y botón rojo SOS disponible.';
+    const matchingOpenReqs = filterTerm
+      ? openReqs.filter((r) =>
+          normalizeUppaText(`${r.destination} ${r.origin} ${r.companyDestination || ''}`).includes(
+            filterTerm
+          )
+        )
+      : openReqs;
+    const matchingScheduled = filterTerm
+      ? scheduled.filter((v) =>
+          normalizeUppaText(
+            `${v.destination} ${v.origin} ${v.companyDestination || ''} ${v.notes || ''}`
+          ).includes(filterTerm)
+        )
+      : scheduled;
+    const matchingWorkTrips = filterTerm
+      ? workTrips.filter((wt) =>
+          normalizeUppaText(`${wt.destination} ${wt.origin} ${wt.company || ''}`).includes(
+            filterTerm
+          )
+        )
+      : workTrips;
 
-    const spokenReply = interpreted.asksFormOrProcessDetail
-      ? `${liveStatus} ${fullSharedGuide}${optionalReminder}`.trim()
-      : isFastCompact
-      ? `${liveStatus} Solo con Auto Taxi activos, DNI privado y Código de Viaje seguro.`
-      : `${liveStatus} Recordá que funciona solo con Auto Taxi activos para dividir costos entre Pasajero y Viajante, con DNI privado, Código de Viaje y botón SUBIR AL VEHICULO. Si querés que te explique cómo llenar el formulario paso a paso, pedímelo.${optionalReminder}`.trim();
+    const asksOpenAction = hasAnyKeyword(norm, [
+      'abrir viajante',
+      'ir a viajante',
+      'llevame a viajante',
+      'abrir viaje compartido',
+      'ir a viaje compartido',
+      'abrir viajes compartidos',
+      'ir a viajes compartidos',
+      'llevame a viajes compartidos',
+    ]);
+
+    const publishedSummarySpoken =
+      matchingOpenReqs.length > 0
+        ? `Hay ${matchingOpenReqs.length} viaje${matchingOpenReqs.length === 1 ? '' : 's'} compartido${matchingOpenReqs.length === 1 ? '' : 's'} publicado${matchingOpenReqs.length === 1 ? '' : 's'}${
+            requestedWorkTarget ? ` hacia ${requestedWorkTarget.label}` : ''
+          }: ${matchingOpenReqs
+            .slice(0, 3)
+            .map(
+              (r) =>
+                `${r.passengerName} sale desde ${r.origin} hacia ${r.destination}${
+                  r.companyDestination ? ` (destino laboral: ${r.companyDestination})` : ''
+                }${r.date || r.time ? `, ${[r.date, r.time].filter(Boolean).join(' ')}` : ''}`
+            )
+            .join('; ')}.`
+        : filterTerm
+        ? `Por el momento no hay viajes compartidos publicados hacia ${requestedWorkTarget?.label || interpreted.destination}.`
+        : 'Por el momento no hay viajes compartidos publicados abiertos.';
+
+    const scheduledSummarySpoken =
+      matchingScheduled.length > 0
+        ? `En viajes programados hay ${matchingScheduled.length} activo${matchingScheduled.length === 1 ? '' : 's'}${
+            requestedWorkTarget ? ` hacia ${requestedWorkTarget.label}` : ''
+          }: ${matchingScheduled
+            .slice(0, 3)
+            .map(
+              (v) =>
+                `${v.viajanteName} programó de ${v.origin} a ${v.destination}${
+                  v.dayOfWeek || v.date || v.time
+                    ? ` (${[v.dayOfWeek, v.date, v.time ? `${v.time} hs` : ''].filter(Boolean).join(' ')})`
+                    : ''
+                }${v.companyDestination ? `, laboral en ${v.companyDestination}` : ''}${
+                  v.isSharedEnabled ? ', con Viaje Compartido activado' : ''
+                }`
+            )
+            .join('; ')}.`
+        : filterTerm
+        ? `Tampoco hay viajes programados hacia ${requestedWorkTarget?.label || interpreted.destination} en este momento.`
+        : 'Tampoco hay viajes programados activos en este momento.';
+
+    const workTripsSpoken =
+      matchingWorkTrips.length > 0
+        ? `Sobre destinos laborales, detecto ${matchingWorkTrips.length} viaje${matchingWorkTrips.length === 1 ? '' : 's'}: ${matchingWorkTrips
+            .slice(0, 3)
+            .map(
+              (wt) =>
+                `${wt.userName} va hacia ${wt.company || wt.destination} desde ${wt.origin} (${wt.scheduleLabel})`
+            )
+            .join('; ')}.`
+        : 'Actualmente no hay usuarios con destino laboral registrado en empresas o parques industriales.';
+
+    const autosNote =
+      autos > 0
+        ? `Hay ${autos} Auto Taxi activo${autos === 1 ? '' : 's'} habilitado${autos === 1 ? '' : 's'} para Viaje Compartido (solo Auto, no Moto).`
+        : 'En este instante no hay Auto Taxi activos en línea; apenas se active uno, los viajes compartidos quedan listos para publicarse.';
+
+    const accessAndStepsSpoken =
+      'Para acceder a los Viajes Compartidos y sumarte o publicar el tuyo: desde tu Perfil cambiá tu rol a Viajante (o decí viajante por voz) para ver los pedidos publicados y agendar viajes en segundo plano; o entrá a Taxis y Motos como Pasajero. Paso 1 como Pasajero: completá Origen, Destino, elegí Auto Taxi, activá Viaje Compartido y si vas a trabajar marcá Viajes Laborales con tu empresa de destino; completá nombre, DNI privado, WhatsApp, aceptá Política y Descargo y enviá el pedido. Paso 2 como Viajante: podés unirte a un viaje compartido publicado o abrir Agendar Viaje Programado, cargar fecha, hora, origen, destino, activar el switch Viaje Compartido y opcionalmente Viajes Laborales (por ejemplo Tenaris Siderca, Axion Energy, Toyota o Parque Industrial), y tocar Guardar Viaje Programado. Paso 3 por seguridad: al coincidir por destino GPS o empresa recibís aviso, al aceptar un chofer verificado se genera un Código de Viaje único y al abordar ambos tocan SUBIR AL VEHICULO.';
+
+    const conciseStepsSpoken =
+      'Para acceder, cambiá tu rol a Viajante desde Perfil (o decí viajante) para ver compartidos y agendar viajes programados, o entrá a Taxis y Motos como Pasajero, elegí Auto Taxi, activá Viaje Compartido y opcionalmente Viajes Laborales con tu empresa de destino, aceptá Política y Descargo y enviá. Si querés el paso a paso completo con el código de viaje y seguridad, pedímelo.';
+
+    const spokenReply = `${nameVocative}${publishedSummarySpoken} ${scheduledSummarySpoken} ${workTripsSpoken} ${autosNote} ${
+      interpreted.asksFormOrProcessDetail ? accessAndStepsSpoken : conciseStepsSpoken
+    }${asksOpenAction ? ' Te abro la sección Viajante; decí volver para regresar conmigo.' : ''}${
+      !asksOpenAction ? optionalReminder : ''
+    }`.trim();
+
+    const displaySummary: string[] = [
+      `Resumen en vivo: ${sh.openSharedRequestsCount} compartidos publicados · ${sh.activeViajantesCount} viajes programados · ${sh.workTripsCount} destinos laborales · ${autos} Auto Taxi activos`,
+      ...(matchingOpenReqs.length > 0
+        ? matchingOpenReqs.slice(0, 3).map(
+            (r) =>
+              `Publicado (${r.passengerName}): ${r.origin} → ${r.destination}${
+                r.companyDestination ? ` · Laboral: ${r.companyDestination}` : ''
+              }${r.date || r.time ? ` · ${[r.date, r.time].filter(Boolean).join(' ')}` : ''}`
+          )
+        : [
+            filterTerm
+              ? `Sin viajes compartidos publicados hacia ${requestedWorkTarget?.label || interpreted.destination}`
+              : 'Sin viajes compartidos publicados en este momento',
+          ]),
+      ...(matchingScheduled.length > 0
+        ? matchingScheduled.slice(0, 3).map(
+            (v) =>
+              `Programado (${v.viajanteName}): ${v.origin} → ${v.destination}${
+                v.dayOfWeek || v.date || v.time
+                  ? ` · ${[v.dayOfWeek, v.date, v.time ? `${v.time} hs` : ''].filter(Boolean).join(' ')}`
+                  : ''
+              }${v.companyDestination ? ` · Laboral: ${v.companyDestination}` : ''}${
+                v.isSharedEnabled ? ' · Compartido ON' : ''
+              }`
+          )
+        : [
+            filterTerm
+              ? `Sin viajes programados hacia ${requestedWorkTarget?.label || interpreted.destination}`
+              : 'Sin viajes programados activos en este momento',
+          ]),
+      ...(matchingWorkTrips.length > 0
+        ? matchingWorkTrips.slice(0, 3).map(
+            (wt) =>
+              `Destino laboral (${wt.userName}): ${wt.company || wt.destination} · desde ${wt.origin} (${wt.scheduleLabel})`
+          )
+        : ['Sin destinos laborales registrados en este momento']),
+      'Cómo acceder: Perfil → rol "Viajante" (o decí "viajante") / "Taxis & Motos" como Pasajero.',
+      'Pasos: 1) Origen, Destino y Auto Taxi → activar "Viaje Compartido" (y "Viajes Laborales" + empresa si vas a trabajar). 2) Completar datos (DNI privado), aceptar Política y Descargo y enviar o tocar "Guardar Viaje Programado". 3) Validar Código de Viaje y tocar "SUBIR AL VEHICULO".',
+    ];
 
     return {
       spokenReply,
-      displaySummary: [
-        `Viajantes activos: ${sh.activeViajantesCount} · Solicitudes compartidas: ${sh.openSharedRequestsCount}`,
-        destText,
-      ],
+      displaySummary,
       workflowMode: 'general',
       matchedProviderIds: [],
       matchedComercioIds: [],
-      uiAction: 'none',
+      uiAction: asksOpenAction ? 'open_viajante' : 'none',
       responsePriority: interpreted.asksFormOrProcessDetail ? 'standard' : 'instant_shortcut',
+      matchedClusterId: 'cluster_viaje_compartido',
       updatedAtLabel,
       updatedMemory: nextMemory,
     };
@@ -4446,17 +4783,31 @@ export function processUppaDeterministicQuery(params: {
       ? effectiveCorridor.recentIncidents
       : s.corridorStatus.incidentEvents;
     const chatMsgs = effectiveCorridor
-      ? effectiveCorridor.recentChatMessages
-      : s.corridorStatus.segmentedChatMessages;
+      ? effectiveCorridor.trafficIncidentChats
+      : s.corridorStatus.trafficIncidentChats;
+    const sentiment = effectiveCorridor
+      ? effectiveCorridor.sentimentSummary
+      : s.corridorStatus.sentimentSummary;
     const externalNews = effectiveCorridor
       ? filterTrafficAlertsForCorridor(s.allExternalTrafficNews, effectiveCorridor.corridorId)
       : s.corridorStatus.externalTrafficNews;
     const scopeLabel = effectiveCorridor ? effectiveCorridor.title : s.location.corridorTitle;
-    const prioritizedMsg =
-      [...chatMsgs].reverse().find((m) => m.isIncidentOrNews) ||
-      chatMsgs[chatMsgs.length - 1] ||
-      null;
+    const latestIncidentChats = [...chatMsgs].reverse().slice(0, 2);
+    const prioritizedMsg = latestIncidentChats[0] || null;
     const explicitlyWantsChat = hasAnyKeyword(norm, ['chat', 'comunidad', 'abrir chat']);
+
+    const sentimentText =
+      sentiment.hasRealData ||
+      sentiment.evaluatedIncidentMessages > 0 ||
+      sentiment.activeIncidentEvents > 0
+        ? `El sentimiento de tránsito de ${scopeLabel} sobre retrasos, accidentes y demoras es ${sentiment.statusShortLabel.toLowerCase()}${
+            sentiment.score !== null ? ` (${sentiment.score}/100` : ' ('
+          }${sentiment.evaluatedIncidentMessages} msj. viales analizados${
+            sentiment.estimatedDelayMinutes !== null && sentiment.estimatedDelayMinutes > 0
+              ? `, demora ~${sentiment.estimatedDelayMinutes} min`
+              : ''
+          }).`
+        : `No hay mensajes recientes de retrasos, accidentes ni problemas de tránsito para calcular el sentimiento de ${scopeLabel}.`;
 
     const incText =
       incidents.length > 0
@@ -4473,28 +4824,36 @@ export function processUppaDeterministicQuery(params: {
             .join('; ')}.`
         : `No hay alertas externas de alto impacto vigentes para ${scopeLabel} en este momento.`;
     const chatText = prioritizedMsg
-      ? `En el chat de ${scopeLabel}, ${prioritizedMsg.author} comentó hace ${prioritizedMsg.minutesAgo} minutos: "${prioritizedMsg.text}".`
+      ? `En el chat exclusivo de ${scopeLabel} (solo tránsito/retrasos/accidentes), ${prioritizedMsg.author} comentó hace ${prioritizedMsg.minutesAgo} minutos: "${prioritizedMsg.text}".`
       : '';
 
     return {
-      spokenReply: `${nameVocative}en ${scopeLabel}, la Rotonda McDonald's está ${s.corridorStatus.rotondaStage.toLowerCase()}. ${newsText} ${incText} ${chatText}${secondaryAddon}${
+      spokenReply: `${nameVocative}en ${scopeLabel}, la Rotonda McDonald's está ${s.corridorStatus.rotondaStage.toLowerCase()}. ${sentimentText} ${newsText} ${incText} ${chatText}${secondaryAddon}${
         explicitlyWantsChat
           ? ' Te abro el chat zonal; decí volver para regresar conmigo, o mapa para ir al mapa.'
           : ''
       }`.trim(),
       displaySummary: [
         `Rotonda McDonald's: ${s.corridorStatus.rotondaStage} (${s.corridorStatus.rotondaSummary})`,
+        `Sentimiento (${scopeLabel}): ${sentiment.statusShortLabel}${
+          sentiment.score !== null ? ` (${sentiment.score}/100)` : ''
+        } · ${sentiment.evaluatedIncidentMessages} msj. de retrasos/accidentes/tránsito`,
         ...(externalNews.length > 0
           ? externalNews
               .slice(0, 3)
               .map((n) => `Noticia (${n.sourceLabel}): ${n.headline.trim().replace(/[.!?]+$/, '')}`)
           : [`Sin noticias viales externas activas para ${scopeLabel}`]),
         incidents.length > 0
-          ? `Alertas mapa (${incidents.length}): ${incidents[0].title} · hace ${incidents[0].minutesAgo} min`
+          ? `Alertas mapa (${incidents.length}): ${incidents
+              .slice(0, 2)
+              .map((e) => `${e.title} · hace ${e.minutesAgo} min`)
+              .join(' | ')}`
           : `Sin cortes ni incidentes activos en el mapa de ${scopeLabel}`,
-        prioritizedMsg
-          ? `Chat ${scopeLabel} (${prioritizedMsg.author}): "${prioritizedMsg.text}"`
-          : `Sin mensajes recientes en el chat de ${scopeLabel}`,
+        ...(latestIncidentChats.length > 0
+          ? latestIncidentChats.map(
+              (m) => `Alerta chat ${scopeLabel} (${m.author}): "${m.text}"`
+            )
+          : [`Sin reportes de retrasos, accidentes ni tránsito en el chat de ${scopeLabel}`]),
       ],
       workflowMode: 'general',
       matchedProviderIds: [],

@@ -39,8 +39,134 @@ let micPermissionStatusRef: PermissionStatus | null = null;
 let inFlightMicPrime: Promise<'granted' | 'denied' | 'unsupported' | 'error'> | null = null;
 let prewarmedHandle: PrewarmedRecognitionHandle | null = null;
 let announcementActiveUtterance: SpeechSynthesisUtterance | null = null;
+let announcementActiveBufferSource: AudioBufferSourceNode | null = null;
 let announcementCancelTimer: number | null = null;
 let announcementKeepAliveTimer: number | null = null;
+const VOICE_MUTED_STORAGE_KEY = 'uppa_assistant_voice_muted';
+let globalAssistantVoiceMuted: boolean = (() => {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(VOICE_MUTED_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+})();
+
+export function isGlobalAssistantVoiceMuted(): boolean {
+  return globalAssistantVoiceMuted;
+}
+
+export function stopAllAnnouncementsNow(): void {
+  sharedAudioOpToken += 1;
+  if (announcementCancelTimer !== null) {
+    window.clearTimeout(announcementCancelTimer);
+    announcementCancelTimer = null;
+  }
+  if (announcementKeepAliveTimer !== null) {
+    window.clearInterval(announcementKeepAliveTimer);
+    announcementKeepAliveTimer = null;
+  }
+  if (announcementActiveBufferSource) {
+    try {
+      announcementActiveBufferSource.stop();
+      announcementActiveBufferSource.disconnect();
+    } catch {}
+    announcementActiveBufferSource = null;
+  }
+  if (sharedAudioEl) {
+    try {
+      sharedAudioEl.onplay = null;
+      sharedAudioEl.onerror = null;
+      sharedAudioEl.onended = null;
+      sharedAudioEl.pause();
+      sharedAudioEl.currentTime = 0;
+    } catch {}
+  }
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    try {
+      window.speechSynthesis.cancel();
+    } catch {}
+  }
+  announcementActiveUtterance = null;
+}
+
+export function setGlobalAssistantVoiceMuted(muted: boolean): void {
+  const next = Boolean(muted);
+  globalAssistantVoiceMuted = next;
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(VOICE_MUTED_STORAGE_KEY, next ? '1' : '0');
+    } catch {}
+  }
+  if (next) {
+    stopAllAnnouncementsNow();
+  }
+}
+
+export function parseVoiceMuteCommand(
+  rawText: string,
+  options?: { isFinal?: boolean }
+): 'mute' | 'unmute' | null {
+  const isFinal = options?.isFinal ?? true;
+  const norm = String(rawText || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[¿?¡!.,;:()[\]"-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!norm) return null;
+
+  // Ignorar preguntas informativas
+  if (
+    /^(que |como |donde |cual |cuanto |cuando |por que |quien |hay |explicame |contame )/.test(norm)
+  ) {
+    return null;
+  }
+
+  const words = norm.split(' ');
+
+  // Reactivar voz (incluye "HABILITAR ASISTENTE" y variante "habilitar asitente")
+  if (
+    /^(?:(?:por\s+favor\s+)?(?:quitar|sacar|desactivar|apagar)\s+(?:el\s+)?(?:modo\s+)?silencio|(?:activar|reactivar|reanudar|encender|prender|habilitar|volver\s+a\s+activar)\s+(?:la\s+|el\s+)?(?:voz(?:\s+(?:del\s+asis?tente|uppa|de\s+uppa))?|asis?tente(?:\s+uppa|\s+de\s+voz|\s+por\s+voz)?)|desmutear(?:\s+(?:la\s+)?voz|\s+(?:el\s+)?asis?tente)?|volve\s+a\s+hablar|habla\s+de\s+nuevo|con\s+voz)(?:\s+(?:por\s+favor|ahora|ya))?$/.test(
+      norm
+    ) ||
+    (words.length <= 6 &&
+      /\b(habilitar (?:el )?asis?tente|activar (?:el )?asis?tente|reactivar (?:el )?asis?tente|encender (?:el )?asis?tente|prender (?:el )?asis?tente|desmutear (?:el )?asis?tente|habilitar voz del asis?tente)\b/.test(
+        norm
+      ) &&
+      (isFinal || words.length <= 4)) ||
+    (isFinal &&
+      words.length <= 6 &&
+      /\b(quitar silencio|sacar silencio|activar voz|reanudar voz|encender voz|habilitar voz|desmutear|volve a hablar|habla de nuevo)\b/.test(
+        norm
+      ))
+  ) {
+    return 'unmute';
+  }
+
+  // Silenciar voz (incluye "SILENCIO" directo, incluso en interim)
+  if (
+    /^(?:(?:poner|pone|pon|activar|modo|en|hacer|guarda|guardar)\s+)?(?:el\s+)?(?:silencio|mutear|mute|silenciar)(?:\s+(?:la\s+)?(?:voz|asistente|uppa|del\s+asistente|por\s+favor|ahora|ya))*$/.test(
+      norm
+    ) ||
+    /^(?:pausar|apagar|desactivar)\s+(?:la\s+)?voz(?:\s+(?:del\s+asistente|de\s+uppa|uppa))?(?:\s+(?:por\s+favor|ahora|ya))*$/.test(
+      norm
+    ) ||
+    /^(?:no\s+hables(?:\s+mas)?|deja\s+de\s+hablar|callate)(?:\s+(?:por\s+favor|ahora|ya))?$/.test(
+      norm
+    ) ||
+    (words.length <= 6 &&
+      /\b(silencio|modo silencio|en silencio|silenciar voz|silenciar asistente|pausar voz|apagar voz|desactivar voz|deja de hablar|no hables|callate|mutear)\b/.test(
+        norm
+      ) &&
+      (isFinal || words.length <= 3))
+  ) {
+    return 'mute';
+  }
+
+  return null;
+}
 
 // WAV silencioso válido (204 bytes: header RIFF/WAVE exacto + 80 muestras PCM 16-bit mono 8kHz en cero = 10ms silencio real)
 const SILENT_WAV_DATA_URI =
@@ -660,6 +786,12 @@ async function tryPlayWavViaSharedAudioContext(
     const src = bundle.ctx.createBufferSource();
     src.buffer = decoded;
     src.connect(bundle.analyser);
+    announcementActiveBufferSource = src;
+    src.onended = () => {
+      if (announcementActiveBufferSource === src) {
+        announcementActiveBufferSource = null;
+      }
+    };
     src.start(0);
     return 'played';
   } catch (err: any) {
@@ -737,7 +869,7 @@ function tryPlayWavViaSharedHtmlElement(
  */
 export function speakAnnouncementReliable(rawText: string): void {
   const clean = String(rawText || '').trim().slice(0, 320);
-  if (!clean || typeof window === 'undefined') return;
+  if (!clean || typeof window === 'undefined' || globalAssistantVoiceMuted) return;
 
   setPreferredAudioSession('playback');
   unlockMobileVoiceOnUserGesture({ skipAudioElement: true });
