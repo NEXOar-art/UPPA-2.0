@@ -19,11 +19,17 @@
 
   html,
   body {
+    height: 100%;
     font-family: var(--font-body);
     background-color: #101114;
     color: #FFFFFF;
     overflow-x: hidden;
+    overscroll-behavior-y: none;
     -webkit-tap-highlight-color: transparent;
+  }
+
+  #root {
+    height: 100%;
   }
 
   h1, h2, h3, .font-display {
@@ -38,6 +44,22 @@
   button, a, select, input, textarea {
     touch-action: manipulation;
   }
+}
+
+/* Mobile-browser-safe full viewport shell (respects visible URL bar & gesture bar) */
+.uppa-app-shell {
+  height: 100vh;
+  height: 100svh;
+  height: 100dvh;
+  max-height: 100dvh;
+}
+
+.safe-area-pt {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.safe-area-pb {
+  padding-bottom: max(0.25rem, env(safe-area-inset-bottom, 0px));
 }
 
 /* Luxury Dark UI + Frosted Glassmorphism + Modern Fused Gradients */

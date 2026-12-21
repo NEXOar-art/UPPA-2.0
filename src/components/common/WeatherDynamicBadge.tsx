@@ -353,7 +353,7 @@ export const WeatherDynamicBadge: React.FC<WeatherDynamicBadgeProps> = ({
   const wrapperClass =
     variant === 'banner'
       ? 'inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg bg-[#101114]/90 border border-white/15 shrink-0'
-      : 'inline-flex items-center gap-1 h-9 sm:h-10 px-1.5 sm:px-2 rounded-xl bg-white/[0.06] backdrop-blur-md border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] shrink-0';
+      : 'inline-flex items-center gap-0.5 sm:gap-1 h-8 sm:h-10 px-1 sm:px-2 rounded-xl bg-white/[0.06] backdrop-blur-md border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] shrink-0';
 
   return (
     <div ref={containerRef} className={`relative ${wrapperClass}`}>
@@ -424,7 +424,7 @@ export const WeatherDynamicBadge: React.FC<WeatherDynamicBadgeProps> = ({
           onBlur={() => setHoveredPart((prev) => (prev === 'rain' ? null : prev))}
           title={rainHoverText}
           aria-label={rainHoverText}
-          className={`w-6 h-6 sm:w-7 sm:h-7 rounded-lg flex items-center justify-center cursor-pointer transition-colors ${
+          className={`w-5 h-6 sm:w-7 sm:h-7 rounded-lg flex items-center justify-center cursor-pointer transition-colors ${
             weather.isHighRainRisk
               ? 'bg-sky-500/20 hover:bg-sky-500/30'
               : 'hover:bg-white/10'

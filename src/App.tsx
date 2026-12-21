@@ -5714,7 +5714,7 @@ export default function App() {
   }
 
   return (
-    <div className="relative flex flex-col h-screen w-screen bg-[#101114] text-white overflow-hidden font-sans">
+    <div className="relative flex flex-col uppa-app-shell w-full max-w-full bg-[#101114] text-white overflow-hidden font-sans">
       <GlobalHoverTooltip />
 
       {/* Pop-up exclusivo de 10 segundos para el prestador cuando el pasajero recibe su código */}
@@ -6026,15 +6026,15 @@ export default function App() {
       )}
 
       {/* Top Navigation Header — Luxury Dark Frosted Glass Automotive */}
-      <header className="h-14 px-2 sm:px-4 uppa-frosted-bar border-b border-white/15 flex items-center justify-between gap-1 sm:gap-3 shrink-0 z-[49]">
+      <header className="min-h-[calc(3rem+env(safe-area-inset-top,0px))] h-[calc(3rem+env(safe-area-inset-top,0px))] sm:min-h-[calc(3.5rem+env(safe-area-inset-top,0px))] sm:h-[calc(3.5rem+env(safe-area-inset-top,0px))] w-full max-w-full px-1.5 sm:px-4 safe-area-pt uppa-frosted-bar border-b border-white/15 flex items-center justify-between gap-1 sm:gap-3 shrink-0 z-[49]">
         {/* Brand: Solo el texto UPPA sin icono + Indicador luminoso rojo de solicitud de transporte */}
-        <div className="flex items-center gap-1 sm:gap-2.5 shrink-0">
+        <div className="flex items-center gap-1 sm:gap-2.5 shrink-0 min-w-0">
           <button
             onClick={() => setActiveTab('map')}
             title="Ir al Mapa"
-            className="flex items-center min-h-[44px] px-1 cursor-pointer active:scale-95 transition-transform"
+            className="flex items-center min-h-[38px] sm:min-h-[44px] px-0.5 sm:px-1 cursor-pointer active:scale-95 transition-transform shrink-0"
           >
-            <span className="text-lg sm:text-xl font-black tracking-widest bg-gradient-to-r from-white via-white to-[#FFF19A] bg-clip-text text-transparent font-display drop-shadow-[0_2px_10px_rgba(255,241,154,0.2)]">
+            <span className="text-base min-[375px]:text-lg sm:text-xl font-black tracking-wider sm:tracking-widest bg-gradient-to-r from-white via-white to-[#FFF19A] bg-clip-text text-transparent font-display drop-shadow-[0_2px_10px_rgba(255,241,154,0.2)]">
               UPPA
             </span>
           </button>
@@ -6048,14 +6048,14 @@ export default function App() {
               }}
               title={`Pasajero solicitando transporte (${activePendingTransportRequests.length}) · Ir a Taxis & Motos`}
               aria-label="Pasajero solicitando transporte"
-              className="relative min-h-[34px] px-2 sm:px-2.5 py-1 rounded-full bg-red-600/25 backdrop-blur-md border-2 border-red-400 hover:bg-red-600/40 text-red-100 flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all shrink-0 shadow-[0_0_16px_rgba(239,68,68,0.6)]"
+              className="relative min-h-[30px] sm:min-h-[34px] px-1.5 sm:px-2.5 py-0.5 sm:py-1 rounded-full bg-red-600/25 backdrop-blur-md border-2 border-red-400 hover:bg-red-600/40 text-red-100 flex items-center gap-1 sm:gap-1.5 cursor-pointer active:scale-95 transition-all shrink-0 shadow-[0_0_16px_rgba(239,68,68,0.6)]"
             >
-              <span className="relative flex h-2.5 w-2.5 shrink-0">
+              <span className="relative flex h-2 w-2 sm:h-2.5 sm:w-2.5 shrink-0">
                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-95" />
-                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-red-500" />
+                <span className="relative inline-flex rounded-full h-2 w-2 sm:h-2.5 sm:w-2.5 bg-red-500" />
               </span>
               <span className="text-[10px] sm:text-[11px] font-black uppercase tracking-wide whitespace-nowrap">
-                <span className="sm:hidden">Pedido ({activePendingTransportRequests.length})</span>
+                <span className="sm:hidden tabular-nums">{activePendingTransportRequests.length}</span>
                 <span className="hidden sm:inline">Pasajero solicitando ({activePendingTransportRequests.length})</span>
               </span>
             </button>
@@ -6068,6 +6068,7 @@ export default function App() {
             ? {
                 key: 'tren-mitre',
                 lineLabel: 'Tren Mitre',
+                shortMobileLabel: 'Mitre',
                 routeLabel: 'V. Ballester ↔ Zárate',
                 dotClass: 'bg-[#38bdf8] shadow-[0_0_10px_rgba(56,189,248,0.95)]',
                 routeTextClass: 'text-[#38bdf8]',
@@ -6076,6 +6077,7 @@ export default function App() {
             ? {
                 key: 'linea-194',
                 lineLabel: 'Línea 194',
+                shortMobileLabel: '194',
                 routeLabel: 'Zárate ↔ Once',
                 dotClass: 'bg-[#f97316] shadow-[0_0_10px_rgba(249,115,22,0.95)]',
                 routeTextClass: 'text-[#fb923c]',
@@ -6084,6 +6086,7 @@ export default function App() {
             ? {
                 key: 'linea-204',
                 lineLabel: 'Línea 204',
+                shortMobileLabel: '204',
                 routeLabel: 'Zárate ↔ Escobar',
                 dotClass: 'bg-[#6366f1] shadow-[0_0_10px_rgba(99,102,241,0.95)]',
                 routeTextClass: 'text-[#818cf8]',
@@ -6092,6 +6095,7 @@ export default function App() {
             ? {
                 key: 'lima-zarate',
                 lineLabel: 'Colectivos',
+                shortMobileLabel: 'Lima',
                 routeLabel: 'Lima ↔ Zárate',
                 dotClass: 'bg-[#f43f5e] shadow-[0_0_10px_rgba(244,63,94,0.95)]',
                 routeTextClass: 'text-[#fb7185]',
@@ -6100,6 +6104,7 @@ export default function App() {
             ? {
                 key: 'zarate-lujan',
                 lineLabel: 'Línea 228',
+                shortMobileLabel: '228 Luj',
                 routeLabel: 'Zárate ↔ Luján',
                 dotClass: 'bg-[#e879f9] shadow-[0_0_10px_rgba(232,121,249,0.95)]',
                 routeTextClass: 'text-[#e879f9]',
@@ -6108,6 +6113,7 @@ export default function App() {
             ? {
                 key: 'zarate-escobar',
                 lineLabel: 'Línea 228',
+                shortMobileLabel: '228 Esc',
                 routeLabel: 'Zárate ↔ Escobar',
                 dotClass: 'bg-[#10b981] shadow-[0_0_10px_rgba(16,185,129,0.95)]',
                 routeTextClass: 'text-[#34d399]',
@@ -6115,6 +6121,7 @@ export default function App() {
             : {
                 key: 'zarate-campana',
                 lineLabel: 'Línea 228',
+                shortMobileLabel: '228',
                 routeLabel: 'Zárate ↔ Campana',
                 dotClass: 'bg-[#22d3ee] shadow-[0_0_10px_rgba(34,211,238,0.95)]',
                 routeTextClass: 'text-[#22d3ee]',
@@ -6122,7 +6129,7 @@ export default function App() {
 
           return (
             <div
-              className="h-9 sm:h-10 flex items-center gap-1.5 sm:gap-2.5 px-2 sm:px-3 rounded-xl bg-white/[0.06] backdrop-blur-md border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] text-xs min-w-0 shrink-0 sm:shrink"
+              className="h-8 sm:h-10 flex items-center gap-1 sm:gap-2.5 px-1.5 sm:px-3 rounded-xl bg-white/[0.06] backdrop-blur-md border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] text-xs min-w-0 shrink"
               title={`${headerIndicator.lineLabel} (${headerIndicator.routeLabel}) · ${connectedUsersCount} ${
                 connectedUsersCount === 1 ? 'persona conectada' : 'personas conectadas'
               } en la plataforma`}
@@ -6130,7 +6137,7 @@ export default function App() {
                 connectedUsersCount === 1 ? 'persona conectada' : 'personas conectadas'
               }`}
             >
-              {/* Mobile: solo punto de color idéntico al recorrido del mapa (sin línea ni texto) */}
+              {/* Mobile: punto de color + nombre corto de la línea conectada */}
               <AnimatePresence mode="wait" initial={false}>
                 <motion.div
                   key={headerIndicator.key}
@@ -6138,11 +6145,16 @@ export default function App() {
                   animate={{ opacity: 1, scale: 1 }}
                   exit={{ opacity: 0, scale: 0.8 }}
                   transition={{ duration: 0.18 }}
-                  className="flex items-center sm:gap-2 min-w-0 shrink-0"
+                  className="flex items-center gap-1 sm:gap-2 min-w-0 shrink-0"
                 >
                   <span
-                    className={`w-2.5 h-2.5 rounded-full shrink-0 transition-colors duration-200 ${headerIndicator.dotClass}`}
+                    className={`w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full shrink-0 transition-colors duration-200 ${headerIndicator.dotClass}`}
                   />
+                  <span
+                    className={`sm:hidden text-[9.5px] font-black leading-none whitespace-nowrap max-w-[44px] truncate ${headerIndicator.routeTextClass}`}
+                  >
+                    {headerIndicator.shortMobileLabel}
+                  </span>
                   <div className="hidden sm:flex flex-col justify-center leading-none min-w-0">
                     <span className="font-extrabold text-white text-[11px] leading-none truncate">
                       {headerIndicator.lineLabel}
@@ -6156,12 +6168,12 @@ export default function App() {
                 </motion.div>
               </AnimatePresence>
 
-              <span className="h-4 sm:h-5 w-px bg-white/15 shrink-0" aria-hidden="true" />
+              <span className="h-3.5 sm:h-5 w-px bg-white/15 shrink-0" aria-hidden="true" />
 
-              {/* Cantidad de usuarios conectados (sin texto en mobile, con etiqueta en desktop) */}
+              {/* Cantidad de usuarios conectados */}
               <div className="flex flex-col items-center justify-center leading-none shrink-0">
-                <div className="flex items-center gap-1 text-[#B7F36B] font-mono font-black text-xs leading-none tabular-nums">
-                  <Users className="w-3.5 h-3.5 text-[#B7F36B] shrink-0" />
+                <div className="flex items-center gap-0.5 sm:gap-1 text-[#B7F36B] font-mono font-black text-[11px] sm:text-xs leading-none tabular-nums">
+                  <Users className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#B7F36B] shrink-0" />
                   <span>{connectedUsersCount}</span>
                 </div>
                 <span className="hidden sm:inline text-[9px] text-[#9299A5] font-semibold tracking-tight leading-none mt-0.5 whitespace-nowrap">
@@ -6196,14 +6208,14 @@ export default function App() {
               }}
               onFocus={() => setIsHeaderMenuHovered(true)}
               onBlur={() => setIsHeaderMenuHovered(false)}
-              className="h-10 w-10 sm:h-11 sm:w-11 rounded-xl bg-white/[0.06] backdrop-blur-md border border-white/20 hover:border-[#FFF19A]/70 hover:bg-white/12 flex items-center justify-center text-white active:scale-95 transition-all cursor-pointer shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]"
+              className="h-9 w-9 min-[375px]:h-10 min-[375px]:w-10 sm:h-11 sm:w-11 rounded-xl bg-white/[0.06] backdrop-blur-md border border-white/20 hover:border-[#FFF19A]/70 hover:bg-white/12 flex items-center justify-center text-white active:scale-95 transition-all cursor-pointer shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]"
               title="Más opciones"
             >
               <MoreVertical className="w-4 h-4" />
             </button>
 
             {isHeaderMenuOpen && (
-              <div className="absolute right-0 top-full mt-2 w-68 rounded-2xl uppa-glass-ios p-2 z-50 uppa-blur-pop space-y-1">
+              <div className="absolute right-0 top-full mt-2 w-68 max-w-[calc(100vw-1rem)] rounded-2xl uppa-glass-ios p-2 z-50 uppa-blur-pop space-y-1">
                 <button
                   disabled={activeRideRoleLock.isLocked || Boolean(myDriverActiveRide)}
                   onClick={() => {
@@ -6381,13 +6393,13 @@ export default function App() {
                       setIsHeaderMenuHovered(false);
                       setIsProfileDropdownOpen((prev) => !prev);
                     }}
-                    className={`relative min-h-[44px] px-2 sm:px-3 py-1.5 rounded-xl text-xs cursor-pointer flex items-center gap-1.5 sm:gap-2 transition-all border backdrop-blur-md whitespace-nowrap shrink-0 ${activeProfileRoleVisual.buttonClass}`}
+                    className={`relative min-h-[38px] sm:min-h-[44px] px-1 min-[375px]:px-1.5 sm:px-3 py-1 sm:py-1.5 rounded-xl text-xs cursor-pointer flex items-center gap-1 sm:gap-2 transition-all border backdrop-blur-md whitespace-nowrap shrink-0 ${activeProfileRoleVisual.buttonClass}`}
                     title={`Mi Perfil · Rol activo: ${activeProfileRoleVisual.roleLabel}`}
                     aria-label={`Mi Perfil · Rol activo: ${activeProfileRoleVisual.roleLabel}`}
                   >
                     {/* Ícono del rol elegido con contornos iluminados */}
                     <span
-                      className={`relative w-7 h-7 rounded-lg border flex items-center justify-center shrink-0 transition-all ${activeProfileRoleVisual.iconBoxClass}`}
+                      className={`relative w-6 h-6 sm:w-7 sm:h-7 rounded-lg border flex items-center justify-center shrink-0 transition-all ${activeProfileRoleVisual.iconBoxClass}`}
                     >
                       <ActiveRoleIcon
                         className={`w-4 h-4 stroke-[2.3] ${activeProfileRoleVisual.iconGlowClass}`}
@@ -6440,7 +6452,7 @@ export default function App() {
 
               {/* Menú Desplegable del Perfil */}
               {isProfileDropdownOpen && (
-                <div className="absolute right-0 top-full mt-2 w-72 sm:w-80 rounded-2xl uppa-glass-ios p-3.5 z-50 uppa-blur-pop space-y-3">
+                <div className="absolute right-0 top-full mt-2 w-72 sm:w-80 max-w-[calc(100vw-1rem)] max-h-[calc(100dvh-4.5rem)] overflow-y-auto rounded-2xl uppa-glass-ios p-3.5 z-50 uppa-blur-pop space-y-3">
                   {/* Encabezado con datos del usuario */}
                   <div className="flex items-center gap-3 pb-3 border-b border-white/10">
                     {(() => {
@@ -6909,11 +6921,12 @@ export default function App() {
           ) : (
             <button
               onClick={() => setIsAuthModalOpen(true)}
-              className="min-h-[44px] px-3 rounded-xl bg-[#FFF19A] text-[#101114] border-2 border-[#101114] text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer active:scale-95"
+              className="min-h-[38px] sm:min-h-[44px] px-2 sm:px-3 rounded-xl bg-[#FFF19A] text-[#101114] border-2 border-[#101114] text-xs font-black flex items-center gap-1 sm:gap-1.5 transition-all cursor-pointer active:scale-95 shrink-0 whitespace-nowrap"
               title="Crear o ingresar a mi perfil"
             >
-              <UserIcon className="w-4 h-4 text-[#101114]" />
-              <span>Hacerse un Perfil</span>
+              <UserIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#101114] shrink-0" />
+              <span className="sm:hidden">Perfil</span>
+              <span className="hidden sm:inline">Hacerse un Perfil</span>
             </button>
           )}
         </div>
@@ -7701,7 +7714,7 @@ export default function App() {
               } ${
                 isAdBannerShowing
                   ? 'bottom-[264px] sm:bottom-[304px] lg:bottom-[328px]'
-                  : 'bottom-[130px] sm:bottom-[142px] lg:bottom-[82px]'
+                  : 'bottom-[108px] sm:bottom-[142px] lg:bottom-[82px]'
               }`}
             >
               {isTrainCorridorActive ? (
@@ -8136,7 +8149,7 @@ export default function App() {
         ) : (
         /* Barra de Navegación Inferior — Fija cuando la publicidad está desactivada */
         <nav
-          className={`pointer-events-auto shrink-0 px-1.5 sm:px-3 py-1.5 sm:py-2 safe-area-pb transition-colors duration-300 ${
+          className={`pointer-events-auto shrink-0 w-full max-w-full overflow-x-hidden px-1 min-[390px]:px-1.5 sm:px-3 pt-1 pb-1 sm:py-2 safe-area-pb transition-colors duration-300 ${
             activeTab === 'map'
               ? 'uppa-map-translucent-dock'
               : 'uppa-frosted-bar border-t border-white/15'
@@ -8223,7 +8236,7 @@ export default function App() {
               }}
               data-tooltip="Ir al mapa o tocar nuevamente para cambiar de recorrido (incluye Estaciones de Trenes)"
               aria-label="Mapa"
-              className={`min-w-0 min-h-[52px] sm:min-h-[56px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 uppa-micro-lift ${
+              className={`min-w-0 min-h-[44px] sm:min-h-[56px] py-1 sm:py-1.5 px-0.5 sm:px-1 rounded-xl sm:rounded-2xl border flex flex-col items-center justify-center gap-0.5 sm:gap-1 text-center transition-all cursor-pointer active:scale-95 uppa-micro-lift ${
                 activeTab === 'map'
                   ? isTrainCorridorActive
                     ? 'bg-gradient-to-br from-sky-300 to-sky-500 border-sky-200 text-[#101114] shadow-[0_6px_18px_rgba(56,189,248,0.42),inset_0_1px_0_rgba(255,255,255,0.6)]'
@@ -8232,11 +8245,11 @@ export default function App() {
               }`}
             >
               {isTrainCorridorActive ? (
-                <TrainFront className="w-5 h-5 shrink-0" />
+                <TrainFront className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
               ) : (
-                <Bus className="w-5 h-5 shrink-0" />
+                <Bus className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
               )}
-              <span className="text-[10px] sm:text-xs font-black leading-tight whitespace-nowrap shrink-0">
+              <span className="text-[9px] min-[390px]:text-[10px] sm:text-xs font-black leading-none tracking-tight whitespace-nowrap shrink-0">
                 Mapa
               </span>
             </button>
@@ -8252,7 +8265,7 @@ export default function App() {
               }}
               data-tooltip="Pedir Auto/Moto o ver vehículos disponibles"
               aria-label="Taxis & Motos"
-              className={`relative min-w-0 min-h-[52px] sm:min-h-[56px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 uppa-micro-lift ${
+              className={`relative min-w-0 min-h-[44px] sm:min-h-[56px] py-1 sm:py-1.5 px-0.5 sm:px-1 rounded-xl sm:rounded-2xl border flex flex-col items-center justify-center gap-0.5 sm:gap-1 text-center transition-all cursor-pointer active:scale-95 uppa-micro-lift ${
                 activeTab === 'taxi' && !isViajanteProfile
                   ? 'bg-gradient-to-br from-[#CAFB8D] to-[#9EE84B] border-white/80 text-[#101114] shadow-[0_6px_18px_rgba(183,243,107,0.38),inset_0_1px_0_rgba(255,255,255,0.7)]'
                   : !isDriverBlockedForNewRequests && activePendingTransportRequests.length > 0
@@ -8261,14 +8274,14 @@ export default function App() {
               }`}
             >
               <div className="flex items-center -space-x-1 shrink-0">
-                <Bike className="w-4 h-4" />
-                <Car className="w-4 h-4" />
+                <Bike className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                <Car className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               </div>
-              <span className="text-[9.5px] sm:text-[11px] lg:text-xs font-black tracking-tight leading-tight whitespace-nowrap shrink-0">
+              <span className="text-[8.5px] min-[390px]:text-[9.5px] sm:text-[11px] lg:text-xs font-black tracking-tight leading-none whitespace-nowrap shrink-0">
                 Taxis &amp; Motos
               </span>
               {!isDriverBlockedForNewRequests && activePendingTransportRequests.length > 0 && (
-                <span className="absolute top-1 right-1 px-1.5 py-0.2 rounded-full bg-red-500 text-white font-black text-[9px] min-w-4 text-center border border-[#101114]">
+                <span className="absolute top-0.5 right-0.5 sm:top-1 sm:right-1 px-1 sm:px-1.5 py-0.2 rounded-full bg-red-500 text-white font-black text-[8.5px] sm:text-[9px] min-w-3.5 sm:min-w-4 text-center border border-[#101114]">
                   {activePendingTransportRequests.length}
                 </span>
               )}
@@ -8282,12 +8295,12 @@ export default function App() {
               rel="noopener noreferrer"
               data-tooltip='SOS: Tocá o decí "SOS", "Auxilio", "Emergencia" o "Socorro" para abrir WhatsApp directo'
               aria-label="SOS: Enviar alerta por WhatsApp o activar por voz"
-              className="relative w-[48px] h-[48px] sm:w-[54px] sm:h-[54px] rounded-full bg-gradient-to-b from-[#FF2A2A] via-[#E50000] to-[#B00000] border-2 border-white text-white uppa-sos-active-btn hover:brightness-110 active:scale-95 flex flex-col items-center justify-center shrink-0 transition-all cursor-pointer mx-auto"
+              className="relative w-[44px] h-[44px] sm:w-[54px] sm:h-[54px] rounded-full bg-gradient-to-b from-[#FF2A2A] via-[#E50000] to-[#B00000] border-2 border-white text-white uppa-sos-active-btn hover:brightness-110 active:scale-95 flex flex-col items-center justify-center shrink-0 transition-all cursor-pointer mx-auto"
             >
               <span className="absolute -inset-1 rounded-full border-2 border-[#FF3B3B] animate-ping pointer-events-none opacity-75" />
               <span className="relative z-10 flex flex-col items-center justify-center gap-0.5 text-white uppa-sos-white-titilando">
-                <PhoneCall className="w-4 h-4 sm:w-[18px] sm:h-[18px] shrink-0 text-white" strokeWidth={2.6} />
-                <span className="text-[9.5px] sm:text-[10px] font-black tracking-wider leading-none text-white">
+                <PhoneCall className="w-3.5 h-3.5 sm:w-[18px] sm:h-[18px] shrink-0 text-white" strokeWidth={2.6} />
+                <span className="text-[8.5px] sm:text-[10px] font-black tracking-wider leading-none text-white">
                   SOS
                 </span>
               </span>
@@ -8299,10 +8312,10 @@ export default function App() {
               aria-disabled="true"
               data-tooltip="SOS sin número asignado: cargá un contacto SOS opcional en tu ficha de Pasajero, Viajante o Prestador"
               aria-label="SOS desactivado"
-              className="w-[48px] h-[48px] sm:w-[54px] sm:h-[54px] rounded-full bg-gradient-to-b from-[#DC1414] via-[#B80B0B] to-[#8F0505] border-2 border-[#FF8585]/80 text-white/90 shadow-[0_0_14px_rgba(220,20,20,0.45),inset_0_1px_1px_rgba(255,255,255,0.22)] flex flex-col items-center justify-center gap-0.5 shrink-0 cursor-default select-none mx-auto"
+              className="w-[44px] h-[44px] sm:w-[54px] sm:h-[54px] rounded-full bg-gradient-to-b from-[#DC1414] via-[#B80B0B] to-[#8F0505] border-2 border-[#FF8585]/80 text-white/90 shadow-[0_0_14px_rgba(220,20,20,0.45),inset_0_1px_1px_rgba(255,255,255,0.22)] flex flex-col items-center justify-center gap-0.5 shrink-0 cursor-default select-none mx-auto"
             >
-              <PhoneCall className="w-4 h-4 sm:w-[18px] sm:h-[18px] shrink-0 text-white/90" />
-              <span className="text-[9.5px] sm:text-[10px] font-black tracking-wider leading-none text-white/95">
+              <PhoneCall className="w-3.5 h-3.5 sm:w-[18px] sm:h-[18px] shrink-0 text-white/90" />
+              <span className="text-[8.5px] sm:text-[10px] font-black tracking-wider leading-none text-white/95">
                 SOS
               </span>
             </button>
@@ -8345,7 +8358,7 @@ export default function App() {
                   : 'Activar rol Viajante para ver y agendar viajes compartidos'
               }
               aria-label="Viajante"
-              className={`relative min-w-0 min-h-[52px] sm:min-h-[56px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 uppa-micro-lift ${
+              className={`relative min-w-0 min-h-[44px] sm:min-h-[56px] py-1 sm:py-1.5 px-0.5 sm:px-1 rounded-xl sm:rounded-2xl border flex flex-col items-center justify-center gap-0.5 sm:gap-1 text-center transition-all cursor-pointer active:scale-95 uppa-micro-lift ${
                 viajanteLedMode === 'compatible'
                   ? 'uppa-viajante-testigo-amber bg-gradient-to-br from-amber-400/25 via-lime-400/15 to-amber-500/25 border-amber-400 text-amber-100 shadow-[0_0_16px_rgba(245,158,11,0.5)]'
                   : viajanteLedMode === 'emparejado'
@@ -8357,8 +8370,8 @@ export default function App() {
                   : 'bg-sky-500/[0.08] backdrop-blur-md border-sky-400/35 text-sky-200 hover:border-[#38BDF8] hover:bg-sky-500/[0.14] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
               }`}
             >
-              <Users className="w-5 h-5 shrink-0" />
-              <span className="text-[10px] sm:text-xs font-black leading-tight whitespace-nowrap shrink-0">
+              <Users className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
+              <span className="text-[9px] min-[390px]:text-[10px] sm:text-xs font-black leading-none tracking-tight whitespace-nowrap shrink-0">
                 Viajante
               </span>
               {isViajanteLockedOut && (
@@ -8395,18 +8408,18 @@ export default function App() {
               }}
               data-tooltip="Abrir chat comunitario por recorrido"
               aria-label="Chat"
-              className={`relative min-w-0 min-h-[52px] sm:min-h-[56px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 uppa-micro-lift ${
+              className={`relative min-w-0 min-h-[44px] sm:min-h-[56px] py-1 sm:py-1.5 px-0.5 sm:px-1 rounded-xl sm:rounded-2xl border flex flex-col items-center justify-center gap-0.5 sm:gap-1 text-center transition-all cursor-pointer active:scale-95 uppa-micro-lift ${
                 activeTab === 'chat'
                   ? 'bg-gradient-to-br from-[#FFF5AE] to-[#F9DA4A] border-white/80 text-[#101114] shadow-[0_6px_18px_rgba(255,241,154,0.34),inset_0_1px_0_rgba(255,255,255,0.7)]'
                   : 'bg-white/[0.06] backdrop-blur-md border-white/15 text-white hover:border-[#FFF19A] hover:bg-white/[0.11] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
               }`}
             >
-              <MessageSquare className="w-5 h-5 shrink-0" />
-              <span className="text-[10px] sm:text-xs font-black leading-tight whitespace-nowrap shrink-0">
+              <MessageSquare className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
+              <span className="text-[9px] min-[390px]:text-[10px] sm:text-xs font-black leading-none tracking-tight whitespace-nowrap shrink-0">
                 Chat
               </span>
               {communityChatList.length > 0 && (
-                <span className="absolute top-1 right-1 px-1.5 py-0.2 rounded-full bg-[#B7F36B] text-[#101114] font-black text-[9px] min-w-4 text-center border border-[#101114]">
+                <span className="absolute top-0.5 right-0.5 sm:top-1 sm:right-1 px-1 sm:px-1.5 py-0.2 rounded-full bg-[#B7F36B] text-[#101114] font-black text-[8.5px] sm:text-[9px] min-w-3.5 sm:min-w-4 text-center border border-[#101114]">
                   {communityChatList.length}
                 </span>
               )}
@@ -8423,14 +8436,14 @@ export default function App() {
               }}
               data-tooltip="Enviar ticket de consulta o soporte"
               aria-label="Ticket"
-              className={`min-w-0 min-h-[52px] sm:min-h-[56px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 uppa-micro-lift ${
+              className={`min-w-0 min-h-[44px] sm:min-h-[56px] py-1 sm:py-1.5 px-0.5 sm:px-1 rounded-xl sm:rounded-2xl border flex flex-col items-center justify-center gap-0.5 sm:gap-1 text-center transition-all cursor-pointer active:scale-95 uppa-micro-lift ${
                 isTicketModalOpen
                   ? 'bg-gradient-to-br from-[#FFF5AE] to-[#F9DA4A] border-white/80 text-[#101114] shadow-[0_6px_18px_rgba(255,241,154,0.34)]'
                   : 'bg-white/[0.06] backdrop-blur-md border-white/15 text-white hover:border-[#FFF19A] hover:bg-white/[0.11] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
               }`}
             >
-              <Ticket className="w-5 h-5 shrink-0" />
-              <span className="text-[10.5px] sm:text-xs font-black leading-tight whitespace-nowrap shrink-0">
+              <Ticket className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
+              <span className="text-[9px] min-[390px]:text-[10px] sm:text-xs font-black leading-none tracking-tight whitespace-nowrap shrink-0">
                 Ticket
               </span>
             </button>
@@ -8449,14 +8462,14 @@ export default function App() {
               }}
               data-tooltip="Asistente por voz inteligente (decí &quot;Asistente&quot; desde el mapa)"
               aria-label="Asistente"
-              className={`min-w-0 min-h-[52px] sm:min-h-[56px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 uppa-micro-lift ${
+              className={`min-w-0 min-h-[44px] sm:min-h-[56px] py-1 sm:py-1.5 px-0.5 sm:px-1 rounded-xl sm:rounded-2xl border flex flex-col items-center justify-center gap-0.5 sm:gap-1 text-center transition-all cursor-pointer active:scale-95 uppa-micro-lift ${
                 activeTab === 'ccv'
                   ? 'bg-white border-white text-[#101114] shadow-[0_6px_18px_rgba(255,255,255,0.45)]'
                   : 'bg-white/[0.06] backdrop-blur-md border-white/15 text-white hover:border-white hover:bg-white/[0.14] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
               }`}
             >
-              <Mic className="w-5 h-5 shrink-0" />
-              <span className="text-[10px] sm:text-xs font-black leading-tight whitespace-nowrap shrink-0">
+              <Mic className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
+              <span className="text-[9px] min-[390px]:text-[10px] sm:text-xs font-black leading-none tracking-tight whitespace-nowrap shrink-0">
                 Asistente
               </span>
             </button>
@@ -8472,14 +8485,14 @@ export default function App() {
               }}
               data-tooltip="Compartir enlace y código QR de UPPA"
               aria-label="Compartir QR"
-              className={`min-w-0 min-h-[52px] sm:min-h-[56px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 uppa-micro-lift ${
+              className={`min-w-0 min-h-[44px] sm:min-h-[56px] py-1 sm:py-1.5 px-0.5 sm:px-1 rounded-xl sm:rounded-2xl border flex flex-col items-center justify-center gap-0.5 sm:gap-1 text-center transition-all cursor-pointer active:scale-95 uppa-micro-lift ${
                 isShareQrModalOpen
                   ? 'bg-gradient-to-br from-[#CAFB8D] to-[#9EE84B] border-white/80 text-[#101114] shadow-[0_6px_18px_rgba(183,243,107,0.45)]'
                   : 'bg-[#B7F36B]/[0.08] backdrop-blur-md border-[#B7F36B]/45 text-[#B7F36B] hover:border-[#B7F36B] hover:bg-[#B7F36B]/[0.14] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
               }`}
             >
-              <QrCode className="w-5 h-5 shrink-0" />
-              <span className="text-[10.5px] sm:text-xs font-black leading-tight whitespace-nowrap shrink-0">
+              <QrCode className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
+              <span className="text-[8.5px] min-[390px]:text-[9.5px] sm:text-xs font-black leading-none tracking-tight whitespace-nowrap shrink-0">
                 Compartir QR
               </span>
             </button>
@@ -8506,19 +8519,19 @@ export default function App() {
                   : 'Activar publicidad destacada y opciones de auspicio'
               }
               aria-label={isAdBannerEnabled ? 'Ocultar publicidad' : 'Mostrar publicidad'}
-              className={`min-w-0 min-h-[52px] sm:min-h-[56px] py-1.5 px-1 rounded-2xl border flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer active:scale-95 uppa-micro-lift ${
+              className={`min-w-0 min-h-[44px] sm:min-h-[56px] py-1 sm:py-1.5 px-0.5 sm:px-1 rounded-xl sm:rounded-2xl border flex flex-col items-center justify-center gap-0.5 sm:gap-1 text-center transition-all cursor-pointer active:scale-95 uppa-micro-lift ${
                 isAdBannerEnabled
                   ? 'bg-[#FFF19A]/15 backdrop-blur-md border-[#FFF19A]/55 text-[#FFF19A] hover:border-[#FFF19A] shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
                   : 'bg-[#FFF19A]/[0.06] backdrop-blur-md text-[#FFF19A]/85 hover:text-[#FFF19A] uppa-publicidad-sutil-glow'
               }`}
             >
               {isAdBannerEnabled ? (
-                <Megaphone className="w-5 h-5 shrink-0" />
+                <Megaphone className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
               ) : (
-                <EyeOff className="w-5 h-5 shrink-0 text-[#FFF19A]/80 drop-shadow-[0_0_6px_rgba(255,241,154,0.3)]" />
+                <EyeOff className="w-4 h-4 sm:w-5 sm:h-5 shrink-0 text-[#FFF19A]/80 drop-shadow-[0_0_6px_rgba(255,241,154,0.3)]" />
               )}
               <span
-                className={`text-[10.5px] sm:text-xs font-black leading-tight whitespace-nowrap shrink-0 ${
+                className={`text-[9px] min-[390px]:text-[10px] sm:text-xs font-black leading-none tracking-tight whitespace-nowrap shrink-0 ${
                   !isAdBannerEnabled ? 'uppa-publicidad-texto-luminico' : ''
                 }`}
               >
@@ -8529,10 +8542,10 @@ export default function App() {
 
           return (
             <>
-              {/* Mobile y Tablet: SOS exactamente al centro (1fr · auto · 1fr) */}
+              {/* Mobile y Tablet: SOS exactamente al centro (1fr · auto · 1fr), todo visible sin scroll */}
               <div className="max-w-5xl mx-auto flex flex-col gap-1 lg:hidden">
-                <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] gap-1.5 items-center">
-                  <div className="grid grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] gap-1 items-center">
+                <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] gap-1 min-[390px]:gap-1.5 items-center">
+                  <div className="grid grid-cols-[minmax(0,0.78fr)_minmax(0,1.22fr)] gap-1 items-center">
                     {btnMapa}
                     {btnTaxis}
                   </div>
@@ -8542,7 +8555,7 @@ export default function App() {
                     {btnChat}
                   </div>
                 </div>
-                <div className="grid grid-cols-4 gap-1 items-center">
+                <div className="grid grid-cols-[minmax(0,0.9fr)_minmax(0,1fr)_minmax(0,1.15fr)_minmax(0,0.95fr)] sm:grid-cols-4 gap-1 items-center">
                   {btnTicket}
                   {btnControlVoz}
                   {btnShareQr}
