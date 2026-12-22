@@ -61,6 +61,10 @@ import {
   selectScheduledBannerTrafficAlerts,
   TrafficNewsAlertItem,
 } from '../../services/trafficNewsService';
+import {
+  eventAppliesToCorridor,
+  resolveStrictEventCorridor,
+} from '../../utils/eventSegmentation';
 
 interface BusReportEventSummary {
   direction?: string;
@@ -303,18 +307,12 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
     ruta?: string;
     direction?: string;
     sentido?: string;
-  }): CorridorId =>
-    isZarateLujanEvent(ev)
-      ? 'zarate-lujan'
-      : isZarateEscobarEvent(ev)
-      ? 'zarate-escobar'
-      : isLinea194Event(ev)
-      ? 'linea-194'
-      : isLinea204Event(ev)
-      ? 'linea-204'
-      : isLimaZarateEvent(ev)
-      ? 'lima-zarate'
-      : 'zarate-campana';
+    title?: string;
+    description?: string;
+    streetAddress?: string;
+    lat?: number;
+    lng?: number;
+  }): CorridorId => resolveStrictEventCorridor(ev);
 
   const corridorBusEvents = useMemo(
     () => busEvents.filter((e) => getCorridorForEvent(e) === activeCorridor),
@@ -322,10 +320,7 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
   );
 
   const corridorAllEvents = useMemo(
-    () =>
-      allEvents.filter(
-        (e) => getCorridorForEvent(e) === activeCorridor || isColectoraMapEvent(e)
-      ),
+    () => allEvents.filter((e) => eventAppliesToCorridor(e, activeCorridor)),
     [allEvents, activeCorridor]
   );
 

@@ -7835,6 +7835,7 @@ export default function App() {
               {isTrainCorridorActive ? (
                 <TrenesMitreLiveContainer
                   userLocation={userLocation}
+                  allEvents={eventsWithStreet}
                   hasActivePassengerTracking={Boolean(liveActiveTrackingPassenger)}
                   isExternalMenuOpen={isHeaderMenuOpen || isProfileDropdownOpen}
                   onOpenTrainSection={(stationId) => {
@@ -8089,6 +8090,7 @@ export default function App() {
                 mitreOfficialState={mitreOfficialState}
                 ads={ads}
                 calificaciones={allCalificacionesList}
+                connectedUsersCount={connectedUsersCount}
                 roleLabel={activeProfileRoleVisual.roleLabel}
                 isPasajeroProfile={isPasajeroProfile}
                 isViajanteProfile={isViajanteProfile}

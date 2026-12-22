@@ -1,4 +1,5 @@
 import { CorridorId } from '../types';
+import { isGlobalTrafficNewsItem } from '../utils/eventSegmentation';
 
 export type TrafficNewsSeverity = 'rojo' | 'amarillo';
 
@@ -118,7 +119,7 @@ export function filterTrafficAlertsForCorridor(
     ? items.filter(
         (item) =>
           item.isStillActive !== false &&
-          (item.affectedCorridors.includes('all') ||
+          (isGlobalTrafficNewsItem(item) ||
             item.affectedCorridors.includes(corridorId))
       )
     : items.filter((item) => item.isStillActive !== false);

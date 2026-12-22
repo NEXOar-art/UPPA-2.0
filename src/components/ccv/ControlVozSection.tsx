@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Hand, Mic, Volume2, VolumeX } from 'lucide-react';
+import { ArrowLeft, Hand, Mic, Square, Volume2, VolumeX } from 'lucide-react';
 import {
   AdListing,
   CalificacionChoferFirestore,
@@ -661,6 +661,7 @@ export interface ControlVozSectionProps {
   mitreOfficialState: MitreOfficialLiveState | null;
   ads?: AdListing[];
   calificaciones?: CalificacionChoferFirestore[];
+  connectedUsersCount?: number;
   roleLabel: string;
   isPasajeroProfile: boolean;
   isViajanteProfile: boolean;
@@ -700,6 +701,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
   mitreOfficialState,
   ads = [],
   calificaciones = [],
+  connectedUsersCount = 1,
   roleLabel,
   isPasajeroProfile,
   isViajanteProfile,
@@ -730,7 +732,6 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
   const [isUserVoiceDetected, setIsUserVoiceDetected] = useState(false);
   const [orbImageFailed, setOrbImageFailed] = useState(false);
   const [assistantReplyText, setAssistantReplyText] = useState('');
-  const assistantReplyFieldRef = useRef<HTMLTextAreaElement | null>(null);
 
   const [activeWorkflow, setActiveWorkflow] = useState<
     'general' | 'whatsapp_servicio' | 'pedir_transporte' | 'prestar_servicio'
@@ -808,12 +809,13 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
 
   const isSpeakingRef = useRef<boolean>(false);
   const isListeningRef = useRef<boolean>(false);
-  const micEnabledRef = useRef<boolean>(true);
+  // Solo escuchar cuando el usuario toca explícitamente el botón de micrófono
+  const micEnabledRef = useRef<boolean>(false);
   const isMicPausedStandbyRef = useRef<boolean>(false);
   const voiceMutedRef = useRef<boolean>(isGlobalAssistantVoiceMuted());
   const micDeniedRef = useRef<boolean>(false);
   const needsGestureMicUnlockRef = useRef<boolean>(false);
-  const useContinuousModeRef = useRef<boolean>(!isIosDevice());
+  const useContinuousModeRef = useRef<boolean>(false);
   const recStartWatchdogRef = useRef<number | null>(null);
   const spokenMicDeniedOnceRef = useRef<boolean>(false);
   const isPrimingMicRef = useRef<boolean>(false);
@@ -939,6 +941,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
         externalTrafficAlerts,
         ads,
         calificaciones,
+        connectedUsersCount,
         userSummary: {
           name: resolvedProfileName,
           phone: currentUser.phone || currentUser.telefono,
@@ -964,6 +967,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
       externalTrafficAlerts,
       ads,
       calificaciones,
+      connectedUsersCount,
       resolvedProfileName,
       currentUser.phone,
       currentUser.telefono,
@@ -1199,19 +1203,17 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
       pauseRecognitionNow(true);
       stopSpeaking();
       onHandsFreeNavigateAway?.();
-      if (action === 'open_map') onBackToMap();
-      else if (action === 'open_tren') onOpenTren();
-      else if (action === 'open_stops') onOpenStops();
-      else if (action === 'open_taxis') onOpenTaxis();
-      else if (action === 'open_chat') onOpenChat();
-      else if (action === 'open_sos') {
+      if (action === 'open_sos') {
         const mode = parseSosVoiceAction(lastDispatchedNormRef.current.text) || 'open_panel';
         if (onOpenSos) onOpenSos(mode);
         else onBackToMap();
-      }
+      } else if (action === 'open_map') onBackToMap();
+      else if (action === 'open_taxis') onOpenTaxis();
+      else if (action === 'open_chat') onOpenChat();
       else if (action === 'open_viajante') (onOpenViajante ? onOpenViajante() : onOpenTaxis());
       else if (action === 'open_ticket') (onOpenTicket ? onOpenTicket() : onBackToMap());
       else if (action === 'open_publicidad') (onOpenPublicidad ? onOpenPublicidad() : onBackToMap());
+      // open_tren y open_stops ya no redirigen automáticamente: el asistente responde en la misma pantalla.
     },
     [
       onBackToMap,
@@ -1265,33 +1267,8 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
         return;
       }
 
-      // En móviles iOS/Android, reactivar micrófono continuo automáticamente apenas termina de hablar UPPA
-      if (
-        isMountedRef.current &&
-        micEnabledRef.current &&
-        !micDeniedRef.current &&
-        !needsGestureMicUnlockRef.current &&
-        !isPrimingMicRef.current &&
-        !isMicPausedStandbyRef.current &&
-        !isListeningRef.current
-      ) {
-        window.setTimeout(() => {
-          if (
-            isMountedRef.current &&
-            !isSpeakingRef.current &&
-            !pausedForMobileSpeechRef.current &&
-            micEnabledRef.current &&
-            !micDeniedRef.current &&
-            !needsGestureMicUnlockRef.current &&
-            !isPrimingMicRef.current &&
-            !isMicPausedStandbyRef.current &&
-            !isListeningRef.current
-          ) {
-            setPreferredAudioSession('play-and-record');
-            startContinuousListeningRef.current();
-          }
-        }, isMobileBrowser() ? 85 : 30);
-      }
+      // Modo botón de micrófono: al terminar de hablar NO reactivar escucha automática.
+      micEnabledRef.current = false;
     },
     [clearWebSpeechTimers, executeUiAction, stopMeterLoop]
   );
@@ -1317,7 +1294,8 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
       if (!prewarmed) {
         rec.lang = 'es-AR';
         rec.interimResults = true;
-        rec.continuous = useContinuousModeRef.current;
+        // Turno único activado por el botón de micrófono
+        rec.continuous = false;
         rec.maxAlternatives = 1;
       }
 
@@ -1518,10 +1496,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
           setAssistantReplyText(
             'Asistente en silencio. Decí "habilitar asistente", "desmutear" o "hablá" (o tocá Activar voz) para conversar otra vez.'
           );
-          if (isMobileBrowser() && !isListeningRef.current && !isPrimingMicRef.current && !micDeniedRef.current) {
-            micEnabledRef.current = true;
-            startContinuousListening();
-          }
+          micEnabledRef.current = false;
           playMicroSound('ui_tap');
           return;
         }
@@ -1722,25 +1697,9 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
           }
         }
 
-        if (
-          micEnabledRef.current &&
-          !micDeniedRef.current &&
-          !needsGestureMicUnlockRef.current &&
-          !isPrimingMicRef.current &&
-          !isMicPausedStandbyRef.current &&
-          !(isMobileBrowser() && (isSpeakingRef.current || pausedForMobileSpeechRef.current))
-        ) {
-          const backoffSchedule = [30, 100, 240, 500];
-          const idx = Math.min(consecutiveRecErrorsRef.current, backoffSchedule.length - 1);
-          const delayMs = backoffSchedule[idx];
-          restartMicTimerRef.current = window.setTimeout(() => {
-            restartMicTimerRef.current = null;
-            if (isMobileBrowser() && (isSpeakingRef.current || pausedForMobileSpeechRef.current)) {
-              return;
-            }
-            startContinuousListening();
-          }, delayMs);
-        }
+        // Turno único activado por botón de micrófono: al terminar la captura, volver a espera limpia
+        micEnabledRef.current = false;
+        if (isMountedRef.current) setIsListening(false);
       };
 
       recognitionRef.current = rec;
@@ -1785,12 +1744,8 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
             useContinuousModeRef.current = false;
           }
           consecutiveRecErrorsRef.current = Math.min(6, consecutiveRecErrorsRef.current + 1);
-          if (!needsGestureMicUnlockRef.current && !isPrimingMicRef.current) {
-            restartMicTimerRef.current = window.setTimeout(() => {
-              restartMicTimerRef.current = null;
-              startContinuousListening();
-            }, 180);
-          }
+          micEnabledRef.current = false;
+          if (isMountedRef.current) setIsListening(false);
         }, 2600);
       }
     } catch {
@@ -2078,18 +2033,8 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
         }
         setPreferredAudioSession('playback');
       } else {
-        // En desktop mantener micrófono abierto durante el habla para barge-in por voz
-        setPreferredAudioSession('play-and-record');
-        if (
-          micEnabledRef.current &&
-          !micDeniedRef.current &&
-          !needsGestureMicUnlockRef.current &&
-          !isPrimingMicRef.current &&
-          !isMicPausedStandbyRef.current &&
-          !isListeningRef.current
-        ) {
-          startContinuousListening();
-        }
+        // Solo escuchar cuando el usuario pulsa el botón de micrófono
+        setPreferredAudioSession('playback');
       }
 
       const myGen = ++speechGenRef.current;
@@ -3325,12 +3270,6 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
     sendMessageRef.current = sendMessageToUppa;
   }, [sendMessageToUppa]);
 
-  useEffect(() => {
-    if (assistantReplyFieldRef.current) {
-      assistantReplyFieldRef.current.scrollTop = 0;
-    }
-  }, [assistantReplyText]);
-
   // Pre-cachear la voz española más natural apenas el navegador cargue la lista de voces
   useEffect(() => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
@@ -3369,16 +3308,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
         });
         const startup = generateUppaStartupAnalysis(curContext);
         setAssistantReplyText(startup.spokenReply);
-        if (voiceMutedRef.current) {
-          setAssistantReplyText(
-            `${startup.spokenReply}\n\n(Asistente en silencio · Decí "habilitar asistente", "desmutear" o "hablá", o tocá Activar voz para escucharlo.)`
-          );
-          if (isMobileBrowser() && !isListeningRef.current && !isPrimingMicRef.current && !micDeniedRef.current) {
-            micEnabledRef.current = true;
-            startContinuousListening();
-          }
-          return;
-        }
+        if (voiceMutedRef.current) return;
         void speakText(startup.spokenReply, 'none');
       };
       if (delayMs > 0) {
@@ -3388,110 +3318,11 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
       }
     };
 
-    const inFlightPrime = getInFlightMicPrime();
-    if (inFlightPrime) {
-      // El cartel nativo de permiso del celular está abierto: esperar confirmación antes de hablar para no interferir
-      isPrimingMicRef.current = true;
-      void inFlightPrime.then((status) => {
-        isPrimingMicRef.current = false;
-        if (!isMountedRef.current) return;
-        if (status === 'granted') {
-          micDeniedRef.current = false;
-          needsGestureMicUnlockRef.current = false;
-          micEnabledRef.current = true;
-          spokenMicDeniedOnceRef.current = false;
-          // En móviles NO abrir el micrófono antes de hablar: evita que Android/iOS bloqueen el altavoz o desvíen al auricular
-          if (!onMobile && !isMicPausedStandbyRef.current) {
-            startContinuousListening();
-          }
-          startInitialSpeech(onMobile ? 40 : 60);
-          return;
-        }
-        if (status === 'denied') {
-          micDeniedRef.current = true;
-          needsGestureMicUnlockRef.current = false;
-          if (!spokenMicDeniedOnceRef.current) {
-            spokenMicDeniedOnceRef.current = true;
-            void speakText(
-              'El micrófono está bloqueado en tu navegador. Habilitalo desde el candado de la barra superior y tocá el círculo para hablar.',
-              'none',
-              'instant_shortcut'
-            );
-          }
-          return;
-        }
-        if (!onMobile && getSpeechRecognitionCtor() && !isMicPausedStandbyRef.current) {
-          startContinuousListening();
-        }
-        startInitialSpeech(40);
-      });
-      return;
-    }
+    // Solo reproducir el reporte inicial automático; el micrófono se activa únicamente al tocar el botón de micrófono.
+    startInitialSpeech(onMobile ? 40 : 0);
+  }, [speakText]);
 
-    const permState = getMobileMicPermissionState();
-    if (permState === 'granted') {
-      micDeniedRef.current = false;
-      needsGestureMicUnlockRef.current = false;
-      // En móviles hablar primero con sesión 'playback' limpia; al terminar, finishSpeakingSession activa el micrófono continuo automáticamente
-      if (!onMobile && micEnabledRef.current && !isMicPausedStandbyRef.current) {
-        startContinuousListening();
-      }
-      startInitialSpeech(0);
-      return;
-    }
-
-    if (permState === 'denied') {
-      micDeniedRef.current = true;
-      const startupDenied = generateUppaStartupAnalysis(contextDataRef.current);
-      if (voiceMutedRef.current) {
-        setAssistantReplyText(
-          `${startupDenied.spokenReply}\n\n(Asistente en silencio · Tocá Activar voz para escucharlo.)`
-        );
-      } else if (!spokenMicDeniedOnceRef.current) {
-        spokenMicDeniedOnceRef.current = true;
-        void speakText(startupDenied.spokenReply, 'none');
-      }
-      return;
-    }
-
-    // Sin permiso confirmado ni promesa en vuelo: intentar habilitación automática inmediata (y respaldo por SpeechRecognition)
-    if (typeof navigator !== 'undefined' && typeof navigator.mediaDevices?.getUserMedia === 'function') {
-      isPrimingMicRef.current = true;
-      void primeMobileMicrophoneOnUserGesture().then((status) => {
-        isPrimingMicRef.current = false;
-        if (!isMountedRef.current) return;
-        if (status === 'granted') {
-          micDeniedRef.current = false;
-          needsGestureMicUnlockRef.current = false;
-          micEnabledRef.current = true;
-          spokenMicDeniedOnceRef.current = false;
-          if (!onMobile && !isMicPausedStandbyRef.current) {
-            startContinuousListening();
-          }
-          startInitialSpeech(40);
-        } else if (status === 'denied') {
-          // Si el navegador móvil exigió un gesto nuevo, dejar listo para activar automáticamente al próximo toque
-          micDeniedRef.current = getMobileMicPermissionState() === 'denied';
-          needsGestureMicUnlockRef.current = !micDeniedRef.current;
-          startInitialSpeech(40);
-        } else {
-          if (!onMobile && getSpeechRecognitionCtor() && !isMicPausedStandbyRef.current) {
-            startContinuousListening();
-          }
-          startInitialSpeech(40);
-        }
-      });
-      return;
-    }
-
-    if (!onMobile && micEnabledRef.current && !micDeniedRef.current && !isMicPausedStandbyRef.current) {
-      startContinuousListening();
-    }
-    startInitialSpeech(0);
-  }, [speakText, startContinuousListening]);
-
-  // Resiliencia 24/7: reanudar audio y escucha continua al volver del bloqueo o segundo plano,
-  // reaccionar en automático cuando el usuario habilita el permiso en ajustes, y supervisar sesiones colgadas
+  // Supervisión de audio y recuperación de locución trabada (sin reactivar escucha automática)
   useEffect(() => {
     if (typeof document === 'undefined' || typeof window === 'undefined') return;
 
@@ -3500,13 +3331,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
       if (nextState === 'granted') {
         micDeniedRef.current = false;
         needsGestureMicUnlockRef.current = false;
-        micEnabledRef.current = true;
         spokenMicDeniedOnceRef.current = false;
-        const mobileSpeaking = isMobileBrowser() && (isSpeakingRef.current || pausedForMobileSpeechRef.current);
-        if (!mobileSpeaking && !isMicPausedStandbyRef.current && !isPrimingMicRef.current && !isListeningRef.current) {
-          setPreferredAudioSession('play-and-record');
-          startContinuousListening();
-        }
       } else if (nextState === 'denied') {
         micDeniedRef.current = true;
       }
@@ -3514,20 +3339,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
 
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible' && isMountedRef.current) {
-        const mobileSpeaking = isMobileBrowser() && (isSpeakingRef.current || pausedForMobileSpeechRef.current);
-        setPreferredAudioSession(mobileSpeaking ? 'playback' : 'play-and-record');
         void resumeSharedAudioBundle();
-        if (
-          !mobileSpeaking &&
-          micEnabledRef.current &&
-          !micDeniedRef.current &&
-          !needsGestureMicUnlockRef.current &&
-          !isPrimingMicRef.current &&
-          !isMicPausedStandbyRef.current &&
-          !isListeningRef.current
-        ) {
-          startContinuousListening();
-        }
       }
     };
 
@@ -3542,58 +3354,11 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
       if (pendingSpeech && isMountedRef.current && !isSpeakingRef.current && !voiceMutedRef.current) {
         pendingFirstGestureSpeakRef.current = null;
         void speakText(pendingSpeech, 'none', 'instant_shortcut');
-        return;
-      }
-
-      const mobileSpeaking = isMobileBrowser() && (isSpeakingRef.current || pausedForMobileSpeechRef.current);
-      if (mobileSpeaking || isMicPausedStandbyRef.current || isPrimingMicRef.current) return;
-
-      if (needsGestureMicUnlockRef.current && !micDeniedRef.current) {
-        isPrimingMicRef.current = true;
-        void primeMobileMicrophoneOnUserGesture({ forceRetry: true }).then((status) => {
-          isPrimingMicRef.current = false;
-          if (!isMountedRef.current) return;
-          if (status === 'granted') {
-            micDeniedRef.current = false;
-            needsGestureMicUnlockRef.current = false;
-            micEnabledRef.current = true;
-            spokenMicDeniedOnceRef.current = false;
-            const stillMobileSpeaking =
-              isMobileBrowser() && (isSpeakingRef.current || pausedForMobileSpeechRef.current);
-            if (!stillMobileSpeaking && !isMicPausedStandbyRef.current) {
-              startContinuousListening();
-            }
-          } else if (status === 'denied') {
-            micDeniedRef.current = getMobileMicPermissionState() === 'denied';
-          }
-        });
-        return;
-      }
-
-      if (micDeniedRef.current) return;
-
-      if (micEnabledRef.current && !isListeningRef.current && !recognitionRef.current) {
-        startContinuousListening();
       }
     };
 
-    // Watchdog 24/7 cada 4 segundos: recupera micrófono detenido silenciosamente o locución trabada
     const livenessTimer = window.setInterval(() => {
       if (!isMountedRef.current || document.visibilityState !== 'visible') return;
-      if (
-        micEnabledRef.current &&
-        !micDeniedRef.current &&
-        !needsGestureMicUnlockRef.current &&
-        !isPrimingMicRef.current &&
-        !isMicPausedStandbyRef.current &&
-        !isListeningRef.current &&
-        !recognitionRef.current &&
-        restartMicTimerRef.current === null &&
-        !(isMobileBrowser() && (isSpeakingRef.current || pausedForMobileSpeechRef.current))
-      ) {
-        setPreferredAudioSession('play-and-record');
-        startContinuousListening();
-      }
       if (isSpeakingRef.current && Date.now() - speechStartedAtRef.current > 45_000) {
         finishSpeakingSession(speechGenRef.current);
       }
@@ -3618,7 +3383,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
       window.removeEventListener('touchend', handleFirstGestureUnlock);
       window.removeEventListener('click', handleFirstGestureUnlock);
     };
-  }, [finishSpeakingSession, speakText, startContinuousListening]);
+  }, [finishSpeakingSession, speakText]);
 
   useEffect(() => {
     return () => {
@@ -3717,35 +3482,29 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
       bargeInSilencedRef.current = false;
       clearBargeInPromptTimer();
       micEnabledRef.current = true;
-      setAssistantReplyText('Te escucho… decime qué necesitás.');
+      setAssistantReplyText('Escuchando…');
       if (!isPrimingMicRef.current && !micDeniedRef.current) {
         startContinuousListening();
       }
       return;
     }
 
-    if (voiceMutedRef.current) {
-      voiceMutedRef.current = false;
-      setGlobalAssistantVoiceMuted(false);
-      setIsVoiceMuted(false);
-      void speakText(
-        '¡Listo! Ya estoy habilitado de nuevo y te escucho. Decime qué necesitás.',
-        'none',
-        'instant_shortcut'
-      );
-      return;
-    }
-
-    if (!micEnabledRef.current || !isListeningRef.current) {
-      micEnabledRef.current = true;
-      if (!isPrimingMicRef.current) {
-        startContinuousListening();
+    if (isListeningRef.current) {
+      micEnabledRef.current = false;
+      try {
+        recognitionRef.current?.stop();
+      } catch {
+        pauseRecognitionNow(false);
       }
+      setIsListening(false);
       return;
     }
 
-    void speakText(buildListeningAck(profileFirstNameRef.current), 'none', 'instant_shortcut');
-  }, [clearBargeInPromptTimer, ensureAudioAnalyser, speakText, startContinuousListening, stopSpeaking]);
+    micEnabledRef.current = true;
+    if (!isPrimingMicRef.current) {
+      startContinuousListening();
+    }
+  }, [clearBargeInPromptTimer, ensureAudioAnalyser, pauseRecognitionNow, startContinuousListening, stopSpeaking]);
 
   const handleInterruptNow = useCallback(() => {
     playMicroSound('ui_tap');
@@ -3754,12 +3513,8 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
     clearInterimCommitTimer();
     bargeInSilencedRef.current = false;
     stopSpeaking();
-    setAssistantReplyText('Interrumpido · Te escucho, decime qué necesitás.');
-    if (!micDeniedRef.current && !isPrimingMicRef.current) {
-      micEnabledRef.current = true;
-      startContinuousListening();
-    }
-  }, [clearBargeInPromptTimer, clearInterimCommitTimer, startContinuousListening, stopSpeaking]);
+    micEnabledRef.current = false;
+  }, [clearBargeInPromptTimer, clearInterimCommitTimer, stopSpeaking]);
 
   const handleToggleVoiceMute = useCallback(() => {
     playMicroSound('ui_tap');
@@ -3771,24 +3526,18 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
       setGlobalAssistantVoiceMuted(true);
       setIsVoiceMuted(true);
       stopSpeaking();
-      setAssistantReplyText(
-        'Asistente en silencio. Decí "habilitar asistente", "desmutear" o "hablá" (o tocá Activar voz) para conversar otra vez.'
-      );
-      if (!micDeniedRef.current && !isPrimingMicRef.current && !isListeningRef.current) {
-        micEnabledRef.current = true;
-        startContinuousListening();
-      }
+      micEnabledRef.current = false;
       return;
     }
     voiceMutedRef.current = false;
     setGlobalAssistantVoiceMuted(false);
     setIsVoiceMuted(false);
     void speakText(
-      '¡Listo! Ya estoy habilitado de nuevo y te escucho. Decime qué necesitás.',
+      'Voz activada. Tocá el micrófono cuando quieras hablar.',
       'none',
       'instant_shortcut'
     );
-  }, [clearBargeInPromptTimer, clearInterimCommitTimer, speakText, startContinuousListening, stopSpeaking]);
+  }, [clearBargeInPromptTimer, clearInterimCommitTimer, speakText, stopSpeaking]);
 
   const isWaveActive = !isMicPausedStandby && (isListening || isSpeaking);
 
@@ -4067,38 +3816,56 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
         </div>
       </main>
 
-      {/* Campo limpio de respuesta en texto debajo de UPPA + recordatorio breve de comandos de voz */}
-      <div className="relative z-20 shrink-0 w-full px-4 sm:px-6 pb-3 sm:pb-5 flex flex-col items-center gap-2">
-        <div
-          className={`w-full max-w-xl rounded-2xl border bg-slate-50/90 backdrop-blur-sm px-4 py-3 transition-all duration-300 ${
-            isVoiceMuted
-              ? 'border-amber-300/90 shadow-xs'
-              : isSpeaking
-              ? 'border-sky-300/90 shadow-[0_8px_28px_rgba(14,165,233,0.12)]'
-              : isListening
-              ? 'border-emerald-200/90 shadow-[0_6px_22px_rgba(16,185,129,0.08)]'
-              : 'border-slate-200/90 shadow-sm'
-          }`}
-        >
-          <textarea
-            ref={assistantReplyFieldRef}
-            readOnly
-            rows={3}
-            value={assistantReplyText}
-            placeholder="La respuesta de UPPA aparecerá aquí..."
-            aria-label="Respuesta del asistente UPPA"
-            aria-live="polite"
-            className="w-full bg-transparent border-0 p-0 text-sm sm:text-[15px] leading-relaxed text-slate-800 placeholder:text-slate-400 resize-none overflow-y-auto focus:outline-none select-text cursor-text"
-          />
+      {/* Control profesional de micrófono directo (sin campo de texto) */}
+      <div className="relative z-20 shrink-0 w-full px-4 sm:px-6 pb-5 sm:pb-7 flex flex-col items-center gap-3">
+        <div className="relative flex items-center justify-center">
+          {isListening && (
+            <>
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute -inset-3 rounded-full bg-emerald-400/20 animate-ping"
+              />
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute -inset-1.5 rounded-full border-2 border-emerald-400/70"
+              />
+            </>
+          )}
+          <button
+            type="button"
+            onClick={handleOrbInteraction}
+            aria-label={
+              isListening
+                ? 'Detener escucha'
+                : isSpeaking
+                ? 'Interrumpir y hablar por micrófono'
+                : 'Hablar con el asistente UPPA'
+            }
+            className={`relative w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-full flex items-center justify-center cursor-pointer transition-all duration-200 active:scale-95 focus:outline-none focus-visible:ring-4 focus-visible:ring-sky-300/60 ${
+              isListening
+                ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-[0_10px_28px_rgba(5,150,105,0.42)]'
+                : isSpeaking
+                ? 'bg-sky-600 hover:bg-sky-700 text-white shadow-[0_10px_28px_rgba(2,132,199,0.38)]'
+                : isVoiceMuted
+                ? 'bg-amber-500 hover:bg-amber-600 text-white shadow-[0_10px_24px_rgba(217,119,6,0.32)]'
+                : 'bg-slate-900 hover:bg-slate-800 text-white shadow-[0_12px_30px_rgba(15,23,42,0.28)]'
+            }`}
+          >
+            {isListening ? (
+              <Square className="w-6 h-6 fill-current" />
+            ) : (
+              <Mic className="w-7 h-7 sm:w-8 sm:h-8" />
+            )}
+          </button>
         </div>
-        <p className="w-full max-w-xl text-center text-[11px] leading-snug text-slate-500 font-medium px-1">
-          Comandos: <strong className="text-slate-700">“Silencio”</strong> ·{' '}
-          <strong className="text-slate-700">“Cállate”</strong> ·{' '}
-          <strong className="text-slate-700">“Mutear”</strong> ·{' '}
-          <strong className="text-slate-700">“Basta”</strong> ·{' '}
-          <strong className="text-slate-700">“Habilitar asistente”</strong> ·{' '}
-          <strong className="text-slate-700">“Desmutear”</strong> ·{' '}
-          <strong className="text-slate-700">“Hablá”</strong>
+        <p className="text-center text-xs sm:text-[13px] font-semibold tracking-tight text-slate-600">
+          {isListening
+            ? 'Escuchando… hablá ahora'
+            : isSpeaking
+            ? 'Tocá el micrófono para interrumpir y hablar'
+            : isVoiceMuted
+            ? 'Asistente silenciado · Tocá el micrófono para hablar'
+            : 'Tocá el micrófono para hablar con UPPA'}
         </p>
       </div>
     </div>

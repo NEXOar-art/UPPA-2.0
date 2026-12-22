@@ -11,11 +11,11 @@ import {
   ViajeProgramadoFirestore,
 } from '../types';
 import { LINEA_228_STOPS } from '../data/linea228Stops';
-import { ZARATE_LUJAN_STOPS, isZarateLujanEvent } from '../data/zarateLujanRoute';
-import { ZARATE_ESCOBAR_STOPS, isZarateEscobarEvent } from '../data/zarateEscobarRoute';
-import { LINEA_194_STOPS, isLinea194Event } from '../data/linea194Route';
-import { LINEA_204_STOPS, isLinea204Event } from '../data/linea204Route';
-import { LIMA_ZARATE_STOPS, isLimaZarateEvent } from '../data/limaZarateRoute';
+import { ZARATE_LUJAN_STOPS } from '../data/zarateLujanRoute';
+import { ZARATE_ESCOBAR_STOPS } from '../data/zarateEscobarRoute';
+import { LINEA_194_STOPS } from '../data/linea194Route';
+import { LINEA_204_STOPS } from '../data/linea204Route';
+import { LIMA_ZARATE_STOPS } from '../data/limaZarateRoute';
 import {
   TRAIN_STATIONS_ORDER_ASC,
   MITRE_FULL_ROUTE_STATIONS,
@@ -27,7 +27,12 @@ import {
 import { GAS_STATIONS_DATA, HOSPITALS_DATA } from '../data/poiCorredorData';
 import { getExactDistanceKm, UserLocation } from './geolocation';
 import { isMapEventExpired } from './eventExpiration';
-import { computeColectoraTrafficStatus, isColectoraMapEvent } from './colectoraTraffic';
+import { computeColectoraTrafficStatus } from './colectoraTraffic';
+import {
+  eventAppliesToCorridor,
+  isGlobalAllLinesMapEvent,
+  resolveStrictEventCorridor,
+} from './eventSegmentation';
 import { resolvePassengerCity } from './cityResolver';
 import {
   computeDriverAverageRating,
@@ -75,20 +80,6 @@ const CORRIDOR_LABELS: Record<CorridorId, string> = {
   'linea-204': 'Línea 204 · Zárate ↔ Escobar',
   'lima-zarate': 'Colectivos · Lima ↔ Zárate',
 };
-
-function getEventCorridor(ev: {
-  routeId?: string;
-  ruta?: string;
-  direction?: string;
-  sentido?: string;
-}): CorridorId {
-  if (isZarateLujanEvent(ev)) return 'zarate-lujan';
-  if (isZarateEscobarEvent(ev)) return 'zarate-escobar';
-  if (isLinea194Event(ev)) return 'linea-194';
-  if (isLinea204Event(ev)) return 'linea-204';
-  if (isLimaZarateEvent(ev)) return 'lima-zarate';
-  return 'zarate-campana';
-}
 
 function normalizeChatTextForSeg(raw: string): string {
   return String(raw || '')
@@ -335,6 +326,7 @@ export interface CcvContextBuildInput {
   externalTrafficAlerts?: TrafficNewsAlertItem[];
   ads?: AdListing[];
   calificaciones?: CalificacionChoferFirestore[];
+  connectedUsersCount?: number;
   userSummary: {
     name: string;
     phone?: string;
@@ -378,12 +370,10 @@ export function buildCcvPlatformContext(input: CcvContextBuildInput) {
     }
   }
 
-  // Eventos segmentados únicamente para la ubicación/corredor actual
+  // Eventos segmentados estrictamente para la ubicación/corredor actual + alertas globales
   const activeCorridorEvents = input.events
     .filter((ev) => !isMapEventExpired(ev, nowMs))
-    .filter(
-      (ev) => getEventCorridor(ev) === input.activeCorridor || isColectoraMapEvent(ev)
-    );
+    .filter((ev) => eventAppliesToCorridor(ev, input.activeCorridor));
 
   const recentBusSightings = activeCorridorEvents
     .filter((ev) => ev.type === 'bus_location')
@@ -709,10 +699,8 @@ export function buildCcvPlatformContext(input: CcvContextBuildInput) {
   ];
 
   const allCorridorCatalog: CorridorRouteCatalogItem[] = corridorMetaSpecs.map((spec) => {
-    const corrEvs = allNonExpiredEvents.filter(
-      (ev) =>
-        getEventCorridor(ev) === spec.corridorId ||
-        (spec.corridorId === 'zarate-campana' && isColectoraMapEvent(ev))
+    const corrEvs = allNonExpiredEvents.filter((ev) =>
+      eventAppliesToCorridor(ev, spec.corridorId)
     );
     const corrRawChats = recentValidChats.filter((m) =>
       chatBelongsToCorridor(m, spec.corridorId)
@@ -916,6 +904,18 @@ export function buildCcvPlatformContext(input: CcvContextBuildInput) {
         fullLabel: `${dayName} ${dayNum} de ${monthName} de ${year} · ${hh}:${min} hs`,
         updatedAtMs: nowMs,
       },
+      platformPresence: {
+        connectedUsersCount: Math.max(1, Math.round(input.connectedUsersCount ?? 1)),
+      },
+      globalAlerts: allNonExpiredEvents
+        .filter((ev) => isGlobalAllLinesMapEvent(ev))
+        .slice(0, 4)
+        .map((ev) => ({
+          type: ev.type,
+          title: ev.title,
+          street: ev.streetAddress || ev.description || '',
+          minutesAgo: Math.max(0, Math.round((nowMs - (ev.createdAtMs || nowMs)) / 60000)),
+        })),
       user: input.userSummary,
       location: {
         hasRealGps,

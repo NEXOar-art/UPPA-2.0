@@ -27,6 +27,8 @@ export type UppaIntent =
   | 'consultar_prestadores'
   | 'consultar_viaje_compartido'
   | 'consultar_comercios'
+  | 'consultar_usuarios_conectados'
+  | 'guia_formulario'
   | 'pedir_transporte'
   | 'prestar_servicio'
   | 'ir_al_mapa'
@@ -918,6 +920,16 @@ export interface InterpretedQuery {
   extractedKeywords?: string[];
   queriedTrainNumber?: string | null;
   asksTrainGridOrSmartService?: boolean;
+  requestedFormType?:
+    | 'auspiciar'
+    | 'prestar_servicio'
+    | 'pedir_transporte'
+    | 'viaje_compartido'
+    | 'reportar_evento'
+    | 'ticket'
+    | 'sos'
+    | 'cambiar_rol'
+    | null;
 }
 
 // ==========================================
@@ -997,20 +1009,20 @@ const UPPA_KNOWLEDGE_CLUSTERS: KnowledgeClusterPattern[] = [
   {
     id: 'cluster_prestador_requisitos',
     intent: 'consultar_requisitos_prestador',
-    phrasePatterns: [/\b(que datos necesito para prestar|requisitos para trabajar|como ser prestador)\b/],
-    keywords: ['requisitos', 'habilitarme', 'alta', 'comprobante', 'poliza', 'patente', 'prestador'],
-    narrativeCues: [/\b(quiero trabajar con mi auto|ganar plata con mi moto|trabajar haciendo envios|activar mi vehiculo)\b/],
+    phrasePatterns: [/\b(que datos necesito para prestar|requisitos para trabajar|como ser prestador|como hago fletes|como hacer delivery|como trabajo con mi auto|como trabajo con mi moto)\b/],
+    keywords: ['requisitos', 'habilitarme', 'alta', 'comprobante', 'poliza', 'patente', 'prestador', 'cambiar de rol', 'cambio de rol'],
+    narrativeCues: [/\b(quiero trabajar con mi auto|ganar plata con mi moto|trabajar haciendo envios|activar mi vehiculo|pasar a flete|pasar a chofer|pasar a delivery)\b/],
   },
   {
     id: 'cluster_paradas_transito',
     intent: 'consultar_transito_eventos',
-    keywords: ['transito', 'trafico', 'rotonda', 'colectora', 'corte', 'choque', 'accidente', 'chat'],
-    narrativeCues: [/\b(esta trabada la ruta|hay embotellamiento|mucho trafico en la rotonda|que comentaron recien)\b/],
+    keywords: ['transito', 'trafico', 'rotonda', 'colectora', 'corte', 'choque', 'accidente', 'chat', 'reten', 'operativo', 'control policial', 'gendarmeria', 'piquete', 'paro nacional', 'estado de sitio'],
+    narrativeCues: [/\b(esta trabada la ruta|hay embotellamiento|mucho trafico en la rotonda|que comentaron recien|hay reten|hay control|hay policia|donde esta el colectivo)\b/],
   },
   {
     id: 'cluster_ticket_soporte',
-    intent: 'navegar_seccion',
-    phrasePatterns: [/\b(abrir ticket|enviar ticket|hacer un reclamo|enviar consulta|soporte tecnico)\b/],
+    intent: 'guia_formulario',
+    phrasePatterns: [/\b(abrir ticket|enviar ticket|hacer un reclamo|enviar consulta|soporte tecnico|como hago un ticket)\b/],
     keywords: ['ticket', 'tickets', 'soporte', 'reclamo', 'reclamos', 'queja', 'inconveniente app'],
     narrativeCues: [/\b(quiero mandar una consulta|tuve un problema con la app|necesito soporte)\b/],
   },
@@ -1026,7 +1038,7 @@ const UPPA_KNOWLEDGE_CLUSTERS: KnowledgeClusterPattern[] = [
     intent: 'consultar_comercios',
     phrasePatterns: [/\b(ver publicidad|mostrar publicidad|quiero anunciar|publicar mi negocio|los que publicitan|quienes publicitan|quienes anuncian)\b/],
     keywords: ['publicidad', 'publicidades', 'publicita', 'publicitan', 'publicitar', 'auspicio', 'auspiciante', 'auspician', 'anuncio', 'anuncios', 'anuncian', 'anunciante', 'anunciantes', 'patrocinador', 'patrocinadores', 'banner'],
-    narrativeCues: [/\b(como promociono mi local|quiero aparecer en el banner|publicitar mi comercio|info de los que publicitan)\b/],
+    narrativeCues: [/\b(como promociono mi local|quiero aparecer en el banner|publicitar mi comercio|info de los que publicitan|como auspicio)\b/],
   },
 ];
 
@@ -1325,7 +1337,10 @@ export function interpretUppaQuery(
   const requestedProviderCat: 'auto' | 'moto' | 'delivery' | 'flete' | null = hasAnyKeyword(norm, [
     'flete',
     'fletes',
+    'fletecito',
     'mudanza',
+    'mudanzas',
+    'camion',
     'camioneta',
     'utilitario',
     'carga y descarga',
@@ -1333,13 +1348,44 @@ export function interpretUppaQuery(
     'cargas pesadas',
     'transportar carga',
     'llevar carga',
+    'fletero',
   ])
     ? 'flete'
-    : hasAnyKeyword(norm, ['delivery', 'envio', 'envios', 'cadete', 'mandado', 'reparto'])
+    : hasAnyKeyword(norm, [
+        'delivery',
+        'deliveri',
+        'envio',
+        'envios',
+        'cadete',
+        'cadeteria',
+        'mandado',
+        'mandados',
+        'motomandado',
+        'reparto',
+        'repartidor',
+        'repartir',
+        'paquete',
+        'encomienda',
+      ])
     ? 'delivery'
-    : hasAnyKeyword(norm, ['moto taxi', 'mototaxi', 'moto', 'motos'])
+    : hasAnyKeyword(norm, ['moto taxi', 'mototaxi', 'moto', 'motos', 'motoquero', 'motociclista', 'una moto'])
     ? 'moto'
-    : hasAnyKeyword(norm, ['auto taxi', 'autotaxi', 'taxi', 'taxis', 'remis', 'remises', 'auto', 'autos'])
+    : hasAnyKeyword(norm, [
+        'auto taxi',
+        'autotaxi',
+        'taxi',
+        'taxis',
+        'remis',
+        'remises',
+        'auto',
+        'autos',
+        'coche',
+        'coches',
+        'un auto',
+        'uber',
+        'cabify',
+        'chofer',
+      ])
     ? 'auto'
     : null;
 
@@ -1771,14 +1817,27 @@ export function interpretUppaQuery(
       'datos de delivery',
       'datos de flete',
       'como prestar servicio',
+      'como se presta servicio',
       'como ser prestador',
+      'como hago para prestar',
+      'como hago para hacer flete',
+      'como hago para hacer delivery',
+      'como hacer flete',
+      'como hacer fletes',
+      'como hacer delivery',
+      'como trabajo de moto',
+      'como trabajo con mi auto',
+      'como trabajo con mi moto',
+      'como me anoto para',
+      'como ofrezco flete',
+      'como ofrezco servicio',
       'que te piden para prestar',
       'que hay que cargar para prestar',
       'que necesito para prestar',
       'como se habilita un prestador',
     ]) ||
-    (hasAnyKeyword(norm, ['explica', 'explicame', 'que pide', 'datos']) &&
-      hasAnyKeyword(norm, ['prestar servicio', 'prestador']) &&
+    (hasAnyKeyword(norm, ['explica', 'explicame', 'que pide', 'datos', 'formulario', 'pasos', 'paso a paso']) &&
+      hasAnyKeyword(norm, ['prestar servicio', 'prestador', 'flete', 'delivery', 'moto taxi', 'auto taxi']) &&
       !hasAnyKeyword(norm, ['quiero prestar', 'habilitarme ahora', 'darme de alta ya']));
 
   // Si está en flujo activo de formulario guiado (y no pidió salir a otro tema explícito)
@@ -1974,6 +2033,134 @@ export function interpretUppaQuery(
       asksRecentReports: false,
       asksReturnTrip: false,
       asksNews: false,
+      explicitlyMentionsNonViajanteService: explicitNonViajanteService,
+    };
+  }
+
+  // 1h. Cantidad de personas / usuarios conectados en tiempo real a UPPA
+  if (
+    hasAnyKeyword(norm, [
+      'cuantas personas',
+      'cuantos usuarios',
+      'cuantos conectados',
+      'cuantas conectadas',
+      'gente conectada',
+      'personas conectadas',
+      'usuarios conectados',
+      'usuarios activos',
+      'usuarios en linea',
+      'gente en linea',
+      'cuantos somos',
+      'cuanta gente hay',
+      'hay gente conectada',
+      'quienes estan conectados',
+    ])
+  ) {
+    return {
+      intent: 'consultar_usuarios_conectados',
+      line: null,
+      origin: null,
+      destination: null,
+      mentionedLocalities,
+      requestedProviderCat: null,
+      asksHowLongWait: false,
+      asksSchedules: false,
+      asksRecentReports: false,
+      asksReturnTrip: false,
+      asksNews: false,
+    };
+  }
+
+  // 1i. Guías paso a paso de formularios de UPPA (auspiciar, cambiar de rol, reportar evento, ticket, SOS)
+  const detectedFormGuide: InterpretedQuery['requestedFormType'] = hasAnyKeyword(norm, [
+    'como auspicio',
+    'como auspiciar',
+    'auspiciar en la plataforma',
+    'auspiciar mi',
+    'quiero auspiciar',
+    'como publicito',
+    'como publicitar',
+    'publicitar mi',
+    'quiero publicitar',
+    'poner publicidad',
+    'contratar publicidad',
+    'subir mi comercio',
+    'poner mi negocio',
+    'poner mi comercio',
+    'aparecer en el banner',
+    'anunciar mi comercio',
+    'anunciar mi negocio',
+    'como anuncio',
+    'como hago para auspiciar',
+    'como hago para publicitar',
+    'formulario de publicidad',
+    'formulario para auspiciar',
+  ])
+    ? 'auspiciar'
+    : hasAnyKeyword(norm, [
+        'cambiar de rol',
+        'cambio de rol',
+        'cambiar mi rol',
+        'como cambio de rol',
+        'como me cambio de rol',
+        'como paso a chofer',
+        'como paso a flete',
+        'como paso a delivery',
+        'como paso a moto',
+        'como pasar a prestador',
+        'pasar de pasajero a',
+      ])
+    ? 'cambiar_rol'
+    : hasAnyKeyword(norm, [
+        'como reporto',
+        'como reportar',
+        'como publico un evento',
+        'publicar un evento',
+        'como aviso un reten',
+        'como aviso un corte',
+        'como aviso un choque',
+        'como marco el colectivo',
+        'como reporto el colectivo',
+        'reportar evento en el mapa',
+      ])
+    ? 'reportar_evento'
+    : hasAnyKeyword(norm, [
+        'como hago un ticket',
+        'como mando un ticket',
+        'como enviar un ticket',
+        'como abro un ticket',
+        'como abrir un ticket',
+        'como contacto soporte',
+        'como hacer un reclamo',
+        'formulario de ticket',
+      ])
+    ? 'ticket'
+    : hasAnyKeyword(norm, [
+        'como configuro el sos',
+        'como configurar el sos',
+        'configurar sos',
+        'registrar whatsapp sos',
+        'agregar whatsapp sos',
+        'cargar numero sos',
+        'como cargo mi whatsapp de emergencia',
+      ])
+    ? 'sos'
+    : null;
+
+  if (detectedFormGuide) {
+    return {
+      intent: 'guia_formulario',
+      line: null,
+      origin: null,
+      destination: null,
+      mentionedLocalities,
+      requestedProviderCat,
+      asksHowLongWait: false,
+      asksSchedules: false,
+      asksRecentReports: false,
+      asksReturnTrip: false,
+      asksNews: false,
+      requestedFormType: detectedFormGuide,
       explicitlyMentionsNonViajanteService: explicitNonViajanteService,
     };
   }
@@ -2550,7 +2737,7 @@ export function interpretUppaQuery(
     };
   }
 
-  // 12. Tránsito, Rotonda McDonald's, alertas, noticias del corredor y chat
+  // 12. Tránsito, Rotonda McDonald's, alertas, retenes policiales, noticias del corredor y chat
   if (
     hasAnyKeyword(norm, [
       'transito',
@@ -2560,11 +2747,33 @@ export function interpretUppaQuery(
       'colectora',
       'corte',
       'cortes',
+      'cortado',
+      'cortada',
+      'piquete',
+      'piquetes',
+      'manifestacion',
+      'marcha',
       'accidente',
+      'accidentes',
       'choque',
+      'siniestro',
+      'desvio',
       'control',
+      'controles',
+      'reten',
+      'retenes',
+      'reten policial',
+      'operativo',
+      'operativos',
+      'policia',
       'policial',
+      'gendarmeria',
+      'cana',
+      'alcoholemia',
+      'vtv',
+      'inspeccion',
       'inundacion',
+      'inundaciones',
       'evento',
       'eventos',
       'alerta',
@@ -2579,13 +2788,14 @@ export function interpretUppaQuery(
       'medios',
       'paro',
       'paros',
+      'paro nacional',
       'saqueo',
       'saqueos',
       'estado de sitio',
+      'toque de queda',
       'panamericana',
       'ruta 9',
       'ruta nueve',
-      'inundaciones',
     ])
   ) {
     return {
@@ -3107,10 +3317,9 @@ export function parseMapLineVoiceCommand(
 }
 
 const COMMAND_REMINDER_FULL =
-  'Recordá que podés mutearme en cualquier momento diciendo silencio, cállate, basta o mutear; y para volver a conversar decime habilitar asistente, desmutear o hablá. También podés ir directo por voz diciendo mapa, taxis y motos, sos, viajante, chat, ticket o publicidad, o cambiar de línea diciendo 228 Zárate Escobar, Luján, Lima, Campana, línea 194, línea 204 o tren Mitre.';
+  'Podés interrumpirme tocando el botón de micrófono o el círculo, y mutearme con silencio, cállate o mutear.';
 
-const COMMAND_REMINDER_SHORT =
-  'Acordate: podés decir silencio, cállate o mutear para callarme, y habilitar asistente, desmutear o hablá para que vuelva a conversar.';
+const COMMAND_REMINDER_SHORT = '';
 
 // ==========================================
 // ANÁLISIS AUTOMÁTICO DE APERTURA POR UBICACIÓN
@@ -3261,22 +3470,41 @@ export function generateUppaStartupAnalysis(
     ? `Hay ${autos} Auto Taxi, ${motos} Moto Taxi, ${delivery} Delivery y ${flete} Flete activos en la plataforma.`
     : `Por ahora no hay taxis, motos, delivery ni fletes activos en línea en este instante.`;
 
+  const connectedCount = Math.max(1, Math.round(s.platformPresence?.connectedUsersCount ?? 1));
+  const presenceSpoken =
+    connectedCount === 1
+      ? 'Ahora mismo hay 1 persona conectada en UPPA.'
+      : `Ahora mismo hay ${connectedCount} personas conectadas en UPPA.`;
+
+  const globalAlertsList = s.globalAlerts || [];
+  const globalAlertSpoken =
+    globalAlertsList.length > 0
+      ? ` Alerta global para todas las líneas y Tren Mitre: ${globalAlertsList
+          .slice(0, 2)
+          .map((e) => e.title)
+          .join('; ')}.`
+      : '';
+
   const openingSentence = omitGreeting
-    ? `${nameVocative}acá tenés el resumen actualizado de tu zona a las ${s.dateTime.timeStr}. Podés interrumpirme cuando quieras, mutearme con silencio, cállate o mutear, y volver a habilitarme diciendo habilitar asistente, desmutear o hablá.`
-    : `¡Hola${nameGreet}! Soy UPPA, tu asistente por voz${roleTitle}. Podés interrumpirme en cualquier momento hablando o tocando el círculo. Cuando quieras podés mutearme diciendo silencio, cállate, basta o mutear, y desmutearme para que conversemos otra vez diciendo habilitar asistente, desmutear o hablá. Hoy es ${s.dateTime.dayName} ${s.dateTime.day} de ${s.dateTime.month} y son las ${s.dateTime.timeStr}.`;
+    ? `${nameVocative}reporte actualizado a las ${s.dateTime.timeStr}. ${presenceSpoken}`
+    : `¡Hola${nameGreet}! Soy UPPA${roleTitle}. ${presenceSpoken} Tocá el botón de micrófono cuando quieras preguntarme o interrumpirme, o decime silencio para mutearme.`;
 
   const spokenReply = [
     openingSentence,
+    globalAlertSpoken.trim(),
     weatherSentence,
     corridorSentence,
     trainSentence,
     providersSentence,
-    `${nameVocative}${COMMAND_REMINDER_FULL} Te escucho cuando quieras preguntar.`,
   ]
     .filter(Boolean)
     .join(' ');
 
   const displaySummary: string[] = [
+    `Conectados ahora: ${connectedCount} ${connectedCount === 1 ? 'persona' : 'personas'} en UPPA`,
+    ...(globalAlertsList.length > 0
+      ? [`ALERTA GLOBAL: ${globalAlertsList.map((e) => e.title).join(' · ')}`]
+      : []),
     `Ubicación: ${city} · Parada cercana: ${ctx.nearestStop ? `${ctx.nearestStop.name} (${ctx.nearestStop.distMeters} m)` : 'N/D'}`,
     w
       ? `Clima: ${w.temperatureC}°C (${w.conditionLabel}, ${w.rainProbability}% prob. lluvia)${isRainAlert ? ` · Resguardo en ${ctx.nearestStation.name}` : ''}`
@@ -3395,7 +3623,7 @@ export function processUppaDeterministicQuery(params: {
   const nameVocative = firstName ? `${firstName}, ` : '';
   const nameComma = firstName ? `, ${firstName}` : '';
   const isFastCompact = interruptionLevel >= 2;
-  const optionalReminder = !alreadyGreeted && !isFastCompact ? ` ${COMMAND_REMINDER_SHORT}` : '';
+  const optionalReminder = '';
 
   const interpreted = interpretUppaQuery(
     raw,
@@ -3660,38 +3888,142 @@ export function processUppaDeterministicQuery(params: {
     };
   }
 
-  // 1c-quater. Datos requeridos para Prestar Servicio (Auto Taxi, Moto Taxi, Delivery, Fletes)
+  // 1c-quater. Datos requeridos para Prestar Servicio (Auto Taxi, Moto Taxi, Delivery, Fletes) + guía de cambio de rol
   if (interpreted.intent === 'consultar_requisitos_prestador') {
     const cat = interpreted.requestedProviderCat;
+    const catDisplay =
+      cat === 'flete'
+        ? 'Flete'
+        : cat === 'delivery'
+        ? 'Delivery'
+        : cat === 'moto'
+        ? 'Moto Taxi'
+        : cat === 'auto'
+        ? 'Auto Taxi'
+        : 'Auto Taxi, Moto Taxi, Delivery o Flete';
+    const needsRoleSwitch = s.user.isPasajero || s.user.isViajante || !s.user.isDriver;
+    const rolePrefix = needsRoleSwitch
+      ? `Como ahora estás en rol de ${s.user.roleLabel || 'Pasajero'}, primero tenés que entrar a tu Perfil y cambiar tu rol a ${catDisplay} para habilitar el formulario. Una vez cambiado el rol: `
+      : '';
+
     const step2Note =
-      'Luego en el Paso 2 elegís el pase de 2, 6, 12 o 24 horas, transferís al alias luciaveronicag o CVU 0000003100020253501840 y adjuntás la foto del comprobante de hasta 80 kilobytes para activar tu código.';
+      'Paso 2: elegís el pase (2, 6, 12, 24, 48 o 72 hs), transferís al alias luciaveronicag y adjuntás el comprobante para activarte.';
 
     let reqText = '';
     if (cat === 'flete') {
-      reqText = `Para prestar servicio de Flete precisás: nombre o apodo, DNI de 7 a 9 dígitos, WhatsApp activo, ciudad y zona, patente, empresa aseguradora, número de póliza, y tres datos propios de Flete: tipo de vehículo entre Camioneta, Utilitario, Camión pequeño o Camión grande, tipo de carga y al menos un servicio adicional como carga y descarga, ayudante o embalaje, además de aceptar Política y Descargo. ${step2Note}`;
+      reqText = `${rolePrefix}Paso 1 para Flete: nombre, DNI, WhatsApp, ciudad, patente, aseguradora, póliza, tipo de vehículo, tipo de carga, servicios adicionales y aceptar Políticas. ${step2Note}`;
     } else if (cat === 'delivery') {
-      reqText = `Para prestar servicio de Delivery precisás: nombre o apodo, DNI de 7 a 9 dígitos, WhatsApp activo para pedidos directos, ciudad y zona, vehículo de reparto por ejemplo moto o bicicleta, patente, empresa aseguradora, número de póliza y aceptar Política y Descargo. ${step2Note}`;
+      reqText = `${rolePrefix}Paso 1 para Delivery: nombre, DNI, WhatsApp, ciudad, vehículo de reparto, patente, aseguradora, póliza y aceptar Políticas. ${step2Note}`;
     } else if (cat === 'moto') {
-      reqText = `Para prestar servicio de Moto Taxi precisás: nombre o apodo, DNI de 7 a 9 dígitos, WhatsApp activo, ciudad y zona, modelo y color de la moto con casco extra para el pasajero, patente, empresa aseguradora, número de póliza y aceptar Política y Descargo. ${step2Note}`;
+      reqText = `${rolePrefix}Paso 1 para Moto Taxi: nombre, DNI, WhatsApp, ciudad, modelo y color de la moto con casco extra, patente, aseguradora, póliza y aceptar Políticas. ${step2Note}`;
     } else if (cat === 'auto') {
-      reqText = `Para prestar servicio de Auto Taxi precisás: nombre o apodo, DNI de 7 a 9 dígitos, WhatsApp activo, ciudad y zona, modelo y color del automóvil, patente, empresa aseguradora, número de póliza y aceptar Política y Descargo. ${step2Note}`;
+      reqText = `${rolePrefix}Paso 1 para Auto Taxi: nombre, DNI, WhatsApp, ciudad, modelo y color del auto, patente, aseguradora, póliza y aceptar Políticas. ${step2Note}`;
     } else {
-      reqText = isViajanteContext
-        ? `Para habilitar un servicio de Auto Taxi precisás nombre, DNI, WhatsApp, ciudad, modelo y color del auto, patente, aseguradora, número de póliza y aceptar Política y Descargo. ${step2Note}`
-        : `Para prestar servicio en Auto Taxi, Moto Taxi, Delivery o Fletes precisás en el Paso 1: nombre completo, DNI de 7 a 9 dígitos, WhatsApp activo, patente, empresa aseguradora, número de póliza, ciudad, zona y aceptar Política y Descargo. Además: en Auto Taxi y Moto Taxi indicás modelo y color del vehículo; en Delivery el vehículo de reparto con bolso; y en Fletes seleccionás tipo de vehículo, tipo de carga y servicios adicionales. ${step2Note}`;
+      reqText = `${rolePrefix}Paso 1: nombre, DNI, WhatsApp, ciudad, vehículo, patente, aseguradora, póliza y aceptar Políticas. En Flete sumás tipo de carga y servicios adicionales. ${step2Note}`;
     }
 
     return {
-      spokenReply: `${nameVocative}${reqText} Si querés que lo carguemos por voz ahora, decime quiero prestar servicio${cat ? ` de ${cat}` : ''}.${optionalReminder}`.trim(),
+      spokenReply: `${nameVocative}${reqText}`.trim(),
       displaySummary: [
-        `Requisitos Paso 1 y Paso 2 · ${cat ? cat.toUpperCase() : 'Auto Taxi, Moto Taxi, Delivery y Flete'}`,
-        'Alias habilitación: luciaveronicag · Comprobante máx. 80 KB',
+        needsRoleSwitch
+          ? `1° Cambiar rol en Perfil: ${s.user.roleLabel || 'Pasajero'} → ${catDisplay}`
+          : `Rol habilitado: ${s.user.roleLabel || catDisplay}`,
+        'Paso 1: datos personales, vehículo, patente, póliza y Políticas',
+        'Paso 2: elegir pase, transferir a luciaveronicag y subir comprobante',
       ],
       workflowMode: 'general',
       matchedProviderIds: [],
       matchedComercioIds: [],
       uiAction: 'none',
-      responsePriority: isFastCompact ? 'instant_shortcut' : 'standard',
+      responsePriority: 'instant_shortcut',
+      updatedAtLabel,
+      updatedMemory: nextMemory,
+    };
+  }
+
+  // 1c-quater-bis. Personas conectadas en tiempo real
+  if (interpreted.intent === 'consultar_usuarios_conectados') {
+    const connectedCount = Math.max(1, Math.round(s.platformPresence?.connectedUsersCount ?? 1));
+    const spokenReply =
+      connectedCount === 1
+        ? `${nameVocative}en este momento hay 1 persona conectada en UPPA.`
+        : `${nameVocative}en este momento hay ${connectedCount} personas conectadas en UPPA.`;
+    return {
+      spokenReply,
+      displaySummary: [`Conectados ahora: ${connectedCount} ${connectedCount === 1 ? 'persona' : 'personas'} en UPPA`],
+      workflowMode: 'general',
+      matchedProviderIds: [],
+      matchedComercioIds: [],
+      uiAction: 'none',
+      responsePriority: 'instant_shortcut',
+      updatedAtLabel,
+      updatedMemory: nextMemory,
+    };
+  }
+
+  // 1c-quater-ter. Guías paso a paso de formularios (Auspiciar, Cambiar Rol, Reportar Evento, Ticket, SOS)
+  if (interpreted.intent === 'guia_formulario' && interpreted.requestedFormType) {
+    const form = interpreted.requestedFormType;
+    let spoken = '';
+    let summary: string[] = [];
+
+    if (form === 'auspiciar') {
+      spoken = `${nameVocative}para auspiciar tu comercio en UPPA: 1) Abrí la sección Publicidad o enviá un Ticket desde el panel inferior. 2) Elegí el plan de banner para tu zona, completá nombre del comercio, rubro, descripción, promo y tu WhatsApp. 3) Subí el flyer, transferí al alias luciaveronicag y adjuntá el comprobante para activarlo.`;
+      summary = [
+        '1) Ir a Publicidad / Ticket desde el panel inferior',
+        '2) Cargar nombre, rubro, zona, promo, WhatsApp y flyer',
+        '3) Transferir a luciaveronicag y adjuntar comprobante',
+      ];
+    } else if (form === 'cambiar_rol') {
+      const target =
+        interpreted.requestedProviderCat === 'flete'
+          ? 'Flete'
+          : interpreted.requestedProviderCat === 'delivery'
+          ? 'Delivery'
+          : interpreted.requestedProviderCat === 'moto'
+          ? 'Moto Taxi'
+          : interpreted.requestedProviderCat === 'auto'
+          ? 'Auto Taxi'
+          : 'Auto Taxi, Moto Taxi, Delivery, Flete o Viajante';
+      spoken = `${nameVocative}ahora estás con rol de ${s.user.roleLabel || 'Pasajero'}. Para cambiar a ${target}, tocá tu Perfil arriba a la derecha, elegí el nuevo rol y guardá. Eso te habilita al instante el formulario correspondiente.`;
+      summary = [
+        `Rol actual: ${s.user.roleLabel || 'Pasajero'}`,
+        `Ir a Perfil (arriba a la derecha) → cambiar a ${target}`,
+      ];
+    } else if (form === 'reportar_evento') {
+      spoken = `${nameVocative}para reportar un evento (colectivo, retén policial, corte o choque): 1) En el Mapa tocá el botón de reportar o el marcador del colectivo. 2) Elegí el tipo de alerta, confirmá la calle y enviá. Tu reporte se segmenta automático por GPS y línea.`;
+      summary = [
+        '1) En Mapa → botón Reportar o ubicación de colectivo',
+        '2) Elegir tipo (retén, corte, choque, colectivo) y confirmar calle',
+        'Se segmenta por GPS y línea (paros/estado de sitio van a todas)',
+      ];
+    } else if (form === 'ticket') {
+      spoken = `${nameVocative}para enviar un Ticket: 1) Tocá Ticket en el panel inferior. 2) Escribí el asunto y detalle de tu consulta, reclamo o solicitud de publicidad. 3) Enviá y seguí la respuesta desde esa misma sección.`;
+      summary = [
+        '1) Panel inferior → Ticket',
+        '2) Completar asunto y mensaje',
+        '3) Enviar y revisar respuesta del equipo',
+      ];
+    } else if (form === 'sos') {
+      spoken = `${nameVocative}para configurar tu WhatsApp SOS: 1) Tocá tu Perfil arriba a la derecha. 2) Cargá el número de WhatsApp de tu contacto de emergencia y guardá. Si no lo tenés cargado y activás SOS por voz, el sistema avisa dos veces, hace silencio y llama al 911.`;
+      summary = [
+        '1) Perfil (arriba a la derecha) → contacto SOS',
+        '2) Guardar número de WhatsApp de confianza',
+        'Sin número registrado: 2 avisos → silencio → llamada al 911',
+      ];
+    } else {
+      spoken = `${nameVocative}decime qué formulario querés armar: prestar servicio, auspiciar comercio, pedir transporte, viaje compartido, reportar evento, ticket o SOS.`;
+      summary = ['Formularios disponibles: Prestar Servicio, Auspiciar, Pedir Viaje, Ticket, Evento y SOS'];
+    }
+
+    return {
+      spokenReply: spoken,
+      displaySummary: summary,
+      workflowMode: 'general',
+      matchedProviderIds: [],
+      matchedComercioIds: [],
+      uiAction: 'none',
+      responsePriority: 'instant_shortcut',
       updatedAtLabel,
       updatedMemory: nextMemory,
     };
@@ -3877,8 +4209,37 @@ export function processUppaDeterministicQuery(params: {
     };
   }
 
-  // 3. Flujo guiado determinístico: Prestar Servicio
+  // 3. Flujo guiado determinístico: Prestar Servicio (con validación de cambio de rol desde Perfil)
   if (interpreted.intent === 'prestar_servicio') {
+    const requestedCat = interpreted.requestedProviderCat;
+    if (s.user.isPasajero || s.user.isViajante || !s.user.isDriver) {
+      const targetLabel =
+        requestedCat === 'flete'
+          ? 'Flete'
+          : requestedCat === 'delivery'
+          ? 'Delivery'
+          : requestedCat === 'moto'
+          ? 'Moto Taxi'
+          : requestedCat === 'auto'
+          ? 'Auto Taxi'
+          : 'Auto Taxi, Moto Taxi, Flete o Delivery';
+      return {
+        spokenReply: `${nameVocative}ahora estás en rol de ${s.user.roleLabel || 'Pasajero'}. Para prestar servicio de ${targetLabel} y llenar el formulario con tus datos, primero entrá a tu Perfil y cambiá tu rol a ${targetLabel}. Una vez hecho ese cambio, completás datos personales, vehículo, póliza, elegís el pase y adjuntás el comprobante al alias luciaveronicag.`,
+        displaySummary: [
+          `1° Cambiar rol en Perfil: ${s.user.roleLabel || 'Pasajero'} → ${targetLabel}`,
+          '2° Completar formulario (datos, vehículo, patente, póliza y Políticas)',
+          '3° Transferir pase a luciaveronicag y subir comprobante',
+        ],
+        workflowMode: 'general',
+        matchedProviderIds: [],
+        matchedComercioIds: [],
+        uiAction: 'none',
+        responsePriority: 'instant_shortcut',
+        updatedAtLabel,
+        updatedMemory: nextMemory,
+      };
+    }
+
     const patch = extractPrestarPatchFromText(raw, norm, prestarDraft);
     const merged: PrestarDraftInput = {
       ...prestarDraft,
@@ -3916,12 +4277,12 @@ export function processUppaDeterministicQuery(params: {
       spokenReply = `Confirmado, ${merged.driverName}. Procesando tu habilitación de ${merged.serviceMode.toUpperCase()} por ${merged.selectedHours} horas en UPPA.`;
     } else if (missing.length === 0 && !merged.hasReceiptProof) {
       patch.requestReceiptUpload = true;
-      spokenReply = `${nameVocative}tus datos ya están cargados. Para completar el alta, transferí el pase de ${merged.selectedHours} horas al alias luciaveronicag y decí mapa para ir a prestadores y adjuntar el comprobante.`;
+      spokenReply = `${nameVocative}tus datos ya están cargados. Transferí el pase de ${merged.selectedHours} horas al alias luciaveronicag y subí el comprobante desde Prestadores.`;
     } else if (missing.length === 0 && merged.hasReceiptProof) {
       patch.readyForConfirmation = true;
       spokenReply = `${nameVocative}todo listo con tu comprobante adjunto. Decime confirmar para habilitar tu servicio ahora.`;
     } else {
-      spokenReply = `${nameVocative}vamos a registrar tu servicio de ${merged.serviceMode.toUpperCase()} por voz. Decime tu ${missing[0]}.${optionalReminder}`.trim();
+      spokenReply = `${nameVocative}vamos a registrar tu servicio de ${merged.serviceMode.toUpperCase()}. Decime tu ${missing[0]}.`;
     }
 
     return {
@@ -4218,7 +4579,7 @@ export function processUppaDeterministicQuery(params: {
           .map((st) => `${st.shortName} ${st.time}`)
           .join(' → ');
 
-        const spokenReply = `${nameVocative}el tren número ${lookup.queriedTrainNo} de la Línea Mitre es un ${primary.formationLabel.toLowerCase()}, circula ${primary.directionLabel}, en la grilla de ${primary.dayLabel}. Sale de ${primary.originStationName} a las ${primary.originTime} y llega a ${primary.destinationStationName} a las ${primary.destinationTime}. Horarios principales: ${keyStopsSpoken}.${retiroPart}${otherDaysPart}${livePart}${secondaryAddon} Te abro el Servicio Inteligente de Trenes para ver el recorrido completo.`;
+        const spokenReply = `${nameVocative}el tren número ${lookup.queriedTrainNo} de la Línea Mitre es un ${primary.formationLabel.toLowerCase()}, circula ${primary.directionLabel}, en la grilla de ${primary.dayLabel}. Sale de ${primary.originStationName} a las ${primary.originTime} y llega a ${primary.destinationStationName} a las ${primary.destinationTime}. Horarios principales: ${keyStopsSpoken}.${retiroPart}${otherDaysPart}${livePart}${secondaryAddon}`;
 
         const writtenReply = [
           `Tren Nº ${lookup.queriedTrainNo} · Línea Mitre (${primary.dayLabel})`,
@@ -4251,7 +4612,7 @@ export function processUppaDeterministicQuery(params: {
           workflowMode: 'general',
           matchedProviderIds: [],
           matchedComercioIds: [],
-          uiAction: 'open_tren',
+          uiAction: 'none',
           responsePriority: 'instant_shortcut',
           matchedClusterId: 'cluster_tren_mitre',
           updatedAtLabel,
@@ -4273,7 +4634,7 @@ export function processUppaDeterministicQuery(params: {
             }.`
           : '';
 
-      const spokenReply = `${nameVocative}el tren número ${lookup.queriedTrainNo} no figura en la grilla oficial del ramal Villa Ballester – Zárate de la Línea Mitre cargada en UPPA. ${lookup.parityHint} ${lookup.numberingRule}${suggestionsSpoken}${secondaryAddon} Te abro el Servicio Inteligente de Trenes para que puedas buscar cualquier número real de la grilla.`;
+      const spokenReply = `${nameVocative}el tren número ${lookup.queriedTrainNo} no figura en la grilla oficial del ramal Villa Ballester – Zárate de la Línea Mitre cargada en UPPA. ${lookup.parityHint} ${lookup.numberingRule}${suggestionsSpoken}${secondaryAddon}`;
 
       const writtenReply = [
         `Tren Nº ${lookup.queriedTrainNo}: no figura en la grilla Villa Ballester – Zárate de la Línea Mitre.`,
@@ -4307,7 +4668,7 @@ export function processUppaDeterministicQuery(params: {
         workflowMode: 'general',
         matchedProviderIds: [],
         matchedComercioIds: [],
-        uiAction: 'open_tren',
+        uiAction: 'none',
         responsePriority: 'instant_shortcut',
         matchedClusterId: 'cluster_tren_mitre',
         updatedAtLabel,
@@ -4342,7 +4703,7 @@ export function processUppaDeterministicQuery(params: {
           ? `hacia Villa Ballester salen ${todaySummary.haciaBallesterCount} servicios (primero ${todaySummary.firstToBallester.time}, último ${todaySummary.lastToBallester.time} desde ${todaySummary.firstToBallester.origin})`
           : '';
 
-      const spokenReply = `${nameVocative}en la grilla de hoy (${todaySummary.dayLabel}) del ramal Villa Ballester – Zárate de la Línea Mitre hay ${todaySummary.totalServices} servicios con frecuencia ${grid.approxFrequencyLabel}: ${firstLastZar}, y ${firstLastBal}. ${grid.numberingRule} ${inTransitText} En el Servicio Inteligente de Trenes podés buscar por número de tren, ver el semáforo de proximidad por colores, combinaciones a Retiro y el gráfico horario en vivo.${secondaryAddon} Te abro la sección de trenes.`;
+      const spokenReply = `${nameVocative}en la grilla de hoy (${todaySummary.dayLabel}) del ramal Villa Ballester – Zárate de la Línea Mitre hay ${todaySummary.totalServices} servicios (${grid.approxFrequencyLabel}): ${firstLastZar}, y ${firstLastBal}. ${grid.numberingRule} ${inTransitText}${secondaryAddon}`;
 
       return {
         spokenReply,
@@ -4354,7 +4715,6 @@ export function processUppaDeterministicQuery(params: {
           `Estaciones: ${grid.stations.join(' – ')}`,
           grid.numberingRule,
           inTransitText,
-          'Servicio Inteligente: buscador por N° de tren/ciudad/horario, semáforo en vivo, mapa del ramal, filtro Retiro y gráfico Marey.',
         ].join('\n'),
         displaySummary: [
           `${grid.branchName} (${todaySummary.dayLabel})`,
@@ -4365,7 +4725,7 @@ export function processUppaDeterministicQuery(params: {
         workflowMode: 'general',
         matchedProviderIds: [],
         matchedComercioIds: [],
-        uiAction: 'open_tren',
+        uiAction: 'none',
         responsePriority: 'instant_shortcut',
         matchedClusterId: 'cluster_tren_mitre',
         updatedAtLabel,
@@ -4401,7 +4761,7 @@ export function processUppaDeterministicQuery(params: {
         : '';
 
     return {
-      spokenReply: `${nameVocative}en la estación ${requestedStation?.stationName || context.nearestStation.name} de la Línea Mitre, ${dirBal}, y ${dirZar}.${inTransitBrief} ${noticeText} También podés preguntarme por un número de tren específico, como el 2534 o el 2721, o por la grilla completa.${secondaryAddon} Te abro horarios de trenes; decí volver para regresar conmigo, o mapa para ir al mapa.`,
+      spokenReply: `${nameVocative}en ${requestedStation?.stationName || context.nearestStation.name} (Línea Mitre), ${dirBal}, y ${dirZar}.${inTransitBrief} ${noticeText}${secondaryAddon}`.trim(),
       displaySummary: [
         `Estación: ${requestedStation?.stationName || context.nearestStation.name} (grilla ${s.trainMitre.dayType.replace('_', ' ')})`,
         bal ? `Hacia V. Ballester / Retiro: ${bal.departureTime} (${bal.inLabel}) · Tren ${bal.trainNo}` : 'Hacia V. Ballester: sin próximas salidas hoy',
@@ -4411,7 +4771,7 @@ export function processUppaDeterministicQuery(params: {
       workflowMode: 'general',
       matchedProviderIds: [],
       matchedComercioIds: [],
-      uiAction: 'open_tren',
+      uiAction: 'none',
       responsePriority: 'instant_shortcut',
       matchedClusterId: 'cluster_tren_mitre',
       updatedAtLabel,
@@ -4587,7 +4947,7 @@ export function processUppaDeterministicQuery(params: {
       workflowMode: 'general',
       matchedProviderIds: [],
       matchedComercioIds: [],
-      uiAction: interpreted.asksSchedules ? 'open_stops' : 'none',
+      uiAction: 'none',
       responsePriority: 'instant_shortcut',
       updatedAtLabel,
       updatedMemory: nextMemory,
@@ -4617,15 +4977,13 @@ export function processUppaDeterministicQuery(params: {
     if (matched.length > 0) {
       const namesPreview = matched
         .slice(0, isFastCompact ? 2 : 3)
-        .map((p) => `${p.driverName}, con ${p.vehicleModel} en ${p.ciudad}`)
+        .map((p) => `${p.driverName} (${p.vehicleModel}, ${p.ciudad})`)
         .join('; ');
-      spokenReply = isFastCompact || alreadyGreeted
-        ? `${nameVocative}hay ${matched.length} de ${catLabel}: ${namesPreview}.${secondaryAddon} Decí taxis y motos para ver sus tarjetas y escribirles por WhatsApp.`
-        : `${nameVocative}encontré ${matched.length} opciones de ${catLabel} activas: ${namesPreview}.${secondaryAddon} Para ver sus tarjetas y escribirles por WhatsApp directo, decí taxis y motos o mapa, y luego volver para regresar conmigo.`;
+      spokenReply = `${nameVocative}hay ${matched.length} ${catLabel} disponibles ahora: ${namesPreview}.${secondaryAddon}`;
     } else {
       spokenReply = isViajanteContext
-        ? `${nameVocative}en este momento no hay Auto Taxi activos en línea para Viaje Compartido.${optionalReminder}`.trim()
-        : `${nameVocative}en este momento no hay servicios de ${catLabel} activos en línea. Actualmente están activos ${counts.auto} Auto Taxi, ${counts.moto} Moto Taxi, ${counts.delivery} Delivery y ${counts.flete} Flete.${optionalReminder}`.trim();
+        ? `${nameVocative}ahora no hay Auto Taxi activos para Viaje Compartido.`
+        : `${nameVocative}ahora no hay ${catLabel} activos. En línea: ${counts.auto} Auto Taxi, ${counts.moto} Moto Taxi, ${counts.delivery} Delivery y ${counts.flete} Flete.`;
     }
 
     return {
@@ -4641,7 +4999,7 @@ export function processUppaDeterministicQuery(params: {
       workflowMode: matched.length > 0 ? 'whatsapp_servicio' : 'general',
       matchedProviderIds: matched.map((p) => p.id),
       matchedComercioIds: [],
-      uiAction: matched.length === 0 ? 'open_taxis' : 'none',
+      uiAction: 'none',
       responsePriority: 'instant_shortcut',
       updatedAtLabel,
       updatedMemory: nextMemory,
@@ -5079,8 +5437,8 @@ export function processUppaDeterministicQuery(params: {
     const lineLabel =
       interpreted.line && interpreted.line !== 'mitre' ? ` para la línea ${interpreted.line.toUpperCase()}` : '';
     const spokenReply = stop
-      ? `${nameVocative}tu parada más cercana${lineLabel} del corredor ${s.location.corridorTitle} es ${stop.name}, a ${stop.distMeters} metros (${stop.walkMin} minutos caminando). La estación del Tren Mitre más próxima es ${st.name}, a ${st.distKm} kilómetros.${secondaryAddon} Te abro paradas; decí volver para regresar conmigo, o mapa para ir al mapa.`
-      : `${nameVocative}tu estación del Tren Mitre más cercana es ${st.name}, a ${st.distKm} kilómetros.${secondaryAddon} Te abro paradas; decí volver para regresar conmigo, o mapa para ir al mapa.`;
+      ? `${nameVocative}tu parada más cercana${lineLabel} del corredor ${s.location.corridorTitle} es ${stop.name}, a ${stop.distMeters} metros (${stop.walkMin} min a pie). La estación del Tren Mitre más próxima es ${st.name}, a ${st.distKm} km.${secondaryAddon}`
+      : `${nameVocative}tu estación del Tren Mitre más cercana es ${st.name}, a ${st.distKm} km.${secondaryAddon}`;
 
     return {
       spokenReply,
@@ -5091,7 +5449,7 @@ export function processUppaDeterministicQuery(params: {
       workflowMode: 'general',
       matchedProviderIds: [],
       matchedComercioIds: [],
-      uiAction: 'open_stops',
+      uiAction: 'none',
       responsePriority: 'instant_shortcut',
       updatedAtLabel,
       updatedMemory: nextMemory,
@@ -5147,51 +5505,84 @@ export function processUppaDeterministicQuery(params: {
           }).`
         : `No hay mensajes recientes de retrasos, accidentes ni problemas de tránsito para calcular el sentimiento de ${scopeLabel}.`;
 
-    const incText =
-      incidents.length > 0
-        ? `Hay ${incidents.length} alertas activas en ${scopeLabel}: ${incidents
+    const globalAlerts = s.globalAlerts || [];
+    const globalNote =
+      globalAlerts.length > 0
+        ? ` Alerta global para todas las líneas y Tren Mitre: ${globalAlerts
             .slice(0, 2)
-            .map((e) => `${e.title} en ${e.street || 'el corredor'} (hace ${e.minutesAgo} min)`)
+            .map((e) => `${e.title}${e.street ? ` (${e.street})` : ''}`)
+            .join('; ')}.`
+        : '';
+
+    const asksPoliceCheckpoint = hasAnyKeyword(norm, [
+      'reten',
+      'retenes',
+      'operativo',
+      'policia',
+      'policial',
+      'gendarmeria',
+      'cana',
+      'alcoholemia',
+      'control',
+      'controles',
+    ]);
+    const policeControls = incidents.filter((e) => e.type === 'control');
+    const otherIncidents = incidents.filter((e) => e.type !== 'control');
+
+    const incText = asksPoliceCheckpoint
+      ? policeControls.length > 0
+        ? `Hay ${policeControls.length} control o retén policial reportado en ${scopeLabel}: ${policeControls
+            .slice(0, 2)
+            .map((e) => `${e.title}${e.street ? ` en ${e.street}` : ''} (hace ${e.minutesAgo} min)`)
             .join(', ')}.`
-        : `No hay cortes ni incidentes reportados en el mapa de ${scopeLabel}.`;
+        : `No hay retenes ni controles policiales reportados ahora en ${scopeLabel}.`
+      : incidents.length > 0
+      ? `Alertas activas en ${scopeLabel}: ${incidents
+          .slice(0, 2)
+          .map((e) => `${e.title}${e.street ? ` en ${e.street}` : ''} (hace ${e.minutesAgo} min)`)
+          .join(', ')}.`
+      : `Sin cortes, retenes ni accidentes reportados en ${scopeLabel}.`;
+
     const newsText =
       externalNews.length > 0
-        ? `Según los medios consultados: ${externalNews
-            .slice(0, 3)
-            .map((n) => `${n.sourceLabel} informa ${n.headline.trim().replace(/[.!?]+$/, '')}`)
+        ? ` Prensa: ${externalNews
+            .slice(0, 2)
+            .map((n) => `${n.sourceLabel}: ${n.headline.trim().replace(/[.!?]+$/, '')}`)
             .join('; ')}.`
-        : `No hay alertas externas de alto impacto vigentes para ${scopeLabel} en este momento.`;
+        : '';
     const chatText = prioritizedMsg
-      ? `En el chat exclusivo de ${scopeLabel} (solo tránsito/retrasos/accidentes), ${prioritizedMsg.author} comentó hace ${prioritizedMsg.minutesAgo} minutos: "${prioritizedMsg.text}".`
+      ? ` Chat ${scopeLabel} (${prioritizedMsg.author}): "${prioritizedMsg.text}".`
       : '';
 
+    const formattedIncText = nameVocative
+      ? incText.charAt(0).toLowerCase() + incText.slice(1)
+      : incText;
+    const otherWord = otherIncidents.length === 1 ? 'evento' : 'eventos';
+    const conciseReply = asksPoliceCheckpoint
+      ? `${nameVocative}${formattedIncText}${globalNote}${otherIncidents.length > 0 ? ` Además hay ${otherIncidents.length} ${otherWord} más en la línea.` : ''}`.trim()
+      : `${nameVocative}en ${scopeLabel}, Rotonda McDonald's está ${s.corridorStatus.rotondaStage.toLowerCase()}. ${incText}${globalNote}${newsText}${chatText}${secondaryAddon}`.trim();
+
     return {
-      spokenReply: `${nameVocative}en ${scopeLabel}, la Rotonda McDonald's está ${s.corridorStatus.rotondaStage.toLowerCase()}. ${sentimentText} ${newsText} ${incText} ${chatText}${secondaryAddon}${
-        explicitlyWantsChat
-          ? ' Te abro el chat zonal; decí volver para regresar conmigo, o mapa para ir al mapa.'
-          : ''
-      }`.trim(),
+      spokenReply: conciseReply,
       displaySummary: [
-        `Rotonda McDonald's: ${s.corridorStatus.rotondaStage} (${s.corridorStatus.rotondaSummary})`,
+        ...(globalAlerts.length > 0
+          ? [`ALERTA GLOBAL: ${globalAlerts.map((e) => e.title).join(' · ')}`]
+          : []),
+        `Rotonda McDonald's: ${s.corridorStatus.rotondaStage}`,
         `Sentimiento (${scopeLabel}): ${sentiment.statusShortLabel}${
           sentiment.score !== null ? ` (${sentiment.score}/100)` : ''
-        } · ${sentiment.evaluatedIncidentMessages} msj. de retrasos/accidentes/tránsito`,
-        ...(externalNews.length > 0
-          ? externalNews
-              .slice(0, 3)
-              .map((n) => `Noticia (${n.sourceLabel}): ${n.headline.trim().replace(/[.!?]+$/, '')}`)
-          : [`Sin noticias viales externas activas para ${scopeLabel}`]),
+        }`,
         incidents.length > 0
           ? `Alertas mapa (${incidents.length}): ${incidents
               .slice(0, 2)
               .map((e) => `${e.title} · hace ${e.minutesAgo} min`)
               .join(' | ')}`
-          : `Sin cortes ni incidentes activos en el mapa de ${scopeLabel}`,
+          : `Sin cortes, retenes ni incidentes en ${scopeLabel}`,
         ...(latestIncidentChats.length > 0
           ? latestIncidentChats.map(
-              (m) => `Alerta chat ${scopeLabel} (${m.author}): "${m.text}"`
+              (m) => `Chat ${scopeLabel} (${m.author}): "${m.text}"`
             )
-          : [`Sin reportes de retrasos, accidentes ni tránsito en el chat de ${scopeLabel}`]),
+          : []),
       ],
       workflowMode: 'general',
       matchedProviderIds: [],
@@ -5206,12 +5597,8 @@ export function processUppaDeterministicQuery(params: {
   // 13b. Navegación por voz al Mapa principal ("mapa") o a secciones específicas
   if (interpreted.intent === 'ir_al_mapa') {
     return {
-      spokenReply:
-        'Listo, vamos al mapa. Ahí podés cambiar de línea manos libres diciendo 228 Zárate Escobar, 228 Zárate Luján, 228 Zárate Lima, 228 Zárate Campana, línea 194, línea 204 o tren Mitre; y decí volver cuando quieras regresar conmigo.',
-      displaySummary: [
-        'Volviendo al mapa principal',
-        'Comandos manos libres: "228 Zárate-Escobar", "228 Zárate-Luján", "228 Zárate-Lima", "228 Zárate-Campana", "Línea 194", "Línea 204", "Tren Mitre" o "Volver"',
-      ],
+      spokenReply: 'Listo, vamos al mapa.',
+      displaySummary: ['Volviendo al mapa principal'],
       workflowMode: 'general',
       matchedProviderIds: [],
       matchedComercioIds: [],
@@ -5235,8 +5622,7 @@ export function processUppaDeterministicQuery(params: {
       map: {
         action: 'open_map',
         label: 'Mapa principal',
-        spoken:
-          'Listo, vamos al mapa. Podés cambiar de línea manos libres diciendo 228 Zárate Escobar, 228 Zárate Luján, 228 Zárate Lima, 228 Zárate Campana, línea 194, línea 204 o tren Mitre, y volver para regresar conmigo.',
+        spoken: 'Listo, vamos al mapa.',
       },
       taxis: { action: 'open_taxis', label: 'Taxis & Motos', spoken: 'Listo, te llevo a Taxis y Motos.' },
       sos: {
@@ -5304,6 +5690,9 @@ export function processUppaDeterministicQuery(params: {
         'hola',
         'buenas',
         'que tal',
+        'como estas',
+        'todo bien',
+        'como andas',
         'ey',
         'oye',
         'uppa',
@@ -5322,8 +5711,8 @@ export function processUppaDeterministicQuery(params: {
       !hasAnyKeyword(norm, ['que haces', 'que podes hacer', 'que puedes hacer', 'como funciona', 'ayuda']);
     if (isQuickCue) {
       return {
-        spokenReply: `¡Sí${nameComma}, decime! ¿Qué necesitás saber?`,
-        displaySummary: ['UPPA atento para asistirte'],
+        spokenReply: `¡Todo bien${nameComma}! Tocá el micrófono cuando quieras y te ayudo.`,
+        displaySummary: ['UPPA listo para asistirte'],
         workflowMode: 'general',
         matchedProviderIds: [],
         matchedComercioIds: [],
@@ -5336,14 +5725,12 @@ export function processUppaDeterministicQuery(params: {
 
     return {
       spokenReply: isViajanteContext
-        ? `${nameVocative}soy UPPA, tu asistente por voz en modo Viajante. Podés preguntarme por Viaje Compartido en Auto Taxi, Agendar Viaje, mejor ranking de Auto Taxi, modos de uso de cada sección, Políticas y Descargo de tu rol, horarios del Tren Mitre, colectivos, clima o comercios. ${COMMAND_REMINDER_FULL}`
-        : `${nameVocative}soy UPPA, tu asistente por voz. Podés preguntarme por lluvia y clima, horarios del Tren Mitre, colectivos, paradas, Auto Taxi, Moto Taxi, Delivery, Fletes, mejor ranking de prestadores, requisitos para prestar servicio, modos de uso de la letra i, Políticas y Descargo o comercios activos. ${COMMAND_REMINDER_FULL}`,
+        ? `${nameVocative}soy UPPA. Preguntame por Viaje Compartido, colectivos, Tren Mitre, eventos, clima, usuarios conectados o cómo completar cualquier formulario.`
+        : `${nameVocative}soy UPPA. Preguntame por colectivos, Tren Mitre, motos o autos disponibles, retenes o eventos, clima, usuarios conectados o cómo completar cualquier formulario.`,
       displaySummary: [
-        'Colectivos y recorridos: líneas 228, 194, 204 y Lima ↔ Zárate.',
-        'Tren Mitre: próximos horarios y avisos oficiales de servicio.',
-        isViajanteContext
-          ? 'Viajante: Viaje Compartido en Auto Taxi, Políticas & Descargo, Ranking y modos de uso.'
-          : 'Clima y servicios: Auto/Moto Taxi, Delivery, Flete, Ranking, Políticas y modos de uso.',
+        'Colectivos, Tren Mitre, clima y alertas globales / por zona',
+        'Motos, autos, delivery, fletes, comercios y usuarios conectados',
+        'Guías paso a paso: Prestar Servicio, Auspiciar, Ticket, Eventos y SOS',
       ],
       workflowMode: 'general',
       matchedProviderIds: [],
@@ -5355,14 +5742,11 @@ export function processUppaDeterministicQuery(params: {
     };
   }
 
-  // 15. Fuera de contexto de la plataforma UPPA
+  // 15. Respuesta amable y breve cuando no coincide con un comando específico
   return {
-    spokenReply: isViajanteContext
-      ? `${nameVocative}solo puedo responder consultas de la plataforma UPPA: colectivos, horarios del Tren Mitre, clima, paradas, Viaje Compartido en Auto Taxi, ranking de Auto Taxi, modos de uso o Políticas y Descargo.${optionalReminder} ¿En qué te ayudo?`.replace(/\s+/g, ' ').trim()
-      : `${nameVocative}solo puedo responder consultas relacionadas con la plataforma UPPA: colectivos, horarios del Tren Mitre, clima, paradas, Auto Taxi, Moto Taxi, Delivery, Flete, ranking, requisitos de prestador, modos de uso, Políticas y Descargo o comercios activos.${optionalReminder} ¿En qué te ayudo?`.replace(/\s+/g, ' ').trim(),
+    spokenReply: `${nameVocative}no estoy seguro de cómo ayudarte con eso todavía, pero decime si buscás colectivos, Tren Mitre, motos o autos, retenes o eventos, clima, comercios o cómo armar un formulario en UPPA.`.replace(/\s+/g, ' ').trim(),
     displaySummary: [
-      'Consulta fuera del alcance general de UPPA.',
-      'Temas disponibles: colectivos, Tren Mitre, clima, paradas, tránsito, prestadores, ranking y políticas.',
+      'Preguntame por colectivos, Tren Mitre, motos/autos, eventos, clima o formularios.',
     ],
     workflowMode: 'general',
     matchedProviderIds: [],

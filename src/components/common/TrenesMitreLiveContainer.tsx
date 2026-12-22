@@ -32,10 +32,20 @@ import {
 import { getExactDistanceKm } from '../../utils/geolocation';
 import { playMicroSound } from '../../utils/soundEffects';
 import { formatLiveDateTimeParts } from '../../utils/liveDateTime';
-import { MitreOfficialLiveState } from '../../types';
+import { MapEvent, MitreOfficialLiveState } from '../../types';
+import {
+  fetchTrafficNewsAlerts,
+  TrafficNewsAlertItem,
+} from '../../services/trafficNewsService';
+import {
+  isGlobalAllLinesMapEvent,
+  isGlobalTrafficNewsItem,
+} from '../../utils/eventSegmentation';
+import { isMapEventExpired } from '../../utils/eventExpiration';
 
 interface TrenesMitreLiveContainerProps {
   userLocation?: { lat: number; lng: number; address?: string; isSimulated?: boolean } | null;
+  allEvents?: MapEvent[];
   hasActivePassengerTracking?: boolean;
   isExternalMenuOpen?: boolean;
   onOpenTrainSection: (stationId: string) => void;
@@ -45,6 +55,7 @@ interface TrenesMitreLiveContainerProps {
 
 export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> = ({
   userLocation = null,
+  allEvents = [],
   hasActivePassengerTracking = false,
   isExternalMenuOpen = false,
   onOpenTrainSection,
@@ -59,7 +70,24 @@ export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> =
   const [gridDirection, setGridDirection] = useState<TrainDirection>('hacia_ballester');
   const [gridDayType, setGridDayType] = useState<TrainDayType>(() => getDefaultTrainDayType());
   const [nowDate, setNowDate] = useState<Date>(() => new Date());
+  const [externalTrafficAlerts, setExternalTrafficAlerts] = useState<TrafficNewsAlertItem[]>([]);
   const isDismissedByCloseRef = useRef(false);
+
+  useEffect(() => {
+    let active = true;
+    const loadAlerts = async () => {
+      const payload = await fetchTrafficNewsAlerts();
+      if (active && payload?.items) {
+        setExternalTrafficAlerts(payload.items);
+      }
+    };
+    void loadAlerts();
+    const timer = window.setInterval(loadAlerts, 10 * 60 * 1000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, []);
 
   useEffect(() => {
     const id = window.setInterval(() => setNowDate(new Date()), 10000);
@@ -230,6 +258,34 @@ export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> =
     }
 
     const marqueeParts: string[] = [];
+    const nowMs = nowDate.getTime();
+
+    // Alertas globales que afectan a TODAS las líneas (ej. paro nacional, estado de sitio, huelga general)
+    const activeGlobalMapEvents = allEvents.filter(
+      (ev) => !isMapEventExpired(ev, nowMs) && isGlobalAllLinesMapEvent(ev)
+    );
+    activeGlobalMapEvents.slice(0, 2).forEach((ev) => {
+      marqueeParts.push(
+        `🚨 ALERTA GENERAL · ${ev.title}${ev.streetAddress ? ` (${ev.streetAddress})` : ''}`
+      );
+    });
+
+    const activeGlobalNews = externalTrafficAlerts.filter(
+      (item) => item.isStillActive !== false && isGlobalTrafficNewsItem(item)
+    );
+    activeGlobalNews.slice(0, 2).forEach((item) => {
+      marqueeParts.push(
+        `🚨 ${item.tag || item.sourceLabel} · ${item.headline.trim().replace(/[.!?]+$/, '')}`
+      );
+    });
+
+    if (activeGlobalMapEvents.length > 0 || activeGlobalNews.length > 0) {
+      if (!isInterruptedNow) {
+        statusBadge = 'ALERTA GLOBAL';
+        badgeToneClass = 'border-rose-400/75 text-rose-200 bg-rose-500/25';
+        borderToneClass = 'border-rose-400/60 bg-rose-500/[0.08]';
+      }
+    }
 
     if (officialNotice?.hasNotice && officialNotice.combinedBannerText) {
       marqueeParts.push(
