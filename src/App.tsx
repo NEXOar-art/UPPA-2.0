@@ -657,13 +657,14 @@ export default function App() {
   const [taxis, setTaxis] = useState<TaxiListing[]>([]);
   const [payments, setPayments] = useState<PaymentProof[]>(MOCK_PAYMENTS);
   const [messages, setMessages] = useState<ChatMessage[]>(MOCK_CHAT_MESSAGES);
-  // Publicidades reales en el banner (Rotisería Malvinas, Nexo Art y CV-ATS)
+  // Publicidades reales en el banner (Rotisería Malvinas, Nexo Art, CV-ATS y Mercado de Locales)
   const [ads, setAds] = useState<AdListing[]>(() =>
     MOCK_ADS.filter(
       (a) =>
         a.id === 'ad-rotiseria-malvinas' ||
         a.id === 'ad-nexo-art' ||
-        a.id === 'ad-cv-ats'
+        a.id === 'ad-cv-ats' ||
+        a.id === 'ad-mercado-de-locales'
     )
   );
   const [isAdBannerEnabled, setIsAdBannerEnabled] = useState<boolean>(false);

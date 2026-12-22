@@ -411,4 +411,18 @@ export const MOCK_ADS: AdListing[] = [
     discountBadge: '📄 CV + Carta',
     isActive: true,
   },
+  {
+    id: 'ad-mercado-de-locales',
+    businessName: 'Tienda Online Mercado de Locales',
+    category: 'Tienda Online & Compras',
+    title: 'Todo lo que buscás, en un solo lugar',
+    description: 'Explorá nuestros productos, comprá de manera online y recibí tu compra donde estés. Hogar y Deco, Tecnología, Belleza y Cuidado y más categorías.',
+    phone: '',
+    linkUrl: 'https://mercado-de-locales.mishop.ar',
+    imageUrl: '/assets/aistudio/MERCADO_FLYER_2b68040a.jpg',
+    flyerUrl: '/assets/aistudio/MERCADO_FLYER_2b68040a.jpg',
+    zone: 'Zárate ↔ Campana · Online',
+    discountBadge: '🛒 Tienda Online',
+    isActive: true,
+  },
 ];
