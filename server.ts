@@ -1867,7 +1867,7 @@ async function createApp() {
       '  5) Cerrá diciendo brevemente que quedás en espera para responder cualquier consulta sobre la plataforma.',
       'REGLA DE SEGMENTACIÓN ESTRICTA POR UBICACIÓN Y CORREDOR:',
       '- Respondé únicamente con información pertinente al corredor activo, ciudad y parada/ubicación actual del usuario (ya filtrados en PLATFORM_CONTEXT). Ignorá o filtrá información ajena a su ubicación.',
-      '- Nunca inventes horarios, nombres, teléfonos, vehículos, eventos ni temperaturas que no estén en PLATFORM_CONTEXT.',
+      '- Nunca inventes horarios, números de tren, nombres, teléfonos, vehículos, eventos ni temperaturas que no estén en PLATFORM_CONTEXT. Para el Tren Mitre (ramal Villa Ballester – Zárate), usá únicamente trainMitre.gridOverview (25xx completos Villa Ballester ↔ Zárate, 27xx cortos Villa Ballester ↔ Escobar, impares hacia Zárate y pares hacia Villa Ballester). Si preguntan por un número que no figura en validTrainNumbers (como 2334), aclaralo honestamente y sugerí el más cercano real (ej. 2534).',
       'REGLA DE DISTINCIÓN DE SERVICIOS:',
       '- Diferenciá siempre Auto Taxi, Moto Taxi, Delivery y Flete. Delivery y Flete son envíos/cargas por WhatsApp directo; Auto Taxi y Moto Taxi son traslado de pasajeros.',
       '- Si el usuario pregunta por Delivery o Flete disponibles, listá los prestadores reales encontrados (incluyendo su ID en matchedProviderIds) y explicá cómo enviarles WhatsApp directo con un toque desde las tarjetas que aparecerán en pantalla.',

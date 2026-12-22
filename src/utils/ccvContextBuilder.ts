@@ -22,6 +22,7 @@ import {
   findNextTrainForStation,
   formatMinutesDelta,
   getDefaultTrainDayType,
+  getMitreGridOverview,
 } from '../data/trenMitreData';
 import { GAS_STATIONS_DATA, HOSPITALS_DATA } from '../data/poiCorredorData';
 import { getExactDistanceKm, UserLocation } from './geolocation';
@@ -519,6 +520,8 @@ export function buildCcvPlatformContext(input: CcvContextBuildInput) {
         : null,
     };
   });
+  const mitreGridOverview = getMitreGridOverview(now);
+  const isMitreInterruptedNow = Boolean(input.mitreOfficialState?.isServiceInterruptedNow);
 
   // Prestadores activos categorizados (sin mezclar Delivery/Flete con Auto/Moto) + promedio real
   const calificacionesList = input.calificaciones || [];
@@ -972,13 +975,17 @@ export function buildCcvPlatformContext(input: CcvContextBuildInput) {
           ? {
               title: input.mitreOfficialState.notice.primaryTitle,
               body: input.mitreOfficialState.notice.primaryBody,
-              isInterruptedNow: Boolean(input.mitreOfficialState.isServiceInterruptedNow),
+              isInterruptedNow: isMitreInterruptedNow,
               pauseReasonLabel: input.mitreOfficialState.pauseReasonLabel || null,
             }
           : null,
-        isServiceInterruptedNow: Boolean(input.mitreOfficialState?.isServiceInterruptedNow),
+        isServiceInterruptedNow: isMitreInterruptedNow,
         pauseReasonLabel: input.mitreOfficialState?.pauseReasonLabel || null,
         upcomingByStation: trainSchedulesSummary,
+        gridOverview: {
+          ...mitreGridOverview,
+          inTransitNow: isMitreInterruptedNow ? [] : mitreGridOverview.inTransitNow,
+        },
       },
       providers: {
         counts: countsByCategory,

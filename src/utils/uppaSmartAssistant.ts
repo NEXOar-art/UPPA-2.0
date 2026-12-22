@@ -7,6 +7,7 @@ import {
 } from './ccvContextBuilder';
 import { filterTrafficAlertsForCorridor } from '../services/trafficNewsService';
 import { parseSosVoiceAction } from './sosWhatsapp';
+import { lookupMitreTrainByNumber } from '../data/trenMitreData';
 
 export type UppaIntent =
   | 'admin_blocked'
@@ -172,7 +173,8 @@ export function normalizeUppaText(raw: string): string {
     .toLowerCase()
     .replace(/[¿?¡!.,;:()[\]"]/g, ' ')
     .replace(/\b(b°|barrio)\b/g, 'barrio')
-    .replace(/\b(nro|num|n°)\b/g, 'numero')
+    .replace(/(^|\s)n\s*[°º]\.?\s*/g, '$1numero ')
+    .replace(/\b(nro|num)\b/g, 'numero')
     .replace(/\b(v\.?\s*ballester|ballester)\b/g, 'villa ballester')
     .replace(/\b(est\.?)\b/g, 'estacion')
     .replace(/\badmosferic(a|o)\b/g, 'atmosferic$1')
@@ -251,8 +253,86 @@ function extractLineNumber(norm: string): UppaLineNumber | null {
   if (/\blima\b/.test(norm) && /\b(colectivo|bondi|micro|linea|bus|ramal)\b/.test(norm)) {
     return 'lima';
   }
-  if (/\b(mitre|tren|trenes|ferrocarril|formacion)\b/.test(norm)) return 'mitre';
+  if (/\b(mitre|tren|trenes|ferrocarril|formacion|formaciones)\b/.test(norm)) return 'mitre';
   return null;
+}
+
+function extractTrainNumberFromQuery(norm: string): string | null {
+  if (!norm) return null;
+  // Evitar confundir teléfonos (8+ dígitos), años (19xx/20xx) o importes con números de tren
+  const explicitMatch = norm.match(
+    /\b(?:tren|formacion|servicio)\s+(?:numero\s+)?(\d{4})\b/
+  );
+  if (explicitMatch) {
+    return explicitMatch[1];
+  }
+  const numeroWithTrainContext = norm.match(
+    /\bnumero\s+(?:de\s+(?:tren|formacion|servicio)\s+)?(\d{4})\b/
+  );
+  if (
+    numeroWithTrainContext &&
+    !/\b(whatsapp|telefono|celular|contacto|dni|poliza|patente|comercio|documento|ticket)\b/.test(
+      norm
+    )
+  ) {
+    const candidate = numeroWithTrainContext[1];
+    if (!/^(19\d\d|20[0-3]\d)$/.test(candidate)) {
+      return candidate;
+    }
+  }
+  // Si el usuario dice directamente un número 25xx o 27xx (rango oficial del ramal Mitre Ballester-Zárate)
+  const mitreRangeMatch = norm.match(/\b(2[57]\d{2})\b/);
+  if (
+    mitreRangeMatch &&
+    !/\b(pesos|dolares|metros|km|kilometros|whatsapp|telefono|celular|dni|poliza|calle|altura)\b/.test(
+      norm
+    ) &&
+    !/\d{7,}/.test(norm.replace(/\s+/g, ''))
+  ) {
+    return mitreRangeMatch[1];
+  }
+  // Si dice "el 2334" o "2334" junto a indicios ferroviarios
+  const contextNumMatch = norm.match(/\b(\d{4})\b/);
+  if (
+    contextNumMatch &&
+    !/^(19\d\d|20[0-3]\d)$/.test(contextNumMatch[1]) &&
+    /\b(tren|trenes|mitre|formacion|formaciones|ramal|grilla|estacion|ballester|retiro|escobar|campana|zarate|horario|horarios|pertenece|destino)\b/.test(
+      norm
+    ) &&
+    !/\b(whatsapp|telefono|celular|dni|poliza|pesos|comercio|nexo|rotiseria)\b/.test(norm)
+  ) {
+    return contextNumMatch[1];
+  }
+  return null;
+}
+
+function asksTrainGridOrSmartServiceQuery(norm: string): boolean {
+  return hasAnyKeyword(norm, [
+    'grilla',
+    'servicio inteligente',
+    'tren inteligente',
+    'todos los horarios',
+    'horarios completos',
+    'tabla de horarios',
+    'cuantos trenes',
+    'primer tren',
+    'ultimo tren',
+    'en circulacion',
+    'en via',
+    'corriendo ahora',
+    'frecuencia del tren',
+    'frecuencia de trenes',
+    'como funciona el tren',
+    'estaciones del mitre',
+    'estaciones del tren',
+    'servicios cortos',
+    'servicio corto',
+    'combinacion retiro',
+    'combinaciones a retiro',
+    'numeracion',
+    'grafico horario',
+    'marey',
+  ]);
 }
 
 function hasAnyKeyword(norm: string, words: string[]): boolean {
@@ -836,6 +916,8 @@ export interface InterpretedQuery {
   navigationTarget?: 'map' | 'taxis' | 'sos' | 'viajante' | 'chat' | 'ticket' | 'publicidad';
   secondaryIntent?: 'consultar_clima' | 'consultar_fecha_hora' | 'consultar_trenes' | 'consultar_colectivos' | 'consultar_prestadores';
   extractedKeywords?: string[];
+  queriedTrainNumber?: string | null;
+  asksTrainGridOrSmartService?: boolean;
 }
 
 // ==========================================
@@ -1219,6 +1301,8 @@ export function interpretUppaQuery(
   const norm = normalizeUppaText(rawText);
   const { origin, destination, mentionedLocalities } = extractOriginDestination(norm);
   let line = extractLineNumber(norm);
+  const queriedTrainNumber = extractTrainNumberFromQuery(norm);
+  const asksTrainGridOrSmartService = asksTrainGridOrSmartServiceQuery(norm);
 
   // 1. Seguridad admin primero
   if (isAdminSecuritySensitiveQuery(norm)) {
@@ -2209,6 +2293,8 @@ export function interpretUppaQuery(
   ]);
   if (
     (asksExactTime || asksExactDate) &&
+    !queriedTrainNumber &&
+    !asksTrainGridOrSmartService &&
     !hasAnyKeyword(norm, ['tren', 'colectivo', 'bondi', 'micro', '228', '194', '204', 'salida', 'sale', 'llega'])
   ) {
     const shortcutKind: InterpretedQuery['shortcutKind'] =
@@ -2235,9 +2321,11 @@ export function interpretUppaQuery(
     };
   }
 
-  // 6. Trenes & Noticias Mitre
+  // 6. Trenes & Noticias Mitre (incluye consulta por número de tren y grilla/servicio inteligente)
   if (
     line === 'mitre' ||
+    Boolean(queriedTrainNumber) ||
+    asksTrainGridOrSmartService ||
     hasAnyKeyword(norm, ['tren', 'trenes', 'mitre', 'ferrocarril', 'formacion', 'formaciones', 'retiro', 'villa ballester'])
   ) {
     return {
@@ -2252,6 +2340,8 @@ export function interpretUppaQuery(
       asksRecentReports,
       asksReturnTrip,
       asksNews,
+      queriedTrainNumber,
+      asksTrainGridOrSmartService,
     };
   }
 
@@ -4092,8 +4182,198 @@ export function processUppaDeterministicQuery(params: {
     };
   }
 
-  // 7. Trenes Mitre y noticias ferroviarias
+  // 7. Trenes Mitre: consulta por N° de tren, grilla completa, servicio inteligente y próximos horarios
   if (interpreted.intent === 'consultar_trenes') {
+    const nowForTrain = new Date(s.dateTime.updatedAtMs || Date.now());
+    const grid = s.trainMitre.gridOverview;
+    const noticeText = s.trainMitre.isServiceInterruptedNow
+      ? `Aviso oficial vigente: ${s.trainMitre.pauseReasonLabel || s.trainMitre.officialNotice?.title || 'servicio ferroviario con interrupción o pausa operativa'}.`
+      : s.trainMitre.officialNotice
+      ? `Novedad oficial del Tren Mitre: ${s.trainMitre.officialNotice.title}. ${s.trainMitre.officialNotice.body || ''}`
+      : 'Sin alertas oficiales de interrupción registradas en este momento.';
+
+    // 7A. Búsqueda exacta por número de tren (ej: Nº 2334, tren 2534, 2721)
+    if (interpreted.queriedTrainNumber) {
+      const lookup = lookupMitreTrainByNumber(interpreted.queriedTrainNumber, nowForTrain);
+      if (lookup.found && lookup.matches.length > 0) {
+        const primary = lookup.matches[0];
+        const keyStopIds = new Set(['villa_ballester', 'escobar', 'campana', 'zarate']);
+        const keyStopsSpoken = primary.orderedStops
+          .filter((st) => keyStopIds.has(st.stationId))
+          .map((st) => `${st.stationName} ${st.time}`)
+          .join(', ');
+        const retiroPart = primary.retiroCombo.hasCombo
+          ? ` Tiene combinación con Retiro: ${primary.retiroCombo.summary}.`
+          : ' No cuenta con combinación directa a Retiro en este servicio.';
+        const otherDays = lookup.matches.slice(1).map((m) => m.dayLabel);
+        const otherDaysPart =
+          otherDays.length > 0
+            ? ` También figura en la grilla de ${otherDays.join(' y ')} (consultá los horarios de cada día en la tabla).`
+            : '';
+        const livePart = s.trainMitre.isServiceInterruptedNow
+          ? ` ${noticeText}`
+          : ` Estado: ${primary.liveStatusLabel}`;
+
+        const allStopsLine = primary.orderedStops
+          .map((st) => `${st.shortName} ${st.time}`)
+          .join(' → ');
+
+        const spokenReply = `${nameVocative}el tren número ${lookup.queriedTrainNo} de la Línea Mitre es un ${primary.formationLabel.toLowerCase()}, circula ${primary.directionLabel}, en la grilla de ${primary.dayLabel}. Sale de ${primary.originStationName} a las ${primary.originTime} y llega a ${primary.destinationStationName} a las ${primary.destinationTime}. Horarios principales: ${keyStopsSpoken}.${retiroPart}${otherDaysPart}${livePart}${secondaryAddon} Te abro el Servicio Inteligente de Trenes para ver el recorrido completo.`;
+
+        const writtenReply = [
+          `Tren Nº ${lookup.queriedTrainNo} · Línea Mitre (${primary.dayLabel})`,
+          `Formación / tipo: ${primary.formationLabel}`,
+          `Sentido: ${primary.directionLabel}`,
+          `Salida: ${primary.originStationName} ${primary.originTime} → Llegada: ${primary.destinationStationName} ${primary.destinationTime}`,
+          `Paradas: ${allStopsLine}`,
+          primary.retiroCombo.hasCombo
+            ? `Combinación Retiro: ${primary.retiroCombo.summary}`
+            : 'Combinación Retiro: Sin combinación en este servicio',
+          ...lookup.matches.slice(1).map(
+            (m) =>
+              `También en ${m.dayLabel}: ${m.originStationName} ${m.originTime} → ${m.destinationStationName} ${m.destinationTime}`
+          ),
+          s.trainMitre.isServiceInterruptedNow ? noticeText : `Estado actual: ${primary.liveStatusLabel}`,
+        ].join('\n');
+
+        return {
+          spokenReply,
+          writtenReply,
+          displaySummary: [
+            `Tren Nº ${lookup.queriedTrainNo} · ${primary.dayLabel}`,
+            `${primary.isPartialEscobar ? 'Servicio corto Escobar' : 'Servicio completo Zárate'} · ${primary.directionLabel}`,
+            `${primary.originStationName} ${primary.originTime} → ${primary.destinationStationName} ${primary.destinationTime}`,
+            primary.retiroCombo.hasCombo
+              ? `Retiro: ${primary.retiroCombo.retiroTime} hs`
+              : 'Sin combinación directa a Retiro',
+            s.trainMitre.isServiceInterruptedNow ? noticeText : primary.liveStatusLabel,
+          ],
+          workflowMode: 'general',
+          matchedProviderIds: [],
+          matchedComercioIds: [],
+          uiAction: 'open_tren',
+          responsePriority: 'instant_shortcut',
+          matchedClusterId: 'cluster_tren_mitre',
+          updatedAtLabel,
+          updatedMemory: nextMemory,
+        };
+      }
+
+      // Número no existente en la grilla oficial Villa Ballester – Zárate (ej: Nº 2334)
+      const topSuggestion = lookup.closestSuggestions[0] || null;
+      const suggestionsSpoken =
+        lookup.closestSuggestions.length > 0
+          ? ` El número más parecido en la grilla es el tren ${topSuggestion.trainNo} (${topSuggestion.dayLabels.join('/')}, ${topSuggestion.directionLabel}, sale ${topSuggestion.originStationName} ${topSuggestion.originTime} y llega ${topSuggestion.destinationStationName} ${topSuggestion.destinationTime})${
+              lookup.closestSuggestions.length > 1
+                ? `, y también existen ${lookup.closestSuggestions
+                    .slice(1)
+                    .map((sg) => `el ${sg.trainNo}`)
+                    .join(' y ')}`
+                : ''
+            }.`
+          : '';
+
+      const spokenReply = `${nameVocative}el tren número ${lookup.queriedTrainNo} no figura en la grilla oficial del ramal Villa Ballester – Zárate de la Línea Mitre cargada en UPPA. ${lookup.parityHint} ${lookup.numberingRule}${suggestionsSpoken}${secondaryAddon} Te abro el Servicio Inteligente de Trenes para que puedas buscar cualquier número real de la grilla.`;
+
+      const writtenReply = [
+        `Tren Nº ${lookup.queriedTrainNo}: no figura en la grilla Villa Ballester – Zárate de la Línea Mitre.`,
+        lookup.parityHint,
+        lookup.numberingRule,
+        ...(lookup.closestSuggestions.length > 0
+          ? [
+              'Números más cercanos disponibles:',
+              ...lookup.closestSuggestions.map(
+                (sg) =>
+                  `• Tren ${sg.trainNo} (${sg.dayLabels.join('/')}) · ${sg.directionLabel} · ${sg.originStationName} ${sg.originTime} → ${sg.destinationStationName} ${sg.destinationTime}${
+                    sg.isPartialEscobar ? ' [corto]' : ''
+                  }`
+              ),
+            ]
+          : []),
+      ].join('\n');
+
+      return {
+        spokenReply,
+        writtenReply,
+        displaySummary: [
+          `Tren Nº ${lookup.queriedTrainNo} no encontrado en ramal V. Ballester – Zárate`,
+          'Rango válido: 25xx (completo Zárate) y 27xx (corto Escobar)',
+          ...(topSuggestion
+            ? [
+                `¿Buscabas el Nº ${topSuggestion.trainNo}? ${topSuggestion.directionLabel} · ${topSuggestion.originTime} → ${topSuggestion.destinationTime}`,
+              ]
+            : []),
+        ],
+        workflowMode: 'general',
+        matchedProviderIds: [],
+        matchedComercioIds: [],
+        uiAction: 'open_tren',
+        responsePriority: 'instant_shortcut',
+        matchedClusterId: 'cluster_tren_mitre',
+        updatedAtLabel,
+        updatedMemory: nextMemory,
+      };
+    }
+
+    // 7B. Consulta general de grilla completa / Servicio Inteligente de Trenes
+    if (interpreted.asksTrainGridOrSmartService && grid) {
+      const todaySummary =
+        grid.daySummaries.find((d) => d.dayType === grid.todayDayType) || grid.daySummaries[0];
+      const inTransitText = s.trainMitre.isServiceInterruptedNow
+        ? noticeText
+        : grid.inTransitNow.length > 0
+        ? `Ahora mismo hay ${grid.inTransitNow.length} ${
+            grid.inTransitNow.length === 1 ? 'tren en circulación' : 'trenes en circulación'
+          }: ${grid.inTransitNow
+            .slice(0, 3)
+            .map(
+              (tr) =>
+                `tren ${tr.trainNo} entre ${tr.fromStation} (${tr.fromTime}) y ${tr.toStation} (${tr.toTime})`
+            )
+            .join('; ')}.`
+        : 'En este instante no hay formaciones en tránsito sobre el ramal según la grilla.';
+
+      const firstLastZar =
+        todaySummary.firstToZarate && todaySummary.lastToZarate
+          ? `hacia Zárate salen ${todaySummary.haciaZarateCount} servicios (primero ${todaySummary.firstToZarate.time}, último ${todaySummary.lastToZarate.time} desde ${todaySummary.firstToZarate.origin})`
+          : '';
+      const firstLastBal =
+        todaySummary.firstToBallester && todaySummary.lastToBallester
+          ? `hacia Villa Ballester salen ${todaySummary.haciaBallesterCount} servicios (primero ${todaySummary.firstToBallester.time}, último ${todaySummary.lastToBallester.time} desde ${todaySummary.firstToBallester.origin})`
+          : '';
+
+      const spokenReply = `${nameVocative}en la grilla de hoy (${todaySummary.dayLabel}) del ramal Villa Ballester – Zárate de la Línea Mitre hay ${todaySummary.totalServices} servicios con frecuencia ${grid.approxFrequencyLabel}: ${firstLastZar}, y ${firstLastBal}. ${grid.numberingRule} ${inTransitText} En el Servicio Inteligente de Trenes podés buscar por número de tren, ver el semáforo de proximidad por colores, combinaciones a Retiro y el gráfico horario en vivo.${secondaryAddon} Te abro la sección de trenes.`;
+
+      return {
+        spokenReply,
+        writtenReply: [
+          `${grid.branchName} · Hoy: ${todaySummary.dayLabel}`,
+          `Servicios hoy: ${todaySummary.totalServices} (${todaySummary.retiroComboCount} con combinación a Retiro) · Frecuencia: ${grid.approxFrequencyLabel}`,
+          `• Hacia Zárate: ${firstLastZar}`,
+          `• Hacia V. Ballester: ${firstLastBal}`,
+          `Estaciones: ${grid.stations.join(' – ')}`,
+          grid.numberingRule,
+          inTransitText,
+          'Servicio Inteligente: buscador por N° de tren/ciudad/horario, semáforo en vivo, mapa del ramal, filtro Retiro y gráfico Marey.',
+        ].join('\n'),
+        displaySummary: [
+          `${grid.branchName} (${todaySummary.dayLabel})`,
+          `Hoy: ${todaySummary.totalServices} trenes · ${todaySummary.retiroComboCount} con combo Retiro`,
+          inTransitText,
+          'Preguntame por un N° de tren (ej. 2534, 2721) para ver su formación y destino',
+        ],
+        workflowMode: 'general',
+        matchedProviderIds: [],
+        matchedComercioIds: [],
+        uiAction: 'open_tren',
+        responsePriority: 'instant_shortcut',
+        matchedClusterId: 'cluster_tren_mitre',
+        updatedAtLabel,
+        updatedMemory: nextMemory,
+      };
+    }
+
+    // 7C. Próximos trenes para la estación solicitada o más cercana
     const requestedStation =
       s.trainMitre.upcomingByStation.find((st) =>
         interpreted.mentionedLocalities.some((loc) =>
@@ -4102,12 +4382,6 @@ export function processUppaDeterministicQuery(params: {
       ) ||
       s.trainMitre.upcomingByStation.find((st) => st.stationId === context.nearestStation.id) ||
       s.trainMitre.upcomingByStation[0];
-
-    const noticeText = s.trainMitre.isServiceInterruptedNow
-      ? `Aviso oficial vigente: ${s.trainMitre.pauseReasonLabel || s.trainMitre.officialNotice?.title || 'servicio ferroviario con interrupción o pausa operativa'}.`
-      : s.trainMitre.officialNotice
-      ? `Novedad oficial del Tren Mitre: ${s.trainMitre.officialNotice.title}. ${s.trainMitre.officialNotice.body || ''}`
-      : 'Sin alertas oficiales de interrupción registradas en este momento.';
 
     const bal = requestedStation?.haciaRetiroYBallester;
     const zar = requestedStation?.haciaZarate;
@@ -4118,8 +4392,16 @@ export function processUppaDeterministicQuery(params: {
       ? `hacia Zárate el tren ${zar.trainNo} sale a las ${zar.departureTime} (${zar.inLabel})`
       : 'no hay más servicios programados hacia Zárate por el resto del día';
 
+    const inTransitBrief =
+      !s.trainMitre.isServiceInterruptedNow && grid && grid.inTransitNow.length > 0
+        ? ` Ahora hay ${grid.inTransitNow.length} en vía (${grid.inTransitNow
+            .slice(0, 2)
+            .map((t) => `tren ${t.trainNo}`)
+            .join(', ')}).`
+        : '';
+
     return {
-      spokenReply: `${nameVocative}en la estación ${requestedStation?.stationName || context.nearestStation.name} de la Línea Mitre, ${dirBal}, y ${dirZar}. ${noticeText}${secondaryAddon} Te abro horarios de trenes; decí volver para regresar conmigo, o mapa para ir al mapa.`,
+      spokenReply: `${nameVocative}en la estación ${requestedStation?.stationName || context.nearestStation.name} de la Línea Mitre, ${dirBal}, y ${dirZar}.${inTransitBrief} ${noticeText} También podés preguntarme por un número de tren específico, como el 2534 o el 2721, o por la grilla completa.${secondaryAddon} Te abro horarios de trenes; decí volver para regresar conmigo, o mapa para ir al mapa.`,
       displaySummary: [
         `Estación: ${requestedStation?.stationName || context.nearestStation.name} (grilla ${s.trainMitre.dayType.replace('_', ' ')})`,
         bal ? `Hacia V. Ballester / Retiro: ${bal.departureTime} (${bal.inLabel}) · Tren ${bal.trainNo}` : 'Hacia V. Ballester: sin próximas salidas hoy',
@@ -4131,6 +4413,7 @@ export function processUppaDeterministicQuery(params: {
       matchedComercioIds: [],
       uiAction: 'open_tren',
       responsePriority: 'instant_shortcut',
+      matchedClusterId: 'cluster_tren_mitre',
       updatedAtLabel,
       updatedMemory: nextMemory,
     };

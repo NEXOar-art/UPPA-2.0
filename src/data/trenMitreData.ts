@@ -803,3 +803,325 @@ export function getActiveInTransitTrainsOnTrack(
   return result;
 }
 
+export interface MitreTrainLookupMatch {
+  service: TrainServiceEntry;
+  dayType: TrainDayType;
+  dayLabel: string;
+  direction: TrainDirection;
+  directionLabel: string;
+  formationLabel: string;
+  isPartialEscobar: boolean;
+  originStationName: string;
+  originTime: string;
+  destinationStationName: string;
+  destinationTime: string;
+  orderedStops: Array<{ stationId: string; stationName: string; shortName: string; time: string }>;
+  retiroCombo: RetiroComboSuggestion;
+  isRunningToday: boolean;
+  isInTransitNow: boolean;
+  liveStatusLabel: string;
+}
+
+export interface MitreTrainSuggestion {
+  trainNo: string;
+  dayLabels: string[];
+  direction: TrainDirection;
+  directionLabel: string;
+  originStationName: string;
+  originTime: string;
+  destinationStationName: string;
+  destinationTime: string;
+  isPartialEscobar: boolean;
+}
+
+export interface MitreTrainLookupResult {
+  queriedTrainNo: string;
+  found: boolean;
+  parityHint: string;
+  numberingRule: string;
+  matches: MitreTrainLookupMatch[];
+  closestSuggestions: MitreTrainSuggestion[];
+}
+
+export const MITRE_NUMBERING_RULE =
+  'En el ramal Villa Ballester – Zárate de la Línea Mitre, los trenes 25xx son servicios completos (Villa Ballester ↔ Zárate) y los 27xx son cortos (Villa Ballester ↔ Escobar, domingos y feriados: 2721 y 2720). Los números impares circulan hacia Escobar/Zárate y los pares hacia Villa Ballester.';
+
+function buildOrderedStopsForService(
+  service: TrainServiceEntry
+): Array<{ stationId: string; stationName: string; shortName: string; time: string }> {
+  const ordered =
+    service.direction === 'hacia_zarate'
+      ? TRAIN_STATIONS_ORDER_ASC
+      : [...TRAIN_STATIONS_ORDER_ASC].reverse();
+  const list: Array<{ stationId: string; stationName: string; shortName: string; time: string }> = [];
+  for (const st of ordered) {
+    const t = service.stops[st.id];
+    if (t) {
+      list.push({
+        stationId: st.id,
+        stationName: st.name,
+        shortName: st.shortName,
+        time: t,
+      });
+    }
+  }
+  return list;
+}
+
+function getStringDigitDistance(a: string, b: string): number {
+  const len = Math.max(a.length, b.length);
+  let diff = 0;
+  for (let i = 0; i < len; i++) {
+    if (a[i] !== b[i]) diff += 1;
+  }
+  return diff;
+}
+
+export function lookupMitreTrainByNumber(
+  rawTrainNo: string,
+  now: Date = new Date()
+): MitreTrainLookupResult {
+  const queriedTrainNo = String(rawTrainNo || '').replace(/\D/g, '').trim();
+  const todayDayType = getDefaultTrainDayType(now);
+  const numericVal = Number(queriedTrainNo);
+  const isOdd = Number.isFinite(numericVal) && numericVal % 2 === 1;
+  const parityHint = Number.isFinite(numericVal)
+    ? isOdd
+      ? 'Por ser número impar, en este ramal correspondería a un sentido ascendente (hacia Escobar/Zárate).'
+      : 'Por ser número par, en este ramal correspondería a un sentido descendente (hacia Villa Ballester).'
+    : '';
+
+  const rawMatches = ALL_MITRE_TRAIN_SERVICES.filter((s) => s.trainNo === queriedTrainNo);
+  const activeOnTrack = getActiveInTransitTrainsOnTrack(now);
+
+  // Priorizar coincidencias del día actual
+  const dayOrder: Record<TrainDayType, number> = {
+    [todayDayType]: 0,
+    lunes_viernes: todayDayType === 'lunes_viernes' ? 0 : 1,
+    sabados: todayDayType === 'sabados' ? 0 : 2,
+    domingos_feriados: todayDayType === 'domingos_feriados' ? 0 : 3,
+  } as Record<TrainDayType, number>;
+
+  const sortedMatches = [...rawMatches].sort(
+    (a, b) => (dayOrder[a.dayType] ?? 9) - (dayOrder[b.dayType] ?? 9)
+  );
+
+  const matches: MitreTrainLookupMatch[] = sortedMatches.map((service) => {
+    const orderedStops = buildOrderedStopsForService(service);
+    const first = orderedStops[0];
+    const last = orderedStops[orderedStops.length - 1];
+    const isRunningToday = service.dayType === todayDayType;
+    const transitEntry = isRunningToday
+      ? activeOnTrack.find((tr) => tr.service.id === service.id) || null
+      : null;
+
+    let liveStatusLabel = `No opera hoy (grilla ${TRAIN_DAY_LABELS[service.dayType].label.toLowerCase()}).`;
+    if (isRunningToday) {
+      if (transitEntry) {
+        liveStatusLabel = `En circulación ahora entre ${transitEntry.fromStation.name} (${transitEntry.fromTime}) y ${transitEntry.toStation.name} (${transitEntry.toTime}).`;
+      } else if (first && last) {
+        const hint = getServiceStartHourHint(service);
+        const startMins = parseTrainMinutes(first.time, hint);
+        const endMins = parseTrainMinutes(last.time, hint);
+        const rawNow = now.getHours() * 60 + now.getMinutes();
+        const effNow = now.getHours() < 4 && hint >= 18 ? rawNow + 1440 : rawNow;
+        if (startMins !== null && effNow < startMins) {
+          liveStatusLabel = `Próximo a salir hoy desde ${first.stationName} a las ${first.time} (${formatMinutesDelta(startMins - effNow)}).`;
+        } else if (endMins !== null && effNow > endMins) {
+          liveStatusLabel = `Ya finalizó su recorrido de hoy en ${last.stationName} a las ${last.time}.`;
+        } else {
+          liveStatusLabel = 'Programado en la grilla de hoy.';
+        }
+      }
+    }
+
+    return {
+      service,
+      dayType: service.dayType,
+      dayLabel: TRAIN_DAY_LABELS[service.dayType].label,
+      direction: service.direction,
+      directionLabel:
+        service.direction === 'hacia_zarate'
+          ? 'hacia Zárate (vía Escobar y Campana)'
+          : service.isPartialEscobar
+          ? 'hacia Villa Ballester (desde Escobar)'
+          : 'hacia Villa Ballester (desde Zárate y Campana)',
+      formationLabel: service.isPartialEscobar
+        ? 'Servicio corto / parcial (Villa Ballester ↔ Escobar, no llega a Campana ni Zárate)'
+        : 'Servicio directo completo (Villa Ballester ↔ Zárate)',
+      isPartialEscobar: service.isPartialEscobar,
+      originStationName: first?.stationName || '',
+      originTime: first?.time || '',
+      destinationStationName: last?.stationName || '',
+      destinationTime: last?.time || '',
+      orderedStops,
+      retiroCombo: getRetiroComboSuggestion(service),
+      isRunningToday,
+      isInTransitNow: Boolean(transitEntry),
+      liveStatusLabel,
+    };
+  });
+
+  // Si no existe ese número, sugerir los números más cercanos (priorizando misma terminación / distancia de dígitos)
+  const closestSuggestions: MitreTrainSuggestion[] = [];
+  if (matches.length === 0 && queriedTrainNo.length > 0) {
+    const uniqueByNo = new Map<string, TrainServiceEntry[]>();
+    for (const s of ALL_MITRE_TRAIN_SERVICES) {
+      const arr = uniqueByNo.get(s.trainNo) || [];
+      arr.push(s);
+      uniqueByNo.set(s.trainNo, arr);
+    }
+
+    const candidates = Array.from(uniqueByNo.entries())
+      .map(([trainNo, entries]) => {
+        const digitDist = getStringDigitDistance(queriedTrainNo, trainNo);
+        const sameSuffix2 =
+          queriedTrainNo.length >= 2 && trainNo.endsWith(queriedTrainNo.slice(-2)) ? 0 : 1;
+        const absDiff = Math.abs((Number(trainNo) || 0) - (numericVal || 0));
+        return { trainNo, entries, digitDist, sameSuffix2, absDiff };
+      })
+      .sort((a, b) => {
+        if (a.sameSuffix2 !== b.sameSuffix2) return a.sameSuffix2 - b.sameSuffix2;
+        if (a.digitDist !== b.digitDist) return a.digitDist - b.digitDist;
+        return a.absDiff - b.absDiff;
+      })
+      .slice(0, 3);
+
+    for (const c of candidates) {
+      const rep = c.entries.find((e) => e.dayType === todayDayType) || c.entries[0];
+      const stops = buildOrderedStopsForService(rep);
+      const first = stops[0];
+      const last = stops[stops.length - 1];
+      closestSuggestions.push({
+        trainNo: c.trainNo,
+        dayLabels: c.entries.map((e) => TRAIN_DAY_LABELS[e.dayType].shortLabel),
+        direction: rep.direction,
+        directionLabel:
+          rep.direction === 'hacia_zarate'
+            ? rep.isPartialEscobar
+              ? 'Villa Ballester → Escobar'
+              : 'Villa Ballester → Zárate'
+            : rep.isPartialEscobar
+            ? 'Escobar → Villa Ballester'
+            : 'Zárate → Villa Ballester',
+        originStationName: first?.stationName || '',
+        originTime: first?.time || '',
+        destinationStationName: last?.stationName || '',
+        destinationTime: last?.time || '',
+        isPartialEscobar: rep.isPartialEscobar,
+      });
+    }
+  }
+
+  return {
+    queriedTrainNo,
+    found: matches.length > 0,
+    parityHint,
+    numberingRule: MITRE_NUMBERING_RULE,
+    matches,
+    closestSuggestions,
+  };
+}
+
+export interface MitreGridDaySummary {
+  dayType: TrainDayType;
+  dayLabel: string;
+  totalServices: number;
+  haciaZarateCount: number;
+  haciaBallesterCount: number;
+  firstToZarate: { trainNo: string; origin: string; time: string } | null;
+  lastToZarate: { trainNo: string; origin: string; time: string } | null;
+  firstToBallester: { trainNo: string; origin: string; time: string } | null;
+  lastToBallester: { trainNo: string; origin: string; time: string } | null;
+  partialEscobarTrains: string[];
+  retiroComboCount: number;
+}
+
+export interface MitreGridOverview {
+  branchName: string;
+  todayDayType: TrainDayType;
+  todayDayLabel: string;
+  stations: string[];
+  numberingRule: string;
+  approxFrequencyLabel: string;
+  daySummaries: MitreGridDaySummary[];
+  validTrainNumbers: string[];
+  inTransitNow: Array<{
+    trainNo: string;
+    direction: TrainDirection;
+    fromStation: string;
+    toStation: string;
+    fromTime: string;
+    toTime: string;
+    isPartialEscobar: boolean;
+    retiroTime: string | null;
+  }>;
+  smartServiceFeatures: string[];
+}
+
+export function getMitreGridOverview(now: Date = new Date()): MitreGridOverview {
+  const todayDayType = getDefaultTrainDayType(now);
+  const dayTypes: TrainDayType[] = ['lunes_viernes', 'sabados', 'domingos_feriados'];
+
+  const daySummaries: MitreGridDaySummary[] = dayTypes.map((dt) => {
+    const dayServices = ALL_MITRE_TRAIN_SERVICES.filter((s) => s.dayType === dt);
+    const toZarate = dayServices.filter((s) => s.direction === 'hacia_zarate');
+    const toBallester = dayServices.filter((s) => s.direction === 'hacia_ballester');
+    const pickEdge = (list: TrainServiceEntry[], which: 'first' | 'last') => {
+      if (list.length === 0) return null;
+      const target = which === 'first' ? list[0] : list[list.length - 1];
+      const stops = buildOrderedStopsForService(target);
+      const first = stops[0];
+      return first ? { trainNo: target.trainNo, origin: first.stationName, time: first.time } : null;
+    };
+    return {
+      dayType: dt,
+      dayLabel: TRAIN_DAY_LABELS[dt].label,
+      totalServices: dayServices.length,
+      haciaZarateCount: toZarate.length,
+      haciaBallesterCount: toBallester.length,
+      firstToZarate: pickEdge(toZarate, 'first'),
+      lastToZarate: pickEdge(toZarate, 'last'),
+      firstToBallester: pickEdge(toBallester, 'first'),
+      lastToBallester: pickEdge(toBallester, 'last'),
+      partialEscobarTrains: dayServices.filter((s) => s.isPartialEscobar).map((s) => s.trainNo),
+      retiroComboCount: dayServices.filter((s) => Boolean(s.retiroTime)).length,
+    };
+  });
+
+  const validTrainNumbers = Array.from(new Set(ALL_MITRE_TRAIN_SERVICES.map((s) => s.trainNo))).sort(
+    (a, b) => Number(a) - Number(b)
+  );
+
+  const inTransitNow = getActiveInTransitTrainsOnTrack(now).map((tr) => ({
+    trainNo: tr.service.trainNo,
+    direction: tr.service.direction,
+    fromStation: tr.fromStation.name,
+    toStation: tr.toStation.name,
+    fromTime: tr.fromTime,
+    toTime: tr.toTime,
+    isPartialEscobar: tr.service.isPartialEscobar,
+    retiroTime: tr.service.retiroTime,
+  }));
+
+  return {
+    branchName: 'Línea Mitre · Ramal Villa Ballester – Zárate',
+    todayDayType,
+    todayDayLabel: TRAIN_DAY_LABELS[todayDayType].label,
+    stations: TRAIN_STATIONS_ORDER_ASC.map((st) => st.name),
+    numberingRule: MITRE_NUMBERING_RULE,
+    approxFrequencyLabel: 'aprox. cada 2 horas en cada sentido (con combinación a Retiro en horarios diurnos)',
+    daySummaries,
+    validTrainNumbers,
+    inTransitNow,
+    smartServiceFeatures: [
+      'Tablero inteligente en vivo por estación con próximos trenes en ambos sentidos',
+      'Buscador multicriterio por número de tren (ej. 2534, 2721), ciudad, horario o combinación a Retiro',
+      'Semáforo de proximidad en tiempo real: verde (en estación), amarillo (1 a 5 min), naranja (6 a 15 min) y celeste (16 a 30 min)',
+      'Gráfico interactivo horario (Marey) con línea "Ahora" y seguimiento de trenes en vía',
+      'Mapa del ramal completo Villa Ballester ↔ Zárate con alertas oficiales y pausa automática ante interrupciones',
+    ],
+  };
+}
+
+
