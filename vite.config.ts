@@ -99,6 +99,8 @@ export default defineConfig(({command}) => {
             '**/node_modules/**/*',
             'version.json',
             'google*.html',
+            'robots.txt',
+            'sitemap.xml',
             'assets/aistudio/**/*',
           ],
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
@@ -110,6 +112,8 @@ export default defineConfig(({command}) => {
             /^\/api\//,
             /^\/version\.json$/,
             /^\/google.*\.html$/,
+            /^\/robots\.txt$/,
+            /^\/sitemap\.xml$/,
           ],
           runtimeCaching: [
             {

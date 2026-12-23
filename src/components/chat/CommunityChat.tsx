@@ -52,6 +52,7 @@ import {
   AlertTriangle,
   Package,
   Truck,
+  Instagram,
 } from 'lucide-react';
 
 interface CommunityChatProps {
@@ -651,7 +652,7 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
               )}
             </AnimatePresence>
 
-            <div className="flex items-center gap-1.5 bg-white/[0.06] backdrop-blur-md px-2.5 py-1.5 rounded-xl border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] text-xs">
+            <div className="flex items-center gap-1.5 bg-white/[0.06] backdrop-blur-md px-2 sm:px-2.5 py-1.5 rounded-xl border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] text-xs">
               <img
                 src={
                   currentUser.avatarUrl ||
@@ -660,7 +661,7 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
                 alt={currentUser.name}
                 className="w-5 h-5 rounded-full border border-[#FFF19A]/60 object-cover"
               />
-              <span className="font-bold text-white text-[11px] max-w-[80px] sm:max-w-[110px] truncate">
+              <span className="hidden min-[420px]:inline font-bold text-white text-[11px] max-w-[74px] sm:max-w-[110px] truncate">
                 {currentUser.name}
               </span>
               <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold border hidden sm:inline-flex items-center gap-0.5 ${userRoleBadge.bg}`}>
@@ -669,11 +670,23 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
               </span>
             </div>
 
+            <a
+              href="https://www.instagram.com/uppatransportecolaborativo"
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => playMicroSound('ui_tap')}
+              title="Seguinos en Instagram @uppatransportecolaborativo"
+              aria-label="Abrir Instagram de UPPA"
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-br from-[#F58529]/20 via-[#DD2A7B]/20 to-[#8134AF]/20 hover:from-[#F58529]/35 hover:via-[#DD2A7B]/35 hover:to-[#8134AF]/35 text-pink-200 hover:text-white border border-pink-400/40 hover:border-pink-300/80 backdrop-blur-md transition-all cursor-pointer flex items-center justify-center shadow-[0_0_12px_rgba(221,42,123,0.18),inset_0_1px_0_rgba(255,255,255,0.18)] active:scale-95 shrink-0"
+            >
+              <Instagram className="w-4 h-4 shrink-0" />
+            </a>
+
             <button
               type="button"
               onClick={handleManualRefresh}
               disabled={isRefreshing}
-              className="w-10 h-10 rounded-xl bg-white/[0.06] backdrop-blur-md hover:bg-white/12 text-[#9299A5] hover:text-white border border-white/20 hover:border-[#FFF19A]/50 transition-all cursor-pointer flex items-center justify-center shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]"
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white/[0.06] backdrop-blur-md hover:bg-white/12 text-[#9299A5] hover:text-white border border-white/20 hover:border-[#FFF19A]/50 transition-all cursor-pointer flex items-center justify-center shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] shrink-0"
               title="Sincronizar mensajes recientes del chat"
             >
               <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin text-[#FFF19A]' : ''}`} />
