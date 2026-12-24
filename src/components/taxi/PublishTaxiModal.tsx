@@ -19,6 +19,8 @@ import {
 } from '../../utils/cityResolver';
 import { playMicroSound } from '../../utils/soundEffects';
 import { PoliticasTransporteModal } from './PoliticasTransporteModal';
+import { useSurfaceTheme } from '../../hooks/useSurfaceTheme';
+import { SmartThemeSwitch } from '../common/SmartThemeSwitch';
 import {
   X,
   Copy,
@@ -200,6 +202,7 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
   activePaidEndsAt = 0,
   hasPendingHabilitacion = false,
 }) => {
+  const { theme: formTheme, isLight: isFormLight, toggleTheme: toggleFormTheme } = useSurfaceTheme('forms');
   // Transfer Step Form
   const [selectedHours, setSelectedHours] = useState<number>(12);
   const [driverName, setDriverName] = useState('');
@@ -732,7 +735,12 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
 
   return createPortal(
     <div className="fixed inset-0 z-[95] flex items-center justify-center p-2.5 sm:p-4 bg-[#101114]/90 backdrop-blur-md animate-in fade-in duration-200">
-      <div className="w-full max-w-lg bg-[#202329] border-2 border-[#FFF19A]/40 rounded-2xl sm:rounded-3xl p-4 sm:p-5 md:p-6 text-white shadow-[6px_6px_0px_rgba(0,0,0,0.65)] relative overflow-hidden flex flex-col max-h-[92dvh] sm:max-h-[90dvh]">
+      <div
+        data-surface-theme={formTheme}
+        className={`w-full max-w-lg bg-[#202329] border-2 border-[#FFF19A]/40 rounded-2xl sm:rounded-3xl p-4 sm:p-5 md:p-6 text-white shadow-[6px_6px_0px_rgba(0,0,0,0.65)] relative overflow-hidden flex flex-col max-h-[92dvh] sm:max-h-[90dvh] uppa-theme-surface ${
+          isFormLight ? 'uppa-light-surface' : ''
+        }`}
+      >
         {/* Minimalist Top Bar */}
         <div className="flex items-center justify-between pb-3 border-b border-white/10 shrink-0 gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -758,6 +766,11 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            <SmartThemeSwitch
+              isLight={isFormLight}
+              onToggle={toggleFormTheme}
+              compact
+            />
             <button
               type="button"
               onClick={() => setIsStepInfoOpen((prev) => !prev)}

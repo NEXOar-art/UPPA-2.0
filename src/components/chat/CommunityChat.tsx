@@ -25,6 +25,8 @@ import {
 } from '../../services/realtimeFirebaseService';
 import { auth, ensureFirebaseAuthSession } from '../../config/firebase';
 import { playMicroSound } from '../../utils/soundEffects';
+import { useSurfaceTheme } from '../../hooks/useSurfaceTheme';
+import { SmartThemeSwitch } from '../common/SmartThemeSwitch';
 import {
   Send,
   MessageSquare,
@@ -200,6 +202,7 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
   onClearContextEvent,
   onOpenInfo,
 }) => {
+  const { theme: chatTheme, isLight: isChatLight, toggleTheme: toggleChatTheme } = useSurfaceTheme('chat');
   const [selectedChannel, setSelectedChannel] = useState<ChannelType>(() =>
     resolveDefaultChannelForCorridor(activeCorridor)
   );
@@ -600,7 +603,12 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
   const myUid = currentUser.uid || currentUser.id;
 
   return (
-    <div className="w-full h-full flex flex-col uppa-aurora-canvas text-white overflow-hidden font-sans relative">
+    <div
+      data-surface-theme={chatTheme}
+      className={`w-full h-full flex flex-col uppa-aurora-canvas uppa-theme-surface text-white overflow-hidden font-sans relative ${
+        isChatLight ? 'uppa-light-surface' : ''
+      }`}
+    >
       {/* Top Header */}
       <div className="px-3 py-2.5 sm:px-4 border-b border-white/15 uppa-frosted-bar shrink-0 relative z-20">
         <div className="flex items-center justify-between gap-2">
@@ -669,6 +677,17 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
                 <span>{userRoleBadge.label}</span>
               </span>
             </div>
+
+            <SmartThemeSwitch
+              isLight={isChatLight}
+              onToggle={toggleChatTheme}
+              compact
+              title={
+                isChatLight
+                  ? 'Chat en modo claro (tocá para volver a oscuro)'
+                  : 'Chat en modo oscuro (tocá para pasar a claro)'
+              }
+            />
 
             <a
               href="https://www.instagram.com/uppatransportecolaborativo"

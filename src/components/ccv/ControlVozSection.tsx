@@ -19,6 +19,7 @@ import { UserLocation } from '../../utils/geolocation';
 import { buildCcvPlatformContext } from '../../utils/ccvContextBuilder';
 import {
   fetchTrafficNewsAlerts,
+  TRAFFIC_NEWS_POLL_INTERVAL_MS,
   TrafficNewsAlertItem,
 } from '../../services/trafficNewsService';
 import {
@@ -916,7 +917,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
     };
     window.addEventListener('focus', onResume);
     document.addEventListener('visibilitychange', onResume);
-    const timer = window.setInterval(syncNews, 10 * 60 * 1000);
+    const timer = window.setInterval(syncNews, TRAFFIC_NEWS_POLL_INTERVAL_MS);
     return () => {
       active = false;
       window.clearInterval(timer);

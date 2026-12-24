@@ -62,7 +62,8 @@ export const NEWS_REPEAT_INTERVAL_MS = 60 * 60 * 1000;
 export const NEWS_REPEAT_WINDOW_MS = 10 * 60 * 1000;
 export const NEWS_MAX_PERSISTENCE_MS = 8 * 60 * 60 * 1000;
 
-const CLIENT_CACHE_TTL_MS = 10 * 60 * 1000;
+export const TRAFFIC_NEWS_POLL_INTERVAL_MS = 2 * 60 * 1000;
+const CLIENT_CACHE_TTL_MS = 2 * 60 * 1000;
 
 let cachedPayload: TrafficNewsResponsePayload | null = null;
 let cachedExpiresAt = 0;
@@ -84,6 +85,7 @@ export async function fetchTrafficNewsAlerts(
       const url = force ? '/api/news/traffic-alerts?force=1' : '/api/news/traffic-alerts';
       const res = await fetch(url, {
         method: 'GET',
+        cache: 'no-store',
         headers: { Accept: 'application/json' },
       });
       if (!res.ok) {
@@ -163,6 +165,22 @@ export function selectScheduledBannerTrafficAlerts(
         displayPhase: 'new',
         repeatHourIndex: 0,
         exposureBadge: `NUEVA · ${remMin}m`,
+      });
+      continue;
+    }
+
+    // Paros nacionales, estado de sitio y alertas críticas globales siguen visibles mientras estén vigentes
+    if (
+      item.severity === 'rojo' &&
+      (item.category === 'paro_transporte' || item.category === 'alto_impacto') &&
+      isGlobalTrafficNewsItem(item)
+    ) {
+      const hourIdx = Math.floor(ageMs / NEWS_REPEAT_INTERVAL_MS);
+      scheduled.push({
+        item,
+        displayPhase: 'repeat',
+        repeatHourIndex: hourIdx,
+        exposureBadge: hourIdx > 0 ? `VIGENTE · ${hourIdx}h/8h` : 'VIGENTE',
       });
       continue;
     }

@@ -10,6 +10,8 @@ import {
   User,
   MessageSquareText,
 } from 'lucide-react';
+import { useSurfaceTheme } from '../../hooks/useSurfaceTheme';
+import { SmartThemeSwitch } from './SmartThemeSwitch';
 
 export const CAUSAS_CONSULTA = [
   '❓ Información General',
@@ -39,6 +41,7 @@ export const TicketConsultaModal: React.FC<TicketConsultaModalProps> = ({
   currentUserRole = 'passenger',
   onSubmitted,
 }) => {
+  const { theme: formTheme, isLight: isFormLight, toggleTheme: toggleFormTheme } = useSurfaceTheme('forms');
   const resolveDefaultPerfil = (role: string): 'Pasajero' | 'Prestador de Servicio' | 'Auspiciante' => {
     const r = (role || '').toLowerCase();
     if (r.includes('driver') || r.includes('chofer')) return 'Prestador de Servicio';
@@ -147,7 +150,12 @@ export const TicketConsultaModal: React.FC<TicketConsultaModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[#101114]/90 backdrop-blur-md animate-in fade-in duration-200">
-      <div className="w-full max-w-lg max-h-[92vh] overflow-y-auto bg-[#202329] border-2 border-[#FFF19A]/45 rounded-3xl shadow-[6px_6px_0px_rgba(0,0,0,0.65)] p-5 text-white relative">
+      <div
+        data-surface-theme={formTheme}
+        className={`w-full max-w-lg max-h-[92vh] overflow-y-auto bg-[#202329] border-2 border-[#FFF19A]/45 rounded-3xl shadow-[6px_6px_0px_rgba(0,0,0,0.65)] p-5 text-white relative uppa-theme-surface ${
+          isFormLight ? 'uppa-light-surface' : ''
+        }`}
+      >
         {/* Header */}
         <div className="flex items-center justify-between pb-3 border-b border-white/10 gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -164,15 +172,22 @@ export const TicketConsultaModal: React.FC<TicketConsultaModalProps> = ({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={handleResetAndClose}
-            title="Cerrar Ticket de Consulta"
-            aria-label="Cerrar"
-            className="w-11 h-11 rounded-xl bg-[#101114] hover:bg-white/10 border border-white/15 text-[#9299A5] hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <SmartThemeSwitch
+              isLight={isFormLight}
+              onToggle={toggleFormTheme}
+              compact
+            />
+            <button
+              type="button"
+              onClick={handleResetAndClose}
+              title="Cerrar Ticket de Consulta"
+              aria-label="Cerrar"
+              className="w-11 h-11 rounded-xl bg-[#101114] hover:bg-white/10 border border-white/15 text-[#9299A5] hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {submittedMailto ? (

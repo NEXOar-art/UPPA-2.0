@@ -43,6 +43,8 @@ import {
 } from '../../services/realtimeFirebaseService';
 import { getActiveDriverSession } from '../../services/driverActivationService';
 import { ActiveRideLockInfo, getActiveRideRoleLock } from '../../utils/activeRideLock';
+import { useSurfaceTheme } from '../../hooks/useSurfaceTheme';
+import { SmartThemeSwitch } from '../common/SmartThemeSwitch';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -67,6 +69,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   onOpenPublishTaxi,
   onOpenAdminPanel,
 }) => {
+  const { theme: formTheme, isLight: isFormLight, toggleTheme: toggleFormTheme } = useSurfaceTheme('forms');
   const {
     user: authUser,
     firebaseUser,
@@ -739,7 +742,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="w-full max-w-lg bg-[#202329] border-2 border-white/20 rounded-3xl shadow-[0_8px_0_rgba(0,0,0,0.65)] text-white relative max-h-[92vh] overflow-hidden flex flex-col">
+      <div
+        data-surface-theme={formTheme}
+        className={`w-full max-w-lg bg-[#202329] border-2 border-white/20 rounded-3xl shadow-[0_8px_0_rgba(0,0,0,0.65)] text-white relative max-h-[92vh] overflow-hidden flex flex-col uppa-theme-surface ${
+          isFormLight ? 'uppa-light-surface' : ''
+        }`}
+      >
         <div className="h-1.5 bg-[#FFF19A] w-full shrink-0" />
 
         <div className="p-5 sm:p-6 overflow-y-auto">
@@ -760,14 +768,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 </p>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={onClose}
-              title="Cerrar ventana de perfil y cuenta"
-              className="w-9 h-9 rounded-xl bg-[#101114] hover:bg-white/10 border border-white/15 text-[#9299A5] hover:text-white flex items-center justify-center transition-colors cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <SmartThemeSwitch
+                isLight={isFormLight}
+                onToggle={toggleFormTheme}
+                compact
+              />
+              <button
+                type="button"
+                onClick={onClose}
+                title="Cerrar ventana de perfil y cuenta"
+                className="w-9 h-9 rounded-xl bg-[#101114] hover:bg-white/10 border border-white/15 text-[#9299A5] hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
           </div>
 
           {/* Mode Switcher Tabs */}

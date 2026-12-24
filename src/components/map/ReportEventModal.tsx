@@ -14,6 +14,8 @@ import { ZARATE_ESCOBAR_ROUTE_ID } from '../../data/zarateEscobarRoute';
 import { LINEA_194_ROUTE_ID } from '../../data/linea194Route';
 import { LINEA_204_ROUTE_ID } from '../../data/linea204Route';
 import { LIMA_ZARATE_ROUTE_ID } from '../../data/limaZarateRoute';
+import { useSurfaceTheme } from '../../hooks/useSurfaceTheme';
+import { SmartThemeSwitch } from '../common/SmartThemeSwitch';
 
 interface ReportEventModalProps {
   isOpen: boolean;
@@ -54,6 +56,7 @@ export const ReportEventModal: React.FC<ReportEventModalProps> = ({
   currentUserId,
   activeCorridor = 'zarate-campana',
 }) => {
+  const { theme: formTheme, isLight: isFormLight, toggleTheme: toggleFormTheme } = useSurfaceTheme('forms');
   const [selectedType, setSelectedType] = useState<EventType>('bus_location');
   const [busDirection, setBusDirection] = useState<BusDirection>('hacia_zarate');
   const [selectedRouteId, setSelectedRouteId] = useState(
@@ -316,32 +319,44 @@ export const ReportEventModal: React.FC<ReportEventModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="w-full max-w-sm bg-[#202329] border-2 border-[#FFF19A]/45 rounded-2xl p-5 shadow-[6px_6px_0px_#101114] relative">
-        <div className="flex items-center justify-between pb-3 border-b border-white/10">
-          <h2 className="text-sm font-black text-white flex items-center gap-2">
+      <div
+        data-surface-theme={formTheme}
+        className={`w-full max-w-sm bg-[#202329] border-2 border-[#FFF19A]/45 rounded-2xl p-5 shadow-[6px_6px_0px_#101114] relative uppa-theme-surface ${
+          isFormLight ? 'uppa-light-surface' : ''
+        }`}
+      >
+        <div className="flex items-center justify-between gap-2 pb-3 border-b border-white/10">
+          <h2 className="text-sm font-black text-white flex items-center gap-2 min-w-0 truncate">
             {isBusLocation ? (
               <>
                 <span className="text-[#FFF19A] text-base">📍</span>
-                <span className="text-[#FFF19A] font-black">
+                <span className="text-[#FFF19A] font-black truncate">
                   Ubicación de colectivo ahora
                 </span>
               </>
             ) : (
               <>
                 <span>⚠️</span>
-                <span>Reportar Evento / Alerta</span>
+                <span className="truncate">Reportar Evento / Alerta</span>
               </>
             )}
           </h2>
-          <button
-            onClick={onClose}
-            disabled={Boolean(calibrationProgress)}
-            title="Cerrar ventana para reportar evento"
-            className="w-9 h-9 rounded-xl bg-[#101114] border border-white/15 hover:border-[#FFF19A] text-[#9299A5] hover:text-white flex items-center justify-center cursor-pointer disabled:opacity-50"
-            aria-label="Cerrar modal"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <SmartThemeSwitch
+              isLight={isFormLight}
+              onToggle={toggleFormTheme}
+              compact
+            />
+            <button
+              onClick={onClose}
+              disabled={Boolean(calibrationProgress)}
+              title="Cerrar ventana para reportar evento"
+              className="w-9 h-9 rounded-xl bg-[#101114] border border-white/15 hover:border-[#FFF19A] text-[#9299A5] hover:text-white flex items-center justify-center cursor-pointer disabled:opacity-50"
+              aria-label="Cerrar modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         <form onSubmit={handleSubmit} className="pt-3.5 space-y-3">

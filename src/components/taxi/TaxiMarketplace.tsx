@@ -60,6 +60,8 @@ import {
   stopViajanteMatchAlarm,
 } from '../../utils/soundEffects';
 import { ActiveRideGlassWidget } from '../common/ActiveRideGlassWidget';
+import { useSurfaceTheme } from '../../hooks/useSurfaceTheme';
+import { SmartThemeSwitch } from '../common/SmartThemeSwitch';
 import {
   computeSharedRideMatch,
   computeViajanteToViajanteMatch,
@@ -165,6 +167,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
   isDriverOnline = true,
   onToggleDriverOnline,
 }) => {
+  const { theme: formTheme, isLight: isFormLight, toggleTheme: toggleFormTheme } = useSurfaceTheme('forms');
   const [featuredIndex, setFeaturedIndex] = useState<number>(0);
   const [selectedCityFilter, setSelectedCityFilter] = useState<string>('all');
   const [solicitudes, setSolicitudes] = useState<SolicitudTransporteFirestore[]>([]);
@@ -4787,15 +4790,27 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                 {/* 2. Formulario: Agendar Viaje Programado (se oculta automáticamente al agendar) */}
                 <div ref={viajanteScheduleFormRef}>
                   {isScheduleFormOpen && (
-                    <div className="p-4 rounded-3xl uppa-frosted-card border border-white/20 space-y-3.5 uppa-blur-pop">
+                    <div
+                      data-surface-theme={formTheme}
+                      className={`p-4 rounded-3xl uppa-frosted-card border border-white/20 space-y-3.5 uppa-blur-pop uppa-theme-surface ${
+                        isFormLight ? 'uppa-light-surface' : ''
+                      }`}
+                    >
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <span className="text-xs sm:text-sm font-black text-white flex items-center gap-2">
                         <Calendar className="w-4 h-4 text-[#FFF19A]" />
                         <span>Agendar Viaje Programado</span>
                       </span>
-                      <span className="px-2 py-0.5 rounded bg-[#101114] border border-[#FFF19A]/40 text-[#FFF19A] text-[10px] font-black">
-                        {getSpanishDayOfWeek(vpFecha)}
-                      </span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <SmartThemeSwitch
+                          isLight={isFormLight}
+                          onToggle={toggleFormTheme}
+                          compact
+                        />
+                        <span className="px-2 py-0.5 rounded bg-[#101114] border border-[#FFF19A]/40 text-[#FFF19A] text-[10px] font-black">
+                          {getSpanishDayOfWeek(vpFecha)}
+                        </span>
+                      </div>
                     </div>
 
                     <form onSubmit={handleCreateViajeProgramado} className="space-y-3">
@@ -8029,7 +8044,10 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby="uppa-solicitud-transporte-title"
-                className="w-full max-w-md md:max-w-2xl uppa-glass-ios border-2 border-[#FFF19A]/55 rounded-2xl sm:rounded-3xl shadow-[0_24px_60px_rgba(0,0,0,0.85)] relative text-white flex flex-col max-h-[94dvh] sm:max-h-[90dvh] overflow-hidden uppa-blur-pop"
+                data-surface-theme={formTheme}
+                className={`w-full max-w-md md:max-w-2xl uppa-glass-ios border-2 border-[#FFF19A]/55 rounded-2xl sm:rounded-3xl shadow-[0_24px_60px_rgba(0,0,0,0.85)] relative text-white flex flex-col max-h-[94dvh] sm:max-h-[90dvh] overflow-hidden uppa-blur-pop uppa-theme-surface ${
+                  isFormLight ? 'uppa-light-surface' : ''
+                }`}
               >
                 {/* Header fijo compacto */}
                 <div className="px-3 py-2 sm:px-4 sm:py-3 border-b border-white/10 bg-[#101114]/90 flex items-center justify-between gap-2 shrink-0">
@@ -8060,15 +8078,22 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                       </p>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setIsRequestRideOpen(false)}
-                    title="Cerrar ventana de solicitud de viaje"
-                    aria-label="Cerrar"
-                    className="w-9 h-9 rounded-xl bg-[#202329] border border-white/15 text-[#9299A5] hover:text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <SmartThemeSwitch
+                      isLight={isFormLight}
+                      onToggle={toggleFormTheme}
+                      compact
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setIsRequestRideOpen(false)}
+                      title="Cerrar ventana de solicitud de viaje"
+                      aria-label="Cerrar"
+                      className="w-9 h-9 rounded-xl bg-[#202329] border border-white/15 text-[#9299A5] hover:text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
 
                 <form

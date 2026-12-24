@@ -491,7 +491,7 @@ async function createApp() {
 
   const MITRE_OFFICIAL_URL =
     'https://www.argentina.gob.ar/transporte/trenes-argentinos/horarios-tarifas-y-recorridos/areametropolitana/lineamitre/villa-ballester-zarate';
-  const MITRE_CACHE_TTL_MS = 5 * 60 * 1000;
+  const MITRE_CACHE_TTL_MS = 2 * 60 * 1000;
 
   interface MitreAlertItemServer {
     level: 'info' | 'warning' | 'danger';
@@ -776,6 +776,7 @@ async function createApp() {
   }
 
   app.get('/api/tren-mitre/official-info', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     const forceRefresh = req.query.force === '1';
     if (!forceRefresh && mitreOfficialCache && mitreOfficialCache.expiresAt > Date.now()) {
       res.json({ ok: true, data: { ...mitreOfficialCache.payload, cached: true } });
@@ -916,10 +917,11 @@ async function createApp() {
     fetchedAt: number;
   }
 
-  const TRAFFIC_NEWS_CACHE_TTL_MS = 10 * 60 * 1000;
+  const TRAFFIC_NEWS_CACHE_TTL_MS = 2 * 60 * 1000;
   const TRAFFIC_NEWS_MAX_PERSISTENCE_MS = 8 * 60 * 60 * 1000;
   let trafficNewsCache: { expiresAt: number; payload: TrafficNewsPayloadServer } | null = null;
   let trafficNewsLastSuccess: TrafficNewsPayloadServer | null = null;
+  let trafficNewsInFlight: Promise<TrafficNewsPayloadServer> | null = null;
   const trafficNewsRegistry = new Map<
     string,
     {
@@ -1071,11 +1073,11 @@ async function createApp() {
         combinedNorm
       );
     const isParoNacional =
-      /\b(paro nacional|paro general|paro total|paro de colectivos|paro de transporte|paro de choferes|paro de trenes|huelga nacional|huelga general|sin colectivos|no circulan colectivos|paralizacion del transporte|paro de la uta|uta paro|medida de fuerza.*colectivo|colectivo.*medida de fuerza)\b/.test(
+      /\b(paro nacional|paro general|paro total|paro de colectivos|paro de transporte|paro de choferes|paro de trenes|paro de subtes|paro en trenes|paro ferroviario|paro de micros|paro de omnibus|paro sorpresivo|huelga nacional|huelga general|sin colectivos|no circulan colectivos|no hay colectivos|no funcionan los colectivos|sin trenes|no hay trenes|no circulan trenes|no funcionan los trenes|servicio interrumpido|interrupcion del servicio|interrupcion total|sin servicio|servicio suspendido|suspension del servicio|suspenden el servicio|servicio limitado|cancelacion de servicios|servicios cancelados|cese de actividades|paralizacion del transporte|paro de la uta|uta paro|la fraternidad|union ferroviaria|paro.*cgt|cgt.*paro|asamblea.*colectivo|colectivo.*asamblea|conciliacion obligatoria.*transporte|medida de fuerza.*(colectivo|tren|transporte|chofer)|(?:colectivo|tren|transporte|chofer).*medida de fuerza)\b/.test(
         combinedNorm
       );
     const isCriticalCutOrDisaster =
-      /\b(corte total|corte total de ruta|ruta cortada|rutas cortadas|panamericana cortada|puente cortado|puente zarate.*cort|bloqueo total|derrumbe|explosion|incendio forestal|incendio en ruta|choque fatal|accidente fatal|vuelco fatal|siniestro fatal|colision multiple|conductor fallecido|una persona murio|murieron|murio.*choque|fallecio.*accidente|multiples heridos.*ruta|choque multiple|choque en cadena|evacuacion masiva|colapso vial|caos de transito|transito interrumpido|transito cortado)\b/.test(
+      /\b(corte total|corte total de ruta|corte en ruta|corte en panamericana|ruta cortada|rutas cortadas|panamericana cortada|autopista cortada|avenida cortada|accesos cortados|puente cortado|puente zarate.*cort|bloqueo total|derrumbe|explosion|incendio forestal|incendio en ruta|incendio de colectivo|incendio de micro|choque fatal|accidente fatal|vuelco fatal|siniestro fatal|colision multiple|conductor fallecido|una persona murio|murieron|murio.*choque|fallecio.*accidente|multiples heridos.*ruta|choque multiple|choque en cadena|evacuacion masiva|colapso vial|caos de transito|transito interrumpido|transito cortado|transito paralizado|circulacion interrumpida)\b/.test(
         combinedNorm
       );
 
@@ -1085,7 +1087,7 @@ async function createApp() {
         titleNorm
       );
     const isRoadDisruption =
-      /\b(corte de transito|corte parcial|cortes de calle|calles cortadas|calle cortada|carril reducido|desvio de transito|desvios|embotellamiento|congestion vehicular|demoras en (?:el transito|panamericana|ruta)|ruta.*anegad|rutas.*afectad|caminos.*afectad|estado de las rutas|camino cortado|inundacion|inundaciones|anegamientos|anegadas|arbol caido|poste caido|alerta roja|alerta naranja.*tormenta|manifestacion|piquete|piquetes|marcha.*transito|protesta.*corta|acampe|bloqueo en ruta|bloqueo de ruta)\b/.test(
+      /\b(corte de transito|corte parcial|corte programado|cortes de calle|calles cortadas|calle cortada|cortan la|cortan el|cortaron la|cortaron el|carril reducido|carriles reducidos|calzada reducida|desvio de transito|desvio por obra|desvios|recorrido limitado|cambio de recorrido|embotellamiento|congestion vehicular|transito lento|transito cargado|demoras en (?:el transito|panamericana|ruta|los trenes|el tren|colectivos|lineas|el servicio)|trenes.*demoras|trenes.*cancelad|colectivos.*demoras|colectivos.*desvio|paso a nivel.*cerrad|barrera.*baja|semaforo.*fuera de servicio|ruta.*anegad|rutas.*afectad|caminos.*afectad|estado de las rutas|camino cortado|inundacion|inundaciones|anegamientos|anegadas|arbol caido|poste caido|alerta roja|alerta naranja.*tormenta|alerta amarilla.*tormenta|fuerte temporal|temporal.*ruta|neblina|niebla.*ruta|baja visibilidad|manifestacion|piquete|piquetes|marcha.*transito|protesta.*corta|acampe|bloqueo en ruta|bloqueo de ruta)\b/.test(
         combinedNorm
       );
 
@@ -1166,10 +1168,10 @@ async function createApp() {
     const isNationalOrTrunk =
       isSaqueoOrSiege ||
       isParoNacional ||
-      /\b(todo el pais|a nivel nacional|en todo el territorio|paro nacional|estado de sitio|toque de queda|ruta 9|ruta nacional 9|panamericana|acceso norte|autopista panamericana)\b/.test(
+      /\b(todo el pais|a nivel nacional|en todo el territorio|paro nacional|paro general|paro de transporte|estado de sitio|toque de queda|linea mitre|tren mitre|ramal zarate|ruta 9|ruta nacional 9|panamericana|acceso norte|autopista panamericana)\b/.test(
         titleNorm
       ) ||
-      /\b(todo el pais|a nivel nacional|en todo el territorio|ruta nacional 9|autopista panamericana|panamericana)\b/.test(
+      /\b(todo el pais|a nivel nacional|en todo el territorio|linea mitre|tren mitre|ramal zarate|ruta nacional 9|autopista panamericana|panamericana)\b/.test(
         combinedNorm
       );
 
@@ -1256,6 +1258,8 @@ async function createApp() {
         headers: {
           Accept: 'text/html,application/rss+xml,application/xml;q=0.9,*/*;q=0.8',
           'Accept-Language': 'es-AR,es;q=0.9',
+          'Cache-Control': 'no-cache',
+          Pragma: 'no-cache',
           'User-Agent': NEWS_UA,
         },
       });
@@ -1304,19 +1308,12 @@ async function createApp() {
     return kept;
   }
 
-  app.get('/api/news/traffic-alerts', async (req: Request, res: Response) => {
-    const forceRefresh = req.query.force === '1';
-    const nowReqMs = Date.now();
-    if (
-      trafficNewsCache &&
-      (trafficNewsCache.expiresAt > nowReqMs &&
-        (!forceRefresh || nowReqMs - trafficNewsCache.payload.fetchedAt < 30_000))
-    ) {
-      res.json({ ok: true, data: { ...trafficNewsCache.payload, cached: true } });
-      return;
+  async function refreshTrafficNewsPayload(): Promise<TrafficNewsPayloadServer> {
+    if (trafficNewsInFlight) {
+      return trafficNewsInFlight;
     }
 
-    try {
+    const run = async (): Promise<TrafficNewsPayloadServer> => {
       const [r360, rLavoz, rEscobar, rInfobaeSoc, rInfobaePol, rLujanFeed] = await Promise.all([
         fetchTextWithTimeout('https://www.360noticia.com'),
         fetchTextWithTimeout('https://www.diariolavozdezarate.com'),
@@ -1588,6 +1585,44 @@ async function createApp() {
       };
       trafficNewsLastSuccess = payload;
 
+      return payload;
+    };
+
+    trafficNewsInFlight = run().finally(() => {
+      trafficNewsInFlight = null;
+    });
+    return trafficNewsInFlight;
+  }
+
+  // Mantener las noticias viales, paros y alertas siempre actualizadas en segundo plano
+  const trafficNewsWarmup = setTimeout(() => {
+    void refreshTrafficNewsPayload().catch(() => {});
+  }, 3000);
+  if (typeof trafficNewsWarmup.unref === 'function') {
+    trafficNewsWarmup.unref();
+  }
+  const trafficNewsBgTimer = setInterval(() => {
+    void refreshTrafficNewsPayload().catch(() => {});
+  }, TRAFFIC_NEWS_CACHE_TTL_MS);
+  if (typeof trafficNewsBgTimer.unref === 'function') {
+    trafficNewsBgTimer.unref();
+  }
+
+  app.get('/api/news/traffic-alerts', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    const forceRefresh = req.query.force === '1';
+    const nowReqMs = Date.now();
+    if (
+      trafficNewsCache &&
+      trafficNewsCache.expiresAt > nowReqMs &&
+      (!forceRefresh || nowReqMs - trafficNewsCache.payload.fetchedAt < 10_000)
+    ) {
+      res.json({ ok: true, data: { ...trafficNewsCache.payload, cached: true } });
+      return;
+    }
+
+    try {
+      const payload = await refreshTrafficNewsPayload();
       res.json({ ok: true, data: { ...payload, cached: false } });
     } catch (err: any) {
       if (trafficNewsLastSuccess) {

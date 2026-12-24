@@ -38,6 +38,8 @@ import {
 } from 'lucide-react';
 import { PoliticasTransporteModal } from '../taxi/PoliticasTransporteModal';
 import { RankingPrestadoresDropdown } from '../taxi/RankingPrestadoresDropdown';
+import { useSurfaceTheme } from '../../hooks/useSurfaceTheme';
+import { SmartThemeSwitch } from './SmartThemeSwitch';
 
 interface PedirTransporteModalProps {
   isOpen: boolean;
@@ -68,6 +70,7 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
   onSuccess,
   onOpenTaxiTab,
 }) => {
+  const { theme: formTheme, isLight: isFormLight, toggleTheme: toggleFormTheme } = useSurfaceTheme('forms');
   const [origen, setOrigen] = useState(initialOrigin);
   const [destino, setDestino] = useState('');
   const [tipoVehiculo, setTipoVehiculo] = useState<'moto' | 'auto'>(
@@ -338,7 +341,10 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="uppa-pedir-transporte-title"
-        className="w-full max-w-md md:max-w-2xl bg-[#202329] border-2 border-white/20 rounded-2xl sm:rounded-3xl text-white shadow-[0_8px_0_rgba(0,0,0,0.65)] relative overflow-hidden flex flex-col max-h-[94dvh] sm:max-h-[90dvh]"
+        data-surface-theme={formTheme}
+        className={`w-full max-w-md md:max-w-2xl bg-[#202329] border-2 border-white/20 rounded-2xl sm:rounded-3xl text-white shadow-[0_8px_0_rgba(0,0,0,0.65)] relative overflow-hidden flex flex-col max-h-[94dvh] sm:max-h-[90dvh] uppa-theme-surface ${
+          isFormLight ? 'uppa-light-surface' : ''
+        }`}
       >
         <div className="h-1 bg-[#FFF19A] w-full shrink-0" />
 
@@ -382,15 +388,22 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Cerrar"
-              className="w-9 h-9 rounded-xl bg-[#202329] hover:bg-white/10 border border-white/15 text-[#9299A5] hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
-              title="Cerrar"
-            >
-              <X className="w-4 h-4" />
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <SmartThemeSwitch
+                isLight={isFormLight}
+                onToggle={toggleFormTheme}
+                compact
+              />
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Cerrar"
+                className="w-9 h-9 rounded-xl bg-[#202329] hover:bg-white/10 border border-white/15 text-[#9299A5] hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                title="Cerrar"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
           </div>
         </div>
 

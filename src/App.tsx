@@ -86,10 +86,6 @@ import {
   syncMobileMicPermissionState,
   unlockMobileVoiceOnUserGesture,
 } from './utils/mobileVoiceAudio';
-import {
-  MAP_LINE_VOICE_LABELS,
-  parseMapLineVoiceCommand,
-} from './utils/uppaSmartAssistant';
 
 const TaxiMarketplace = lazy(() =>
   import('./components/taxi/TaxiMarketplace').then((m) => ({ default: m.TaxiMarketplace }))
@@ -1769,13 +1765,9 @@ export default function App() {
     };
   }, []);
 
-  const handleChangeCorridorRef = useRef<(corridor: CorridorId) => void>(() => {});
-  handleChangeCorridorRef.current = handleChangeCorridor;
   const showToastRef = useRef<(msg: string) => void>(() => {});
   const triggerSosEmergencyDispatchRef = useRef<(mode?: SosVoiceAction) => void>(() => {});
   const lastSosVoiceActionRef = useRef<{ action: string; at: number }>({ action: '', at: 0 });
-  const lastMapVoiceSwitchRef = useRef<{ target: string; at: number }>({ target: '', at: 0 });
-  const mapVoiceHintPendingRef = useRef<boolean>(false);
   const sosVoiceHintPendingRef = useRef<boolean>(false);
   const sosVoiceHintDelayMsRef = useRef<number>(2400);
   const [sosOverlayOpen, setSosOverlayOpen] = useState<boolean>(false);
@@ -1988,7 +1980,7 @@ export default function App() {
               return;
             }
 
-            // Solo escuchar navegación manos libres ("mapa", cambio de líneas, "volver") si el usuario vino desde UPPA
+            // Solo escuchar navegación manos libres ("mapa", "volver") si el usuario vino desde UPPA
             if (!isHandsFreeVoiceReturnActiveRef.current) {
               continue;
             }
@@ -2003,53 +1995,6 @@ export default function App() {
                 window.dispatchEvent(new CustomEvent('uppa-linea228-open-from-map-btn'));
                 window.dispatchEvent(new CustomEvent('uppa-map-show-controls'));
               }, 60);
-              return;
-            }
-
-            const lineTarget = parseMapLineVoiceCommand(txt, { isFinal: Boolean(res.isFinal) });
-            if (lineTarget) {
-              const nowMs = Date.now();
-              const prev = lastMapVoiceSwitchRef.current;
-              if (prev.target === lineTarget && nowMs - prev.at < 1800) {
-                return;
-              }
-              lastMapVoiceSwitchRef.current = { target: lineTarget, at: nowMs };
-              const meta = MAP_LINE_VOICE_LABELS[lineTarget];
-              setIsStopsPanelOpen(false);
-              setActiveTab('map');
-              if (lineTarget === 'tren-mitre') {
-                setIsTrainCorridorActive(true);
-              } else {
-                setIsTrainCorridorActive(false);
-                handleChangeCorridorRef.current(lineTarget);
-              }
-              playMicroSound('ui_tap');
-              showToastRef.current(meta.toastLabel);
-              window.setTimeout(() => {
-                window.dispatchEvent(new CustomEvent('uppa-map-fit-route'));
-                window.dispatchEvent(new CustomEvent('uppa-linea228-open-from-map-btn'));
-                window.dispatchEvent(new CustomEvent('uppa-map-show-controls'));
-              }, 70);
-              // Confirmación por voz breve y sin bloquear en móvil
-              if (isMobileBrowser()) {
-                try {
-                  rec.onend = null;
-                  rec.stop();
-                } catch {}
-                if (globalVoiceReturnRecRef.current === rec) {
-                  globalVoiceReturnRecRef.current = null;
-                }
-                speakAnnouncementReliable(meta.spokenLabel);
-                if (restartTimer !== null) window.clearTimeout(restartTimer);
-                restartTimer = window.setTimeout(() => {
-                  restartTimer = null;
-                  if (!cancelled && activeTabRef.current !== 'ccv') {
-                    startReturnRec();
-                  }
-                }, 1800);
-              } else {
-                speakAnnouncementReliable(meta.spokenLabel);
-              }
               return;
             }
 
@@ -2136,7 +2081,6 @@ export default function App() {
     bootTimer = window.setTimeout(() => {
       if (sosVoiceHintPendingRef.current) {
         sosVoiceHintPendingRef.current = false;
-        mapVoiceHintPendingRef.current = false;
         const hintDelay = sosVoiceHintDelayMsRef.current;
         restartTimer = window.setTimeout(() => {
           restartTimer = null;
@@ -2144,19 +2088,6 @@ export default function App() {
             startReturnRec();
           }
         }, isMobileBrowser() ? hintDelay : 200);
-        return;
-      }
-      if (mapVoiceHintPendingRef.current) {
-        mapVoiceHintPendingRef.current = false;
-        speakAnnouncementReliable(
-          'En el mapa podés decir 228 Zárate Escobar, Luján, Lima, Campana, línea 194, 204 o tren Mitre, y volver para regresar.'
-        );
-        restartTimer = window.setTimeout(() => {
-          restartTimer = null;
-          if (!cancelled && activeTabRef.current !== 'ccv') {
-            startReturnRec();
-          }
-        }, isMobileBrowser() ? 4200 : 250);
         return;
       }
       startReturnRec();
@@ -4735,7 +4666,6 @@ export default function App() {
       if (comingFromCcv) {
         sosVoiceHintPendingRef.current = true;
         sosVoiceHintDelayMsRef.current = 1700;
-        mapVoiceHintPendingRef.current = false;
       }
       dial911Now(true);
       return;
@@ -4745,7 +4675,6 @@ export default function App() {
       if (comingFromCcv) {
         sosVoiceHintPendingRef.current = true;
         sosVoiceHintDelayMsRef.current = 1800;
-        mapVoiceHintPendingRef.current = false;
       }
       const waResult = openAuxilioWhatsApp();
       if (waResult === 'opened' || waResult === 'blocked_hint') {
@@ -4764,7 +4693,6 @@ export default function App() {
     if (comingFromCcv) {
       sosVoiceHintPendingRef.current = true;
       sosVoiceHintDelayMsRef.current = 1700;
-      mapVoiceHintPendingRef.current = false;
     }
     const waResult = openAuxilioWhatsApp();
     if (waResult === 'opened' || waResult === 'blocked_hint') {
@@ -8100,7 +8028,6 @@ export default function App() {
                 activeRideLockMessage={activeRideRoleLock.message}
                 onBackToMap={() => {
                   setActiveTab('map');
-                  mapVoiceHintPendingRef.current = true;
                   window.setTimeout(() => {
                     window.dispatchEvent(new CustomEvent('uppa-linea228-open-from-map-btn'));
                     window.dispatchEvent(new CustomEvent('uppa-map-show-controls'));
@@ -8144,7 +8071,7 @@ export default function App() {
                 onHandsFreeNavigateAway={() => {
                   setIsHandsFreeVoiceReturnActive(true);
                   showToast(
-                    'Manos libres: decí "228 Zárate-Escobar", "228 Zárate-Luján", "228 Zárate-Lima", "228 Zárate-Campana", "Línea 194", "Línea 204", "Tren Mitre" o "volver"'
+                    'Manos libres activo: decí "volver" para regresar al asistente'
                   );
                 }}
                 onSwitchToPasajero={async () => {

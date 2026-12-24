@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Send, Megaphone, CheckCircle2, MessageCircle, ExternalLink, Sparkles } from 'lucide-react';
+import { useSurfaceTheme } from '../../hooks/useSurfaceTheme';
+import { SmartThemeSwitch } from '../common/SmartThemeSwitch';
 
 interface ContactAdModalProps {
   isOpen: boolean;
@@ -20,6 +22,7 @@ export const ContactAdModal: React.FC<ContactAdModalProps> = ({
   onClose,
   onSubmitInquiry,
 }) => {
+  const { theme: formTheme, isLight: isFormLight, toggleTheme: toggleFormTheme } = useSurfaceTheme('forms');
   const [nombre, setNombre] = useState('');
   const [businessName, setBusinessName] = useState('');
   const [contactEmail, setContactEmail] = useState('');
@@ -104,7 +107,10 @@ export const ContactAdModal: React.FC<ContactAdModalProps> = ({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-lg max-h-[92dvh] sm:max-h-[88dvh] flex flex-col bg-[#202329] border-2 border-[#FFF19A]/45 rounded-2xl sm:rounded-3xl shadow-[6px_6px_0px_rgba(0,0,0,0.65)] text-white relative overflow-hidden"
+        data-surface-theme={formTheme}
+        className={`w-full max-w-lg max-h-[92dvh] sm:max-h-[88dvh] flex flex-col bg-[#202329] border-2 border-[#FFF19A]/45 rounded-2xl sm:rounded-3xl shadow-[6px_6px_0px_rgba(0,0,0,0.65)] text-white relative overflow-hidden uppa-theme-surface ${
+          isFormLight ? 'uppa-light-surface' : ''
+        }`}
       >
         {/* Encabezado fijo siempre visible */}
         <div className="flex items-center justify-between gap-2.5 px-3.5 py-3 sm:px-5 sm:py-3.5 border-b border-white/10 shrink-0 bg-[#202329]">
@@ -124,15 +130,22 @@ export const ContactAdModal: React.FC<ContactAdModalProps> = ({
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={handleResetAndClose}
-            className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-[#101114] hover:bg-white/10 border border-white/15 text-[#9299A5] hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
-            title="Cerrar formulario de auspicio"
-            aria-label="Cerrar"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <SmartThemeSwitch
+              isLight={isFormLight}
+              onToggle={toggleFormTheme}
+              compact
+            />
+            <button
+              type="button"
+              onClick={handleResetAndClose}
+              className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-[#101114] hover:bg-white/10 border border-white/15 text-[#9299A5] hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
+              title="Cerrar formulario de auspicio"
+              aria-label="Cerrar"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {submitted ? (

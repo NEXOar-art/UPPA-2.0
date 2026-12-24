@@ -35,6 +35,7 @@ import { formatLiveDateTimeParts } from '../../utils/liveDateTime';
 import { MapEvent, MitreOfficialLiveState } from '../../types';
 import {
   fetchTrafficNewsAlerts,
+  TRAFFIC_NEWS_POLL_INTERVAL_MS,
   TrafficNewsAlertItem,
 } from '../../services/trafficNewsService';
 import {
@@ -82,10 +83,19 @@ export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> =
       }
     };
     void loadAlerts();
-    const timer = window.setInterval(loadAlerts, 10 * 60 * 1000);
+    const onResume = () => {
+      if (document.visibilityState === 'visible') {
+        void loadAlerts();
+      }
+    };
+    window.addEventListener('focus', onResume);
+    document.addEventListener('visibilitychange', onResume);
+    const timer = window.setInterval(loadAlerts, TRAFFIC_NEWS_POLL_INTERVAL_MS);
     return () => {
       active = false;
       window.clearInterval(timer);
+      window.removeEventListener('focus', onResume);
+      document.removeEventListener('visibilitychange', onResume);
     };
   }, []);
 
@@ -535,11 +545,9 @@ export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> =
                 type="button"
                 onClick={() => {
                   playMicroSound('ui_tap');
-                  setIsAiDetailsOpen((prev) => {
-                    const next = !prev;
-                    setContainerHovering(next);
-                    return next;
-                  });
+                  const next = !isAiDetailsOpen;
+                  setIsAiDetailsOpen(next);
+                  setContainerHovering(next);
                 }}
                 className="w-full px-2 py-1.5 flex items-center gap-1.5 overflow-hidden cursor-pointer group text-left shrink-0"
                 title={`IA Trenes Mitre: ${trainLiveIntel.marqueeLine}`}
@@ -936,11 +944,9 @@ export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> =
                 type="button"
                 onClick={() => {
                   playMicroSound('ui_tap');
-                  setIsAiDetailsOpen((prev) => {
-                    const next = !prev;
-                    setContainerHovering(next);
-                    return next;
-                  });
+                  const next = !isAiDetailsOpen;
+                  setIsAiDetailsOpen(next);
+                  setContainerHovering(next);
                 }}
                 title="Ver grilla de horarios, ubicación en vivo del tren y combinación a Retiro"
                 className="min-h-[38px] px-2.5 py-1.5 rounded-xl border-2 font-black text-[11px] flex items-center justify-between gap-1 active:scale-95 transition-all cursor-pointer shadow-sm bg-[#B7F36B] hover:brightness-95 text-[#101114] border-[#101114]"

@@ -6,7 +6,7 @@ import {
   getCachedMitreOfficialNotice,
 } from '../services/mitreOfficialService';
 
-const REFRESH_INTERVAL_MS = 5 * 60 * 1000;
+const REFRESH_INTERVAL_MS = 2 * 60 * 1000;
 
 export function useMitreOfficialInfo(): MitreOfficialLiveState {
   const [notice, setNotice] = useState<MitreOfficialNoticeData | null>(() =>

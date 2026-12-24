@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { X, Star, Check, Award, MapPin } from 'lucide-react';
 import { calificarChofer, getCalificacionInfo } from '../../services/realtimeFirebaseService';
 import { CalificacionChoferFirestore } from '../../types';
+import { useSurfaceTheme } from '../../hooks/useSurfaceTheme';
+import { SmartThemeSwitch } from '../common/SmartThemeSwitch';
 
 interface CalificarChoferModalProps {
   isOpen: boolean;
@@ -30,6 +32,7 @@ export const CalificarChoferModal: React.FC<CalificarChoferModalProps> = ({
   destino,
   onSuccess,
 }) => {
+  const { theme: formTheme, isLight: isFormLight, toggleTheme: toggleFormTheme } = useSurfaceTheme('forms');
   const [selectedRating, setSelectedRating] = useState<1 | 2 | 3 | 4 | 5>(5);
   const [comentario, setComentario] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -88,7 +91,12 @@ export const CalificarChoferModal: React.FC<CalificarChoferModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-[80] flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-sm animate-in fade-in duration-200 overflow-y-auto">
-      <div className="w-full max-w-md bg-[#202329] border-2 border-[#FFF19A]/70 rounded-3xl p-5 sm:p-6 text-white shadow-[0_12px_36px_rgba(0,0,0,0.85)] relative space-y-4 my-auto">
+      <div
+        data-surface-theme={formTheme}
+        className={`w-full max-w-md bg-[#202329] border-2 border-[#FFF19A]/70 rounded-3xl p-5 sm:p-6 text-white shadow-[0_12px_36px_rgba(0,0,0,0.85)] relative space-y-4 my-auto uppa-theme-surface ${
+          isFormLight ? 'uppa-light-surface' : ''
+        }`}
+      >
         <div className="h-1.5 w-full rounded-full bg-[#FFF19A]" />
 
         {/* Header */}
@@ -107,14 +115,21 @@ export const CalificarChoferModal: React.FC<CalificarChoferModalProps> = ({
               <p className="text-xs text-[#FFF19A] font-semibold">{driverName}</p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-10 h-10 rounded-xl bg-[#101114] hover:bg-white/10 border border-white/15 text-[#9299A5] hover:text-white flex items-center justify-center transition-colors cursor-pointer"
-            title="Cerrar ventana de calificación"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <SmartThemeSwitch
+              isLight={isFormLight}
+              onToggle={toggleFormTheme}
+              compact
+            />
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-10 h-10 rounded-xl bg-[#101114] hover:bg-white/10 border border-white/15 text-[#9299A5] hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+              title="Cerrar ventana de calificación"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         {(origen || destino) && (

@@ -1566,5 +1566,340 @@ button:not(:disabled):active,
   }
 }
 
+/* ============================================================================
+   UPPA Modo Claro Inteligente (.uppa-light-surface) para Chat y Formularios
+   ============================================================================ */
+.uppa-theme-surface {
+  transition:
+    background-color 220ms ease,
+    color 180ms ease,
+    border-color 180ms ease;
+}
+
+.uppa-light-surface {
+  color-scheme: light;
+  color: #0F172A;
+}
+
+/* Lienzo principal aurora en modo claro (Chat) */
+.uppa-light-surface.uppa-aurora-canvas {
+  background-color: #F4F6FA;
+  background-image:
+    radial-gradient(62% 45% at 10% 8%, rgba(251, 191, 36, 0.14) 0%, rgba(251, 191, 36, 0) 68%),
+    radial-gradient(55% 48% at 90% 14%, rgba(56, 189, 248, 0.13) 0%, rgba(56, 189, 248, 0) 68%),
+    radial-gradient(60% 50% at 80% 90%, rgba(132, 204, 22, 0.12) 0%, rgba(132, 204, 22, 0) 70%),
+    linear-gradient(180deg, #F8FAFC 0%, #F1F5F9 52%, #EBF0F7 100%);
+  color: #0F172A;
+}
+
+/* Contenedores principales de modales y tarjetas de formularios */
+.uppa-light-surface.uppa-glass-ios,
+.uppa-light-surface.uppa-frosted-card,
+.uppa-light-surface .uppa-glass-ios,
+.uppa-light-surface .uppa-frosted-card {
+  background: linear-gradient(155deg, #FFFFFF 0%, #F8FAFC 100%);
+  border-color: #CBD5E1;
+  color: #0F172A;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 18px 44px rgba(15, 23, 42, 0.16);
+}
+
+.uppa-light-surface .uppa-frosted-bar {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(248, 250, 252, 0.96) 100%);
+  border-color: #CBD5E1;
+  box-shadow:
+    inset 0 1px 0 #FFFFFF,
+    0 6px 18px rgba(15, 23, 42, 0.08);
+}
+
+/* Fondos oscuros habituales dentro de Chat y Formularios */
+.uppa-light-surface[class*="bg-[#202329]"],
+.uppa-light-surface[class*="bg-[#101114]"] {
+  background-color: #FFFFFF;
+  color: #0F172A;
+  border-color: #CBD5E1;
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.24);
+}
+
+.uppa-light-surface [class*="bg-[#202329]"] {
+  background-color: #FFFFFF;
+}
+
+.uppa-light-surface [class*="bg-[#101114]"],
+.uppa-light-surface [class*="bg-[#12151B]"],
+.uppa-light-surface [class*="bg-[#181B22]"],
+.uppa-light-surface [class*="bg-[#15181E]"],
+.uppa-light-surface [class*="bg-[#16181F]"],
+.uppa-light-surface [class*="bg-[#161920]"],
+.uppa-light-surface [class*="bg-[#1A1D24]"] {
+  background-color: #F1F5F9;
+}
+
+.uppa-light-surface [class*="bg-white/[0.0"],
+.uppa-light-surface [class*="bg-white/5"],
+.uppa-light-surface [class*="bg-white/10"],
+.uppa-light-surface [class*="bg-white/12"],
+.uppa-light-surface [class*="bg-white/15"] {
+  background-color: #F1F5F9;
+}
+
+/* Inputs, Textareas y Selects: fondo blanco puro y alto contraste para carga de datos */
+.uppa-light-surface input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+.uppa-light-surface textarea,
+.uppa-light-surface select {
+  background-color: #FFFFFF;
+  color: #0F172A;
+  border-color: #CBD5E1;
+}
+
+.uppa-light-surface input::placeholder,
+.uppa-light-surface textarea::placeholder {
+  color: #64748B;
+}
+
+.uppa-light-surface input:not([type="checkbox"]):not([type="radio"]):focus,
+.uppa-light-surface textarea:focus,
+.uppa-light-surface select:focus {
+  border-color: #D97706;
+  background-color: #FFFFFF;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.18);
+}
+
+.uppa-light-surface option {
+  background-color: #FFFFFF;
+  color: #0F172A;
+}
+
+/* Bordes suaves en lugar de blanco translúcido */
+.uppa-light-surface [class*="border-white/5"],
+.uppa-light-surface [class*="border-white/10"],
+.uppa-light-surface [class*="border-white/15"],
+.uppa-light-surface [class*="border-white/20"],
+.uppa-light-surface [class*="border-white/25"],
+.uppa-light-surface [class*="border-white/30"] {
+  border-color: #CBD5E1;
+}
+
+.uppa-light-surface [class*="border-[#FFF19A]/"] {
+  border-color: #EAB308;
+}
+
+.uppa-light-surface [class*="border-[#B7F36B]/"] {
+  border-color: #65A30D;
+}
+
+/* Tipografía de alto contraste sobre fondos claros */
+.uppa-light-surface .text-white,
+.uppa-light-surface [class*="text-white/9"],
+.uppa-light-surface [class*="text-white/8"] {
+  color: #0F172A;
+}
+
+.uppa-light-surface .text-\[\#9299A5\],
+.uppa-light-surface [class*="text-[#9299A5]"] {
+  color: #475569;
+}
+
+.uppa-light-surface .text-\[\#FFF19A\] {
+  color: #92400E;
+}
+
+.uppa-light-surface .text-\[\#B7F36B\] {
+  color: #166534;
+}
+
+.uppa-light-surface .text-cyan-300,
+.uppa-light-surface .text-sky-300,
+.uppa-light-surface .text-sky-200 {
+  color: #0369A1;
+}
+
+.uppa-light-surface .text-pink-200 {
+  color: #BE185D;
+}
+
+.uppa-light-surface .text-amber-100,
+.uppa-light-surface .text-amber-200,
+.uppa-light-surface .text-amber-300 {
+  color: #92400E;
+}
+
+.uppa-light-surface .text-rose-200,
+.uppa-light-surface .text-rose-300,
+.uppa-light-surface .text-rose-400 {
+  color: #BE123C;
+}
+
+.uppa-light-surface .text-emerald-200,
+.uppa-light-surface .text-emerald-300 {
+  color: #047857;
+}
+
+.uppa-light-surface .text-orange-300,
+.uppa-light-surface .text-orange-200 {
+  color: #C2410C;
+}
+
+.uppa-light-surface .text-purple-300,
+.uppa-light-surface .text-violet-300 {
+  color: #6D28D9;
+}
+
+/* Título degradado en cabecera del Chat en modo claro */
+.uppa-light-surface h2.bg-clip-text {
+  background-image: none;
+  -webkit-text-fill-color: #0F172A;
+  color: #0F172A;
+}
+
+/* Mantener alto contraste dentro de botones/badges con fondo saturado (amarillo, lima, rojo, cian, ámbar) */
+.uppa-light-surface .uppa-cta-yellow,
+.uppa-light-surface .uppa-cta-yellow *,
+.uppa-light-surface .uppa-cta-green,
+.uppa-light-surface .uppa-cta-green *,
+.uppa-light-surface .bg-\[\#FFF19A\],
+.uppa-light-surface .bg-\[\#FFF19A\] *,
+.uppa-light-surface .bg-\[\#B7F36B\],
+.uppa-light-surface .bg-\[\#B7F36B\] *,
+.uppa-light-surface .bg-amber-400,
+.uppa-light-surface .bg-amber-400 *,
+.uppa-light-surface .bg-cyan-400,
+.uppa-light-surface .bg-cyan-400 *,
+.uppa-light-surface .bg-emerald-400,
+.uppa-light-surface .bg-emerald-400 *,
+.uppa-light-surface .bg-purple-400,
+.uppa-light-surface .bg-purple-400 *,
+.uppa-light-surface .bg-orange-400,
+.uppa-light-surface .bg-orange-400 * {
+  color: #101114;
+}
+
+/* Burbujas y franjas con gradientes oscuros del Chat en modo claro */
+.uppa-light-surface [class*="from-[#2B291E]"],
+.uppa-light-surface [class*="from-[#2A2618]"],
+.uppa-light-surface [class*="from-[#282419]"] {
+  background-image: linear-gradient(135deg, #FEF9C3 0%, #FFFBEB 100%);
+  border-color: #EAB308;
+  color: #0F172A;
+  box-shadow: 0 6px 18px rgba(234, 179, 8, 0.14);
+}
+
+.uppa-light-surface [class*="from-[#1F2A23]"] {
+  background-image: linear-gradient(135deg, #ECFCCB 0%, #F0FDF4 100%);
+  border-color: #84CC16;
+  color: #0F172A;
+  box-shadow: 0 6px 18px rgba(101, 163, 13, 0.14);
+}
+
+.uppa-light-surface [class*="from-[#282D38]"] {
+  background-image: linear-gradient(135deg, #FFFFFF 0%, #F8FAFC 100%);
+  border-color: #CBD5E1;
+  color: #0F172A;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.08);
+}
+
+/* Botón Instagram legible y atractivo sobre fondo claro */
+.uppa-light-surface a[href*="instagram.com"] {
+  background-image: linear-gradient(135deg, #FFF1F2 0%, #FCE7F3 55%, #F3E8FF 100%);
+  border-color: #F472B6;
+  color: #BE185D;
+}
+
+/* Etiquetas suaves de rol/canal dentro del chat */
+.uppa-light-surface .bg-cyan-500\/15 {
+  background-color: #E0F2FE;
+}
+
+.uppa-light-surface .bg-emerald-500\/15,
+.uppa-light-surface [class*="bg-[#B7F36B]/1"],
+.uppa-light-surface [class*="bg-[#B7F36B]/2"] {
+  background-color: #ECFCCB;
+}
+
+.uppa-light-surface [class*="bg-[#FFF19A]/1"],
+.uppa-light-surface [class*="bg-[#FFF19A]/2"],
+.uppa-light-surface .bg-amber-500\/15 {
+  background-color: #FEF3C7;
+}
+
+.uppa-light-surface .bg-rose-500\/20,
+.uppa-light-surface .bg-rose-500\/15 {
+  background-color: #FFE4E6;
+}
+
+/* Hover states suaves en modo claro */
+.uppa-light-surface button[class*="hover:bg-white/"]:hover {
+  background-color: #E2E8F0;
+}
+
+.uppa-light-surface [class*="hover:text-white"]:hover {
+  color: #0F172A;
+}
+
+/* Scrollbars en modo claro */
+.uppa-light-surface ::-webkit-scrollbar-track {
+  background: #F1F5F9;
+}
+.uppa-light-surface ::-webkit-scrollbar-thumb {
+  background: #CBD5E1;
+}
+.uppa-light-surface ::-webkit-scrollbar-thumb:hover {
+  background: #94A3B8;
+}
+
+/* Botones CTA en modo claro conservan borde nítido y sombra suave */
+.uppa-light-surface .uppa-cta-yellow {
+  border-color: #CA8A04;
+  box-shadow: 0 4px 12px rgba(234, 179, 8, 0.28), 0 2px 0 #A16207;
+}
+
+.uppa-light-surface .uppa-cta-green {
+  border-color: #65A30D;
+  box-shadow: 0 4px 12px rgba(132, 204, 22, 0.28), 0 2px 0 #4D7C0F;
+}
+
+/* Mantener alto contraste dentro de botones/badges con fondo saturado oscuro */
+.uppa-light-surface .bg-red-600,
+.uppa-light-surface .bg-red-600 *,
+.uppa-light-surface .bg-rose-600,
+.uppa-light-surface .bg-rose-600 *,
+.uppa-light-surface .bg-emerald-600,
+.uppa-light-surface .bg-emerald-600 *,
+.uppa-light-surface .bg-blue-600,
+.uppa-light-surface .bg-blue-600 *,
+.uppa-light-surface .bg-sky-600,
+.uppa-light-surface .bg-sky-600 *,
+.uppa-light-surface .bg-indigo-600,
+.uppa-light-surface .bg-indigo-600 * {
+  color: #FFFFFF;
+}
+
+/* Mantener bordes de inputs de foco y contraste en contenedores oscuros seleccionados */
+.uppa-light-surface .uppa-keep-dark {
+  background-color: #101114;
+  color: #FFFFFF;
+}
+
+/* No alterar nunca la llave inteligente con reglas globales de texto/fondo */
+.uppa-light-surface .uppa-smart-switch,
+.uppa-light-surface .uppa-smart-switch * {
+  transition-property: background-color, border-color, color, opacity, transform, box-shadow;
+}
+
+.uppa-light-surface .uppa-smart-switch .text-\[\#92400E\] {
+  color: #92400E;
+}
+
+.uppa-light-surface .uppa-smart-switch .text-amber-500 {
+  color: #F59E0B;
+}
+
+.uppa-light-surface .uppa-smart-switch .text-slate-500 {
+  color: #64748B;
+}
+
+
+
 
 

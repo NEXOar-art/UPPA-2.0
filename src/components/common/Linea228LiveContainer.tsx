@@ -59,6 +59,7 @@ import { computeColectoraTrafficStatus, isColectoraMapEvent } from '../../utils/
 import {
   fetchTrafficNewsAlerts,
   selectScheduledBannerTrafficAlerts,
+  TRAFFIC_NEWS_POLL_INTERVAL_MS,
   TrafficNewsAlertItem,
 } from '../../services/trafficNewsService';
 import {
@@ -213,7 +214,7 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
     document.addEventListener('visibilitychange', onResume);
     const interval = window.setInterval(() => {
       void loadAlerts();
-    }, 10 * 60 * 1000);
+    }, TRAFFIC_NEWS_POLL_INTERVAL_MS);
     return () => {
       active = false;
       window.clearInterval(interval);
@@ -1529,11 +1530,9 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
                 type="button"
                 onClick={() => {
                   playMicroSound('ui_tap');
-                  setIsAiDetailsOpen((prev) => {
-                    const next = !prev;
-                    setContainerHovering(next);
-                    return next;
-                  });
+                  const next = !isAiDetailsOpen;
+                  setIsAiDetailsOpen(next);
+                  setContainerHovering(next);
                 }}
                 className="w-full min-h-[48px] px-2.5 py-2 flex flex-col justify-center gap-1 overflow-hidden cursor-pointer group text-left shrink-0"
                 title={`INFO 24/7 ${corridorMeta.corridorTitle}: ${displayMarqueeLine}`}
@@ -1710,11 +1709,9 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
                   type="button"
                   onClick={() => {
                     playMicroSound('ui_tap');
-                    setIsAiDetailsOpen((prev) => {
-                      const next = !prev;
-                      setContainerHovering(next);
-                      return next;
-                    });
+                    const next = !isAiDetailsOpen;
+                    setIsAiDetailsOpen(next);
+                    setContainerHovering(next);
                   }}
                   title="Tocá para abrir la guía contextual INFO 24/7 completa"
                   className={`w-full px-2.5 py-1.5 flex items-center justify-between gap-2 border-t border-white/10 text-left transition-colors cursor-pointer shrink-0 ${
