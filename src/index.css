@@ -1899,6 +1899,28 @@ button:not(:disabled):active,
   color: #64748B;
 }
 
+/* Flujo animado de aristas para el árbol 3D giratorio 360° */
+@keyframes uppa-edge-dash {
+  to {
+    stroke-dashoffset: -12;
+  }
+}
+
+.uppa-edge-flow {
+  animation: uppa-edge-dash 2.1s linear infinite;
+}
+
+.uppa-edge-flow-slow {
+  animation: uppa-edge-dash 4.2s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .uppa-edge-flow,
+  .uppa-edge-flow-slow {
+    animation: none;
+  }
+}
+
 
 
 

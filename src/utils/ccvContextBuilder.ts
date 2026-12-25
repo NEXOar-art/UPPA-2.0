@@ -41,6 +41,8 @@ import {
 import {
   filterTrafficAlertsForCorridor,
   TrafficNewsAlertItem,
+  TrafficNewsHeadlineItem,
+  TrafficNewsSourceId,
 } from '../services/trafficNewsService';
 import {
   analyzeLiveCommunityChat,
@@ -324,6 +326,7 @@ export interface CcvContextBuildInput {
   activeRequests: SolicitudTransporteFirestore[];
   mitreOfficialState: MitreOfficialLiveState | null;
   externalTrafficAlerts?: TrafficNewsAlertItem[];
+  externalNewsHeadlines?: Partial<Record<TrafficNewsSourceId, TrafficNewsHeadlineItem[]>>;
   ads?: AdListing[];
   calificaciones?: CalificacionChoferFirestore[];
   connectedUsersCount?: number;
@@ -967,7 +970,8 @@ export function buildCcvPlatformContext(input: CcvContextBuildInput) {
       },
       allExternalTrafficNews: (input.externalTrafficAlerts || [])
         .filter((item) => item.isStillActive !== false)
-        .slice(0, 12),
+        .slice(0, 28),
+      externalNewsHeadlines: input.externalNewsHeadlines || {},
       allCorridorCatalog,
       trainMitre: {
         dayType: todayDayType,

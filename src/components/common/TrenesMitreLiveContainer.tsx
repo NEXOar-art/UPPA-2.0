@@ -283,17 +283,39 @@ export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> =
     const activeGlobalNews = externalTrafficAlerts.filter(
       (item) => item.isStillActive !== false && isGlobalTrafficNewsItem(item)
     );
+    const activeRegionalNews = externalTrafficAlerts.filter(
+      (item) =>
+        item.isStillActive !== false &&
+        !isGlobalTrafficNewsItem(item) &&
+        (item.category === 'clima_calzada' ||
+          item.category === 'desvio_transporte' ||
+          item.category === 'obras_viales' ||
+          item.affectedCorridors.includes('zarate-campana') ||
+          item.affectedCorridors.includes('zarate-escobar'))
+    );
     activeGlobalNews.slice(0, 2).forEach((item) => {
       marqueeParts.push(
         `🚨 ${item.tag || item.sourceLabel} · ${item.headline.trim().replace(/[.!?]+$/, '')}`
       );
     });
+    activeRegionalNews.slice(0, 2).forEach((item) => {
+      const icon = item.category === 'clima_calzada' ? '🌦️' : item.category === 'obras_viales' ? '🛠️' : 'ℹ️';
+      marqueeParts.push(
+        `${icon} ${item.tag || item.sourceLabel} · ${item.headline.trim().replace(/[.!?]+$/, '')}`
+      );
+    });
 
-    if (activeGlobalMapEvents.length > 0 || activeGlobalNews.length > 0) {
+    if (activeGlobalMapEvents.length > 0 || activeGlobalNews.some((n) => n.severity === 'rojo')) {
       if (!isInterruptedNow) {
         statusBadge = 'ALERTA GLOBAL';
         badgeToneClass = 'border-rose-400/75 text-rose-200 bg-rose-500/25';
         borderToneClass = 'border-rose-400/60 bg-rose-500/[0.08]';
+      }
+    } else if (activeRegionalNews.some((n) => n.severity === 'rojo')) {
+      if (!isInterruptedNow) {
+        statusBadge = 'ALERTA CLIMA';
+        badgeToneClass = 'border-amber-400/75 text-amber-200 bg-amber-500/20';
+        borderToneClass = 'border-amber-400/55 bg-amber-500/[0.08]';
       }
     }
 

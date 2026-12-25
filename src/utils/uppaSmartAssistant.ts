@@ -5,7 +5,12 @@ import {
   CorridorRouteCatalogItem,
   UppaKnowledgeContext,
 } from './ccvContextBuilder';
-import { filterTrafficAlertsForCorridor } from '../services/trafficNewsService';
+import {
+  filterTrafficAlertsForCorridor,
+  TrafficNewsAlertItem,
+  TrafficNewsHeadlineItem,
+  TrafficNewsSourceId,
+} from '../services/trafficNewsService';
 import { parseSosVoiceAction } from './sosWhatsapp';
 import { lookupMitreTrainByNumber } from '../data/trenMitreData';
 
@@ -204,6 +209,325 @@ const KNOWN_LOCALITIES: Array<{ key: string; label: string; aliases: string[] }>
   { key: 'pacheco', label: 'Pacheco', aliases: ['pacheco', 'general pacheco'] },
   { key: 'bancalari', label: 'Bancalari', aliases: ['bancalari'] },
 ];
+
+const NEWS_SOURCE_META: Record<
+  TrafficNewsSourceId,
+  { label: string; cityLabel: string }
+> = {
+  '360noticia': { label: '360Noticia', cityLabel: 'Campana' },
+  lavozdezarate: { label: 'La Voz de Zárate', cityLabel: 'Zárate' },
+  eldiadeescobar: { label: 'El Día de Escobar', cityLabel: 'Escobar' },
+  diariodelujan: { label: 'Diario de Luján', cityLabel: 'Luján' },
+  infobae: { label: 'Infobae', cityLabel: 'nacional y AMBA' },
+};
+
+function detectRequestedNewsSource(norm: string): TrafficNewsSourceId | 'all_media' | null {
+  if (!norm) return null;
+
+  // 1. Mención directa al nombre del medio informativo
+  if (
+    /\b(360noticia|360 noticia|360 noticias|campana360|campana 360|360 campana|noticias 360|diario 360|trescientos sesenta noticia|trescientos sesenta noticias)\b/.test(
+      norm
+    )
+  ) {
+    return '360noticia';
+  }
+  if (/\b(la voz de zarate|voz de zarate|lavozdezarate|zarate la voz|diario la voz)\b/.test(norm)) {
+    return 'lavozdezarate';
+  }
+  if (/\b(el dia de escobar|dia de escobar|eldiadeescobar|el dia escobar)\b/.test(norm)) {
+    return 'eldiadeescobar';
+  }
+  if (/\b(diario de lujan|diariodelujan|lujan diario)\b/.test(norm)) {
+    return 'diariodelujan';
+  }
+  if (/\b(infobae|info bae|info bye|infobay)\b/.test(norm)) {
+    return 'infobae';
+  }
+
+  const hasStrictMediaCue = /\b(diario|diarios|periodico|periodicos|medio|medios|prensa|portal|portales|noticia|noticias|titular|titulares|resumen|publica|publico|publicaron|informa|informan|informo|novedades|que dice|que dicen|nota|notas)\b/.test(
+    norm
+  );
+  if (!hasStrictMediaCue) return null;
+
+  // Evitar capturar preguntas de horarios de colectivos/trenes/taxis cuando solo dicen "novedades" o "resumen" sin mencionar diario/noticias
+  const isTransitScheduleOnly =
+    /\b(colectivo|bondi|micro|228|194|204|horario|horarios|frecuencia|cuanto falta|proximo|cuando pasa|taxi|moto|flete|delivery)\b/.test(
+      norm
+    ) && !/\b(diario|diarios|periodico|prensa|portal|noticia|noticias|titular|titulares)\b/.test(norm);
+  if (isTransitScheduleOnly) return null;
+
+  // 2. Ciudad + intención de noticias/diario
+  if (/\bcampana\b/.test(norm)) return '360noticia';
+  if (/\bzarate\b/.test(norm)) return 'lavozdezarate';
+  if (/\bescobar\b/.test(norm)) return 'eldiadeescobar';
+  if (/\blujan\b/.test(norm)) return 'diariodelujan';
+
+  // 3. Resumen general de diarios/medios
+  if (
+    /\b(diario|diarios|periodico|periodicos|prensa|medios locales|portales|titulares|resumen de noticias|noticias del dia|ultimas noticias|que dicen los diarios|que hay en los diarios|resumen de los diarios|resumen de diarios)\b/.test(
+      norm
+    )
+  ) {
+    return 'all_media';
+  }
+
+  return null;
+}
+
+function buildNewspaperSummaryReply(
+  sourceId: TrafficNewsSourceId | 'all_media',
+  allNews: TrafficNewsAlertItem[],
+  nameVocative: string,
+  sourceHeadlines?: Partial<Record<TrafficNewsSourceId, TrafficNewsHeadlineItem[]>>
+): { spokenReply: string; displaySummary: string[] } {
+  const active = (allNews || []).filter((n) => n.isStillActive !== false);
+  const items =
+    sourceId === 'all_media'
+      ? active
+      : active.filter((n) => n.sourceId === sourceId);
+
+  const meta = sourceId === 'all_media' ? null : NEWS_SOURCE_META[sourceId];
+  const header =
+    sourceId === 'all_media'
+      ? 'resumen de los diarios (Campana, Zárate, Escobar, Luján e Infobae)'
+      : `resumen de ${meta!.label} (${meta!.cityLabel})`;
+
+  // Recopilar titulares generales ya descargados de los mismos requests (sin pedidos extra)
+  const generalHeadlines: Array<{ sourceLabel: string; title: string }> = [];
+  if (sourceHeadlines) {
+    const usedNorm = new Set(items.map((it) => normalizeUppaText(it.headline)));
+    const targetSources: TrafficNewsSourceId[] =
+      sourceId === 'all_media'
+        ? ['infobae', '360noticia', 'lavozdezarate', 'eldiadeescobar', 'diariodelujan']
+        : [sourceId];
+    const perSourceLimit = sourceId === 'all_media' ? 2 : 6;
+    for (const sId of targetSources) {
+      const list = sourceHeadlines[sId] || [];
+      let added = 0;
+      for (const h of list) {
+        const cleanTitle = h.title.trim().replace(/[.!?]+$/, '');
+        const shortTitle =
+          cleanTitle.length > 82
+            ? `${cleanTitle.slice(0, 82).replace(/\s+\S*$/, '').trim()}...`
+            : cleanTitle;
+        const normT = normalizeUppaText(cleanTitle);
+        if (!cleanTitle || usedNorm.has(normT)) continue;
+        usedNorm.add(normT);
+        generalHeadlines.push({
+          sourceLabel: NEWS_SOURCE_META[sId].label,
+          title: shortTitle,
+        });
+        added += 1;
+        if (added >= perSourceLimit) break;
+      }
+    }
+  }
+
+  if (items.length === 0 && generalHeadlines.length === 0) {
+    const emptyMsg =
+      sourceId === 'all_media'
+        ? `${nameVocative}en este momento no hay reportes recientes de cortes en ruta, eventos en calles, desvíos por obras ni accidentes en los diarios monitoreados.`
+        : `${nameVocative}en ${meta!.label} (${meta!.cityLabel}) no figuran ahora cortes en ruta, eventos en calles, desvíos por obras ni accidentes recientes.`;
+    return {
+      spokenReply: emptyMsg.trim(),
+      displaySummary: [
+        `${header.charAt(0).toUpperCase() + header.slice(1)}: sin alertas recientes.`,
+      ],
+    };
+  }
+
+  const cortesRuta: TrafficNewsAlertItem[] = [];
+  const eventosCalles: TrafficNewsAlertItem[] = [];
+  const desviosObras: TrafficNewsAlertItem[] = [];
+  const accidentes: TrafficNewsAlertItem[] = [];
+  const clima: TrafficNewsAlertItem[] = [];
+  let hasCorteRuta = false;
+  let hasAccidente = false;
+  let hasDesvioObra = false;
+
+  for (const item of items) {
+    const txt = normalizeUppaText(item.headline);
+    const isCorteRuta =
+      item.category === 'corte_ruta' ||
+      item.category === 'paro_transporte' ||
+      item.category === 'alto_impacto' ||
+      /\b(corte.*ruta|ruta.*cort|panamericana cortada|autopista cortada|acceso.*cort|bloqueo|paro nacional|paro de colectivos|paro de trenes|paro de transporte)\b/.test(
+        txt
+      );
+    const isAccidente =
+      item.category === 'accidente_choque' ||
+      /\b(choque|colision|accidente|vuelco|atropell|siniestro|incrust|camion volcado|rescate)\b/.test(
+        txt
+      );
+    const isDesvioObra =
+      item.category === 'obras_viales' ||
+      item.category === 'desvio_transporte' ||
+      /\b(obra|obras|desvio|desvios|paviment|repaviment|bacheo|reparacion|trabajos en|demora|demoras|cambio de recorrido|horario|tren sarmiento|tren mitre)\b/.test(
+        txt
+      );
+    const isEventoCalle =
+      item.category === 'protesta_vial' ||
+      /\b(calle|calles|esquina|centrica|centro|avenida|av\.|barrio|barrios|manifestacion|marcha|piquete|operativo|evento|semaforo)\b/.test(
+        txt
+      );
+    const isClima = item.category === 'clima_calzada';
+
+    if (isCorteRuta) hasCorteRuta = true;
+    if (isAccidente) hasAccidente = true;
+    if (isDesvioObra) hasDesvioObra = true;
+
+    if (isCorteRuta) {
+      cortesRuta.push(item);
+    } else if (isAccidente) {
+      accidentes.push(item);
+    } else if (isDesvioObra) {
+      desviosObras.push(item);
+    } else if (isEventoCalle) {
+      eventosCalles.push(item);
+    } else if (isClima) {
+      clima.push(item);
+    }
+  }
+
+  const fmtItem = (it: TrafficNewsAlertItem) => {
+    const clean = it.headline.trim().replace(/[.!?]+$/, '');
+    return sourceId === 'all_media' ? `${it.sourceLabel}: ${clean}` : clean;
+  };
+
+  const parts: string[] = [];
+  const displaySummary: string[] = [];
+
+  if (cortesRuta.length > 0) {
+    const sample = cortesRuta.slice(0, 2).map(fmtItem).join('; ');
+    parts.push(`Cortes/paros: ${sample}.`);
+    displaySummary.push(`Cortes en ruta / paros (${cortesRuta.length}): ${sample}`);
+  }
+  if (accidentes.length > 0) {
+    const sample = accidentes.slice(0, 2).map(fmtItem).join('; ');
+    parts.push(`Accidentes: ${sample}.`);
+    displaySummary.push(`Accidentes (${accidentes.length}): ${sample}`);
+  }
+  if (desviosObras.length > 0) {
+    const sample = desviosObras.slice(0, 2).map(fmtItem).join('; ');
+    parts.push(`Obras/desvíos: ${sample}.`);
+    displaySummary.push(`Desvíos / obras (${desviosObras.length}): ${sample}`);
+  }
+  if (eventosCalles.length > 0) {
+    const sample = eventosCalles.slice(0, 2).map(fmtItem).join('; ');
+    parts.push(`Calles: ${sample}.`);
+    displaySummary.push(`Eventos en calles (${eventosCalles.length}): ${sample}`);
+  }
+  if (clima.length > 0 && parts.length < 3) {
+    const sample = clima.slice(0, 1).map(fmtItem).join('; ');
+    parts.push(`Clima: ${sample}.`);
+    displaySummary.push(`Clima (${clima.length}): ${sample}`);
+  }
+
+  // Verificar también los titulares generales para no contradecir si un titular ya menciona cortes/obras/accidentes
+  for (const gh of generalHeadlines) {
+    const ghNorm = normalizeUppaText(gh.title);
+    if (
+      /\b(corte.*ruta|ruta.*cort|panamericana cortada|autopista cortada|acceso.*cort|bloqueo|paro nacional|paro de colectivos|paro de trenes|paro de transporte)\b/.test(
+        ghNorm
+      )
+    ) {
+      hasCorteRuta = true;
+    }
+    if (/\b(choque|colision|accidente|vuelco|atropell|siniestro|incrust)\b/.test(ghNorm)) {
+      hasAccidente = true;
+    }
+    if (
+      /\b(obra|obras|desvio|desvios|paviment|repaviment|bacheo|reparacion|trabajos en|cambio de recorrido)\b/.test(
+        ghNorm
+      )
+    ) {
+      hasDesvioObra = true;
+    }
+  }
+
+  // Indicar explícitamente si NO reporta las categorías críticas buscadas
+  const missingCritical: string[] = [];
+  if (!hasCorteRuta) missingCritical.push('cortes');
+  if (!hasDesvioObra) missingCritical.push('obras');
+  if (!hasAccidente) missingCritical.push('accidentes');
+  if (missingCritical.length > 0 && sourceId !== 'all_media') {
+    const listText =
+      missingCritical.length === 1
+        ? missingCritical[0]
+        : `${missingCritical.slice(0, -1).join(', ')} ni ${missingCritical[missingCritical.length - 1]}`;
+    parts.push(`Sin ${listText}.`);
+  }
+
+  // Clasificar y resumir otros temas relevantes además de tránsito (seguridad, economía, comunidad, deportes, actualidad)
+  if (generalHeadlines.length > 0) {
+    const classifyTopic = (rawTitle: string): 'seguridad' | 'economia' | 'comunidad' | 'deportes' | 'actualidad' => {
+      const n = normalizeUppaText(rawTitle);
+      if (/\b(futbol|goleador|primera b|torneo|club|partido|copa (?:america|libertadores|argentina|del mundo|mundial|sudamericana|liga|davis)|seleccion|campeon|deport|basquet|tenis|boxeo)\b/.test(n)) {
+        return 'deportes';
+      }
+      if (/\b(policial|robo|robos|detenid|detuvieron|alcoholemia|intercept|operativo|fiscal|justicia|juez|estafa|drogas|cocaina|arma|inseguridad|delito|corto la cara|cuchill|agred|atac|herid|copa de vidrio|pirotecnia)\b/.test(n)) {
+        return 'seguridad';
+      }
+      if (/\b(moratoria|impuesto|descuento|tarifa|sueldo|jubilac|decreto|precio|costo|inflacion|dolar|mercado|busqueda laboral|empleo|seguro|economia|banco|credito|atn|inundacion)\b/.test(n)) {
+        return 'economia';
+      }
+      if (/\b(escuela|tecnica|gradu|recibio|abogado|universidad|beca|salud|hospital|vacun|enfermedad|cultura|recital|feria|navidad|religios|comunidad|vecino|obra social|energia|ambiental)\b/.test(n)) {
+        return 'comunidad';
+      }
+      return 'actualidad';
+    };
+
+    const topicLabels: Record<'seguridad' | 'economia' | 'comunidad' | 'deportes' | 'actualidad', string> = {
+      seguridad: 'Seguridad',
+      economia: 'Economía y servicios',
+      comunidad: 'Comunidad',
+      deportes: 'Deportes',
+      actualidad: 'Actualidad',
+    };
+
+    const grouped = new Map<
+      'seguridad' | 'economia' | 'comunidad' | 'deportes' | 'actualidad',
+      Array<{ sourceLabel: string; title: string }>
+    >();
+    for (const gh of generalHeadlines) {
+      const t = classifyTopic(gh.title);
+      const list = grouped.get(t) || [];
+      list.push(gh);
+      grouped.set(t, list);
+    }
+
+    const topicOrder: Array<'seguridad' | 'economia' | 'comunidad' | 'deportes' | 'actualidad'> = [
+      'seguridad',
+      'economia',
+      'comunidad',
+      'deportes',
+      'actualidad',
+    ];
+
+    const maxTopics = items.length === 0 ? 4 : 3;
+    let addedTopics = 0;
+    for (const topic of topicOrder) {
+      if (addedTopics >= maxTopics) break;
+      const list = grouped.get(topic);
+      if (!list || list.length === 0) continue;
+      const chosen = list[0];
+      const text = sourceId === 'all_media' ? `${chosen.sourceLabel}: ${chosen.title}` : chosen.title;
+      parts.push(`${topicLabels[topic]}: ${text}.`);
+      displaySummary.push(`${topicLabels[topic]}: ${text}`);
+      addedTopics += 1;
+    }
+  }
+
+  const spokenReply = `${nameVocative}${header}: ${parts.join(' ')}`.trim();
+  return {
+    spokenReply,
+    displaySummary:
+      displaySummary.length > 0
+        ? displaySummary
+        : items.slice(0, 3).map((it) => `${it.sourceLabel}: ${it.headline}`),
+  };
+}
 
 function extractOriginDestination(norm: string): {
   origin: string | null;
@@ -901,6 +1225,7 @@ export interface InterpretedQuery {
   asksRecentReports: boolean;
   asksReturnTrip: boolean;
   asksNews: boolean;
+  requestedNewsSource?: TrafficNewsSourceId | 'all_media' | null;
   isSpecificCommerceQuery?: boolean;
   asksWhatsappOrContact?: boolean;
   followUpComercioId?: string | null;
@@ -1657,6 +1982,31 @@ export function interpretUppaQuery(
     };
   }
 
+  // Detección directa de diarios y medios específicos:
+  // Campana (360Noticia), Zárate (La Voz de Zárate), Escobar (El Día de Escobar), Luján (Diario de Luján) e Infobae
+  const requestedNewsSource = detectRequestedNewsSource(norm);
+  if (
+    requestedNewsSource &&
+    !commerceCheck.isSpecific &&
+    !hasAnyKeyword(norm, ['como publico', 'como reporto', 'reportar un evento', 'publicar un evento'])
+  ) {
+    return {
+      intent: 'consultar_transito_eventos',
+      line: null,
+      origin,
+      destination,
+      mentionedLocalities,
+      requestedProviderCat: null,
+      asksHowLongWait,
+      asksSchedules,
+      asksRecentReports,
+      asksReturnTrip,
+      asksNews: true,
+      requestedNewsSource,
+      extractedKeywords: extractSemanticKeywords(norm),
+    };
+  }
+
   const explicitNonViajanteService = hasAnyKeyword(norm, [
     'moto taxi',
     'mototaxi',
@@ -2351,8 +2701,20 @@ export function interpretUppaQuery(
     };
   }
 
-  // 3. Resumen general según ubicación
+  // 3. Resumen general según ubicación (sin capturar pedidos específicos de clima o diarios)
+  const asksSpecificWeatherSummary = hasAnyKeyword(norm, [
+    'clima',
+    'tiempo',
+    'lluvia',
+    'temperatura',
+    'meteorolog',
+    'pronostico',
+    'humedad',
+    'viento',
+    'presion',
+  ]);
   if (
+    !asksSpecificWeatherSummary &&
     hasAnyKeyword(norm, [
       'resumen',
       'resumime',
@@ -2785,6 +3147,20 @@ export function interpretUppaQuery(
       'noticia',
       'diario',
       'diarios',
+      'periodico',
+      'periodicos',
+      'prensa',
+      'portal',
+      'titular',
+      'titulares',
+      'infobae',
+      '360noticia',
+      '360 noticia',
+      'campana360',
+      'campana 360',
+      'la voz de zarate',
+      'el dia de escobar',
+      'diario de lujan',
       'medios',
       'paro',
       'paros',
@@ -2810,6 +3186,7 @@ export function interpretUppaQuery(
       asksRecentReports,
       asksReturnTrip,
       asksNews,
+      requestedNewsSource: detectRequestedNewsSource(norm),
     };
   }
 
@@ -3455,7 +3832,102 @@ function buildProviderCardsList(
   return providers.filter((p) => p.serviceCategory === cat).slice(0, 6);
 }
 
+/**
+ * Optimiza semánticamente cualquier respuesta de voz en frases y oraciones cortas
+ * entrecruzadas con palabras clave directas para comprensión rápida al escuchar.
+ */
+function compressSpokenForFastComprehension(
+  raw: string,
+  options?: { isDetailedGuide?: boolean }
+): string {
+  const input = String(raw || '').replace(/\s+/g, ' ').trim();
+  if (!input) return '';
+
+  let compact = input
+    // Recortar muletillas y rodeos verbales sin perder datos ni palabras clave
+    .replace(/\b(te comento que|te cuento que|te informo que|cabe destacar que|es importante recordar que|es importante tener en cuenta que|a continuaci[oó]n|para tu tranquilidad|por lo tanto|por el momento|en este momento|actualmente)\s+/gi, '')
+    .replace(/\ben caso de que\b/gi, 'si')
+    .replace(/\bcon el fin de\b/gi, 'para')
+    .replace(/\bdebido a que\b/gi, 'por')
+    .replace(/\bpara poder\b/gi, 'para')
+    .replace(/\bno se registran\b/gi, 'sin')
+    .replace(/\ben la localidad de\b/gi, 'en')
+    .replace(/\bse encuentra\b/gi, 'está')
+    .replace(/\bten[eé]s disponibles?\b/gi, 'hay')
+    .replace(/\bconviene contemplar\b/gi, 'prever')
+    .replace(/\bpor esa novedad reportada conviene prever\b/gi, 'prever')
+    .replace(/\s*;\s*/g, '. ')
+    // Separar oraciones largas en micro-oraciones entrecruzadas y rápidas al oído
+    .replace(/,\s+(adem[aá]s|sin embargo|por eso|mientras que|pero si|también)\s+/gi, (_m, kw) => {
+      const cap = String(kw).charAt(0).toUpperCase() + String(kw).slice(1);
+      return `. ${cap} `;
+    })
+    .replace(/\s*\.\s*\./g, '.')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+
+  // Asegurar capitalización limpia tras cada punto y minúscula tras vocativo "Nombre, ..."
+  compact = compact
+    .replace(/\.\s+([a-záéíóúñ])/g, (_m, ch) => `. ${String(ch).toUpperCase()}`)
+    .replace(/^([A-ZÁÉÍÓÚÑ][a-záéíóúñ]{1,20}),\s+(La|El|Los|Las|En|Sin|Por|Para|Hay|Hoy|No|Según|Sobre)\b/g, (_m, name, w) => `${name}, ${String(w).toLowerCase()}`);
+
+  const maxSentences = options?.isDetailedGuide ? 7 : 5;
+  const maxChars = options?.isDetailedGuide ? 480 : 380;
+  const sentences = compact
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  if (sentences.length <= maxSentences && compact.length <= maxChars) {
+    return compact;
+  }
+
+  const kept: string[] = [];
+  let totalLen = 0;
+  for (const s of sentences) {
+    const nextLen = totalLen === 0 ? s.length : totalLen + 1 + s.length;
+    if (kept.length >= maxSentences || (kept.length >= 2 && nextLen > maxChars)) {
+      break;
+    }
+    kept.push(s);
+    totalLen = nextLen;
+  }
+
+  const joined = kept.join(' ').trim();
+  return /[.!?]$/.test(joined) ? joined : `${joined}.`;
+}
+
 export function processUppaDeterministicQuery(params: {
+  userMessage: string;
+  context: UppaKnowledgeContext;
+  memory: UppaConversationMemory;
+  activeWorkflow: 'general' | 'whatsapp_servicio' | 'pedir_transporte' | 'prestar_servicio';
+  pedirDraft: PedirDraftInput;
+  prestarDraft: PrestarDraftInput;
+  interruptionLevel?: number;
+  alreadyGreeted?: boolean;
+}): UppaAssistantResponse {
+  const result = processUppaDeterministicQueryCore(params);
+  const isDetailedGuide =
+    result.workflowMode === 'pedir_transporte' ||
+    result.workflowMode === 'prestar_servicio' ||
+    result.updatedMemory?.lastIntent === 'consultar_politicas_descargo' ||
+    result.updatedMemory?.lastIntent === 'guia_formulario' ||
+    result.updatedMemory?.lastIntent === 'consultar_requisitos_prestador' ||
+    (result.updatedMemory?.lastIntent === 'consultar_transito_eventos' &&
+      (result.displaySummary?.length || 0) >= 3);
+
+  const compressedSpoken = compressSpokenForFastComprehension(result.spokenReply, {
+    isDetailedGuide,
+  });
+
+  return {
+    ...result,
+    spokenReply: compressedSpoken || result.spokenReply,
+  };
+}
+
+function processUppaDeterministicQueryCore(params: {
   userMessage: string;
   context: UppaKnowledgeContext;
   memory: UppaConversationMemory;
@@ -4745,12 +5217,14 @@ export function processUppaDeterministicQuery(params: {
 
     let spokenReply = '';
     if (interpreted.asksHowLongWait && allSightings.length === 0) {
-      const lineNames = matchedCorridors.map((c) => c.title).join(', ');
+      const lineNames =
+        matchedCorridors.map((c) => c.title).join(', ') ||
+        (interpreted.line ? `la Línea ${interpreted.line}` : 'esta línea');
       spokenReply = isFastCompact
         ? `${nameVocative}no hay ubicación GPS reciente para ${lineNames} en este momento, así que no puedo calcular los minutos sin inventarlos.${chatNewsClause}${sentimentClause}${rainAddon}`.trim()
         : `${nameVocative}no hay una ubicación reciente reportada por la comunidad para ${lineNames} en este momento, por eso no puedo calcular cuántos minutos faltan exactamente sin inventar el dato.${chatNewsClause}${sentimentClause}${mapIncidentClause}${externalNewsClause} Podés consultar las paradas del recorrido o pedir un transporte alternativo.${rainAddon}${optionalReminder}`.trim();
     } else if (topChatNews && (topChatNews.isIncidentOrNews || interpreted.asksRecentReports || interpreted.asksNews)) {
-      const lineTitle = matchedCorridors[0].title;
+      const lineTitle = matchedCorridors[0]?.title || (interpreted.line ? `Línea ${interpreted.line}` : 'la línea');
       const sightingNote =
         allSightings.length > 0
           ? ` Además, el último avistamiento registrado en el corredor es de hace ${allSightings[0].minutesAgo} minutos en ${allSightings[0].street || 'el recorrido'}.`
@@ -4814,11 +5288,48 @@ export function processUppaDeterministicQuery(params: {
     };
   }
 
-  // 9. Prestadores activos (filtrados si está en contexto Viajante sin pedir otra categoría)
+  // 9. Prestadores activos (filtrados si está en contexto Viajante sin pedir otra categoría; soporta consulta combinada Flete + Delivery)
   if (interpreted.intent === 'consultar_prestadores') {
+    const rawNorm = normalizeUppaText(userMessage);
+    const asksBothFleteAndDelivery =
+      !isViajanteContext &&
+      /\bflete|fletes|mudanza|carga\b/.test(rawNorm) &&
+      /\bdelivery|deliveries|envio|envios|cadete|cadeteria|reparto|encomienda\b/.test(rawNorm);
+
+    const counts = s.providers.counts;
+
+    if (asksBothFleteAndDelivery) {
+      const fletes = buildProviderCardsList(context.activeProviders, 'flete');
+      const deliveries = buildProviderCardsList(context.activeProviders, 'delivery');
+      const combined = [...fletes, ...deliveries];
+      let spokenReply = '';
+      if (combined.length > 0) {
+        const preview = [
+          ...fletes.slice(0, 2).map((p) => `Flete ${p.driverName} (${p.ciudad})`),
+          ...deliveries.slice(0, 2).map((p) => `Delivery ${p.driverName} (${p.ciudad})`),
+        ].join('; ');
+        spokenReply = `${nameVocative}en línea hay ${fletes.length} Flete y ${deliveries.length} Delivery disponibles: ${preview}.${secondaryAddon}`;
+      } else {
+        spokenReply = `${nameVocative}ahora no hay servicios de Flete ni Delivery activos. En línea: ${counts.auto} Auto Taxi y ${counts.moto} Moto Taxi.`;
+      }
+      return {
+        spokenReply,
+        displaySummary: [
+          `Flete: ${fletes.length} activo${fletes.length === 1 ? '' : 's'} · Delivery: ${deliveries.length} activo${deliveries.length === 1 ? '' : 's'}`,
+          `Otros en línea: ${counts.auto} Auto Taxi · ${counts.moto} Moto Taxi`,
+        ],
+        workflowMode: combined.length > 0 ? 'whatsapp_servicio' : 'general',
+        matchedProviderIds: combined.map((p) => p.id),
+        matchedComercioIds: [],
+        uiAction: 'none',
+        responsePriority: 'instant_shortcut',
+        updatedAtLabel,
+        updatedMemory: nextMemory,
+      };
+    }
+
     const cat = isViajanteContext ? 'auto' : interpreted.requestedProviderCat;
     const matched = buildProviderCardsList(context.activeProviders, cat);
-    const counts = s.providers.counts;
 
     const catLabel =
       cat === 'delivery'
@@ -5318,6 +5829,27 @@ export function processUppaDeterministicQuery(params: {
 
   // 13. Tránsito, eventos activos, noticias externas segmentadas y chat comunitario
   if (interpreted.intent === 'consultar_transito_eventos') {
+    // 13a. Resumen específico de un diario (Campana/360Noticia, Zárate/La Voz de Zárate, Escobar/El Día de Escobar, Luján/Diario de Luján, Infobae) o de todos los medios
+    if (interpreted.requestedNewsSource) {
+      const summaryResult = buildNewspaperSummaryReply(
+        interpreted.requestedNewsSource,
+        s.allExternalTrafficNews || [],
+        nameVocative,
+        s.externalNewsHeadlines
+      );
+      return {
+        spokenReply: `${summaryResult.spokenReply}${secondaryAddon}`.trim(),
+        displaySummary: summaryResult.displaySummary,
+        workflowMode: 'general',
+        matchedProviderIds: [],
+        matchedComercioIds: [],
+        uiAction: 'none',
+        responsePriority: 'instant_shortcut',
+        updatedAtLabel,
+        updatedMemory: nextMemory,
+      };
+    }
+
     const requestedCorridor =
       interpreted.line && interpreted.line !== 'mitre'
         ? s.allCorridorCatalog.find((c) => c.lineNumber === interpreted.line)
@@ -5533,8 +6065,8 @@ export function processUppaDeterministicQuery(params: {
     const isThankYou = hasAnyKeyword(norm, ['gracias', 'muchas gracias', 'genial', 'perfecto']);
     if (isThankYou) {
       return {
-        spokenReply: `¡De nada${nameComma}! Acá sigo con el micrófono abierto.${optionalReminder}`.trim(),
-        displaySummary: ['UPPA en escucha continua'],
+        spokenReply: `¡De nada${nameComma}! Tocá el micrófono cuando necesites.${optionalReminder}`.trim(),
+        displaySummary: ['UPPA listo para escuchar'],
         workflowMode: 'general',
         matchedProviderIds: [],
         matchedComercioIds: [],

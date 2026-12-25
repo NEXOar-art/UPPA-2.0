@@ -18,6 +18,8 @@ export interface TrafficNewsAlertItem {
     | 'alto_impacto'
     | 'paro_transporte'
     | 'corte_ruta'
+    | 'desvio_transporte'
+    | 'obras_viales'
     | 'accidente_choque'
     | 'clima_calzada'
     | 'protesta_vial';
@@ -40,8 +42,14 @@ export interface ScheduledTrafficNewsAlert {
   exposureBadge: string;
 }
 
+export interface TrafficNewsHeadlineItem {
+  title: string;
+  publishedAtMs: number;
+}
+
 export interface TrafficNewsResponsePayload {
   items: TrafficNewsAlertItem[];
+  sourceHeadlines?: Partial<Record<TrafficNewsSourceId, TrafficNewsHeadlineItem[]>>;
   sourcesChecked: Array<{
     id: TrafficNewsSourceId;
     label: string;
@@ -54,12 +62,12 @@ export interface TrafficNewsResponsePayload {
 }
 
 // Reglas de exposición y rotación en banner:
-// - Noticia nueva: prioridad inmediata durante 10 min desde su detección.
-// - Noticia antigua vigente: se repite cada 60 min (ventana de 10 min por ciclo) durante un máximo de 8 hs.
+// - Noticia nueva: prioridad inmediata durante 20 min desde su detección.
+// - Noticia antigua vigente: se repite cada 30 min (ventana de 15 min) durante un máximo de 8 hs.
 // - Si deja de figurar vigente en la fuente o cumple 8 hs, sale automáticamente para dar lugar a noticias nuevas y datos de usuarios.
-export const NEWS_INITIAL_EXPOSURE_MS = 10 * 60 * 1000;
-export const NEWS_REPEAT_INTERVAL_MS = 60 * 60 * 1000;
-export const NEWS_REPEAT_WINDOW_MS = 10 * 60 * 1000;
+export const NEWS_INITIAL_EXPOSURE_MS = 20 * 60 * 1000;
+export const NEWS_REPEAT_INTERVAL_MS = 30 * 60 * 1000;
+export const NEWS_REPEAT_WINDOW_MS = 15 * 60 * 1000;
 export const NEWS_MAX_PERSISTENCE_MS = 8 * 60 * 60 * 1000;
 
 export const TRAFFIC_NEWS_POLL_INTERVAL_MS = 2 * 60 * 1000;
@@ -136,8 +144,8 @@ export function filterTrafficAlertsForCorridor(
 
 /**
  * Programa de forma inteligente qué noticias externas aparecen en el banner en `nowMs`:
- * - Prioriza siempre noticias NUEVAS (primeros 10 min desde `firstSeenAtMs`).
- * - Las noticias antiguas que siguen vigentes en la fuente se repiten cada 60 min (10 min por hora) hasta 8 hs máximo.
+ * - Prioriza siempre noticias NUEVAS (primeros 20 min desde `firstSeenAtMs`).
+ * - Las noticias antiguas que siguen vigentes en la fuente se repiten cada 30 min (ventana de 15 min) hasta 8 hs máximo.
  * - Pasadas las 8 hs o al perder vigencia (`isStillActive === false`), se retiran para dar lugar a nuevas noticias y eventos de usuarios.
  */
 export function selectScheduledBannerTrafficAlerts(
@@ -169,13 +177,15 @@ export function selectScheduledBannerTrafficAlerts(
       continue;
     }
 
-    // Paros nacionales, estado de sitio y alertas críticas globales siguen visibles mientras estén vigentes
+    // Paros nacionales, estado de sitio y alertas críticas rojas (incl. clima severo) siguen visibles mientras estén vigentes
     if (
       item.severity === 'rojo' &&
-      (item.category === 'paro_transporte' || item.category === 'alto_impacto') &&
-      isGlobalTrafficNewsItem(item)
+      (item.category === 'paro_transporte' ||
+        item.category === 'alto_impacto' ||
+        item.category === 'clima_calzada' ||
+        isGlobalTrafficNewsItem(item))
     ) {
-      const hourIdx = Math.floor(ageMs / NEWS_REPEAT_INTERVAL_MS);
+      const hourIdx = Math.floor(ageMs / (60 * 60 * 1000));
       scheduled.push({
         item,
         displayPhase: 'repeat',
@@ -185,15 +195,15 @@ export function selectScheduledBannerTrafficAlerts(
       continue;
     }
 
-    // Noticia antigua aún vigente: repetir cada 60 minutos durante 8 hs
+    // Noticia vigente (accidentes, desvíos, obras viales, clima diario): rotación continua cada 30 min durante 8 hs
     const cyclePos = ageMs % NEWS_REPEAT_INTERVAL_MS;
     if (cyclePos < NEWS_REPEAT_WINDOW_MS) {
-      const hourIdx = Math.floor(ageMs / NEWS_REPEAT_INTERVAL_MS);
+      const hourIdx = Math.floor(ageMs / (60 * 60 * 1000));
       scheduled.push({
         item,
         displayPhase: 'repeat',
         repeatHourIndex: hourIdx,
-        exposureBadge: `60M · ${hourIdx}h/8h`,
+        exposureBadge: hourIdx > 0 ? `ACTIVA · ${hourIdx}h/8h` : 'ACTIVA',
       });
     }
   }
@@ -211,12 +221,32 @@ export function selectScheduledBannerTrafficAlerts(
     return bTime - aTime;
   });
 
-  // Limitar repeticiones para no desplazar noticias nuevas ni eventos de usuarios
+  // Si pocas noticias quedaron dentro de ventana, completar con las vigentes más recientes del corredor
+  if (scheduled.length < 4 && candidates.length > scheduled.length) {
+    const pickedIds = new Set(scheduled.map((s) => s.item.id));
+    for (const item of candidates) {
+      if (scheduled.length >= 6) break;
+      if (pickedIds.has(item.id)) continue;
+      const anchorMs = item.firstSeenAtMs || item.publishedAtMs || nowMs;
+      const ageMs = Math.max(0, nowMs - anchorMs);
+      if (ageMs >= NEWS_MAX_PERSISTENCE_MS) continue;
+      const hourIdx = Math.floor(ageMs / (60 * 60 * 1000));
+      scheduled.push({
+        item,
+        displayPhase: 'repeat',
+        repeatHourIndex: hourIdx,
+        exposureBadge: hourIdx > 0 ? `VIGENTE · ${hourIdx}h/8h` : 'VIGENTE',
+      });
+      pickedIds.add(item.id);
+    }
+  }
+
+  // Mostrar hasta 6 noticias relevantes activas en el banner (priorizando nuevas y críticas)
   const freshItems = scheduled.filter((s) => s.displayPhase === 'new').slice(0, 4);
-  const repeatSlots = Math.max(0, 4 - freshItems.length);
+  const repeatSlots = Math.max(0, 6 - freshItems.length);
   const repeatItems = scheduled
     .filter((s) => s.displayPhase === 'repeat')
-    .slice(0, Math.min(2, repeatSlots === 0 ? 1 : repeatSlots));
+    .slice(0, Math.min(3, repeatSlots === 0 ? 1 : repeatSlots));
 
   return [...freshItems, ...repeatItems];
 }
