@@ -4,6 +4,7 @@ import {
   CloudSun,
   Newspaper,
   ShieldCheck,
+  TrainFront,
   Truck,
 } from 'lucide-react';
 
@@ -46,7 +47,7 @@ const SUGGESTION_NODES: SuggestionNode[] = [
     label: 'Resumen del clima',
     query: 'Resumen del clima',
     branchId: 'top',
-    pos: { x: -0.56, y: -0.78, z: 0.48 },
+    pos: { x: -0.58, y: -0.78, z: 0.48 },
     color: '#0284c7',
     textColor: 'text-sky-950',
     borderColor: 'border-sky-300/90',
@@ -55,30 +56,30 @@ const SUGGESTION_NODES: SuggestionNode[] = [
     Icon: CloudSun,
   },
   {
-    id: 'taxi',
-    label: '¿Hay servicio de taxi?',
-    query: '¿Hay servicio de taxi?',
-    branchId: 'top',
-    pos: { x: 0.56, y: -0.76, z: -0.44 },
-    color: '#d97706',
-    textColor: 'text-amber-950',
-    borderColor: 'border-amber-300/90',
-    glowColor: 'rgba(217,119,6,0.24)',
-    glowStrong: 'rgba(245,158,11,0.58)',
-    Icon: CarTaxiFront,
-  },
-  {
     id: 'flete_delivery',
     label: 'Flete, Delivery',
     query: '¿Hay servicio de flete o delivery?',
     branchId: 'top',
-    pos: { x: 0.02, y: -0.94, z: 0.14 },
+    pos: { x: 0.0, y: -0.94, z: 0.14 },
     color: '#e11d48',
     textColor: 'text-rose-950',
     borderColor: 'border-rose-300/90',
     glowColor: 'rgba(225,29,72,0.24)',
     glowStrong: 'rgba(244,63,94,0.58)',
     Icon: Truck,
+  },
+  {
+    id: 'taxi',
+    label: '¿Hay servicio de taxi?',
+    query: '¿Hay servicio de taxi?',
+    branchId: 'top',
+    pos: { x: 0.58, y: -0.76, z: -0.44 },
+    color: '#d97706',
+    textColor: 'text-amber-950',
+    borderColor: 'border-amber-300/90',
+    glowColor: 'rgba(217,119,6,0.24)',
+    glowStrong: 'rgba(245,158,11,0.58)',
+    Icon: CarTaxiFront,
   },
   {
     id: 'campana360',
@@ -137,7 +138,7 @@ const SUGGESTION_NODES: SuggestionNode[] = [
     label: 'Infobae',
     query: 'Resumen de información de Infobae',
     branchId: 'bottom',
-    pos: { x: -0.52, y: 0.80, z: 0.46 },
+    pos: { x: -0.56, y: 0.78, z: 0.46 },
     color: '#4f46e5',
     textColor: 'text-indigo-950',
     borderColor: 'border-indigo-300/90',
@@ -146,11 +147,25 @@ const SUGGESTION_NODES: SuggestionNode[] = [
     Icon: Newspaper,
   },
   {
+    id: 'tren_mitre',
+    label: 'Tren Mitre',
+    query:
+      'Resumen del Tren Mitre: horarios, paradas, trasbordo, atrasos, cambios y por dónde va ahora',
+    branchId: 'bottom',
+    pos: { x: 0.0, y: 0.94, z: -0.14 },
+    color: '#1d4ed8',
+    textColor: 'text-blue-950',
+    borderColor: 'border-blue-300/90',
+    glowColor: 'rgba(29,78,216,0.24)',
+    glowStrong: 'rgba(59,130,246,0.62)',
+    Icon: TrainFront,
+  },
+  {
     id: 'politicas',
     label: 'Políticas y descargos',
     query: 'Políticas y descargos',
     branchId: 'bottom',
-    pos: { x: 0.56, y: 0.78, z: -0.48 },
+    pos: { x: 0.58, y: 0.78, z: -0.48 },
     color: '#475569',
     textColor: 'text-slate-900',
     borderColor: 'border-slate-300/95',
@@ -168,10 +183,11 @@ const CROSS_EDGES: Array<[string, string]> = [
   ['campana360', 'escobar'],
   ['zarate', 'lujan'],
   ['escobar', 'infobae'],
+  ['infobae', 'tren_mitre'],
+  ['tren_mitre', 'politicas'],
   ['lujan', 'politicas'],
-  ['infobae', 'politicas'],
-  ['campana360', 'lujan'],
-  ['zarate', 'infobae'],
+  ['campana360', 'tren_mitre'],
+  ['zarate', 'tren_mitre'],
 ];
 
 interface ProjectedPoint {
@@ -188,19 +204,14 @@ interface ProjectionFrame {
   nodes: Record<string, ProjectedPoint>;
   root: ProjectedPoint;
   pulseTime: number;
+  yaw: number;
+  pitch: number;
 }
 
 const MAGNETIC_RADIUS = 148;
 const MAGNETIC_MAX_PULL = 18;
 
-function projectPoint(
-  p: Vec3,
-  yaw: number,
-  pitch: number,
-  zoom: number,
-  width: number,
-  height: number
-): ProjectedPoint {
+function rotate3D(p: Vec3, yaw: number, pitch: number): Vec3 {
   const cosY = Math.cos(yaw);
   const sinY = Math.sin(yaw);
   const cosP = Math.cos(pitch);
@@ -211,21 +222,104 @@ function projectPoint(
   const y2 = p.y * cosP - z1 * sinP;
   const z2 = p.y * sinP + z1 * cosP;
 
+  return { x: x1, y: y2, z: z2 };
+}
+
+function projectPoint(
+  p: Vec3,
+  yaw: number,
+  pitch: number,
+  zoom: number,
+  width: number,
+  height: number
+): ProjectedPoint {
+  const r = rotate3D(p, yaw, pitch);
   const focal = 3.15;
-  const depthFactor = focal / Math.max(1.2, focal - z2 * 0.92 * zoom);
+  const depthFactor = focal / Math.max(1.2, focal - r.z * 0.92 * zoom);
 
   const radiusX = Math.min(width * 0.36, 260) * zoom;
   const radiusY = Math.min(height * 0.40, 92) * zoom;
 
-  const sx = width / 2 + x1 * radiusX * depthFactor;
-  const sy = height / 2 + y2 * radiusY * depthFactor;
+  const sx = width / 2 + r.x * radiusX * depthFactor;
+  const sy = height / 2 + r.y * radiusY * depthFactor;
 
-  const normDepth = Math.max(-1, Math.min(1, z2));
+  const normDepth = Math.max(-1, Math.min(1, r.z));
   const scale = 0.78 + ((normDepth + 1) / 2) * 0.34;
   const opacity = 0.56 + ((normDepth + 1) / 2) * 0.44;
   const zIndex = Math.round(100 + normDepth * 90);
 
   return { sx, sy, sz: normDepth, scale, opacity, zIndex };
+}
+
+/** Construye meridianos y paralelos 3D de la esfera central UPPA girando en sincronía con las ramas */
+function buildSphereWireframe(
+  radius: number,
+  yaw: number,
+  pitch: number
+): { backPaths: string[]; frontPaths: string[]; satellite: { x: number; y: number; z: number } } {
+  const cx = 32;
+  const cy = 32;
+  const steps = 28;
+  const backPaths: string[] = [];
+  const frontPaths: string[] = [];
+
+  const pushLoop = (generator: (t: number) => Vec3) => {
+    let front = '';
+    let back = '';
+    let prevFront: boolean | null = null;
+
+    for (let i = 0; i <= steps; i++) {
+      const t = (i / steps) * Math.PI * 2;
+      const rot = rotate3D(generator(t), yaw, pitch);
+      const px = cx + rot.x * radius;
+      const py = cy + rot.y * radius;
+      const isFront = rot.z >= 0;
+      const cmd = prevFront === null || prevFront !== isFront ? 'M' : 'L';
+      const seg = `${cmd}${px.toFixed(1)},${py.toFixed(1)}`;
+      if (isFront) {
+        front += seg;
+      } else {
+        back += seg;
+      }
+      prevFront = isFront;
+    }
+
+    if (back) backPaths.push(back);
+    if (front) frontPaths.push(front);
+  };
+
+  // 3 meridianos longitudinales (giran 360° con yaw)
+  for (const lonOffset of [0, Math.PI / 3, (2 * Math.PI) / 3]) {
+    pushLoop((t) => ({
+      x: Math.cos(t) * Math.sin(lonOffset),
+      y: Math.sin(t),
+      z: Math.cos(t) * Math.cos(lonOffset),
+    }));
+  }
+
+  // Ecuador y dos paralelos
+  for (const lat of [-0.42, 0, 0.42]) {
+    const ringR = Math.sqrt(Math.max(0, 1 - lat * lat));
+    pushLoop((t) => ({
+      x: Math.cos(t) * ringR,
+      y: lat,
+      z: Math.sin(t) * ringR,
+    }));
+  }
+
+  // Punto satélite orbitando el anillo ecuatorial 3D
+  const satAngle = yaw * 1.4;
+  const sat = rotate3D(
+    { x: Math.cos(satAngle) * 1.24, y: Math.sin(satAngle) * 0.2, z: Math.sin(satAngle) * 1.24 },
+    yaw,
+    pitch
+  );
+
+  return {
+    backPaths,
+    frontPaths,
+    satellite: { x: cx + sat.x * radius, y: cy + sat.y * radius, z: sat.z },
+  };
 }
 
 function computeFrame(
@@ -250,7 +344,7 @@ function computeFrame(
       : base;
   }
   const root = projectPoint({ x: 0, y: 0, z: 0 }, yaw, pitch, zoom, width, height);
-  return { hubs, nodes, root, pulseTime };
+  return { hubs, nodes, root, pulseTime, yaw, pitch };
 }
 
 interface AssistantSuggestionGraph3DProps {
@@ -263,7 +357,7 @@ export const AssistantSuggestionGraph3D: React.FC<AssistantSuggestionGraph3DProp
   onSelectQuery,
 }) => {
   const stageRef = useRef<HTMLDivElement | null>(null);
-  const sizeRef = useRef<{ w: number; h: number }>({ w: 640, h: 234 });
+  const sizeRef = useRef<{ w: number; h: number }>({ w: 640, h: 238 });
   const yawRef = useRef<number>(0);
   const pitchRef = useRef<number>(0.14);
   const velYawRef = useRef<number>(0);
@@ -299,9 +393,9 @@ export const AssistantSuggestionGraph3D: React.FC<AssistantSuggestionGraph3DProp
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [activePulseId, setActivePulseId] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState<boolean>(false);
-  const [dims, setDims] = useState<{ w: number; h: number }>({ w: 640, h: 234 });
+  const [dims, setDims] = useState<{ w: number; h: number }>({ w: 640, h: 238 });
   const [frame, setFrame] = useState<ProjectionFrame>(() =>
-    computeFrame(0, 0.14, 1, 640, 234, {}, 0)
+    computeFrame(0, 0.14, 1, 640, 238, {}, 0)
   );
 
   useEffect(() => {
@@ -331,7 +425,7 @@ export const AssistantSuggestionGraph3D: React.FC<AssistantSuggestionGraph3DProp
     return () => ro.disconnect();
   }, []);
 
-  // Animación continua 360°, efecto magnético por proximidad del cursor y pulsos de luz
+  // Animación continua 360° sincronizada entre ramas y esfera 3D central UPPA + magnetismo + pulsos de luz
   useEffect(() => {
     const reducedMotion =
       typeof window !== 'undefined' &&
@@ -365,7 +459,7 @@ export const AssistantSuggestionGraph3D: React.FC<AssistantSuggestionGraph3DProp
 
       zoomRef.current += (targetZoomRef.current - zoomRef.current) * Math.min(1, dt * 8);
 
-      // Efecto magnético suave: los nodos cercanos son atraídos hacia el cursor
+      // Efecto magnético suave hacia el cursor
       const ptr = pointerLocalRef.current;
       const damp = Math.min(1, dt * 11);
       for (const n of SUGGESTION_NODES) {
@@ -472,12 +566,15 @@ export const AssistantSuggestionGraph3D: React.FC<AssistantSuggestionGraph3DProp
     }
   }, []);
 
-  const handleStageLeave = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
-    endDrag(e);
-    pointerLocalRef.current.active = false;
-    hoveredIdRef.current = null;
-    setHoveredId(null);
-  }, [endDrag]);
+  const handleStageLeave = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      endDrag(e);
+      pointerLocalRef.current.active = false;
+      hoveredIdRef.current = null;
+      setHoveredId(null);
+    },
+    [endDrag]
+  );
 
   const handleWheel = useCallback((e: React.WheelEvent<HTMLDivElement>) => {
     const next = targetZoomRef.current - e.deltaY * 0.0012;
@@ -507,6 +604,13 @@ export const AssistantSuggestionGraph3D: React.FC<AssistantSuggestionGraph3DProp
   const highlightNode = highlightId
     ? SUGGESTION_NODES.find((n) => n.id === highlightId) || null
     : null;
+
+  // Geometría 3D en vivo de la esfera central UPPA girando exactamente junto a las ramas
+  const sphereWire = buildSphereWireframe(23, frame.yaw, frame.pitch);
+  const specX = Math.round(38 + Math.sin(frame.yaw) * 16);
+  const specY = Math.round(34 - Math.sin(frame.pitch) * 16);
+  const labelShiftX = (Math.sin(frame.yaw) * 2.4).toFixed(2);
+  const labelShiftY = (-Math.sin(frame.pitch) * 2.2).toFixed(2);
 
   return (
     <div
@@ -558,7 +662,6 @@ export const AssistantSuggestionGraph3D: React.FC<AssistantSuggestionGraph3DProp
                 strokeDasharray="4 4"
                 className={isLit ? 'uppa-edge-flow' : ''}
               />
-              {/* Pulso de luz viajero entre nodos conectados */}
               <circle
                 cx={px}
                 cy={py}
@@ -610,7 +713,6 @@ export const AssistantSuggestionGraph3D: React.FC<AssistantSuggestionGraph3DProp
                 strokeLinecap="round"
                 className="uppa-edge-flow-slow"
               />
-              {/* Pulso de transmisión desde el núcleo central */}
               <circle
                 cx={px}
                 cy={py}
@@ -664,7 +766,6 @@ export const AssistantSuggestionGraph3D: React.FC<AssistantSuggestionGraph3DProp
                 strokeLinecap="round"
                 className="uppa-edge-flow"
               />
-              {/* Pulso luminoso de datos viajando hacia/desde el nodo */}
               <circle
                 cx={px}
                 cy={py}
@@ -706,7 +807,7 @@ export const AssistantSuggestionGraph3D: React.FC<AssistantSuggestionGraph3DProp
         );
       })}
 
-      {/* Núcleo central 3D UPPA */}
+      {/* Esfera central 3D UPPA — gira en sincronía real (meridianos, paralelos, luz y satélite) con las ramas */}
       <button
         type="button"
         onClick={(e) => {
@@ -728,12 +829,94 @@ export const AssistantSuggestionGraph3D: React.FC<AssistantSuggestionGraph3DProp
           zIndex: frame.root.zIndex,
           transform: `translate(-50%, -50%) scale(${frame.root.scale})`,
         }}
-        className="absolute w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-slate-900 text-white text-[10px] sm:text-[11px] font-bold tracking-tight flex items-center justify-center border border-sky-300/60 shadow-[0_10px_28px_rgba(14,165,233,0.28)] cursor-pointer transition-shadow hover:shadow-[0_0_24px_rgba(56,189,248,0.65)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+        className="group absolute w-14 h-14 sm:w-[62px] sm:h-[62px] aspect-square shrink-0 rounded-full flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
       >
-        UPPA
+        {/* Esfera volumétrica 3D con brillo especular móvil según rotación */}
+        <span
+          aria-hidden="true"
+          className="absolute inset-0 rounded-full border border-sky-300/65 transition-shadow duration-200 group-hover:shadow-[0_0_30px_rgba(56,189,248,0.68)]"
+          style={{
+            background: `radial-gradient(circle at ${specX}% ${specY}%, #38bdf8 0%, #0c4a6e 32%, #0f172a 72%, #020617 100%)`,
+            boxShadow:
+              '0 12px 28px rgba(15,23,42,0.34), inset -6px -8px 16px rgba(2,6,23,0.75), inset 4px 5px 12px rgba(125,211,252,0.42)',
+          }}
+        />
+
+        {/* Malla 3D giratoria (meridianos + paralelos + satélite orbital) */}
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 64 64"
+          className="pointer-events-none absolute inset-0 w-full h-full overflow-visible"
+        >
+          {/* Satélite atrás */}
+          {sphereWire.satellite.z < 0 && (
+            <circle
+              cx={sphereWire.satellite.x}
+              cy={sphereWire.satellite.y}
+              r={2.1}
+              fill="#7dd3fc"
+              opacity={0.5}
+            />
+          )}
+
+          {/* Meridianos / paralelos hemisferio trasero */}
+          {sphereWire.backPaths.map((d, i) => (
+            <path
+              key={`b-${i}`}
+              d={d}
+              fill="none"
+              stroke="#7dd3fc"
+              strokeWidth={0.7}
+              strokeOpacity={0.22}
+            />
+          ))}
+
+          {/* Meridianos / paralelos hemisferio frontal */}
+          {sphereWire.frontPaths.map((d, i) => (
+            <path
+              key={`f-${i}`}
+              d={d}
+              fill="none"
+              stroke="#bae6fd"
+              strokeWidth={0.95}
+              strokeOpacity={0.58}
+            />
+          ))}
+
+          {/* Satélite al frente */}
+          {sphereWire.satellite.z >= 0 && (
+            <g>
+              <circle
+                cx={sphereWire.satellite.x}
+                cy={sphereWire.satellite.y}
+                r={4.2}
+                fill="#38bdf8"
+                opacity={0.42}
+              />
+              <circle
+                cx={sphereWire.satellite.x}
+                cy={sphereWire.satellite.y}
+                r={2.1}
+                fill="#ffffff"
+              />
+            </g>
+          )}
+        </svg>
+
+        {/* Marca UPPA montada sobre la superficie 3D giratoria */}
+        <span
+          style={{
+            transform: `translate3d(${labelShiftX}px, ${labelShiftY}px, 0) rotateY(${(
+              Math.sin(frame.yaw) * 20
+            ).toFixed(1)}deg) rotateX(${(-Math.sin(frame.pitch) * 18).toFixed(1)}deg)`,
+          }}
+          className="relative z-10 text-white text-[10.5px] sm:text-[11.5px] font-extrabold tracking-wide drop-shadow-[0_1px_4px_rgba(2,6,23,0.95)]"
+        >
+          UPPA
+        </span>
       </button>
 
-      {/* 9 Nodos orbitando en 360° con efecto magnético, hover iluminado/agrandado y 1-click directo */}
+      {/* 10 Nodos orbitando en 360° con efecto magnético, hover iluminado/agrandado y 1-click directo */}
       {SUGGESTION_NODES.map((node) => {
         const np = frame.nodes[node.id];
         const isHovered = hoveredId === node.id;

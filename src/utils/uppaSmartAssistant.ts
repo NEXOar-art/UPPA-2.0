@@ -2701,8 +2701,8 @@ export function interpretUppaQuery(
     };
   }
 
-  // 3. Resumen general según ubicación (sin capturar pedidos específicos de clima o diarios)
-  const asksSpecificWeatherSummary = hasAnyKeyword(norm, [
+  // 3. Resumen general según ubicación (sin capturar pedidos específicos de clima, Tren Mitre o diarios)
+  const asksSpecificTopicSummary = hasAnyKeyword(norm, [
     'clima',
     'tiempo',
     'lluvia',
@@ -2712,9 +2712,14 @@ export function interpretUppaQuery(
     'humedad',
     'viento',
     'presion',
+    'tren',
+    'trenes',
+    'mitre',
+    'villa ballester',
+    'retiro',
   ]);
   if (
-    !asksSpecificWeatherSummary &&
+    !asksSpecificTopicSummary &&
     hasAnyKeyword(norm, [
       'resumen',
       'resumime',
@@ -3915,7 +3920,9 @@ export function processUppaDeterministicQuery(params: {
     result.updatedMemory?.lastIntent === 'guia_formulario' ||
     result.updatedMemory?.lastIntent === 'consultar_requisitos_prestador' ||
     (result.updatedMemory?.lastIntent === 'consultar_transito_eventos' &&
-      (result.displaySummary?.length || 0) >= 3);
+      (result.displaySummary?.length || 0) >= 3) ||
+    (result.updatedMemory?.lastIntent === 'consultar_trenes' &&
+      (result.displaySummary?.length || 0) >= 4);
 
   const compressedSpoken = compressSpokenForFastComprehension(result.spokenReply, {
     isDetailedGuide,
@@ -4996,6 +5003,103 @@ function processUppaDeterministicQueryCore(params: {
                 `¿Buscabas el Nº ${topSuggestion.trainNo}? ${topSuggestion.directionLabel} · ${topSuggestion.originTime} → ${topSuggestion.destinationTime}`,
               ]
             : []),
+        ],
+        workflowMode: 'general',
+        matchedProviderIds: [],
+        matchedComercioIds: [],
+        uiAction: 'none',
+        responsePriority: 'instant_shortcut',
+        matchedClusterId: 'cluster_tren_mitre',
+        updatedAtLabel,
+        updatedMemory: nextMemory,
+      };
+    }
+
+    // 7A-bis. Resumen integral de Tren Mitre (horarios, paradas, trasbordo, atrasos, cambios y por dónde viaja ahora)
+    const rawTrainNorm = normalizeUppaText(userMessage);
+    const asksFullMitreSummary =
+      /\b(resumen|resumime|trasbordo|transbordo|combinacion|parada|paradas|atraso|atrasos|demora|demoras|cambio|cambios|por donde va|donde va|donde esta|viajando|recorrido|estado)\b/.test(
+        rawTrainNorm
+      );
+    if (asksFullMitreSummary && grid) {
+      const targetStation =
+        s.trainMitre.upcomingByStation.find((st) =>
+          interpreted.mentionedLocalities.some((loc) =>
+            st.stationName.toLowerCase().includes(normalizeUppaText(loc))
+          )
+        ) ||
+        s.trainMitre.upcomingByStation.find((st) => st.stationId === context.nearestStation.id) ||
+        s.trainMitre.upcomingByStation[0];
+
+      const bal = targetStation?.haciaRetiroYBallester;
+      const zar = targetStation?.haciaZarate;
+      const stationName = targetStation?.stationName || context.nearestStation.name;
+
+      const schedulePart = `Horarios ${stationName}: Ballester ${
+        bal ? `${bal.departureTime} (${bal.inLabel}, #${bal.trainNo})` : 'sin más salidas'
+      }. Zárate ${
+        zar ? `${zar.departureTime} (${zar.inLabel}, #${zar.trainNo})` : 'sin más salidas'
+      }.`;
+
+      const stopsCount = grid.stations?.length || 11;
+      const stopsTextFull =
+        grid.stations && grid.stations.length > 0
+          ? `Paradas (${stopsCount}): ${grid.stations.join(', ')}.`
+          : 'Paradas (11): Villa Ballester, Bancalari, Pacheco, Benavídez, Maschwitz, Escobar, Río Luján, Otamendi, Campana, Km. 83 y Zárate.';
+      const stopsSpoken = `${stopsCount} paradas (Ballester, Escobar, Campana, Zárate).`;
+
+      const transferPart =
+        bal && bal.retiroCombo
+          ? `Trasbordo Retiro: ${bal.retiroCombo}.`
+          : 'Trasbordo Retiro en V. Ballester.';
+
+      const mitreNewsHits = (s.allExternalTrafficNews || []).filter(
+        (n) =>
+          n.isStillActive !== false &&
+          /\b(tren mitre|linea mitre|ramal zarate|villa ballester|paro de trenes)\b/.test(
+            normalizeUppaText(n.headline)
+          )
+      );
+      const newsAlertSnippet =
+        mitreNewsHits.length > 0 ? ` Prensa: ${mitreNewsHits[0].headline.trim().replace(/[.!?]+$/, '')}.` : '';
+
+      const delaysChangesPart = s.trainMitre.isServiceInterruptedNow
+        ? `Estado: ${s.trainMitre.pauseReasonLabel || s.trainMitre.officialNotice?.title || 'interrumpido'}.${newsAlertSnippet}`
+        : s.trainMitre.officialNotice
+        ? `Estado: ${s.trainMitre.officialNotice.title}.${newsAlertSnippet}`
+        : `Sin atrasos ni cambios oficiales.${newsAlertSnippet}`;
+
+      const positionPart = s.trainMitre.isServiceInterruptedNow
+        ? 'Ahora: circulación pausada.'
+        : grid.inTransitNow.length > 0
+        ? `En viaje: ${grid.inTransitNow
+            .slice(0, 1)
+            .map((tr) => {
+              const fromClean = tr.fromStation.replace(/\bComb\./gi, 'Combinación').replace(/\bV\./g, 'Villa');
+              const toClean = tr.toStation.replace(/\bComb\./gi, 'Combinación').replace(/\bV\./g, 'Villa');
+              return `#${tr.trainNo} entre ${fromClean} (${tr.fromTime}) y ${toClean} (${tr.toTime})`;
+            })
+            .join('; ')}.`
+        : 'Ahora: sin trenes en vía.';
+
+      const spokenReply = `${nameVocative}Tren Mitre. ${schedulePart} ${transferPart} ${stopsSpoken} ${delaysChangesPart} ${positionPart}${secondaryAddon}`;
+
+      return {
+        spokenReply,
+        writtenReply: [
+          `${grid.branchName} · Resumen actual`,
+          `• ${schedulePart}`,
+          `• ${stopsTextFull}`,
+          `• ${transferPart}`,
+          `• ${delaysChangesPart}`,
+          `• ${positionPart}`,
+        ].join('\n'),
+        displaySummary: [
+          schedulePart,
+          transferPart,
+          stopsTextFull,
+          delaysChangesPart,
+          positionPart,
         ],
         workflowMode: 'general',
         matchedProviderIds: [],
