@@ -23,6 +23,7 @@ import {
 import { UserLocation } from '../../utils/geolocation';
 import { buildCcvPlatformContext } from '../../utils/ccvContextBuilder';
 import {
+  ensureFreshTrafficNewsAlerts,
   fetchTrafficNewsAlerts,
   TRAFFIC_NEWS_POLL_INTERVAL_MS,
   TrafficNewsAlertItem,
@@ -934,12 +935,14 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
   const [externalNewsHeadlines, setExternalNewsHeadlines] = useState<
     Partial<Record<TrafficNewsSourceId, TrafficNewsHeadlineItem[]>>
   >({});
+  const externalNewsFetchedAtRef = useRef<number>(0);
 
   useEffect(() => {
     let active = true;
     const syncNews = () => {
       void fetchTrafficNewsAlerts().then((payload) => {
         if (!active || !payload) return;
+        externalNewsFetchedAtRef.current = payload.fetchedAt || Date.now();
         if (Array.isArray(payload.items)) {
           setExternalTrafficAlerts(payload.items);
         }
@@ -3876,6 +3879,42 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
               latestInterimRef.current = '';
               pauseRecognitionNow(false);
               setIsListening(false);
+            }
+            const isNewsQuery = /\b(infobae|campana\s*360|360noticia|diario|zarate|escobar|lujan|noticias|tren\s*mitre)\b/i.test(
+              query
+            );
+            const isNewsStale =
+              externalNewsFetchedAtRef.current === 0 ||
+              Date.now() - externalNewsFetchedAtRef.current >= TRAFFIC_NEWS_POLL_INTERVAL_MS;
+
+            if (isNewsQuery && isNewsStale) {
+              setIsSmartResponding(true);
+              void ensureFreshTrafficNewsAlerts(TRAFFIC_NEWS_POLL_INTERVAL_MS).then((payload) => {
+                if (!isMountedRef.current) return;
+                if (payload) {
+                  externalNewsFetchedAtRef.current = payload.fetchedAt || Date.now();
+                  const nextItems = Array.isArray(payload.items) ? payload.items : [];
+                  const nextHeadlines =
+                    payload.sourceHeadlines && typeof payload.sourceHeadlines === 'object'
+                      ? payload.sourceHeadlines
+                      : {};
+                  setExternalTrafficAlerts(nextItems);
+                  setExternalNewsHeadlines(nextHeadlines);
+                  // Actualizar contextDataRef de inmediato para responder sin esperar el próximo render
+                  contextDataRef.current = {
+                    ...contextDataRef.current,
+                    snapshot: {
+                      ...contextDataRef.current.snapshot,
+                      allExternalTrafficNews: nextItems
+                        .filter((item) => item.isStillActive !== false)
+                        .slice(0, 28),
+                      externalNewsHeadlines: nextHeadlines,
+                    },
+                  };
+                }
+                sendMessageRef.current(query);
+              });
+              return;
             }
             sendMessageRef.current(query);
           }}

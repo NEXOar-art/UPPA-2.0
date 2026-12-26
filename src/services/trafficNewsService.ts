@@ -70,12 +70,16 @@ export const NEWS_REPEAT_INTERVAL_MS = 30 * 60 * 1000;
 export const NEWS_REPEAT_WINDOW_MS = 15 * 60 * 1000;
 export const NEWS_MAX_PERSISTENCE_MS = 8 * 60 * 60 * 1000;
 
-export const TRAFFIC_NEWS_POLL_INTERVAL_MS = 2 * 60 * 1000;
-const CLIENT_CACHE_TTL_MS = 2 * 60 * 1000;
+export const TRAFFIC_NEWS_POLL_INTERVAL_MS = 10 * 60 * 1000;
+const CLIENT_CACHE_TTL_MS = 10 * 60 * 1000;
 
 let cachedPayload: TrafficNewsResponsePayload | null = null;
 let cachedExpiresAt = 0;
 let inFlightFetch: Promise<TrafficNewsResponsePayload | null> | null = null;
+
+export function getLastTrafficNewsFetchedAt(): number {
+  return cachedPayload?.fetchedAt || 0;
+}
 
 export async function fetchTrafficNewsAlerts(
   force = false
@@ -115,6 +119,29 @@ export async function fetchTrafficNewsAlerts(
 
   inFlightFetch = run();
   return inFlightFetch;
+}
+
+/**
+ * Garantiza que la información de diarios y páginas públicas no tenga más de `maxAgeMs` (10 min por defecto).
+ * Si está vencida o aún no se cargó, solicita una actualización inmediata al servidor antes de responder.
+ */
+export async function ensureFreshTrafficNewsAlerts(
+  maxAgeMs: number = TRAFFIC_NEWS_POLL_INTERVAL_MS
+): Promise<TrafficNewsResponsePayload | null> {
+  const now = Date.now();
+  const hasLoadedHeadlines = Boolean(
+    cachedPayload?.sourceHeadlines && Object.keys(cachedPayload.sourceHeadlines).length > 0
+  );
+  const isFresh =
+    Boolean(cachedPayload) &&
+    hasLoadedHeadlines &&
+    typeof cachedPayload?.fetchedAt === 'number' &&
+    now - cachedPayload.fetchedAt < maxAgeMs;
+
+  if (isFresh) {
+    return cachedPayload;
+  }
+  return fetchTrafficNewsAlerts(true);
 }
 
 /**

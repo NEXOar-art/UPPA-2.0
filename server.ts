@@ -491,7 +491,7 @@ async function createApp() {
 
   const MITRE_OFFICIAL_URL =
     'https://www.argentina.gob.ar/transporte/trenes-argentinos/horarios-tarifas-y-recorridos/areametropolitana/lineamitre/villa-ballester-zarate';
-  const MITRE_CACHE_TTL_MS = 2 * 60 * 1000;
+  const MITRE_CACHE_TTL_MS = 10 * 60 * 1000;
 
   interface MitreAlertItemServer {
     level: 'info' | 'warning' | 'danger';
@@ -925,7 +925,7 @@ async function createApp() {
     fetchedAt: number;
   }
 
-  const TRAFFIC_NEWS_CACHE_TTL_MS = 2 * 60 * 1000;
+  const TRAFFIC_NEWS_CACHE_TTL_MS = 10 * 60 * 1000;
   const TRAFFIC_NEWS_MAX_PERSISTENCE_MS = 8 * 60 * 60 * 1000;
   let trafficNewsCache: { expiresAt: number; payload: TrafficNewsPayloadServer } | null = null;
   let trafficNewsLastSuccess: TrafficNewsPayloadServer | null = null;
