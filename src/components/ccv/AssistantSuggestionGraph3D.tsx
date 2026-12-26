@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CarTaxiFront,
   CloudSun,
+  MapPin,
   Newspaper,
   ShieldCheck,
   TrainFront,
@@ -24,6 +25,7 @@ interface SuggestionNode {
   id: string;
   label: string;
   query: string;
+  action?: 'query' | 'open_stops';
   branchId: string;
   pos: Vec3;
   color: string;
@@ -161,6 +163,20 @@ const SUGGESTION_NODES: SuggestionNode[] = [
     Icon: TrainFront,
   },
   {
+    id: 'paradas_colectivo',
+    label: 'Paradas de Colectivo',
+    query: 'Ver paradas de colectivo y guía GPS',
+    action: 'open_stops',
+    branchId: 'left',
+    pos: { x: -0.78, y: 0.44, z: 0.62 },
+    color: '#65a30d',
+    textColor: 'text-lime-950',
+    borderColor: 'border-lime-300/95',
+    glowColor: 'rgba(101,163,13,0.28)',
+    glowStrong: 'rgba(132,204,22,0.62)',
+    Icon: MapPin,
+  },
+  {
     id: 'politicas',
     label: 'Políticas y descargos',
     query: 'Políticas y descargos',
@@ -181,6 +197,10 @@ const CROSS_EDGES: Array<[string, string]> = [
   ['clima', 'campana360'],
   ['taxi', 'zarate'],
   ['campana360', 'escobar'],
+  ['campana360', 'paradas_colectivo'],
+  ['paradas_colectivo', 'infobae'],
+  ['paradas_colectivo', 'tren_mitre'],
+  ['paradas_colectivo', 'taxi'],
   ['zarate', 'lujan'],
   ['escobar', 'infobae'],
   ['infobae', 'tren_mitre'],
@@ -350,11 +370,13 @@ function computeFrame(
 interface AssistantSuggestionGraph3DProps {
   dimmed?: boolean;
   onSelectQuery: (query: string) => void;
+  onOpenStops?: () => void;
 }
 
 export const AssistantSuggestionGraph3D: React.FC<AssistantSuggestionGraph3DProps> = ({
   dimmed = false,
   onSelectQuery,
+  onOpenStops,
 }) => {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const sizeRef = useRef<{ w: number; h: number }>({ w: 640, h: 238 });
@@ -595,9 +617,13 @@ export const AssistantSuggestionGraph3D: React.FC<AssistantSuggestionGraph3DProp
       activePulseTimerRef.current = window.setTimeout(() => {
         setActivePulseId(null);
       }, 1100);
+      if (node.action === 'open_stops' && onOpenStops) {
+        onOpenStops();
+        return;
+      }
       onSelectQuery(node.query);
     },
-    [onSelectQuery]
+    [onSelectQuery, onOpenStops]
   );
 
   const highlightId = activePulseId || hoveredId;

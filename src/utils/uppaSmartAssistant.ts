@@ -3876,8 +3876,8 @@ function compressSpokenForFastComprehension(
     .replace(/\.\s+([a-záéíóúñ])/g, (_m, ch) => `. ${String(ch).toUpperCase()}`)
     .replace(/^([A-ZÁÉÍÓÚÑ][a-záéíóúñ]{1,20}),\s+(La|El|Los|Las|En|Sin|Por|Para|Hay|Hoy|No|Según|Sobre)\b/g, (_m, name, w) => `${name}, ${String(w).toLowerCase()}`);
 
-  const maxSentences = options?.isDetailedGuide ? 7 : 5;
-  const maxChars = options?.isDetailedGuide ? 560 : 380;
+  const maxSentences = options?.isDetailedGuide ? 8 : 5;
+  const maxChars = options?.isDetailedGuide ? 640 : 380;
   const sentences = compact
     .split(/(?<=[.!?])\s+/)
     .map((s) => s.trim())
@@ -4534,16 +4534,53 @@ function processUppaDeterministicQueryCore(params: {
     } else {
       spokenReply = `${nameVocative}vamos a pedir un ${
         merged.tipoVehiculo === 'moto' ? 'Moto Taxi' : 'Auto Taxi'
-      } por voz. Para continuar, decime tu ${missing[0]}.${optionalReminder}`.trim();
+      } por voz. Para continuar, decime tu ${missing[0]}.`;
     }
 
+    const nearbyBusForOrder = (() => {
+      const catalogWithStops = (s.allCorridorCatalog || [])
+        .filter((c) => Boolean(c.nearestStop))
+        .sort((a, b) => a.nearestStop!.distMeters - b.nearestStop!.distMeters);
+      const close = catalogWithStops.filter((c) => c.nearestStop!.distMeters <= 600);
+      const picked = close.length > 0 ? close : catalogWithStops.slice(0, 1);
+      if (picked.length === 0) return { spoken: '', lines: [] as string[] };
+      const codes = Array.from(
+        new Set(picked.map((c) => (c.lineNumber === 'lima' ? 'Lima ↔ Zárate' : c.lineNumber)))
+      );
+      const top = picked[0];
+      const topSt = top.nearestStop!;
+      const linesLabel =
+        codes.length === 1
+          ? `la línea ${codes[0]}`
+          : `las líneas ${codes.slice(0, -1).join(', ')} y ${codes[codes.length - 1]}`;
+      return {
+        spoken:
+          missing.length > 0 && !patch.userConfirmedSubmit
+            ? ` Mientras tanto, por tu zona también pasa${codes.length === 1 ? '' : 'n'} ${linesLabel} (${topSt.name} a ${topSt.distMeters} m, ${top.stopsCount} paradas). Tocá Paradas de Colectivo en el gráfico o entrá a Líneas → Paradas.`
+            : '',
+        lines: [
+          `Alternativa en colectivo (${s.location.hasRealGps ? 'tu GPS' : 'zona de referencia'}): ${
+            codes.length === 1 ? `Línea ${codes[0]}` : `Líneas ${codes.join(', ')}`
+          } · Parada más cercana: ${topSt.name} (${topSt.distMeters} m · ${top.stopsCount} paradas)`,
+          'Podés ver todas las paradas con tu GPS tocando "Paradas de Colectivo" en el gráfico o en Líneas → botón Paradas.',
+        ],
+      };
+    })();
+
+    const finalOrderSpoken = `${spokenReply}${nearbyBusForOrder.spoken}${
+      patch.userConfirmedSubmit || missing.length === 0 ? '' : optionalReminder
+    }`.trim();
+    const orderDisplay = [
+      `Vehículo: ${merged.tipoVehiculo === 'moto' ? 'Moto Taxi' : 'Auto Taxi'}`,
+      `Origen: ${merged.origen || 'Sin definir'} → Destino: ${merged.destino || 'Pendiente'}`,
+      missing.length > 0 ? `Falta completar: ${missing.join(', ')}` : 'Datos completos · Listo para confirmar',
+      ...nearbyBusForOrder.lines,
+    ];
+
     return {
-      spokenReply,
-      displaySummary: [
-        `Vehículo: ${merged.tipoVehiculo === 'moto' ? 'Moto Taxi' : 'Auto Taxi'}`,
-        `Origen: ${merged.origen || 'Sin definir'} → Destino: ${merged.destino || 'Pendiente'}`,
-        missing.length > 0 ? `Falta completar: ${missing.join(', ')}` : 'Datos completos · Listo para confirmar',
-      ],
+      spokenReply: finalOrderSpoken,
+      writtenReply: orderDisplay.join('\n'),
+      displaySummary: orderDisplay,
       workflowMode: 'pedir_transporte',
       matchedProviderIds: [],
       matchedComercioIds: [],
@@ -5455,16 +5492,16 @@ function processUppaDeterministicQueryCore(params: {
           : 'Auto Taxi'
         : 'prestadores';
 
-    const shouldIncludeNearbyBusOption =
-      !isViajanteContext && (cat === 'auto' || cat === 'moto' || !cat);
+    const shouldIncludeNearbyBusOption = cat === 'auto' || cat === 'moto' || !cat;
 
     let busSpokenAddon = '';
     const busDisplayLines: string[] = [];
+    const livePlatformNotes: string[] = [];
 
     if (shouldIncludeNearbyBusOption) {
       const catalogWithStops = (s.allCorridorCatalog || [])
         .filter((c) => Boolean(c.nearestStop))
-        .sort((a, b) => (a.nearestStop!.distMeters) - (b.nearestStop!.distMeters));
+        .sort((a, b) => a.nearestStop!.distMeters - b.nearestStop!.distMeters);
 
       const immediateCorridors = catalogWithStops.filter(
         (c) => c.nearestStop!.distMeters <= 600
@@ -5500,7 +5537,7 @@ function processUppaDeterministicQueryCore(params: {
         const distLabel =
           closestStop.distMeters >= 1000
             ? `${(closestStop.distMeters / 1000).toFixed(1)} km`
-            : `${closestStop.distMeters} metros`;
+            : `${closestStop.distMeters} m`;
 
         const secondaryCodes =
           immediateCorridors.length > 0
@@ -5520,18 +5557,65 @@ function processUppaDeterministicQueryCore(params: {
         const secondaryBit =
           secondaryCodes.length > 0 && nearestSecondaryDist !== null
             ? secondaryCodes.length === 1
-              ? ` A unos ${nearestSecondaryDist} metros también pasa la línea ${secondaryCodes[0]}.`
-              : ` A unos ${nearestSecondaryDist} metros también pasan las líneas ${secondaryCodes.join(' y ')}.`
+              ? ` A ~${nearestSecondaryDist} m también pasa la línea ${secondaryCodes[0]}.`
+              : ` A ~${nearestSecondaryDist} m también pasan las líneas ${secondaryCodes.join(' y ')}.`
             : '';
 
+        // Datos reales en vivo generados en la plataforma para brindar información cercana, segura y verificada
+        const closestSighting = selectedCorridors
+          .flatMap((c) =>
+            (c.recentSightings || []).map((st) => ({ ...st, line: formatLineCode(c.lineNumber) }))
+          )
+          .sort((a, b) => a.minutesAgo - b.minutesAgo)[0];
+        const closestIncident = selectedCorridors
+          .flatMap((c) =>
+            (c.recentIncidents || []).map((ev) => ({ ...ev, line: formatLineCode(c.lineNumber) }))
+          )
+          .sort((a, b) => a.minutesAgo - b.minutesAgo)[0];
+
+        if (closestSighting) {
+          const where = closestSighting.street ? ` cerca de ${closestSighting.street}` : '';
+          livePlatformNotes.push(
+            `Colectivo línea ${closestSighting.line} reportado hace ${closestSighting.minutesAgo} min${where}.`
+          );
+        }
+        if (closestIncident) {
+          const where = closestIncident.street ? ` (${closestIncident.street})` : '';
+          livePlatformNotes.push(
+            `Aviso en línea ${closestIncident.line}: ${closestIncident.title}${where} hace ${closestIncident.minutesAgo} min.`
+          );
+        }
+        if (s.weather && (s.weather.isRaining || s.weather.isWeatherAlert || s.weather.isHighRainRisk)) {
+          livePlatformNotes.push(
+            `Clima actual: ${s.weather.conditionLabel} (${s.weather.temperatureC}°C) — te conviene esperar bajo resguardo.`
+          );
+        }
+        if (s.trainMitre?.isServiceInterruptedNow) {
+          livePlatformNotes.push(
+            `Tren Mitre con aviso oficial: ${s.trainMitre.pauseReasonLabel || s.trainMitre.officialNotice?.title || 'servicio interrumpido'}.`
+          );
+        }
+        if (
+          Array.isArray(s.sharedRides?.scheduledTrips) &&
+          s.sharedRides.scheduledTrips.length > 0
+        ) {
+          const c = s.sharedRides.scheduledTrips.length;
+          livePlatformNotes.push(
+            `También hay ${c} viaje${c === 1 ? '' : 's'} compartido${c === 1 ? '' : 's'} publicado${c === 1 ? '' : 's'} en Viajante.`
+          );
+        }
+
+        const spokenLiveBit =
+          livePlatformNotes.length > 0 ? ` ${livePlatformNotes[0]}` : '';
+
         const gpsPrefix = s.location.hasRealGps
-          ? 'Según tu ubicación GPS'
-          : 'Según tu ubicación de referencia';
+          ? 'Según tu GPS'
+          : 'Según tu zona de referencia';
 
         const isVeryClose = closestStop.distMeters <= 600;
         busSpokenAddon = isVeryClose
-          ? ` ${gpsPrefix}, en esta zona también podés tomar ${primaryLinesListText}. Tu parada más cercana es ${closestStop.name}${zoneRef}, a ${distLabel}, con ${closest.stopsCount} paradas en la ${formatLineCode(closest.lineNumber)}.${secondaryBit} Para verlas en el mapa con tu GPS, entrá a la sección Líneas y tocá el botón Paradas en el panel de la línea.`
-          : ` ${gpsPrefix}, la parada de colectivo más próxima es ${closestStop.name}${zoneRef} de ${primaryLinesListText}, a ${distLabel} (${closest.stopsCount} paradas en total). Para ubicar cada parada con tu GPS, entrá a la sección Líneas y tocá el botón Paradas en el panel de la línea.`;
+          ? ` ${gpsPrefix}, en esta zona pasan ${primaryLinesListText}: parada más cercana ${closestStop.name}${zoneRef} a ${distLabel} (${closest.stopsCount} paradas en la ${formatLineCode(closest.lineNumber)}).${secondaryBit}${spokenLiveBit} Tocá "Paradas de Colectivo" en el gráfico o entrá a Líneas → Paradas.`
+          : ` ${gpsPrefix}, tu parada más próxima es ${closestStop.name}${zoneRef} de ${primaryLinesListText} a ${distLabel} (${closest.stopsCount} paradas en total).${spokenLiveBit} Tocá "Paradas de Colectivo" en el gráfico o entrá a Líneas → Paradas.`;
 
         const headlineLabel =
           primaryLineCodes.length === 1
@@ -5552,12 +5636,13 @@ function processUppaDeterministicQueryCore(params: {
           const nearbyCountNote =
             st.stopsWithin1Km > 1 ? ` · ${st.stopsWithin1Km} paradas a <1 km` : '';
           busDisplayLines.push(
-            `• ${c.title}: ${st.name} (${dText} · ~${st.walkMin} min a pie) · ${c.stopsCount} paradas en total${nearbyCountNote}`
+            `• ${c.title}: ${st.name} (${dText} · ~${st.walkMin} min a pie) · ${c.stopsCount} paradas${nearbyCountNote}`
           );
         });
 
+        livePlatformNotes.forEach((n) => busDisplayLines.push(`• Estado en vivo: ${n}`));
         busDisplayLines.push(
-          'Dónde ubicarlas: sección principal Líneas → en el panel de la línea tocá el botón Paradas para ver el desglose con tu GPS.'
+          'Dónde ubicarlas: tocá "Paradas de Colectivo" en el gráfico 3D o entrá a Líneas → botón Paradas para ver el desglose con tu GPS.'
         );
       }
     }
@@ -5568,24 +5653,36 @@ function processUppaDeterministicQueryCore(params: {
         .slice(0, isFastCompact ? 2 : 3)
         .map((p) => `${p.driverName} (${p.vehicleModel}, ${p.ciudad})`)
         .join('; ');
-      spokenReply = `${nameVocative}hay ${matched.length} ${catLabel} disponibles ahora: ${namesPreview}.${busSpokenAddon}${secondaryAddon}`;
+      const availWord = matched.length === 1 ? 'disponible' : 'disponibles';
+      spokenReply = `${nameVocative}hay ${matched.length} ${catLabel} ${availWord}: ${namesPreview}.${busSpokenAddon}${secondaryAddon}`;
     } else {
       spokenReply = isViajanteContext
-        ? `${nameVocative}ahora no hay Auto Taxi activos para Viaje Compartido.`
-        : `${nameVocative}ahora no hay ${catLabel} activos. En línea: ${counts.auto} Auto Taxi, ${counts.moto} Moto Taxi, ${counts.delivery} Delivery y ${counts.flete} Flete.${busSpokenAddon}`;
+        ? `${nameVocative}ahora no hay Auto Taxi activos para Viaje Compartido.${busSpokenAddon}`
+        : `${nameVocative}ahora no hay ${catLabel} activos (en línea: ${counts.auto} Auto, ${counts.moto} Moto, ${counts.delivery} Delivery, ${counts.flete} Flete).${busSpokenAddon}`;
     }
+
+    const displaySummary = [
+      isViajanteContext
+        ? `Disponibles Viaje Compartido: ${counts.auto} Auto Taxi`
+        : `Disponibles ahora: ${counts.auto} Auto Taxi · ${counts.moto} Moto Taxi · ${counts.delivery} Delivery · ${counts.flete} Flete`,
+      matched.length > 0
+        ? `Mostrando ${matched.length} ${catLabel} con contacto directo por WhatsApp`
+        : `No se registran ${catLabel} activos en este instante`,
+      ...busDisplayLines,
+    ];
 
     return {
       spokenReply,
-      displaySummary: [
-        isViajanteContext
-          ? `Disponibles Viaje Compartido: ${counts.auto} Auto Taxi`
-          : `Disponibles ahora: ${counts.auto} Auto Taxi · ${counts.moto} Moto Taxi · ${counts.delivery} Delivery · ${counts.flete} Flete`,
+      writtenReply: [
         matched.length > 0
-          ? `Mostrando ${matched.length} ${catLabel} con contacto directo por WhatsApp`
-          : `No se registran ${catLabel} activos en este instante`,
+          ? `${matched.length} ${catLabel} ${matched.length === 1 ? 'disponible' : 'disponibles'} ahora: ${matched
+              .slice(0, 3)
+              .map((p) => `${p.driverName} (${p.vehicleModel}, ${p.ciudad})`)
+              .join('; ')}`
+          : `Sin ${catLabel} activos ahora (${counts.auto} Auto · ${counts.moto} Moto · ${counts.delivery} Delivery · ${counts.flete} Flete)`,
         ...busDisplayLines,
-      ],
+      ].join('\n'),
+      displaySummary,
       workflowMode: matched.length > 0 ? 'whatsapp_servicio' : 'general',
       matchedProviderIds: matched.map((p) => p.id),
       matchedComercioIds: [],

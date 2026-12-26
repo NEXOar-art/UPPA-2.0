@@ -3960,6 +3960,22 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
         {/* Árbol 3D giratorio 360° libre (sin contenedor ni título) */}
         <AssistantSuggestionGraph3D
           dimmed={isListening || isSpeaking}
+          onOpenStops={() => {
+            unlockMobileVoiceOnUserGesture();
+            playMicroSound('ui_tap');
+            if (isSpeakingRef.current) {
+              stopSpeaking();
+            }
+            if (pushToTalkActiveRef.current || isListeningRef.current) {
+              pushToTalkActiveRef.current = false;
+              micEnabledRef.current = false;
+              accumulatedFinalRef.current = '';
+              latestInterimRef.current = '';
+              pauseRecognitionNow(false);
+              setIsListening(false);
+            }
+            onOpenStops();
+          }}
           onSelectQuery={(query) => {
             unlockMobileVoiceOnUserGesture();
             playMicroSound('ui_tap');
