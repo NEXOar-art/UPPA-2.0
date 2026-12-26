@@ -32,7 +32,12 @@ import {
 import { getExactDistanceKm } from '../../utils/geolocation';
 import { playMicroSound } from '../../utils/soundEffects';
 import { formatLiveDateTimeParts } from '../../utils/liveDateTime';
-import { MapEvent, MensajeChatFirestore, MitreOfficialLiveState } from '../../types';
+import {
+  GpsWeatherData,
+  MapEvent,
+  MensajeChatFirestore,
+  MitreOfficialLiveState,
+} from '../../types';
 import {
   ensureFreshTrafficNewsAlerts,
   fetchTrafficNewsAlerts,
@@ -48,6 +53,12 @@ import {
   getMessageTimestampMs,
   isRealChatMessage,
 } from '../../services/realtimeFirebaseService';
+import {
+  formatWeatherClockHHMM,
+  getLiveWeatherFlags,
+  isWeatherSnapshotFresh,
+  reconcileNewsAlertWithWeather,
+} from '../../utils/weatherConsistency';
 
 interface TrenesMitreLiveContainerProps {
   userLocation?: { lat: number; lng: number; address?: string; isSimulated?: boolean } | null;
@@ -57,6 +68,7 @@ interface TrenesMitreLiveContainerProps {
   isExternalMenuOpen?: boolean;
   onOpenTrainSection: (stationId: string) => void;
   mitreOfficialState?: MitreOfficialLiveState | null;
+  weather?: GpsWeatherData | null;
   onExpandedChange?: (expanded: boolean) => void;
 }
 
@@ -68,6 +80,7 @@ export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> =
   isExternalMenuOpen = false,
   onOpenTrainSection,
   mitreOfficialState = null,
+  weather = null,
   onExpandedChange,
 }) => {
   // Al activarse el recorrido de Estaciones de Trenes, aparece visible de inmediato
@@ -362,30 +375,68 @@ export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> =
       marqueeParts.push(`💬 CHAT (${minsAgo}m) · "${clean}"`);
     });
 
-    const activeGlobalNews = externalTrafficAlerts.filter(
-      (item) => item.isStillActive !== false && isGlobalTrafficNewsItem(item)
-    );
-    const activeRegionalNews = externalTrafficAlerts.filter(
-      (item) =>
-        item.isStillActive !== false &&
-        !isGlobalTrafficNewsItem(item) &&
-        (item.category === 'clima_calzada' ||
-          item.category === 'desvio_transporte' ||
-          item.category === 'obras_viales' ||
-          item.affectedCorridors.includes('zarate-campana') ||
-          item.affectedCorridors.includes('zarate-escobar'))
-    );
-    activeGlobalNews.slice(0, 2).forEach((item) => {
+    const reconcileNews = (item: TrafficNewsAlertItem) => {
+      const check = reconcileNewsAlertWithWeather(item, weather, nowMs);
+      if (!check.keep) return null;
+      return {
+        item,
+        severity: check.adjustedSeverity,
+        badgeOverride: check.badgeOverride,
+      };
+    };
+
+    const activeGlobalNews = externalTrafficAlerts
+      .filter((item) => item.isStillActive !== false && isGlobalTrafficNewsItem(item))
+      .map(reconcileNews)
+      .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+    const activeRegionalNews = externalTrafficAlerts
+      .filter(
+        (item) =>
+          item.isStillActive !== false &&
+          !isGlobalTrafficNewsItem(item) &&
+          (item.category === 'clima_calzada' ||
+            item.category === 'desvio_transporte' ||
+            item.category === 'obras_viales' ||
+            item.affectedCorridors.includes('zarate-campana') ||
+            item.affectedCorridors.includes('zarate-escobar'))
+      )
+      .map(reconcileNews)
+      .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+
+    if (weather) {
+      const weatherClock = formatWeatherClockHHMM(weather.fetchedAt || nowMs);
+      const flags = getLiveWeatherFlags(weather);
+      const isFresh = isWeatherSnapshotFresh(weather, nowMs);
+      if (flags.hasAnyHazard) {
+        marqueeParts.push(
+          `🌦️ Clima actual (${isFresh ? 'Act. ' : ''}${weatherClock} hs): ${weather.conditionLabel} · ${weather.temperatureC}°C · ${weather.rainProbability}% lluvia`
+        );
+      } else {
+        marqueeParts.push(
+          `🌤️ Clima actual (${weatherClock} hs · c/10m): ${weather.conditionLabel} · ${weather.temperatureC}°C · ${weather.rainProbability}% lluvia`
+        );
+      }
+    }
+
+    activeGlobalNews.slice(0, 2).forEach(({ item, badgeOverride }) => {
+      const badgeBit = badgeOverride ? ` [${badgeOverride}]` : '';
       marqueeParts.push(
-        `🚨 ${item.tag || item.sourceLabel} · ${item.headline.trim().replace(/[.!?]+$/, '')}`
+        `🚨 ${item.tag || item.sourceLabel}${badgeBit} · ${item.headline.trim().replace(/[.!?]+$/, '')}`
       );
     });
-    activeRegionalNews.slice(0, 2).forEach((item) => {
+    activeRegionalNews.slice(0, 2).forEach(({ item, badgeOverride }) => {
       const icon = item.category === 'clima_calzada' ? '🌦️' : item.category === 'obras_viales' ? '🛠️' : 'ℹ️';
+      const badgeBit = badgeOverride ? ` [${badgeOverride}]` : '';
       marqueeParts.push(
-        `${icon} ${item.tag || item.sourceLabel} · ${item.headline.trim().replace(/[.!?]+$/, '')}`
+        `${icon} ${item.tag || item.sourceLabel}${badgeBit} · ${item.headline.trim().replace(/[.!?]+$/, '')}`
       );
     });
+
+    const liveWeatherAlert = Boolean(
+      weather &&
+        isWeatherSnapshotFresh(weather, nowMs) &&
+        (weather.conditionKey === 'storm' || weather.isRaining || weather.rainProbability >= 75)
+    );
 
     if (activeGlobalMapEvents.length > 0 || activeGlobalNews.some((n) => n.severity === 'rojo')) {
       if (!isInterruptedNow) {
@@ -393,7 +444,7 @@ export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> =
         badgeToneClass = 'border-rose-400/75 text-rose-200 bg-rose-500/25';
         borderToneClass = 'border-rose-400/60 bg-rose-500/[0.08]';
       }
-    } else if (activeRegionalNews.some((n) => n.severity === 'rojo')) {
+    } else if (liveWeatherAlert || activeRegionalNews.some((n) => n.severity === 'rojo')) {
       if (!isInterruptedNow) {
         statusBadge = 'ALERTA CLIMA';
         badgeToneClass = 'border-amber-400/75 text-amber-200 bg-amber-500/20';
@@ -502,6 +553,7 @@ export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> =
     allEvents,
     externalTrafficAlerts,
     recentChatMessages,
+    weather,
   ]);
 
   // Grilla de horarios del día para la estación enfocada y sentido seleccionado
@@ -551,13 +603,14 @@ export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> =
   const liveDateTime = useMemo(() => formatLiveDateTimeParts(nowDate), [nowDate]);
   const lastSyncLabel = useMemo(() => {
     const mitreTs = mitreOfficialState?.notice?.fetchedAt || 0;
-    const latest = Math.max(lastSyncAtMs, mitreTs);
+    const weatherTs = weather?.fetchedAt || 0;
+    const latest = Math.max(lastSyncAtMs, mitreTs, weatherTs);
     if (!latest) return '24/7 c/10m';
     const d = new Date(latest);
     const hh = String(d.getHours()).padStart(2, '0');
     const mm = String(d.getMinutes()).padStart(2, '0');
     return `Act. ${hh}:${mm} · c/10m`;
-  }, [lastSyncAtMs, mitreOfficialState?.notice?.fetchedAt]);
+  }, [lastSyncAtMs, mitreOfficialState?.notice?.fetchedAt, weather?.fetchedAt]);
 
   return (
     <AnimatePresence>

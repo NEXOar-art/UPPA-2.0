@@ -58,6 +58,7 @@ import { AiMobilitySafetyDetails, ContextualNewsSnapshot } from './AiMobilitySaf
 import { WeatherDynamicBadge } from './WeatherDynamicBadge';
 import { formatLiveDateTimeParts } from '../../utils/liveDateTime';
 import { computeColectoraTrafficStatus, isColectoraMapEvent } from '../../utils/colectoraTraffic';
+import { reconcileNewsAlertWithWeather } from '../../utils/weatherConsistency';
 import {
   ensureFreshTrafficNewsAlerts,
   fetchTrafficNewsAlerts,
@@ -1169,8 +1170,25 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
     // 3: Repetición cada 60m de noticia crítica vigente (hasta 8h)
     // 2: Repetición cada 60m de noticia de atención vigente (hasta 8h)
     // 1: Información verde/normal de la plataforma (GPS, normal, SUBE ok)
+    const reconciledNewsEntries: Array<{
+      news: (typeof scheduledTrafficAlerts)[number]['item'];
+      displayPhase: 'new' | 'repeat';
+      exposureBadge: string;
+      severity: 'rojo' | 'amarillo';
+    }> = [];
+    for (const scheduled of scheduledTrafficAlerts) {
+      const check = reconcileNewsAlertWithWeather(scheduled.item, weather, nowTs);
+      if (!check.keep) continue;
+      reconciledNewsEntries.push({
+        news: scheduled.item,
+        displayPhase: scheduled.displayPhase,
+        exposureBadge: check.badgeOverride || scheduled.exposureBadge,
+        severity: check.adjustedSeverity,
+      });
+    }
+
     const userSegments: BannerNewsSegment[] = (
-      scheduledTrafficAlerts.length > 0
+      reconciledNewsEntries.length > 0
         ? corridorAiMetrics.segments.filter((seg) => seg.id !== 'quiet-corridor')
         : [...corridorAiMetrics.segments]
     ).map((seg) => ({
@@ -1181,19 +1199,19 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
 
     const list: BannerNewsSegment[] = [...userSegments];
 
-    for (const scheduled of scheduledTrafficAlerts) {
-      const { item: news, displayPhase, exposureBadge } = scheduled;
+    for (const entry of reconciledNewsEntries) {
+      const { news, displayPhase, exposureBadge, severity } = entry;
       const bucket =
         displayPhase === 'new'
-          ? news.severity === 'rojo'
+          ? severity === 'rojo'
             ? 6
             : 4
-          : news.severity === 'rojo'
+          : severity === 'rojo'
           ? 3
           : 2;
       list.push({
         id: news.id,
-        semaforo: news.severity,
+        semaforo: severity,
         tag: news.tag,
         text: news.summary,
         timestampMs: news.firstSeenAtMs || news.publishedAtMs || nowTs,
@@ -1266,6 +1284,7 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
     scheduledTrafficAlerts,
     mitreOfficialState,
     geminiInsight,
+    weather,
     nowTs,
   ]);
 
@@ -1427,13 +1446,14 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
   const liveDateTime = useMemo(() => formatLiveDateTimeParts(nowTs), [nowTs]);
   const lastSyncLabel = useMemo(() => {
     const mitreTs = mitreOfficialState?.notice?.fetchedAt || 0;
-    const latestSync = Math.max(lastBannerSyncAtMs, mitreTs);
+    const weatherTs = weather?.fetchedAt || 0;
+    const latestSync = Math.max(lastBannerSyncAtMs, mitreTs, weatherTs);
     if (!latestSync) return '24/7 c/10m';
     const d = new Date(latestSync);
     const hh = String(d.getHours()).padStart(2, '0');
     const mm = String(d.getMinutes()).padStart(2, '0');
     return `Act. ${hh}:${mm} · c/10m`;
-  }, [lastBannerSyncAtMs, mitreOfficialState?.notice?.fetchedAt]);
+  }, [lastBannerSyncAtMs, mitreOfficialState?.notice?.fetchedAt, weather?.fetchedAt]);
 
   const setContainerHovering = (hovering: boolean) => {
     window.dispatchEvent(

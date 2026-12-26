@@ -171,6 +171,10 @@ interface WeatherCacheEntry {
     temperatureC: number;
     apparentTemperatureC: number;
     rainProbability: number;
+    windSpeedKmh?: number;
+    humidityPercent?: number;
+    visibilityKm?: number;
+    pressureHpa?: number;
     isRaining: boolean;
     willRainSoon: boolean;
     isHighRainRisk: boolean;
@@ -186,9 +190,19 @@ interface WeatherCacheEntry {
 }
 
 const WEATHER_CACHE_TTL_MS = 60 * 1000;
+const WEATHER_BG_REFRESH_INTERVAL_MS = 10 * 60 * 1000;
 const WEATHER_FORCE_MIN_COOLDOWN_MS = 15 * 1000;
 const WEATHER_CACHE_MAX_ENTRIES = 200;
 const weatherResponseCache = new Map<string, WeatherCacheEntry>();
+const weatherInFlight = new Map<string, Promise<WeatherCacheEntry['payload']>>();
+const WEATHER_CORRIDOR_ANCHORS: ReadonlyArray<{ id: string; lat: number; lng: number }> = [
+  { id: 'zarate-campana', lat: -34.138, lng: -58.992 },
+  { id: 'zarate-lujan', lat: -34.335, lng: -59.055 },
+  { id: 'zarate-escobar', lat: -34.245, lng: -58.925 },
+  { id: 'linea-194', lat: -34.345, lng: -58.795 },
+  { id: 'linea-204', lat: -34.235, lng: -58.91 },
+  { id: 'lima-zarate', lat: -34.095, lng: -59.135 },
+];
 
 function storeWeatherCacheEntry(key: string, entry: WeatherCacheEntry) {
   const now = Date.now();
@@ -320,38 +334,21 @@ async function createApp() {
     next();
   });
 
-  app.get('/api/weather', async (req: Request, res: Response) => {
-    const lat = Number(req.query.lat);
-    const lng = Number(req.query.lng);
-
-    if (
-      !Number.isFinite(lat) ||
-      !Number.isFinite(lng) ||
-      lat < -90 ||
-      lat > 90 ||
-      lng < -180 ||
-      lng > 180
-    ) {
-      res.status(400).json({ ok: false, message: 'Coordenadas GPS inválidas.' });
-      return;
-    }
-
-    const forceRefresh = req.query.force === '1';
+  function getWeatherCacheKey(lat: number, lng: number): string {
     const gridLat = (Math.round(lat * 200) / 200).toFixed(3);
     const gridLng = (Math.round(lng * 200) / 200).toFixed(3);
-    const cacheKey = `v3:${gridLat},${gridLng}`;
-    const cached = weatherResponseCache.get(cacheKey);
-    const nowMs = Date.now();
-    if (
-      cached &&
-      cached.expiresAt > nowMs &&
-      (!forceRefresh || nowMs - cached.payload.fetchedAt < WEATHER_FORCE_MIN_COOLDOWN_MS)
-    ) {
-      res.json({ ok: true, data: cached.payload, cached: true });
-      return;
-    }
+    return `v3:${gridLat},${gridLng}`;
+  }
 
-    try {
+  async function refreshWeatherForCoords(
+    lat: number,
+    lng: number,
+    cacheKey: string
+  ): Promise<WeatherCacheEntry['payload']> {
+    const existing = weatherInFlight.get(cacheKey);
+    if (existing) return existing;
+
+    const run = async (): Promise<WeatherCacheEntry['payload']> => {
       const url = new URL('https://api.open-meteo.com/v1/forecast');
       url.searchParams.set('latitude', lat.toFixed(4));
       url.searchParams.set('longitude', lng.toFixed(4));
@@ -378,8 +375,7 @@ async function createApp() {
       }
 
       if (!upstream.ok) {
-        res.status(502).json({ ok: false, message: 'No se pudo consultar el servicio climático.' });
-        return;
+        throw new Error('No se pudo consultar el servicio climático.');
       }
 
       const raw = (await upstream.json()) as any;
@@ -454,7 +450,7 @@ async function createApp() {
 
       const classified = classifyWmoWeather(weatherCode, isDay, rainProbability, precipitationMm);
 
-      const payload = {
+      const payload: WeatherCacheEntry['payload'] = {
         temperatureC,
         apparentTemperatureC,
         rainProbability,
@@ -480,6 +476,69 @@ async function createApp() {
         payload,
       });
 
+      return payload;
+    };
+
+    const promise = run().finally(() => {
+      weatherInFlight.delete(cacheKey);
+    });
+    weatherInFlight.set(cacheKey, promise);
+    return promise;
+  }
+
+  async function refreshAllCorridorWeatherSnapshots(): Promise<void> {
+    await Promise.allSettled(
+      WEATHER_CORRIDOR_ANCHORS.map((anchor) =>
+        refreshWeatherForCoords(anchor.lat, anchor.lng, getWeatherCacheKey(anchor.lat, anchor.lng))
+      )
+    );
+  }
+
+  // Actualización continua 24/7 (todos los días, cada 10 minutos) del clima por corredor
+  const weatherWarmup = setTimeout(() => {
+    void refreshAllCorridorWeatherSnapshots().catch(() => {});
+  }, 2500);
+  if (typeof weatherWarmup.unref === 'function') {
+    weatherWarmup.unref();
+  }
+  const weatherBgTimer = setInterval(() => {
+    void refreshAllCorridorWeatherSnapshots().catch(() => {});
+  }, WEATHER_BG_REFRESH_INTERVAL_MS);
+  if (typeof weatherBgTimer.unref === 'function') {
+    weatherBgTimer.unref();
+  }
+
+  app.get('/api/weather', async (req: Request, res: Response) => {
+    const lat = Number(req.query.lat);
+    const lng = Number(req.query.lng);
+
+    if (
+      !Number.isFinite(lat) ||
+      !Number.isFinite(lng) ||
+      lat < -90 ||
+      lat > 90 ||
+      lng < -180 ||
+      lng > 180
+    ) {
+      res.status(400).json({ ok: false, message: 'Coordenadas GPS inválidas.' });
+      return;
+    }
+
+    const forceRefresh = req.query.force === '1';
+    const cacheKey = getWeatherCacheKey(lat, lng);
+    const cached = weatherResponseCache.get(cacheKey);
+    const nowMs = Date.now();
+    if (
+      cached &&
+      cached.expiresAt > nowMs &&
+      (!forceRefresh || nowMs - cached.payload.fetchedAt < WEATHER_FORCE_MIN_COOLDOWN_MS)
+    ) {
+      res.json({ ok: true, data: cached.payload, cached: true });
+      return;
+    }
+
+    try {
+      const payload = await refreshWeatherForCoords(lat, lng, cacheKey);
       res.json({ ok: true, data: payload, cached: false });
     } catch (err: any) {
       res.status(502).json({

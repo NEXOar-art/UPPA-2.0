@@ -17,6 +17,12 @@ import {
   isSolicitudExpired,
   isViajeProgramadoExpired,
 } from '../services/realtimeFirebaseService';
+import {
+  formatWeatherClockHHMM,
+  getLiveWeatherFlags,
+  isLingeringRoadHazardText,
+  isWeatherSnapshotFresh,
+} from './weatherConsistency';
 
 export const BANNER_EVENT_EXPOSURE_MS = 10 * 60 * 1000; // 10 minutos base para reportes de chat en Banner INFO 24/7
 export const BANNER_VERIFIED_EVENT_RETENTION_MS = 60 * 60 * 1000; // 60 minutos para eventos publicados verificados o incidentes viales activos (hasta ser resueltos o desplazados)
@@ -1099,10 +1105,23 @@ export function analyzeMobilityClusters(params: {
   const activeBannerSignals: PrioritizedBannerSignal[] = [];
 
   // 6A. Eventos publicados (10 min base; hasta 60 min si son verificados o incidentes viales activos) y reportes de chat (10 min) no desplazados
+  const freshWeatherFlags =
+    params.weather && isWeatherSnapshotFresh(params.weather, nowTs)
+      ? getLiveWeatherFlags(params.weather)
+      : null;
   const bannerWindowAtoms = activeAtoms
     .filter((a) => {
       if (a.source !== 'event' && a.source !== 'chat') return false;
       const ageMs = Math.max(0, nowTs - a.timestampMs);
+      if (
+        a.topicKey === 'weather_rain' &&
+        ageMs > BANNER_EVENT_EXPOSURE_MS &&
+        freshWeatherFlags &&
+        !freshWeatherFlags.hasAnyHazard &&
+        !isLingeringRoadHazardText(a.text)
+      ) {
+        return false;
+      }
       if (ageMs <= BANNER_EVENT_EXPOSURE_MS) return true;
       return Boolean(
         a.source === 'event' &&
@@ -1165,9 +1184,12 @@ export function analyzeMobilityClusters(params: {
     });
   }
 
-  // 6B. Clima GPS como señal urgente independiente (coexiste con eventos/chat sin bloquearse)
+  // 6B. Clima GPS como señal independiente regida por el último request de /api/weather (actualizado 24/7 cada 10 min)
   if (params.weather) {
     const w = params.weather;
+    const weatherTs = w.fetchedAt || nowTs;
+    const weatherClock = formatWeatherClockHHMM(weatherTs);
+    const isFreshWeather = isWeatherSnapshotFresh(w, nowTs);
     const isStorm = w.conditionKey === 'storm';
     const isStrongWindOrFog =
       (typeof w.windSpeedKmh === 'number' && w.windSpeedKmh >= 50) ||
@@ -1178,6 +1200,9 @@ export function analyzeMobilityClusters(params: {
     const isCautionWeather = Boolean(
       !isCriticalWeather && (w.willRainSoon || w.isHighRainRisk || w.rainProbability >= 45)
     );
+    const weatherBadge = isFreshWeather
+      ? `✓ CLIMA · Act. ${weatherClock}`
+      : `CLIMA · ${weatherClock}`;
 
     if (isCriticalWeather) {
       const passengerRideBreakdown = formatProvidersBreakdown({
@@ -1210,8 +1235,9 @@ export function analyzeMobilityClusters(params: {
         zoneKey: 'clima_corredor',
         zoneLabel: params.corridorTitle,
         source: 'weather',
-        timestampMs: w.fetchedAt || nowTs,
+        timestampMs: weatherTs,
         isUserEvent: false,
+        badgeText: weatherBadge,
       });
     } else if (isCautionWeather) {
       const passengerRideBreakdown = formatProvidersBreakdown({
@@ -1240,8 +1266,30 @@ export function analyzeMobilityClusters(params: {
         zoneKey: 'clima_corredor',
         zoneLabel: params.corridorTitle,
         source: 'weather',
-        timestampMs: w.fetchedAt || nowTs,
+        timestampMs: weatherTs,
         isUserEvent: false,
+        badgeText: weatherBadge,
+      });
+    } else {
+      const extraBits: string[] = [];
+      if (typeof w.windSpeedKmh === 'number') {
+        extraBits.push(`viento ${w.windSpeedKmh} km/h`);
+      }
+      if (typeof w.humidityPercent === 'number') {
+        extraBits.push(`hum. ${w.humidityPercent}%`);
+      }
+      const extraSuffix = extraBits.length > 0 ? ` · ${extraBits.join(' · ')}` : '';
+      activeBannerSignals.push({
+        id: 'banner_weather_verde',
+        semaforo: 'verde',
+        tag: `CLIMA ACTUAL · ${w.conditionLabel.toUpperCase()}`,
+        text: `${w.temperatureC}°C · ${w.rainProbability}% lluvia${extraSuffix} · Act. ${weatherClock} hs (c/10m)`,
+        zoneKey: 'clima_corredor',
+        zoneLabel: params.corridorTitle,
+        source: 'weather',
+        timestampMs: weatherTs,
+        isUserEvent: false,
+        badgeText: 'c/10m',
       });
     }
   }
@@ -1359,7 +1407,15 @@ export function analyzeMobilityClusters(params: {
       (isWeatherCritical || params.weather.isHighRainRisk || params.weather.rainProbability >= 45)
   );
 
-  if (highRainRisk || rainClusterSignals > 0) {
+  const hasLingeringFloodSignal = activeAtoms.some(
+    (a) => a.topicKey === 'weather_rain' && isLingeringRoadHazardText(a.text)
+  );
+  const effectiveRainCluster =
+    freshWeatherFlags && !freshWeatherFlags.isWetOrStorm
+      ? hasLingeringFloodSignal
+      : rainClusterSignals > 0;
+
+  if (highRainRisk || effectiveRainCluster) {
     const probText = params.weather
       ? `${params.weather.conditionLabel} (${params.weather.rainProbability}% prob. · ${params.weather.temperatureC}°C)`
       : 'reportes comunitarios de lluvia';

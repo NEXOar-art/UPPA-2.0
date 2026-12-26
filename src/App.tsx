@@ -7773,6 +7773,7 @@ export default function App() {
                     setActiveTab('tren');
                   }}
                   mitreOfficialState={mitreOfficialState}
+                  weather={gpsWeather}
                   onExpandedChange={setIsMapLiveCardExpanded}
                 />
               ) : (
