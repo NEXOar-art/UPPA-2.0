@@ -257,6 +257,13 @@ export interface CorridorRouteCatalogItem {
   title: string;
   localities: string[];
   stopsCount: number;
+  nearestStop: {
+    name: string;
+    zone: string;
+    distMeters: number;
+    walkMin: number;
+    stopsWithin1Km: number;
+  } | null;
   recentSightings: Array<{
     direction: string;
     street: string;
@@ -711,12 +718,34 @@ export function buildCcvPlatformContext(input: CcvContextBuildInput) {
     const corrChats = corrRawChats.slice(-8).map(toSegmentedChatItem);
     const corrTrafficIncidentChats = corrChats.filter((m) => m.isIncidentOrNews);
     const corrIncidentRawEvs = corrEvs.filter((ev) => ev.type !== 'bus_location');
+    const corrStops = resolveStopsForCorridor(spec.corridorId);
+    let corrNearestStop: CorridorRouteCatalogItem['nearestStop'] = null;
+    let stopsWithin1Km = 0;
+    for (const st of corrStops) {
+      const distKm = getExactDistanceKm(uLat, uLng, st.lat, st.lng);
+      const distMeters = Math.round(distKm * 1000);
+      if (distMeters <= 1000) stopsWithin1Km++;
+      if (!corrNearestStop || distMeters < corrNearestStop.distMeters) {
+        corrNearestStop = {
+          name: st.name,
+          zone: st.zone || resolvedCity,
+          distMeters,
+          walkMin: Math.max(1, Math.round((distKm / 4.5) * 60)),
+          stopsWithin1Km: 0,
+        };
+      }
+    }
+    if (corrNearestStop) {
+      corrNearestStop.stopsWithin1Km = stopsWithin1Km;
+    }
+
     return {
       corridorId: spec.corridorId,
       lineNumber: spec.lineNumber,
       title: CORRIDOR_LABELS[spec.corridorId],
       localities: spec.localities,
-      stopsCount: resolveStopsForCorridor(spec.corridorId).length,
+      stopsCount: corrStops.length,
+      nearestStop: corrNearestStop,
       recentSightings: corrEvs
         .filter((ev) => ev.type === 'bus_location')
         .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0))

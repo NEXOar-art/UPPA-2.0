@@ -3877,7 +3877,7 @@ function compressSpokenForFastComprehension(
     .replace(/^([A-ZÁÉÍÓÚÑ][a-záéíóúñ]{1,20}),\s+(La|El|Los|Las|En|Sin|Por|Para|Hay|Hoy|No|Según|Sobre)\b/g, (_m, name, w) => `${name}, ${String(w).toLowerCase()}`);
 
   const maxSentences = options?.isDetailedGuide ? 7 : 5;
-  const maxChars = options?.isDetailedGuide ? 480 : 380;
+  const maxChars = options?.isDetailedGuide ? 560 : 380;
   const sentences = compact
     .split(/(?<=[.!?])\s+/)
     .map((s) => s.trim())
@@ -3922,7 +3922,9 @@ export function processUppaDeterministicQuery(params: {
     (result.updatedMemory?.lastIntent === 'consultar_transito_eventos' &&
       (result.displaySummary?.length || 0) >= 3) ||
     (result.updatedMemory?.lastIntent === 'consultar_trenes' &&
-      (result.displaySummary?.length || 0) >= 4);
+      (result.displaySummary?.length || 0) >= 4) ||
+    (result.updatedMemory?.lastIntent === 'consultar_prestadores' &&
+      (result.displaySummary?.length || 0) >= 3);
 
   const compressedSpoken = compressSpokenForFastComprehension(result.spokenReply, {
     isDetailedGuide,
@@ -4186,7 +4188,7 @@ function processUppaDeterministicQueryCore(params: {
         : detectedTurnRole || 'pasajero';
 
     const baseDisclaimer =
-      'Según la Política y Descargo de Responsabilidad de UPPA, la plataforma actúa solo como herramienta tecnológica colaborativa: no presta transporte ni encomiendas, no emplea choferes y todos los usuarios son independientes y mayores de edad, o menores bajo supervisión de padres o tutores. Las partes acuerdan tarifas y pagos en privado, verifican identidades por su cuenta y eximen a UPPA por accidentes, cancelaciones, seguros o pertenencias.';
+      'Según la Política y Descargo de Responsabilidad de UPPA (versión 2026-12-26), la plataforma es solo una herramienta tecnológica colaborativa para Auto Taxi, Moto Taxi, Delivery, Flete, Viajes Compartidos y la sección Líneas. No presta transporte ni encomiendas, no emplea choferes y todos los usuarios actúan de forma independiente. Las tarifas y pagos se acuerdan en privado, verificando identidades por cuenta propia. Los diarios (Campana 360, Zárate, Escobar, Luján e Infobae), el clima y los avisos oficiales del Tren Mitre se actualizan automáticamente cada 10 minutos, 24 hs los 7 días, solo a título informativo y sin garantía sobre datos de terceros; los horarios y ubicación en viaje del Tren Mitre son estimaciones por grilla oficial pública sin GPS directo del tren.';
 
     const roleSummaries: Record<UppaRoleContext, string> = {
       pasajero:
@@ -4198,8 +4200,11 @@ function processUppaDeterministicQueryCore(params: {
       motociclista:
         'Para el rol Motociclista de Moto Taxi: sos el único responsable por licencia vigente, casco, seguro obligatorio y póliza al día, estado técnico de la moto, normativa vial, horarios y tarifas acordadas.',
       transportista:
-        'Para el rol Transportista o Prestador de Delivery y Fletes: realizás entregas, paquetes, mudanzas o mercaderías bajo tu exclusiva responsabilidad con vehículo asegurado y documentación vigente; UPPA no inspecciona ni asegura paquetes o cargas y las partes responden por su licitud.',
+        'Para el rol Transportista o Prestador de Delivery y Fletes: realizás entregas, mudanzas, paquetes o mercaderías bajo tu exclusiva responsabilidad con vehículo asegurado y documentación vigente; UPPA no inspecciona ni asegura cargas y las partes responden por su licitud.',
     };
+
+    const platformUpdateNote =
+      'Actualización 26/12/2026: diarios y avisos oficiales se actualizan cada 10 minutos las 24 hs; sección Líneas y Tren Mitre son estimativos por grilla oficial sin GPS propio.';
 
     let spokenRoleBlock = '';
     if (targetRole === 'all') {
@@ -4208,14 +4213,16 @@ function processUppaDeterministicQueryCore(params: {
         : `${baseDisclaimer} Por rol: ${roleSummaries.pasajero} ${roleSummaries.viajante} ${roleSummaries.conductor} ${roleSummaries.motociclista} ${roleSummaries.transportista}`;
     } else {
       spokenRoleBlock = isFastCompact
-        ? `${roleSummaries[targetRole]} UPPA es solo intermediaria tecnológica y toda coordinación es acuerdo privado bajo responsabilidad de los participantes.`
+        ? `${roleSummaries[targetRole]} UPPA es solo intermediaria tecnológica (Auto Taxi, Moto Taxi, Delivery, Flete, Viajes Compartidos y Líneas). ${platformUpdateNote}`
         : `${baseDisclaimer} ${roleSummaries[targetRole]}`;
     }
 
     return {
       spokenReply: `${nameVocative}${spokenRoleBlock}${optionalReminder}`.trim(),
       displaySummary: [
-        `Política & Descargo de Responsabilidad UPPA · Enfoque: ${targetRole.toUpperCase()}`,
+        `Política & Descargo UPPA · v2026-12-26 (26/12/2026) · Enfoque: ${targetRole.toUpperCase()}`,
+        'Servicios: Auto Taxi, Moto Taxi, Delivery, Flete, Viajes Compartidos y Líneas.',
+        'Fuentes 24/7 cada 10 min: diarios regionales, Infobae, clima y Tren Mitre (grilla oficial estimativa sin GPS propio).',
       ],
       workflowMode: 'general',
       matchedProviderIds: [],
@@ -5448,17 +5455,124 @@ function processUppaDeterministicQueryCore(params: {
           : 'Auto Taxi'
         : 'prestadores';
 
+    const shouldIncludeNearbyBusOption =
+      !isViajanteContext && (cat === 'auto' || cat === 'moto' || !cat);
+
+    let busSpokenAddon = '';
+    const busDisplayLines: string[] = [];
+
+    if (shouldIncludeNearbyBusOption) {
+      const catalogWithStops = (s.allCorridorCatalog || [])
+        .filter((c) => Boolean(c.nearestStop))
+        .sort((a, b) => (a.nearestStop!.distMeters) - (b.nearestStop!.distMeters));
+
+      const immediateCorridors = catalogWithStops.filter(
+        (c) => c.nearestStop!.distMeters <= 600
+      );
+      const nearbyFallbackCorridors = catalogWithStops.filter(
+        (c) => c.nearestStop!.distMeters > 600 && c.nearestStop!.distMeters <= 1200
+      );
+      const selectedCorridors =
+        immediateCorridors.length > 0
+          ? immediateCorridors
+          : nearbyFallbackCorridors.length > 0
+          ? nearbyFallbackCorridors
+          : catalogWithStops.slice(0, 1);
+
+      if (selectedCorridors.length > 0) {
+        const formatLineCode = (lineNo: string) =>
+          lineNo === 'lima' ? 'Lima ↔ Zárate' : lineNo;
+        const primaryLineCodes = Array.from(
+          new Set(selectedCorridors.map((c) => formatLineCode(c.lineNumber)))
+        );
+        const primaryLinesListText =
+          primaryLineCodes.length === 1
+            ? `la línea ${primaryLineCodes[0]}`
+            : primaryLineCodes.length === 2
+            ? `las líneas ${primaryLineCodes[0]} y ${primaryLineCodes[1]}`
+            : `las líneas ${primaryLineCodes.slice(0, -1).join(', ')} y ${
+                primaryLineCodes[primaryLineCodes.length - 1]
+              }`;
+
+        const closest = selectedCorridors[0];
+        const closestStop = closest.nearestStop!;
+        const zoneRef = closestStop.zone ? ` (${closestStop.zone})` : '';
+        const distLabel =
+          closestStop.distMeters >= 1000
+            ? `${(closestStop.distMeters / 1000).toFixed(1)} km`
+            : `${closestStop.distMeters} metros`;
+
+        const secondaryCodes =
+          immediateCorridors.length > 0
+            ? Array.from(
+                new Set(
+                  nearbyFallbackCorridors
+                    .map((c) => formatLineCode(c.lineNumber))
+                    .filter((code) => !primaryLineCodes.includes(code))
+                )
+              )
+            : [];
+
+        const nearestSecondaryDist =
+          secondaryCodes.length > 0 && nearbyFallbackCorridors[0]?.nearestStop
+            ? nearbyFallbackCorridors[0].nearestStop.distMeters
+            : null;
+        const secondaryBit =
+          secondaryCodes.length > 0 && nearestSecondaryDist !== null
+            ? secondaryCodes.length === 1
+              ? ` A unos ${nearestSecondaryDist} metros también pasa la línea ${secondaryCodes[0]}.`
+              : ` A unos ${nearestSecondaryDist} metros también pasan las líneas ${secondaryCodes.join(' y ')}.`
+            : '';
+
+        const gpsPrefix = s.location.hasRealGps
+          ? 'Según tu ubicación GPS'
+          : 'Según tu ubicación de referencia';
+
+        const isVeryClose = closestStop.distMeters <= 600;
+        busSpokenAddon = isVeryClose
+          ? ` ${gpsPrefix}, en esta zona también podés tomar ${primaryLinesListText}. Tu parada más cercana es ${closestStop.name}${zoneRef}, a ${distLabel}, con ${closest.stopsCount} paradas en la ${formatLineCode(closest.lineNumber)}.${secondaryBit} Para verlas en el mapa con tu GPS, entrá a la sección Líneas y tocá el botón Paradas en el panel de la línea.`
+          : ` ${gpsPrefix}, la parada de colectivo más próxima es ${closestStop.name}${zoneRef} de ${primaryLinesListText}, a ${distLabel} (${closest.stopsCount} paradas en total). Para ubicar cada parada con tu GPS, entrá a la sección Líneas y tocá el botón Paradas en el panel de la línea.`;
+
+        const headlineLabel =
+          primaryLineCodes.length === 1
+            ? `Línea ${primaryLineCodes[0]}`
+            : `Líneas ${primaryLineCodes.join(', ')}`;
+        busDisplayLines.push(
+          `${s.location.hasRealGps ? 'Colectivos por tu GPS' : 'Colectivos por zona'}: ${headlineLabel}${
+            secondaryCodes.length > 0 ? ` (+ ${secondaryCodes.join(', ')} a ~${nearestSecondaryDist} m)` : ''
+          }`
+        );
+
+        selectedCorridors.slice(0, 4).forEach((c) => {
+          const st = c.nearestStop!;
+          const dText =
+            st.distMeters >= 1000
+              ? `${(st.distMeters / 1000).toFixed(1)} km`
+              : `${st.distMeters} m`;
+          const nearbyCountNote =
+            st.stopsWithin1Km > 1 ? ` · ${st.stopsWithin1Km} paradas a <1 km` : '';
+          busDisplayLines.push(
+            `• ${c.title}: ${st.name} (${dText} · ~${st.walkMin} min a pie) · ${c.stopsCount} paradas en total${nearbyCountNote}`
+          );
+        });
+
+        busDisplayLines.push(
+          'Dónde ubicarlas: sección principal Líneas → en el panel de la línea tocá el botón Paradas para ver el desglose con tu GPS.'
+        );
+      }
+    }
+
     let spokenReply = '';
     if (matched.length > 0) {
       const namesPreview = matched
         .slice(0, isFastCompact ? 2 : 3)
         .map((p) => `${p.driverName} (${p.vehicleModel}, ${p.ciudad})`)
         .join('; ');
-      spokenReply = `${nameVocative}hay ${matched.length} ${catLabel} disponibles ahora: ${namesPreview}.${secondaryAddon}`;
+      spokenReply = `${nameVocative}hay ${matched.length} ${catLabel} disponibles ahora: ${namesPreview}.${busSpokenAddon}${secondaryAddon}`;
     } else {
       spokenReply = isViajanteContext
         ? `${nameVocative}ahora no hay Auto Taxi activos para Viaje Compartido.`
-        : `${nameVocative}ahora no hay ${catLabel} activos. En línea: ${counts.auto} Auto Taxi, ${counts.moto} Moto Taxi, ${counts.delivery} Delivery y ${counts.flete} Flete.`;
+        : `${nameVocative}ahora no hay ${catLabel} activos. En línea: ${counts.auto} Auto Taxi, ${counts.moto} Moto Taxi, ${counts.delivery} Delivery y ${counts.flete} Flete.${busSpokenAddon}`;
     }
 
     return {
@@ -5470,6 +5584,7 @@ function processUppaDeterministicQueryCore(params: {
         matched.length > 0
           ? `Mostrando ${matched.length} ${catLabel} con contacto directo por WhatsApp`
           : `No se registran ${catLabel} activos en este instante`,
+        ...busDisplayLines,
       ],
       workflowMode: matched.length > 0 ? 'whatsapp_servicio' : 'general',
       matchedProviderIds: matched.map((p) => p.id),

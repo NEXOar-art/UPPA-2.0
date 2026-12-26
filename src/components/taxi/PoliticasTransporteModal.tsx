@@ -2,7 +2,7 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 import { ShieldCheck, X, AlertTriangle, Check } from 'lucide-react';
 
-export const UPPA_POLITICAS_VERSION = '2026-12-01';
+export const UPPA_POLITICAS_VERSION = '2026-12-26';
 
 interface PoliticasTransporteModalProps {
   isOpen: boolean;
@@ -46,7 +46,7 @@ export const PoliticasTransporteModal: React.FC<PoliticasTransporteModalProps> =
                   Versión {UPPA_POLITICAS_VERSION}
                 </span>
                 <p className="text-[10.5px] sm:text-[11px] text-[#9299A5] whitespace-nowrap">
-                  Última actualización: <strong className="text-[#FFF19A]">01/12/2026</strong>
+                  Última actualización: <strong className="text-[#FFF19A]">26/12/2026</strong>
                 </p>
               </div>
             </div>
@@ -71,7 +71,7 @@ export const PoliticasTransporteModal: React.FC<PoliticasTransporteModalProps> =
           </p>
         </div>
 
-        {/* Scrollable Content with all 24 points + Final Disclaimer */}
+        {/* Scrollable Content with all 26 points + Final Disclaimer */}
         <div className="flex-1 min-h-0 p-3.5 sm:p-6 overflow-y-auto overscroll-contain space-y-3 text-xs sm:text-[13px] text-[#9299A5] leading-relaxed font-normal bg-[#101114]/50">
           {/* 1 */}
           <div className="p-3 rounded-xl bg-[#202329] border border-white/10 space-y-1.5">
@@ -112,8 +112,8 @@ export const PoliticasTransporteModal: React.FC<PoliticasTransporteModalProps> =
                 <span className="text-[11px] text-[#9299A5]">Usuario que publica, ofrece o busca viajes compartidos con fines de movilidad colaborativa, pudiendo compartir gastos, trayectos, asientos disponibles o coordinar desplazamientos con otros usuarios.</span>
               </div>
               <div className="p-2 rounded-lg bg-[#101114] border border-white/10 sm:col-span-2">
-                <strong className="text-[#FFF19A] block">Transportista o Prestador</strong>
-                <span className="text-[11px] text-[#9299A5]">Usuario que realiza traslados de personas, paquetes, encomiendas o mercaderías bajo su exclusiva responsabilidad.</span>
+                <strong className="text-[#FFF19A] block">Transportista o Prestador (Delivery y Flete)</strong>
+                <span className="text-[11px] text-[#9299A5]">Usuario que realiza traslados de personas, entregas de Delivery, mudanzas, fletes, paquetes, encomiendas o mercaderías bajo su exclusiva responsabilidad.</span>
               </div>
             </div>
           </div>
@@ -405,19 +405,45 @@ export const PoliticasTransporteModal: React.FC<PoliticasTransporteModalProps> =
             </ul>
           </div>
 
+          {/* 25 */}
+          <div className="p-3 rounded-xl bg-[#202329] border border-white/10 space-y-1.5">
+            <h4 className="font-bold text-white text-xs sm:text-sm flex items-center gap-1.5">
+              <span className="text-[#FFF19A] font-mono">25.</span> Fuentes Externas, Diarios y Actualización Continua 24/7
+            </h4>
+            <p className="text-[#9299A5] text-xs leading-relaxed">
+              Con fines meramente informativos, UPPA consulta y resume automáticamente <strong className="text-white">cada 10 minutos, las 24 horas y todos los días de la semana</strong>, titulares y avisos públicos de terceros: <span className="text-white/90">Diario Campana 360 (360Noticia), La Voz de Zárate, El Día de Escobar, Diario de Luján, Infobae</span>, avisos oficiales de <span className="text-white/90">Tren Mitre (argentina.gob.ar)</span> y datos meteorológicos por GPS.
+            </p>
+            <p className="text-[#9299A5] text-xs leading-relaxed">
+              UPPA no es autora, editora ni titular de dichas fuentes externas, y no garantiza su disponibilidad permanente, exactitud, integridad ni ausencia de demoras propias de cada medio o sitio público. Cada noticia o aviso pertenece a su fuente original.
+            </p>
+          </div>
+
+          {/* 26 */}
+          <div className="p-3 rounded-xl bg-[#202329] border border-white/10 space-y-1.5">
+            <h4 className="font-bold text-white text-xs sm:text-sm flex items-center gap-1.5">
+              <span className="text-[#FFF19A] font-mono">26.</span> Asistente UPPA, Sección Líneas y Estimaciones del Tren Mitre
+            </h4>
+            <p className="text-[#9299A5] text-xs leading-relaxed">
+              El <strong className="text-white">Asistente de Voz UPPA</strong> ofrece resúmenes breves y multitemáticos (tránsito, cortes, obras, desvíos, accidentes, paros, clima, seguridad, economía y servicios, comunidad, deportes y actualidad), además de un árbol 3D interactivo y reconocimiento de voz con corte automático al detectar silencio. El audio se procesa para responder tu consulta; no sustituye indicaciones oficiales de autoridades ni servicios de emergencia.
+            </p>
+            <p className="text-[#9299A5] text-xs leading-relaxed">
+              En la sección <strong className="text-white">Líneas</strong> (colectivos y trenes) y en las consultas sobre el <strong className="text-white">Tren Mitre</strong>, los horarios, paradas, trasbordo en Villa Ballester hacia Retiro y la ubicación «en viaje» se <strong className="text-white">estiman</strong> a partir de la grilla oficial pública vigente y los avisos oficiales disponibles. UPPA no cuenta con GPS satelital directo de las formaciones ni garantiza puntualidad, frecuencia efectiva o ausencia de cancelaciones.
+            </p>
+          </div>
+
           {/* DESCARGO FINAL DE RESPONSABILIDAD */}
           <div className="p-4 rounded-xl bg-[#202329] border-2 border-[#FFF19A]/50 space-y-2">
             <h4 className="font-black text-[#FFF19A] text-xs sm:text-sm uppercase tracking-wide">
               DESCARGO FINAL DE RESPONSABILIDAD
             </h4>
             <p className="text-[#9299A5] text-xs leading-relaxed">
-              UPPA es únicamente una herramienta tecnológica de conexión colaborativa entre pasajeros, conductores, motociclistas, viajantes y transportistas. La plataforma no presta servicios de transporte, no emplea choferes, no fiscaliza vehículos ni interviene en acuerdos económicos o de reparto de gastos entre particulares.
+              UPPA es únicamente una herramienta tecnológica de conexión colaborativa e información pública entre pasajeros, conductores, motociclistas, viajantes y transportistas de Delivery y Flete. La plataforma no presta servicios de transporte, no emplea choferes, no fiscaliza vehículos ni interviene en acuerdos económicos o de reparto de gastos entre particulares.
             </p>
             <p className="text-[#9299A5] text-xs leading-relaxed">
-              Toda solicitud de traslado, publicación de viaje programado, vinculación de viaje compartido o prestación de servicio se realiza bajo exclusiva responsabilidad de sus participantes, quienes liberan expresamente a UPPA, sus desarrolladores y administradores de cualquier reclamo, daño o perjuicio derivado del uso de la plataforma.
+              Toda solicitud de traslado, envío de Delivery o Flete, publicación de viaje programado, vinculación de viaje compartido o consulta de líneas y noticias se realiza bajo exclusiva responsabilidad de sus participantes, quienes liberan expresamente a UPPA, sus desarrolladores y administradores de cualquier reclamo, daño o perjuicio derivado del uso de la plataforma o de información provista por terceros.
             </p>
             <div className="pt-2 border-t border-white/10 text-[11px] font-bold text-white text-center">
-              🚗 Automóvil • 🏍️ Motocicleta • 👥 Viajes Compartidos • 📍 Movilidad Colaborativa • 🤝 Comunidad UPPA
+              🚗 Auto Taxi • 🏍️ Moto Taxi • 📦 Delivery • 🚚 Flete • 👥 Viajes Compartidos • 🚌🚆 Líneas &amp; Tren Mitre • 🎙️ Asistente UPPA • 🤝 Comunidad UPPA
             </div>
           </div>
         </div>

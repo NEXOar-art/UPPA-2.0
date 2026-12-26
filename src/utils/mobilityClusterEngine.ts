@@ -18,7 +18,8 @@ import {
   isViajeProgramadoExpired,
 } from '../services/realtimeFirebaseService';
 
-export const BANNER_EVENT_EXPOSURE_MS = 10 * 60 * 1000; // 10 minutos de exposición en Banner INFO 24/7
+export const BANNER_EVENT_EXPOSURE_MS = 10 * 60 * 1000; // 10 minutos base para reportes de chat en Banner INFO 24/7
+export const BANNER_VERIFIED_EVENT_RETENTION_MS = 60 * 60 * 1000; // 60 minutos para eventos publicados verificados o incidentes viales activos (hasta ser resueltos o desplazados)
 export const GUIDE_ARCHIVE_RETENTION_MS = 2 * 60 * 60 * 1000; // 2 horas en Patrones Detectados · Guía 24/7
 
 export type ClusterSourceType =
@@ -81,6 +82,9 @@ export interface PrioritizedBannerSignal {
   source: ClusterSourceType;
   timestampMs: number;
   isUserEvent: boolean;
+  confirmations?: number;
+  isVerified?: boolean;
+  badgeText?: string;
   remainingBannerMinutes?: number;
   displacedEarlierCount?: number;
 }
@@ -161,6 +165,9 @@ interface MobilitySignalAtom {
   isCritical: boolean;
   isPositive: boolean;
   isUserEvent: boolean;
+  confirmations?: number;
+  isVerified?: boolean;
+  retainExtendedBanner?: boolean;
   timestampMs: number;
   eventTag?: string;
   displacedByPositive?: boolean;
@@ -339,6 +346,10 @@ function getEventTimestampMs(ev: Partial<MapEvent>, fallbackNow: number): number
 
 function getEventBadgeTag(ev: MapEvent, semaforo: TrafficLightColor): string {
   if (semaforo === 'verde') return 'BUENA CIRCULACIÓN';
+  const norm = normalizeText([ev.title, ev.description].filter(Boolean).join(' '));
+  if (/\b(?:reten|retenes|operativo policial|control policial|gendarmeria|prefectura|alcoholemia)\b/.test(norm)) {
+    return semaforo === 'rojo' ? 'URGENTE · RETÉN' : 'ATENCIÓN · RETÉN POLICIAL';
+  }
   switch (ev.type) {
     case 'corte':
       return 'URGENTE · CORTE';
@@ -353,9 +364,9 @@ function getEventBadgeTag(ev: MapEvent, semaforo: TrafficLightColor): string {
     case 'traffic':
       return semaforo === 'rojo' ? 'URGENTE · CONGESTIÓN' : 'ATENCIÓN · TRÁNSITO';
     case 'late':
-      return 'ATENCIÓN · DEMORA';
+      return 'ATENCIÓN · RETRASO';
     case 'control':
-      return 'ATENCIÓN · CONTROL';
+      return 'ATENCIÓN · RETÉN / CONTROL';
     case 'missed':
       return 'ATENCIÓN · NO PARÓ';
     default:
@@ -476,16 +487,21 @@ export function classifyTopicAndSemiotics(
     eventType === 'late' ||
     eventType === 'missed' ||
     eventType === 'control' ||
-    /\b(?:demora|atraso|retraso|lento|trancado|congestion|cola larga|tardando|hace rato esperando|sigo esperando|alguien sabe|a que hora pasa|control policial|desvio)\b/.test(
+    /\b(?:demora|atraso|retraso|lento|trancado|congestion|cola larga|tardando|hace rato esperando|sigo esperando|alguien sabe|a que hora pasa|reten|retenes|control policial|operativo policial|gendarmeria|prefectura|alcoholemia|desvio)\b/.test(
       normText
     )
   ) {
     const isSevereDelay = /\b(?:severa|severo|colaps|atrasadisimo|demoradisimo)\b/.test(normText);
+    const isPoliceCheckpoint = /\b(?:reten|retenes|control policial|operativo policial|gendarmeria|prefectura|alcoholemia)\b/.test(
+      normText
+    );
     return {
       topicKey: 'delay',
       topicLabel: isSevereDelay
         ? 'Congestión crítica de circulación'
-        : 'Precaución: tránsito denso o demora',
+        : isPoliceCheckpoint
+        ? 'Retén o control policial reportado'
+        : 'Precaución: tránsito denso o retraso',
       semaforo: isSevereDelay ? 'rojo' : 'amarillo',
       isCritical: isSevereDelay,
       isPositive: false,
@@ -658,6 +674,10 @@ export function analyzeMobilityClusters(params: {
     if (!cleanText) continue;
     const zone = detectMobilityZone(cleanText, params.corridorTitle);
     const topic = classifyTopicAndSemiotics(normalizeText(cleanText));
+    const isRetenChat = /\b(?:reten|retenes|operativo policial|control policial|gendarmeria|prefectura|alcoholemia)\b/.test(
+      normalizeText(cleanText)
+    );
+    const isDelayChat = /\b(?:retraso|atraso|demora)\b/.test(normalizeText(cleanText));
     atoms.push({
       id: `chat_${msg.id}`,
       source: isPublishedEventEcho ? 'event' : 'chat',
@@ -677,11 +697,19 @@ export function analyzeMobilityClusters(params: {
           ? 'URGENTE · EVENTO'
           : topic.semaforo === 'verde'
           ? 'BUENA CIRCULACIÓN'
+          : isRetenChat
+          ? 'ATENCIÓN · RETÉN POLICIAL'
+          : isDelayChat
+          ? 'ATENCIÓN · RETRASO'
           : 'ATENCIÓN · EVENTO'
         : topic.semaforo === 'rojo'
         ? 'URGENTE · CHAT'
         : topic.semaforo === 'verde'
         ? 'BUENAS NOTICIAS · CHAT'
+        : isRetenChat
+        ? 'ATENCIÓN · RETÉN (CHAT)'
+        : isDelayChat
+        ? 'ATENCIÓN · RETRASO (CHAT)'
         : 'ATENCIÓN · CHAT',
     });
   }
@@ -693,6 +721,16 @@ export function analyzeMobilityClusters(params: {
     const zone = detectMobilityZone(cleanText, ev.streetAddress || params.corridorTitle);
     const topic = classifyTopicAndSemiotics(normalizeText(cleanText), ev.type);
     const evTs = getEventTimestampMs(ev, nowTs);
+    const confirmationsCount = typeof ev.confirmations === 'number' ? ev.confirmations : 0;
+    const isVerifiedEvent = Boolean(ev.isVerified || confirmationsCount >= 1);
+    const isExtendedIncidentType =
+      ev.type === 'control' ||
+      ev.type === 'late' ||
+      ev.type === 'corte' ||
+      ev.type === 'accident' ||
+      ev.type === 'inundacion' ||
+      ev.type === 'breakdown' ||
+      ev.type === 'danger';
     atoms.push({
       id: `ev_${ev.id}`,
       source: 'event',
@@ -706,6 +744,9 @@ export function analyzeMobilityClusters(params: {
       isCritical: topic.isCritical,
       isPositive: topic.isPositive,
       isUserEvent: true,
+      confirmations: confirmationsCount,
+      isVerified: isVerifiedEvent,
+      retainExtendedBanner: Boolean(isVerifiedEvent || isExtendedIncidentType),
       timestampMs: evTs,
       eventTag: getEventBadgeTag(ev, topic.semaforo),
     });
@@ -1057,16 +1098,23 @@ export function analyzeMobilityClusters(params: {
   //    Regla estricta: eventos publicados y reportes de chat sólo permanecen 10 minutos en el banner (BANNER_EVENT_EXPOSURE_MS).
   const activeBannerSignals: PrioritizedBannerSignal[] = [];
 
-  // 6A. Eventos publicados y reportes dentro de los 10 minutos y NO desplazados por noticia positiva
+  // 6A. Eventos publicados (10 min base; hasta 60 min si son verificados o incidentes viales activos) y reportes de chat (10 min) no desplazados
   const bannerWindowAtoms = activeAtoms
-    .filter(
-      (a) =>
-        (a.source === 'event' || a.source === 'chat') &&
-        nowTs - a.timestampMs <= BANNER_EVENT_EXPOSURE_MS
-    )
+    .filter((a) => {
+      if (a.source !== 'event' && a.source !== 'chat') return false;
+      const ageMs = Math.max(0, nowTs - a.timestampMs);
+      if (ageMs <= BANNER_EVENT_EXPOSURE_MS) return true;
+      return Boolean(
+        a.source === 'event' &&
+          a.retainExtendedBanner &&
+          ageMs <= BANNER_VERIFIED_EVENT_RETENTION_MS
+      );
+    })
     .sort((a, b) => {
       const r = getTrafficLightRank(b.semaforo) - getTrafficLightRank(a.semaforo);
       if (r !== 0) return r;
+      const vDiff = Number(Boolean(b.isVerified)) - Number(Boolean(a.isVerified));
+      if (vDiff !== 0) return vDiff;
       return b.timestampMs - a.timestampMs;
     });
 
@@ -1080,10 +1128,24 @@ export function analyzeMobilityClusters(params: {
 
     if (atom.isUserEvent) activeUserEventsInBannerCount++;
 
+    const ageMs = Math.max(0, nowTs - atom.timestampMs);
+    const ageMins = Math.max(1, Math.floor(ageMs / 60000));
+    const retentionMs =
+      atom.source === 'event' && atom.retainExtendedBanner
+        ? BANNER_VERIFIED_EVENT_RETENTION_MS
+        : BANNER_EVENT_EXPOSURE_MS;
     const remainingBannerMinutes = Math.max(
       1,
-      Math.ceil((BANNER_EVENT_EXPOSURE_MS - Math.max(0, nowTs - atom.timestampMs)) / 60000)
+      Math.ceil((retentionMs - ageMs) / 60000)
     );
+    const conf = atom.confirmations || 0;
+    const badgeText = atom.isVerified
+      ? conf > 0
+        ? `✓ ${conf} conf. · ${ageMins}m`
+        : `✓ VERIF. · ${ageMins}m`
+      : ageMs <= BANNER_EVENT_EXPOSURE_MS
+      ? `NUEVO · ${ageMins}m`
+      : `ACTIVO · ${ageMins}m`;
 
     activeBannerSignals.push({
       id: `banner_${atom.id}`,
@@ -1095,6 +1157,9 @@ export function analyzeMobilityClusters(params: {
       source: atom.source,
       timestampMs: atom.timestampMs,
       isUserEvent: atom.isUserEvent,
+      confirmations: conf,
+      isVerified: atom.isVerified,
+      badgeText,
       remainingBannerMinutes,
       displacedEarlierCount: atom.isPositive ? displacedCountByZone.get(atom.zoneKey) || 0 : 0,
     });

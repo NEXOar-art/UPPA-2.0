@@ -35,6 +35,7 @@ import {
   GpsWeatherData,
   MapEvent,
   MensajeChatFirestore,
+  MitreOfficialLiveState,
   SolicitudTransporteFirestore,
   TaxiListing,
   ViajeProgramadoFirestore,
@@ -48,6 +49,7 @@ import { extractAnonymizedSharedAndWorkContext } from '../../services/aiMobility
 import {
   analyzeMobilityClusters,
   BANNER_EVENT_EXPOSURE_MS,
+  BANNER_VERIFIED_EVENT_RETENTION_MS,
   detectMobilityZone,
   getTrafficLightRank,
   TrafficLightColor,
@@ -57,6 +59,7 @@ import { WeatherDynamicBadge } from './WeatherDynamicBadge';
 import { formatLiveDateTimeParts } from '../../utils/liveDateTime';
 import { computeColectoraTrafficStatus, isColectoraMapEvent } from '../../utils/colectoraTraffic';
 import {
+  ensureFreshTrafficNewsAlerts,
   fetchTrafficNewsAlerts,
   selectScheduledBannerTrafficAlerts,
   TRAFFIC_NEWS_POLL_INTERVAL_MS,
@@ -113,6 +116,7 @@ interface Linea228LiveContainerProps {
   isPasajeroProfile?: boolean;
   isDriverProfile?: boolean;
   weather?: GpsWeatherData | null;
+  mitreOfficialState?: MitreOfficialLiveState | null;
   onExpandedChange?: (expanded: boolean) => void;
 }
 
@@ -181,6 +185,7 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
   isPasajeroProfile = false,
   isDriverProfile = false,
   weather = null,
+  mitreOfficialState = null,
   onExpandedChange,
 }) => {
   const isZarateLujan = activeCorridor === 'zarate-lujan';
@@ -194,26 +199,32 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
   const [isInfoBadgeInline, setIsInfoBadgeInline] = useState(true);
   const [nowTs, setNowTs] = useState<number>(() => Date.now());
   const [externalTrafficAlerts, setExternalTrafficAlerts] = useState<TrafficNewsAlertItem[]>([]);
+  const [lastBannerSyncAtMs, setLastBannerSyncAtMs] = useState<number>(0);
   const isDismissedByCloseRef = useRef(false);
 
   useEffect(() => {
     let active = true;
-    const loadAlerts = async () => {
-      const payload = await fetchTrafficNewsAlerts();
+    const loadAlerts = async (ensureFresh = false) => {
+      const payload = ensureFresh
+        ? await ensureFreshTrafficNewsAlerts(TRAFFIC_NEWS_POLL_INTERVAL_MS)
+        : await fetchTrafficNewsAlerts();
       if (active && payload?.items) {
         setExternalTrafficAlerts(payload.items);
+        setLastBannerSyncAtMs(payload.fetchedAt || Date.now());
       }
     };
-    void loadAlerts();
+    void loadAlerts(false);
     const onResume = () => {
       if (document.visibilityState === 'visible') {
-        void loadAlerts();
+        void loadAlerts(true);
       }
     };
     window.addEventListener('focus', onResume);
     document.addEventListener('visibilitychange', onResume);
+    // Actualización automática 24/7 cada 10 minutos (todos los días de la semana)
     const interval = window.setInterval(() => {
-      void loadAlerts();
+      setNowTs(Date.now());
+      void loadAlerts(true);
     }, TRAFFIC_NEWS_POLL_INTERVAL_MS);
     return () => {
       active = false;
@@ -653,11 +664,25 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
     const activeFleteCount = clusterAnalysis.activeFleteCount;
     const totalProvidersAvailable = clusterAnalysis.activeProvidersCount;
 
-    // Eventos vigentes dentro de la ventana de exposición de 10 minutos y no desplazados por noticia positiva
+    // Eventos vigentes dentro de la ventana de exposición (10m base; hasta 60m si son verificados o incidentes viales activos) y no desplazados por noticia positiva
     const bannerWindowEvents = recentEvents.filter((ev) => {
       if (ev.type === 'bus_location') return false;
       const evTs = ev.createdAtMs || (typeof ev.reportedAt === 'number' ? ev.reportedAt : nowTs);
-      if (nowTs - evTs > BANNER_EVENT_EXPOSURE_MS) return false;
+      const isExtended = Boolean(
+        ev.isVerified ||
+          (ev.confirmations || 0) >= 1 ||
+          ev.type === 'control' ||
+          ev.type === 'late' ||
+          ev.type === 'corte' ||
+          ev.type === 'accident' ||
+          ev.type === 'inundacion' ||
+          ev.type === 'breakdown' ||
+          ev.type === 'danger'
+      );
+      const maxWindow = isExtended
+        ? BANNER_VERIFIED_EVENT_RETENTION_MS
+        : BANNER_EVENT_EXPOSURE_MS;
+      if (nowTs - evTs > maxWindow) return false;
       const evZone = detectMobilityZone(
         [ev.title, ev.streetAddress, ev.description].filter(Boolean).join(' '),
         ev.streetAddress || corridorMeta.corridorTitle
@@ -814,7 +839,7 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
       segments.push(seg);
     };
 
-    // 1. SEÑALES PRIORIZADAS DEL MOTOR (Eventos publicados <= 10m, Chat <= 10m no desplazados, Clima Rojo/Amarillo, Positivas Verde)
+    // 1. SEÑALES PRIORIZADAS DEL MOTOR (Eventos publicados verificados/activos, Chat <= 10m no desplazados, Clima Rojo/Amarillo, Positivas Verde)
     for (const sig of clusterAnalysis.activeBannerSignals) {
       pushSegment({
         id: sig.id,
@@ -823,9 +848,10 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
         text: sig.text,
         timestampMs: sig.timestampMs,
         exposureBadge:
-          sig.isUserEvent && typeof sig.remainingBannerMinutes === 'number'
+          sig.badgeText ||
+          (sig.isUserEvent && typeof sig.remainingBannerMinutes === 'number'
             ? `${sig.remainingBannerMinutes}m`
-            : undefined,
+            : undefined),
       });
     }
 
@@ -1176,6 +1202,23 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
       });
     }
 
+    // Avisos oficiales vigentes del Tren Mitre (argentina.gob.ar, actualizados 24/7 cada 10 min)
+    if (mitreOfficialState?.notice?.hasNotice && mitreOfficialState.notice.combinedBannerText) {
+      const isMitrePaused = Boolean(mitreOfficialState.isServiceInterruptedNow);
+      list.push({
+        id: 'mitre-official-cross-alert',
+        semaforo: isMitrePaused ? 'rojo' : 'amarillo',
+        tag: isMitrePaused ? 'TREN MITRE · INTERRUMPIDO' : 'TREN MITRE · OFICIAL',
+        text: mitreOfficialState.notice.combinedBannerText,
+        timestampMs:
+          mitreOfficialState.notice.lastUpdatedAt ||
+          mitreOfficialState.notice.fetchedAt ||
+          nowTs,
+        exposureBadge: 'OFICIAL',
+        priorityBucket: isMitrePaused ? 6 : 4,
+      });
+    }
+
     if (geminiInsight?.bannerSummary) {
       let gemSemaforo: TrafficLightColor =
         geminiInsight.severity === 'critical'
@@ -1221,6 +1264,7 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
     corridorAiMetrics.segments,
     corridorAiMetrics.clusterAnalysis.topSemaforo,
     scheduledTrafficAlerts,
+    mitreOfficialState,
     geminiInsight,
     nowTs,
   ]);
@@ -1381,6 +1425,15 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
   );
 
   const liveDateTime = useMemo(() => formatLiveDateTimeParts(nowTs), [nowTs]);
+  const lastSyncLabel = useMemo(() => {
+    const mitreTs = mitreOfficialState?.notice?.fetchedAt || 0;
+    const latestSync = Math.max(lastBannerSyncAtMs, mitreTs);
+    if (!latestSync) return '24/7 c/10m';
+    const d = new Date(latestSync);
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    return `Act. ${hh}:${mm} · c/10m`;
+  }, [lastBannerSyncAtMs, mitreOfficialState?.notice?.fetchedAt]);
 
   const setContainerHovering = (hovering: boolean) => {
     window.dispatchEvent(
@@ -1486,7 +1539,7 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
                     window.dispatchEvent(new CustomEvent('uppa-map-hide-controls'));
                   }}
                   className="w-7 h-7 rounded-lg bg-[#101114] hover:border-[#FFF19A] border border-white/15 text-[#9299A5] hover:text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
-                  title="Cerrar Línea 228 hasta volver a tocar Mapa"
+                  title="Cerrar Línea 228 hasta volver a tocar Líneas"
                   aria-label="Cerrar Línea 228"
                 >
                   <X className="w-3.5 h-3.5" />
@@ -1518,9 +1571,14 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
                 <span className="text-white/40" aria-hidden="true">·</span>
                 <span className="font-mono text-white/90">{liveDateTime.dateStr}</span>
               </span>
-              <span className="flex items-center gap-1 font-mono font-black text-[#B7F36B] shrink-0">
-                <Clock className="w-3 h-3 text-[#B7F36B] shrink-0" />
-                <span>{liveDateTime.timeStr}</span>
+              <span className="flex items-center gap-1.5 shrink-0">
+                <span className="text-[9px] sm:text-[9.5px] font-bold text-sky-300/90 hidden min-[370px]:inline">
+                  {lastSyncLabel}
+                </span>
+                <span className="flex items-center gap-1 font-mono font-black text-[#B7F36B]">
+                  <Clock className="w-3 h-3 text-[#B7F36B] shrink-0" />
+                  <span>{liveDateTime.timeStr}</span>
+                </span>
               </span>
             </div>
 

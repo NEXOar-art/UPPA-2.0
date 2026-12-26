@@ -7765,6 +7765,7 @@ export default function App() {
                 <TrenesMitreLiveContainer
                   userLocation={userLocation}
                   allEvents={eventsWithStreet}
+                  recentChatMessages={communityChatList}
                   hasActivePassengerTracking={Boolean(liveActiveTrackingPassenger)}
                   isExternalMenuOpen={isHeaderMenuOpen || isProfileDropdownOpen}
                   onOpenTrainSection={(stationId) => {
@@ -7802,6 +7803,7 @@ export default function App() {
                   isPasajeroProfile={isPasajeroProfile}
                   isDriverProfile={isDriverRoleProfile}
                   weather={gpsWeather}
+                  mitreOfficialState={mitreOfficialState}
                   onExpandedChange={setIsMapLiveCardExpanded}
                 />
               )}
@@ -8279,8 +8281,8 @@ export default function App() {
                     : 'Recorrido cambiado a: 🌹 Lima ↔ Zárate'
                 );
               }}
-              data-tooltip="Ir al mapa o tocar nuevamente para cambiar de recorrido (incluye Estaciones de Trenes)"
-              aria-label="Mapa"
+              data-tooltip="Ir a Líneas o tocar nuevamente para cambiar de recorrido (incluye Estaciones de Trenes)"
+              aria-label="Líneas"
               className={`min-w-0 min-h-[44px] sm:min-h-[56px] py-1 sm:py-1.5 px-0.5 sm:px-1 rounded-xl sm:rounded-2xl border flex flex-col items-center justify-center gap-0.5 sm:gap-1 text-center transition-all cursor-pointer active:scale-95 uppa-micro-lift ${
                 activeTab === 'map'
                   ? isTrainCorridorActive
@@ -8295,7 +8297,7 @@ export default function App() {
                 <Bus className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
               )}
               <span className="text-[9px] min-[390px]:text-[10px] sm:text-xs font-black leading-none tracking-tight whitespace-nowrap shrink-0">
-                Mapa
+                Líneas
               </span>
             </button>
           );

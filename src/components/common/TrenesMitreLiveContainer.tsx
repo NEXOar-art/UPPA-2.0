@@ -32,8 +32,9 @@ import {
 import { getExactDistanceKm } from '../../utils/geolocation';
 import { playMicroSound } from '../../utils/soundEffects';
 import { formatLiveDateTimeParts } from '../../utils/liveDateTime';
-import { MapEvent, MitreOfficialLiveState } from '../../types';
+import { MapEvent, MensajeChatFirestore, MitreOfficialLiveState } from '../../types';
 import {
+  ensureFreshTrafficNewsAlerts,
   fetchTrafficNewsAlerts,
   TRAFFIC_NEWS_POLL_INTERVAL_MS,
   TrafficNewsAlertItem,
@@ -43,10 +44,15 @@ import {
   isGlobalTrafficNewsItem,
 } from '../../utils/eventSegmentation';
 import { isMapEventExpired } from '../../utils/eventExpiration';
+import {
+  getMessageTimestampMs,
+  isRealChatMessage,
+} from '../../services/realtimeFirebaseService';
 
 interface TrenesMitreLiveContainerProps {
   userLocation?: { lat: number; lng: number; address?: string; isSimulated?: boolean } | null;
   allEvents?: MapEvent[];
+  recentChatMessages?: MensajeChatFirestore[];
   hasActivePassengerTracking?: boolean;
   isExternalMenuOpen?: boolean;
   onOpenTrainSection: (stationId: string) => void;
@@ -57,6 +63,7 @@ interface TrenesMitreLiveContainerProps {
 export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> = ({
   userLocation = null,
   allEvents = [],
+  recentChatMessages = [],
   hasActivePassengerTracking = false,
   isExternalMenuOpen = false,
   onOpenTrainSection,
@@ -64,7 +71,7 @@ export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> =
   onExpandedChange,
 }) => {
   // Al activarse el recorrido de Estaciones de Trenes, aparece visible de inmediato
-  // y si el usuario cierra con "X", queda oculto hasta volver a presionar "Mapa".
+  // y si el usuario cierra con "X", queda oculto hasta volver a presionar "Líneas".
   const [isVisible, setIsVisible] = useState(true);
   const [isAiDetailsOpen, setIsAiDetailsOpen] = useState(false);
   const [manualStationId, setManualStationId] = useState<string | null>(null);
@@ -72,25 +79,33 @@ export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> =
   const [gridDayType, setGridDayType] = useState<TrainDayType>(() => getDefaultTrainDayType());
   const [nowDate, setNowDate] = useState<Date>(() => new Date());
   const [externalTrafficAlerts, setExternalTrafficAlerts] = useState<TrafficNewsAlertItem[]>([]);
+  const [lastSyncAtMs, setLastSyncAtMs] = useState<number>(0);
   const isDismissedByCloseRef = useRef(false);
 
   useEffect(() => {
     let active = true;
-    const loadAlerts = async () => {
-      const payload = await fetchTrafficNewsAlerts();
+    const loadAlerts = async (ensureFresh = false) => {
+      const payload = ensureFresh
+        ? await ensureFreshTrafficNewsAlerts(TRAFFIC_NEWS_POLL_INTERVAL_MS)
+        : await fetchTrafficNewsAlerts();
       if (active && payload?.items) {
         setExternalTrafficAlerts(payload.items);
+        setLastSyncAtMs(payload.fetchedAt || Date.now());
       }
     };
-    void loadAlerts();
+    void loadAlerts(false);
     const onResume = () => {
       if (document.visibilityState === 'visible') {
-        void loadAlerts();
+        void loadAlerts(true);
       }
     };
     window.addEventListener('focus', onResume);
     document.addEventListener('visibilitychange', onResume);
-    const timer = window.setInterval(loadAlerts, TRAFFIC_NEWS_POLL_INTERVAL_MS);
+    // Actualización automática 24/7 cada 10 minutos (todos los días de la semana)
+    const timer = window.setInterval(() => {
+      setNowDate(new Date());
+      void loadAlerts(true);
+    }, TRAFFIC_NEWS_POLL_INTERVAL_MS);
     return () => {
       active = false;
       window.clearInterval(timer);
@@ -275,9 +290,76 @@ export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> =
       (ev) => !isMapEventExpired(ev, nowMs) && isGlobalAllLinesMapEvent(ev)
     );
     activeGlobalMapEvents.slice(0, 2).forEach((ev) => {
+      const confBit =
+        ev.isVerified || (ev.confirmations || 0) >= 1
+          ? ` ✓${ev.confirmations || 1} conf.`
+          : '';
       marqueeParts.push(
-        `🚨 ALERTA GENERAL · ${ev.title}${ev.streetAddress ? ` (${ev.streetAddress})` : ''}`
+        `🚨 ALERTA GENERAL${confBit} · ${ev.title}${ev.streetAddress ? ` (${ev.streetAddress})` : ''}`
       );
+    });
+
+    // Eventos publicados relevantes (retén policial, retrasos, cortes, accidentes) vigentes en el corredor (<= 60 min si son verificados/incidentes, <= 10 min otros)
+    const activeUserEvents = allEvents
+      .filter((ev) => {
+        if (ev.type === 'bus_location') return false;
+        if (ev.estado === 'resuelto' || ev.estado === 'oculto') return false;
+        if (isMapEventExpired(ev, nowMs) || isGlobalAllLinesMapEvent(ev)) return false;
+        const evTs = ev.createdAtMs || (typeof ev.reportedAt === 'number' ? ev.reportedAt : nowMs);
+        const ageMs = Math.max(0, nowMs - evTs);
+        const isHighSignal = Boolean(
+          ev.isVerified ||
+            (ev.confirmations || 0) >= 1 ||
+            ev.type === 'control' ||
+            ev.type === 'late' ||
+            ev.type === 'corte' ||
+            ev.type === 'accident' ||
+            ev.type === 'inundacion'
+        );
+        return ageMs <= (isHighSignal ? 60 * 60 * 1000 : 10 * 60 * 1000);
+      })
+      .sort((a, b) => (b.confirmations || 0) - (a.confirmations || 0));
+
+    activeUserEvents.slice(0, 2).forEach((ev) => {
+      const confBit =
+        ev.isVerified || (ev.confirmations || 0) >= 1
+          ? ` ✓${ev.confirmations || 1} conf.`
+          : '';
+      const label =
+        ev.type === 'control'
+          ? 'RETÉN/CONTROL'
+          : ev.type === 'late'
+          ? 'RETRASO'
+          : ev.type === 'corte'
+          ? 'CORTE'
+          : ev.type === 'accident'
+          ? 'ACCIDENTE'
+          : 'EVENTO';
+      marqueeParts.push(
+        `⚠️ ${label}${confBit} · ${ev.title}${ev.streetAddress ? ` (${ev.streetAddress})` : ''}`
+      );
+    });
+
+    // Reportes recientes del chat comunitario (<= 10 min) sobre tren, estaciones, retenes, cortes o retrasos
+    const recentChatAlerts = recentChatMessages
+      .filter((m) => isRealChatMessage(m))
+      .map((m) => ({ msg: m, ts: getMessageTimestampMs(m.enviadoEn) }))
+      .filter(({ msg, ts }) => {
+        if (nowMs - ts > 10 * 60 * 1000) return false;
+        const txt = String(msg.texto || '')
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '');
+        return /\b(tren|mitre|estacion|ballester|retiro|reten|control policial|retraso|demora|atraso|corte|paro|accidente|inundad)\b/.test(
+          txt
+        );
+      })
+      .sort((a, b) => b.ts - a.ts);
+
+    recentChatAlerts.slice(0, 2).forEach(({ msg, ts }) => {
+      const minsAgo = Math.max(1, Math.floor((nowMs - ts) / 60000));
+      const clean = String(msg.texto || '').replace(/\s+/g, ' ').trim().slice(0, 88);
+      marqueeParts.push(`💬 CHAT (${minsAgo}m) · "${clean}"`);
     });
 
     const activeGlobalNews = externalTrafficAlerts.filter(
@@ -412,7 +494,15 @@ export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> =
       isInterruptedNow,
       officialNotice,
     };
-  }, [activeStation, activeStationDistanceKm, nowDate, mitreOfficialState]);
+  }, [
+    activeStation,
+    activeStationDistanceKm,
+    nowDate,
+    mitreOfficialState,
+    allEvents,
+    externalTrafficAlerts,
+    recentChatMessages,
+  ]);
 
   // Grilla de horarios del día para la estación enfocada y sentido seleccionado
   const scheduleRows = useMemo(() => {
@@ -459,6 +549,15 @@ export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> =
   // Resumen compacto de cabecera (próximo tren en tu estación o tren en vía)
   const headlineMatch = trainLiveIntel.nextRetiro || trainLiveIntel.nextZarate;
   const liveDateTime = useMemo(() => formatLiveDateTimeParts(nowDate), [nowDate]);
+  const lastSyncLabel = useMemo(() => {
+    const mitreTs = mitreOfficialState?.notice?.fetchedAt || 0;
+    const latest = Math.max(lastSyncAtMs, mitreTs);
+    if (!latest) return '24/7 c/10m';
+    const d = new Date(latest);
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    return `Act. ${hh}:${mm} · c/10m`;
+  }, [lastSyncAtMs, mitreOfficialState?.notice?.fetchedAt]);
 
   return (
     <AnimatePresence>
@@ -537,7 +636,7 @@ export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> =
                   window.dispatchEvent(new CustomEvent('uppa-map-hide-controls'));
                 }}
                 className="w-7 h-7 rounded-lg bg-[#101114] hover:border-sky-400 border border-white/15 text-[#9299A5] hover:text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
-                title="Cerrar panel de trenes hasta volver a tocar Mapa"
+                title="Cerrar panel de trenes hasta volver a tocar Líneas"
                 aria-label="Cerrar panel de trenes"
               >
                 <X className="w-3.5 h-3.5" />
@@ -555,9 +654,14 @@ export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> =
                 <span className="text-white/40" aria-hidden="true">·</span>
                 <span className="font-mono text-white/90">{liveDateTime.dateStr}</span>
               </span>
-              <span className="flex items-center gap-1 font-mono font-black text-[#B7F36B] shrink-0">
-                <Clock className="w-3 h-3 text-[#B7F36B] shrink-0" />
-                <span>{liveDateTime.timeStr}</span>
+              <span className="flex items-center gap-1.5 shrink-0">
+                <span className="text-[9px] sm:text-[9.5px] font-bold text-sky-300/90 hidden min-[370px]:inline">
+                  {lastSyncLabel}
+                </span>
+                <span className="flex items-center gap-1 font-mono font-black text-[#B7F36B]">
+                  <Clock className="w-3 h-3 text-[#B7F36B] shrink-0" />
+                  <span>{liveDateTime.timeStr}</span>
+                </span>
               </span>
             </div>
 

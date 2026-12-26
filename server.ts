@@ -525,6 +525,7 @@ async function createApp() {
     payload: MitreOfficialPayloadServer;
   } | null = null;
   let mitreLastSuccessfulPayload: MitreOfficialPayloadServer | null = null;
+  let mitreInFlight: Promise<MitreOfficialPayloadServer> | null = null;
 
   function decodeHtmlEntities(input: string): string {
     const namedMap: Record<string, string> = {
@@ -775,15 +776,12 @@ async function createApp() {
     return parsed;
   }
 
-  app.get('/api/tren-mitre/official-info', async (req: Request, res: Response) => {
-    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-    const forceRefresh = req.query.force === '1';
-    if (!forceRefresh && mitreOfficialCache && mitreOfficialCache.expiresAt > Date.now()) {
-      res.json({ ok: true, data: { ...mitreOfficialCache.payload, cached: true } });
-      return;
+  async function refreshMitreOfficialPayload(): Promise<MitreOfficialPayloadServer> {
+    if (mitreInFlight) {
+      return mitreInFlight;
     }
 
-    try {
+    const run = async (): Promise<MitreOfficialPayloadServer> => {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 7500);
       let upstream: globalThis.Response;
@@ -841,7 +839,44 @@ async function createApp() {
         payload,
       };
       mitreLastSuccessfulPayload = payload;
+      return payload;
+    };
 
+    mitreInFlight = run().finally(() => {
+      mitreInFlight = null;
+    });
+    return mitreInFlight;
+  }
+
+  // Actualización continua 24/7 (todos los días, cada 10 minutos) de avisos oficiales de Línea Mitre
+  const mitreWarmup = setTimeout(() => {
+    void refreshMitreOfficialPayload().catch(() => {});
+  }, 4000);
+  if (typeof mitreWarmup.unref === 'function') {
+    mitreWarmup.unref();
+  }
+  const mitreBgTimer = setInterval(() => {
+    void refreshMitreOfficialPayload().catch(() => {});
+  }, MITRE_CACHE_TTL_MS);
+  if (typeof mitreBgTimer.unref === 'function') {
+    mitreBgTimer.unref();
+  }
+
+  app.get('/api/tren-mitre/official-info', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    const forceRefresh = req.query.force === '1';
+    const nowReqMs = Date.now();
+    if (
+      mitreOfficialCache &&
+      mitreOfficialCache.expiresAt > nowReqMs &&
+      (!forceRefresh || nowReqMs - mitreOfficialCache.payload.fetchedAt < 10_000)
+    ) {
+      res.json({ ok: true, data: { ...mitreOfficialCache.payload, cached: true } });
+      return;
+    }
+
+    try {
+      const payload = await refreshMitreOfficialPayload();
       res.json({ ok: true, data: { ...payload, cached: false } });
     } catch (err: any) {
       if (mitreLastSuccessfulPayload) {
@@ -849,7 +884,6 @@ async function createApp() {
           ok: true,
           data: {
             ...mitreLastSuccessfulPayload,
-            fetchedAt: Date.now(),
             cached: true,
           },
         });
@@ -1791,7 +1825,7 @@ async function createApp() {
     return trafficNewsInFlight;
   }
 
-  // Mantener las noticias viales, paros y alertas siempre actualizadas en segundo plano
+  // Actualización continua 24/7 (todos los días, cada 10 minutos) de diarios, noticias viales, paros y alertas
   const trafficNewsWarmup = setTimeout(() => {
     void refreshTrafficNewsPayload().catch(() => {});
   }, 3000);

@@ -31,6 +31,10 @@ import {
   TrafficNewsSourceId,
 } from '../../services/trafficNewsService';
 import {
+  evaluateMitreServiceInterruption,
+  fetchMitreOfficialNotice,
+} from '../../services/mitreOfficialService';
+import {
   generateUppaStartupAnalysis,
   INITIAL_UPPA_MEMORY,
   normalizeUppaText,
@@ -1027,6 +1031,102 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
 
   const contextDataRef = useRef(contextData);
   contextDataRef.current = contextData;
+  const mitreFetchedAtRef = useRef<number>(mitreOfficialState?.notice?.fetchedAt || 0);
+  useEffect(() => {
+    if (mitreOfficialState?.notice?.fetchedAt) {
+      mitreFetchedAtRef.current = Math.max(
+        mitreFetchedAtRef.current,
+        mitreOfficialState.notice.fetchedAt
+      );
+    }
+  }, [mitreOfficialState?.notice?.fetchedAt]);
+
+  const dispatchQueryWithFreshness = useCallback((query: string) => {
+    const clean = query.trim();
+    if (!clean) return;
+    const now = Date.now();
+    const isNewsQuery =
+      /\b(infobae|campana\s*360|360noticia|diario|zarate|escobar|lujan|noticias|transito|corte|paro|tren\s*mitre|mitre)\b/i.test(
+        clean
+      );
+    const isMitreQuery = /\b(tren\s*mitre|mitre|tren|trenes|villa\s*ballester)\b/i.test(clean);
+    const isNewsStale =
+      externalNewsFetchedAtRef.current === 0 ||
+      now - externalNewsFetchedAtRef.current >= TRAFFIC_NEWS_POLL_INTERVAL_MS;
+    const isMitreStale =
+      mitreFetchedAtRef.current === 0 ||
+      now - mitreFetchedAtRef.current >= TRAFFIC_NEWS_POLL_INTERVAL_MS;
+
+    const tasks: Array<Promise<void>> = [];
+
+    if (isNewsQuery && isNewsStale) {
+      tasks.push(
+        ensureFreshTrafficNewsAlerts(TRAFFIC_NEWS_POLL_INTERVAL_MS).then((payload) => {
+          if (!isMountedRef.current || !payload) return;
+          externalNewsFetchedAtRef.current = payload.fetchedAt || Date.now();
+          const nextItems = Array.isArray(payload.items) ? payload.items : [];
+          const nextHeadlines =
+            payload.sourceHeadlines && typeof payload.sourceHeadlines === 'object'
+              ? payload.sourceHeadlines
+              : {};
+          setExternalTrafficAlerts(nextItems);
+          setExternalNewsHeadlines(nextHeadlines);
+          contextDataRef.current = {
+            ...contextDataRef.current,
+            snapshot: {
+              ...contextDataRef.current.snapshot,
+              allExternalTrafficNews: nextItems
+                .filter((item) => item.isStillActive !== false)
+                .slice(0, 28),
+              externalNewsHeadlines: nextHeadlines,
+            },
+          };
+        })
+      );
+    }
+
+    if (isMitreQuery && isMitreStale) {
+      tasks.push(
+        fetchMitreOfficialNotice(false).then((notice) => {
+          if (!isMountedRef.current || !notice) return;
+          mitreFetchedAtRef.current = notice.fetchedAt || Date.now();
+          const evalRes = evaluateMitreServiceInterruption(notice, new Date());
+          contextDataRef.current = {
+            ...contextDataRef.current,
+            snapshot: {
+              ...contextDataRef.current.snapshot,
+              trainMitre: {
+                ...contextDataRef.current.snapshot.trainMitre,
+                officialNotice: notice.hasNotice
+                  ? {
+                      title: notice.primaryTitle,
+                      body: notice.primaryBody,
+                      isInterruptedNow: evalRes.isInterruptedNow,
+                      pauseReasonLabel: evalRes.reasonLabel || null,
+                    }
+                  : null,
+                isServiceInterruptedNow: evalRes.isInterruptedNow,
+                pauseReasonLabel: evalRes.reasonLabel || null,
+              },
+            },
+          };
+        })
+      );
+    }
+
+    if (tasks.length > 0) {
+      setIsSmartResponding(true);
+      void Promise.allSettled(tasks).then(() => {
+        if (!isMountedRef.current) return;
+        sendMessageRef.current(clean);
+      });
+      return;
+    }
+
+    sendMessageRef.current(clean);
+  }, []);
+  const dispatchQueryWithFreshnessRef = useRef(dispatchQueryWithFreshness);
+  dispatchQueryWithFreshnessRef.current = dispatchQueryWithFreshness;
 
   useEffect(() => {
     profileFirstNameRef.current = resolveUserFirstName(contextData);
@@ -1174,7 +1274,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
 
     if (combinedSpeech && isMountedRef.current) {
       setIsSmartResponding(true);
-      sendMessageRef.current(combinedSpeech);
+      dispatchQueryWithFreshnessRef.current(combinedSpeech);
     }
   }, [pauseRecognitionNow]);
 
@@ -1466,7 +1566,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
           return;
         }
 
-        sendMessageRef.current(clean);
+        dispatchQueryWithFreshnessRef.current(clean);
       };
 
       const handleStart = () => {
@@ -3880,43 +3980,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
               pauseRecognitionNow(false);
               setIsListening(false);
             }
-            const isNewsQuery = /\b(infobae|campana\s*360|360noticia|diario|zarate|escobar|lujan|noticias|tren\s*mitre)\b/i.test(
-              query
-            );
-            const isNewsStale =
-              externalNewsFetchedAtRef.current === 0 ||
-              Date.now() - externalNewsFetchedAtRef.current >= TRAFFIC_NEWS_POLL_INTERVAL_MS;
-
-            if (isNewsQuery && isNewsStale) {
-              setIsSmartResponding(true);
-              void ensureFreshTrafficNewsAlerts(TRAFFIC_NEWS_POLL_INTERVAL_MS).then((payload) => {
-                if (!isMountedRef.current) return;
-                if (payload) {
-                  externalNewsFetchedAtRef.current = payload.fetchedAt || Date.now();
-                  const nextItems = Array.isArray(payload.items) ? payload.items : [];
-                  const nextHeadlines =
-                    payload.sourceHeadlines && typeof payload.sourceHeadlines === 'object'
-                      ? payload.sourceHeadlines
-                      : {};
-                  setExternalTrafficAlerts(nextItems);
-                  setExternalNewsHeadlines(nextHeadlines);
-                  // Actualizar contextDataRef de inmediato para responder sin esperar el próximo render
-                  contextDataRef.current = {
-                    ...contextDataRef.current,
-                    snapshot: {
-                      ...contextDataRef.current.snapshot,
-                      allExternalTrafficNews: nextItems
-                        .filter((item) => item.isStillActive !== false)
-                        .slice(0, 28),
-                      externalNewsHeadlines: nextHeadlines,
-                    },
-                  };
-                }
-                sendMessageRef.current(query);
-              });
-              return;
-            }
-            sendMessageRef.current(query);
+            dispatchQueryWithFreshnessRef.current(query);
           }}
         />
 
