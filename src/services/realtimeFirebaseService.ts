@@ -2286,15 +2286,20 @@ export async function crearSolicitudTransporte(data: {
 
   // 3. Notificación push interna
   try {
+    const waitingForViajante = allowViajeCompartido && !isPreLinkedViajante;
     triggerInAppPushNotification(
-      data.viajeCompartido
-        ? `🤝 Nuevo Viaje Compartido (${data.tipoVehiculoRequerido === 'moto' ? 'Moto' : 'Auto'})`
+      allowViajeCompartido
+        ? waitingForViajante
+          ? `🤝 Buscando Viajante · Viaje Compartido (Auto)`
+          : `🤝 Nuevo Viaje Compartido (${data.tipoVehiculoRequerido === 'moto' ? 'Moto' : 'Auto'})`
         : `🚕 Nueva solicitud de transporte (${data.tipoVehiculoRequerido === 'moto' ? 'Moto' : 'Auto'})`,
-      `${data.nombrePasajero} necesita viaje: ${data.origen} ➔ ${data.destino}${
-        data.viajeCompartido ? ' · Disponible para Viajantes' : ''
-      } (⏱️ Temporizador de 12 min)`,
+      waitingForViajante
+        ? `${data.nombrePasajero} busca Viajante: ${data.origen} ➔ ${data.destino} (⏱️ 12 min · Podés anular y pedir Auto Taxi directo)`
+        : `${data.nombrePasajero} necesita viaje: ${data.origen} ➔ ${data.destino}${
+            allowViajeCompartido ? ' · Disponible para Viajantes' : ''
+          } (⏱️ Temporizador de 12 min)`,
       'transporte',
-      { solicitudId: localId, viajeCompartido: Boolean(data.viajeCompartido) }
+      { solicitudId: localId, viajeCompartido: Boolean(allowViajeCompartido) }
     );
   } catch {}
 
@@ -3261,6 +3266,80 @@ export async function actualizarEstadoSolicitud(
     const docRef = doc(db, COL_SOLICITUDES, solicitudId);
     await updateDoc(docRef, {
       estado,
+      actualizadoEn: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+/**
+ * Permite al Pasajero anular la búsqueda de Viaje Compartido (cuando ningún Viajante aceptó)
+ * y habilitar inmediatamente la llamada de la solicitud para que los prestadores de Auto Taxi
+ * la vean y puedan aceptarla como viaje individual sin hacerle perder tiempo.
+ */
+export async function anularBusquedaViajeCompartido(
+  solicitudId: string
+): Promise<void> {
+  const now = Date.now();
+  const cached = getCached<SolicitudTransporteFirestore[]>('solicitudes', MOCK_INITIAL_SOLICITUDES);
+  const existing = cached.find((s) => s.id === solicitudId);
+  const nextExpiresAt = Math.max(existing?.expiresAt || 0, now + 12 * 60 * 1000);
+
+  const patch: Partial<SolicitudTransporteFirestore> = {
+    viajeCompartido: false,
+    matchedViajeProgramadoId: null,
+    matchedViajeProgramadoScore: null,
+    viajeCompartidoAnuladoPorPasajero: true,
+    viajeCompartidoAnuladoEn: now,
+    expiresAt: nextExpiresAt,
+  };
+
+  // 1. Actualización inmediata en caché local
+  try {
+    const updatedList = cached.map((s) =>
+      s.id === solicitudId ? { ...s, ...patch } : s
+    );
+    setCached('solicitudes', updatedList);
+  } catch {}
+
+  // 2. Broadcast a otras pestañas y misma ventana
+  try {
+    solicitudesBroadcastChannel?.postMessage({
+      type: 'UPDATE_SOLICITUD',
+      solicitudId,
+      patch,
+    });
+  } catch {}
+
+  if (typeof window !== 'undefined') {
+    try {
+      window.dispatchEvent(
+        new CustomEvent('uppa-solicitudes-local-sync', {
+          detail: { solicitudId, patch },
+        })
+      );
+    } catch {}
+  }
+
+  // 3. Aviso push interno para habilitar llamada inmediata a Auto Taxi
+  try {
+    triggerInAppPushNotification(
+      '🚕 Nueva solicitud de Auto Taxi',
+      `${existing?.nombrePasajero || 'Pasajero'} anuló la búsqueda de Viaje Compartido y solicita Auto Taxi directo${
+        existing?.origen && existing?.destino ? `: ${existing.origen} ➔ ${existing.destino}` : ''
+      } (⏱️ 12 min)`,
+      'transporte',
+      { solicitudId, viajeCompartido: false }
+    );
+  } catch {}
+
+  // 4. Persistir en Firestore
+  const path = `${COL_SOLICITUDES}/${solicitudId}`;
+  try {
+    const docRef = doc(db, COL_SOLICITUDES, solicitudId);
+    await updateDoc(docRef, {
+      ...patch,
       actualizadoEn: serverTimestamp(),
     });
   } catch (error) {

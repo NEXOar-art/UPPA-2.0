@@ -4727,6 +4727,11 @@ export default function App() {
           (currentUser.rol === 'chofer_moto' ? 'moto' : 'auto');
     return solicitudesList.filter((sol) => {
       if (sol.estado !== 'pendiente' || isSolicitudExpired(sol, requestNowTick)) return false;
+      // Mientras el Pasajero busca Viajante (sin confirmar aún), la llamada al prestador queda en espera
+      // hasta que un Viajante acepte o el Pasajero anule la búsqueda de Viaje Compartido.
+      if (sol.viajeCompartido && !sol.viajanteId && !sol.esEntreViajantes) {
+        return false;
+      }
       if (
         isDriverUser &&
         resolvedVehicleType === 'moto' &&

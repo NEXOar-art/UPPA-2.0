@@ -4,7 +4,10 @@ import { SolicitudTransporteFirestore, TaxiListing } from '../../types';
 import { getExactDistanceKm } from '../../utils/geolocation';
 import { getVisibleDnisForSolicitud, formatDniDisplay } from '../../utils/dniPrivacy';
 import { playMicroSound } from '../../utils/soundEffects';
-import { enviarCodigoSeguridadAlChofer } from '../../services/realtimeFirebaseService';
+import {
+  anularBusquedaViajeCompartido,
+  enviarCodigoSeguridadAlChofer,
+} from '../../services/realtimeFirebaseService';
 import { LottieMicroIcon } from './LottieMicroIcon';
 import {
   Check,
@@ -164,9 +167,16 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
     isMoto,
   ]);
 
+  const [isCancelingSharedSearch, setIsCancelingSharedSearch] = useState(false);
   const isSharedRide = Boolean(solicitud.viajeCompartido);
   const isEntreViajantes = Boolean(solicitud.esEntreViajantes);
   const isSharedRideWithViajante = Boolean(solicitud.viajeCompartido && solicitud.viajanteId);
+  const isWaitingForViajanteOnly = Boolean(
+    solicitud.estado === 'pendiente' &&
+      isSharedRide &&
+      !solicitud.viajanteId &&
+      !isEntreViajantes
+  );
   const isViajanteBoarded = Boolean(solicitud.viajanteSubioVehiculo);
   const isPassengerBoarded = Boolean(solicitud.pasajeroSubioVehiculo);
   const activeSteps = isSharedRideWithViajante ? SHARED_PROGRESS_STEPS : PROGRESS_STEPS;
@@ -269,11 +279,16 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
       };
     }
     if (solicitud.estado === 'pendiente') {
-      if (isSharedRide && !solicitud.viajanteId) {
+      if (isSharedRide && !solicitud.viajanteId && !isEntreViajantes) {
+        const hasCandidate = Boolean(solicitud.matchedViajeProgramadoId);
         return {
           tone: 'yellow' as const,
-          title: 'Esperando chofer y viajante',
-          detail: 'Cuando un móvil acepte, arranca el viaje.',
+          title: hasCandidate
+            ? 'Viajante detectado · Sin confirmar'
+            : 'Buscando Viajante para compartir',
+          detail: hasCandidate
+            ? 'Si no acepta, anulá la búsqueda y pedí Auto Taxi directo.'
+            : 'Si no aparece ninguno, anulá la búsqueda y pedí Auto Taxi directo.',
         };
       }
       return {
@@ -714,6 +729,43 @@ export const ActiveRideGlassWidget: React.FC<ActiveRideGlassWidgetProps> = ({
               Ahorro -{solicitud.ahorroEstimadoKm} km
             </span>
           )}
+        </div>
+      )}
+
+      {/* Acción rápida para el Pasajero: Anular búsqueda de Viaje Compartido y pedir Auto Taxi directo */}
+      {!isDriverViewer && !isViajanteViewer && isWaitingForViajanteOnly && (
+        <div className="rounded-2xl border-2 border-amber-400/70 bg-amber-500/10 p-2.5 space-y-2 uppa-card-enter">
+          <div className="flex items-start gap-2 text-[10.5px] text-amber-100 leading-snug">
+            <Users className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+            <span>
+              {solicitud.matchedViajeProgramadoId
+                ? 'Se detectó un Viajante compatible, pero todavía no aceptó el viaje compartido.'
+                : 'Aún no hay un Viajante confirmado para compartir gastos.'}{' '}
+              Podés anular esta búsqueda y habilitar la llamada directa a <strong className="text-white">Auto Taxi</strong>.
+            </span>
+          </div>
+          <button
+            type="button"
+            disabled={isCancelingSharedSearch}
+            onClick={async () => {
+              if (isCancelingSharedSearch) return;
+              playMicroSound('ui_tap');
+              setIsCancelingSharedSearch(true);
+              try {
+                await anularBusquedaViajeCompartido(solicitud.id);
+              } finally {
+                setIsCancelingSharedSearch(false);
+              }
+            }}
+            className="w-full min-h-[40px] px-3 py-2 rounded-xl uppa-cta-yellow font-black text-[11px] flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+          >
+            <Car className="w-4 h-4 shrink-0" />
+            <span>
+              {isCancelingSharedSearch
+                ? 'Habilitando llamada a Auto Taxi...'
+                : 'Anular búsqueda · Pedir Auto Taxi'}
+            </span>
+          </button>
         </div>
       )}
 

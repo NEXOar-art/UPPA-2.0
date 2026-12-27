@@ -311,13 +311,11 @@ export const PedirTransporteModal: React.FC<PedirTransporteModalProps> = ({
       });
 
       setSuccessMsg(
-        `¡Alerta de transporte enviada! Todos los choferes habilitados de ${
-          tipoVehiculo === 'moto' ? 'Moto Taxi' : 'Auto Taxi'
-        } han recibido tu mensaje en tiempo real${
-          effectiveViajeCompartido
-            ? ' y fue publicado para usuarios Viajante para compartir gastos'
-            : ''
-        }.`
+        effectiveViajeCompartido
+          ? '¡Búsqueda de Viaje Compartido iniciada (12 min)! Si ningún Viajante acepta, podés anular la búsqueda y pedir tu Auto Taxi directo.'
+          : `¡Alerta de transporte enviada! Todos los choferes habilitados de ${
+              tipoVehiculo === 'moto' ? 'Moto Taxi' : 'Auto Taxi'
+            } han recibido tu mensaje en tiempo real.`
       );
 
       if (onSuccess && solicitud) {

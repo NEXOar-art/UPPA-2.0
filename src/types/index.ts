@@ -429,6 +429,9 @@ export interface SolicitudTransporteFirestore {
   esEntreViajantes?: boolean;
   viajeLaboral?: boolean;
   empresaDestino?: string | null;
+  // Flag cuando el Pasajero anula la búsqueda de Viajante y habilita la llamada directa a Auto Taxi
+  viajeCompartidoAnuladoPorPasajero?: boolean;
+  viajeCompartidoAnuladoEn?: number | null;
 }
 
 export interface ViajeProgramadoFirestore {

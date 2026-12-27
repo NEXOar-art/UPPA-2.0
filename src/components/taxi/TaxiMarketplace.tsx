@@ -24,6 +24,7 @@ import {
   validarCodigoSeguridadViaje,
   enviarCodigoSeguridadAlChofer,
   anularViajePorCodigo,
+  anularBusquedaViajeCompartido,
   activarGpsHaciaPasajero,
   finalizarViajeDeChofer,
   anunciarVehiculoDesocupado,
@@ -877,6 +878,11 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
     }
     return visibleSolicitudes.filter((sol) => {
       if (sol.estado !== 'pendiente') return false;
+      // Mientras el Pasajero busca Viajante (sin confirmar aún), la llamada al prestador queda en espera
+      // hasta que un Viajante acepte o el Pasajero anule la búsqueda de Viaje Compartido.
+      if (sol.viajeCompartido && !sol.viajanteId && !sol.esEntreViajantes) {
+        return false;
+      }
       if (
         loggedDriverVehicleType === 'moto' &&
         (sol.viajeCompartido || sol.esEntreViajantes || sol.tipoVehiculoRequerido === 'auto')
@@ -1942,7 +1948,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
       setReqViajeCompartido(false);
       setRideSuccessNotice(
         effectiveViajeCompartido
-          ? '¡Pedido de Auto Taxi emitido! Choferes habilitados y usuarios Viajante ya pueden ver tu Viaje Compartido.'
+          ? '¡Búsqueda de Viaje Compartido iniciada (12 min)! Esperando a un Viajante; si no acepta, podés anular la búsqueda y pedir Auto Taxi directo.'
           : '¡Pedido de transporte emitido! Solo los choferes disponibles reciben tu solicitud.'
       );
       setTimeout(() => setRideSuccessNotice(null), 5000);
@@ -2458,6 +2464,25 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
       setTimeout(() => setRideSuccessNotice(null), 5000);
     } catch (err: any) {
       showActionError('Error al anular viaje: ' + (err.message || ''));
+    }
+  };
+
+  const [cancelingSharedSolicitudId, setCancelingSharedSolicitudId] = useState<string | null>(null);
+
+  const handleAnularBusquedaViajeCompartido = async (sol: SolicitudTransporteFirestore) => {
+    if (cancelingSharedSolicitudId === sol.id) return;
+    playMicroSound('ui_tap');
+    setCancelingSharedSolicitudId(sol.id);
+    try {
+      await anularBusquedaViajeCompartido(sol.id);
+      setRideSuccessNotice(
+        '🚕 Búsqueda de Viaje Compartido anulada. Tu solicitud de Auto Taxi ya está visible para los choferes activos.'
+      );
+      setTimeout(() => setRideSuccessNotice(null), 5000);
+    } catch (err: any) {
+      showActionError('No se pudo anular la búsqueda compartida: ' + (err?.message || 'Intentá nuevamente'));
+    } finally {
+      setCancelingSharedSolicitudId(null);
     }
   };
 
@@ -5939,7 +5964,9 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                                 </span>
                                 <span>
                                   {sol.estado === 'pendiente'
-                                    ? `Buscando ${sol.tipoVehiculoRequerido === 'moto' ? 'Moto Taxi' : 'Auto Taxi'}`
+                                    ? sol.viajeCompartido && !sol.viajanteId && !sol.esEntreViajantes
+                                      ? 'Buscando Viajante · Viaje Compartido'
+                                      : `Buscando ${sol.tipoVehiculoRequerido === 'moto' ? 'Moto Taxi' : 'Auto Taxi'}`
                                     : `Chofer asignado: ${sol.choferNombre || 'En camino'}`}
                                 </span>
                               </span>
@@ -5953,9 +5980,9 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
 
                             {/* Resumen simple de Viaje Compartido */}
                             {sol.viajeCompartido && (
-                              <div className="pt-1 border-t border-white/10 flex items-center justify-between gap-2 flex-wrap">
+                              <div className="pt-2 border-t border-white/10 space-y-2">
                                 {sol.viajanteId ? (
-                                  <>
+                                  <div className="flex items-center justify-between gap-2 flex-wrap">
                                     <span className="text-[11px] font-bold text-sky-200 flex items-center gap-1.5">
                                       <Users className="w-3.5 h-3.5 text-sky-300 shrink-0" />
                                       <span>
@@ -5980,15 +6007,71 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                                         <span>WhatsApp Viajante</span>
                                       </a>
                                     )}
-                                  </>
+                                  </div>
                                 ) : (
-                                  <span className="text-[10.5px] text-[#B7F36B] flex items-center gap-1.5 font-semibold">
-                                    <Sparkles className="w-3.5 h-3.5 shrink-0 animate-pulse" />
-                                    <span>Viaje Compartido abierto: esperando un Viajante para dividir gastos.</span>
-                                  </span>
+                                  (() => {
+                                    const hasDetectedViajante =
+                                      Boolean(sol.matchedViajeProgramadoId) ||
+                                      viajesProgramados.some(
+                                        (vp) =>
+                                          vp.estado === 'activo' &&
+                                          vp.viajeCompartido !== false &&
+                                          !isViajeProgramadoExpired(vp, nowTimestamp) &&
+                                          computeSharedRideMatch(sol, vp).score >= 38
+                                      );
+                                    const isCanceling = cancelingSharedSolicitudId === sol.id;
+                                    return (
+                                      <div className="space-y-2">
+                                        <div
+                                          className={`p-2 rounded-xl border text-[10.5px] leading-snug flex items-start gap-2 ${
+                                            hasDetectedViajante
+                                              ? 'bg-amber-500/10 border-amber-400/50 text-amber-100'
+                                              : 'bg-[#202329]/80 border-[#B7F36B]/35 text-[#B7F36B]'
+                                          }`}
+                                        >
+                                          <Sparkles className="w-3.5 h-3.5 shrink-0 mt-0.5 animate-pulse" />
+                                          <span>
+                                            {hasDetectedViajante
+                                              ? 'Se detectó un Viajante compatible, pero todavía no aceptó la solicitud de Viaje Compartido.'
+                                              : 'Buscando un usuario Viajante para dividir gastos (temporizador de 12 min).'}{' '}
+                                            <span className="text-white/85">
+                                              Si no querés esperar, anulá la búsqueda y pedí tu Auto Taxi directo.
+                                            </span>
+                                          </span>
+                                        </div>
+                                        {sol.estado === 'pendiente' && (
+                                          <button
+                                            type="button"
+                                            disabled={isCanceling}
+                                            onClick={() => handleAnularBusquedaViajeCompartido(sol)}
+                                            title="Anular la búsqueda de Viaje Compartido y habilitar de inmediato la llamada a Auto Taxi"
+                                            className="w-full min-h-[42px] px-3 py-2 rounded-xl uppa-cta-yellow font-black text-[11px] flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                                          >
+                                            <Car className="w-4 h-4 shrink-0" />
+                                            <span>
+                                              {isCanceling
+                                                ? 'Habilitando llamada a Auto Taxi...'
+                                                : 'Anular búsqueda de Viaje Compartido · Pedir Auto Taxi'}
+                                            </span>
+                                          </button>
+                                        )}
+                                      </div>
+                                    );
+                                  })()
                                 )}
                               </div>
                             )}
+
+                            {!sol.viajeCompartido &&
+                              sol.viajeCompartidoAnuladoPorPasajero &&
+                              sol.estado === 'pendiente' && (
+                                <div className="pt-1 border-t border-white/10 text-[10.5px] font-bold text-[#B7F36B] flex items-center gap-1.5">
+                                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                                  <span>
+                                    Búsqueda compartida anulada · Auto Taxi solicitado directo a los choferes activos.
+                                  </span>
+                                </div>
+                              )}
                           </div>
 
                           {/* Paso 2: Mostrar Código Secreto al Chofer */}
