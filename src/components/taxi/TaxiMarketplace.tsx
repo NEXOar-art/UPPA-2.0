@@ -8246,13 +8246,15 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                           <div
                             className={`px-2.5 py-2 rounded-xl border-2 transition-all space-y-1.5 ${
                               activeAutoCountForShare === 0
-                                ? 'bg-[#101114]/80 border-white/15 opacity-80'
+                                ? isPasajeroProfile
+                                  ? 'bg-[#101114] border-amber-400 uppa-viaje-compartido-sin-auto-titilando'
+                                  : 'bg-[#101114]/80 border-white/15 opacity-80'
                                 : reqViajeCompartido
                                 ? isPasajeroProfile
                                   ? 'bg-green-500/10 border-green-400 shadow-[0_0_16px_rgba(74,222,128,0.28)]'
                                   : 'bg-[#101114] border-[#B7F36B] shadow-[0_0_14px_rgba(183,243,107,0.16)]'
                                 : isPasajeroProfile
-                                ? 'bg-[#101114] border-orange-500 uppa-viaje-compartido-naranja-titilando hover:border-orange-400'
+                                ? 'bg-[#101114] border-orange-400/75 shadow-[0_0_12px_rgba(249,115,22,0.18)] hover:border-orange-300'
                                 : 'bg-[#101114] border-white/15 hover:border-[#B7F36B]/40'
                             }`}
                           >
@@ -8315,7 +8317,13 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                                         : 'Opcional'}
                                     </span>
                                   </div>
-                                  <p className="text-[10px] text-[#9299A5] leading-tight mt-0.5 line-clamp-1">
+                                  <p
+                                    className={`text-[10px] leading-tight mt-0.5 line-clamp-1 ${
+                                      activeAutoCountForShare === 0 && isPasajeroProfile
+                                        ? 'font-bold uppa-texto-sin-auto-titilando'
+                                        : 'text-[#9299A5]'
+                                    }`}
+                                  >
                                     {activeAutoCountForShare === 0
                                       ? 'Se habilita al haber Auto Taxi activo.'
                                       : reqViajeCompartido

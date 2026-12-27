@@ -1284,19 +1284,34 @@ export const PublishTaxiModal: React.FC<PublishTaxiModalProps> = ({
 
                   <button
                     type="button"
-                    disabled={isSubmitting || isProcessingProof}
+                    disabled={isSubmitting || isProcessingProof || !proofDataUrl}
                     onClick={handleConfirmFinalSubmission}
-                    title="Enviar todos los datos y la imagen del comprobante a la base de datos de Administración UPPA"
-                    className="sm:w-2/3 min-h-[46px] px-4 py-2.5 uppa-cta-green font-black text-xs uppercase tracking-wider rounded-xl flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                    title={
+                      !proofDataUrl
+                        ? 'Subí primero la imagen del comprobante para habilitar el envío'
+                        : 'Enviar todos los datos y la imagen del comprobante a la base de datos de Administración UPPA'
+                    }
+                    className={`sm:w-2/3 min-h-[46px] px-4 py-2.5 font-black text-xs uppercase tracking-wider rounded-xl flex items-center justify-center gap-2 transition-all ${
+                      isSubmitting || isProcessingProof || !proofDataUrl
+                        ? 'bg-[#202329] border border-white/15 text-[#9299A5] cursor-not-allowed opacity-60'
+                        : 'uppa-cta-green cursor-pointer'
+                    }`}
                   >
                     <Send className="w-4 h-4 shrink-0" />
                     <span>
                       {isSubmitting
                         ? 'Enviando Datos + Comprobante...'
+                        : isProcessingProof
+                        ? 'Cargando Comprobante...'
                         : 'Enviar Todos los Datos + Comprobante'}
                     </span>
                   </button>
                 </div>
+                {!proofDataUrl && !isProcessingProof && (
+                  <p className="text-[10.5px] text-amber-300/90 text-center sm:text-right font-semibold">
+                    Cargá la imagen del comprobante para habilitar el botón de envío.
+                  </p>
+                )}
               </div>
             </div>
           ) : (
