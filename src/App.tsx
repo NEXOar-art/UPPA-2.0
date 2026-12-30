@@ -56,6 +56,7 @@ import { EventBottomSheet } from './components/map/EventBottomSheet';
 import { AdBanner } from './components/ads/AdBanner';
 import { DriverConnectionBar } from './components/driver/DriverConnectionBar';
 import { SplashScreen } from './components/splash/SplashScreen';
+import { UppaAccessLoader } from './components/auth/UppaAccessLoader';
 import { Linea228LiveContainer } from './components/common/Linea228LiveContainer';
 import { TrenesMitreLiveContainer } from './components/common/TrenesMitreLiveContainer';
 import { ActiveRideGlassWidget } from './components/common/ActiveRideGlassWidget';
@@ -5731,15 +5732,7 @@ export default function App() {
 
   // Si Firebase Auth está inicializando la verificación de sesión
   if (isAuthLoading) {
-    return (
-      <div className="min-h-screen w-full bg-[#101114] flex flex-col items-center justify-center text-white font-sans">
-        <div className="w-14 h-14 rounded-2xl bg-[#FFF19A] border-2 border-[#101114] shadow-[4px_4px_0px_#202329] flex items-center justify-center font-black text-[#101114] font-display text-2xl">
-          U
-        </div>
-        <p className="mt-4 text-xs font-bold text-[#FFF19A]">Conectando con Firebase Authentication...</p>
-        <span className="text-[11px] text-[#9299A5] font-mono mt-1">UPPA · Zárate ↔ Campana</span>
-      </div>
-    );
+    return <UppaAccessLoader label="Cargando acceso UPPA..." />;
   }
 
   // Autenticación Requerida al Inicio para acceder a todas las funcionalidades
@@ -5747,16 +5740,7 @@ export default function App() {
     return (
       <>
         <GlobalHoverTooltip />
-        <Suspense
-          fallback={
-            <div className="min-h-screen w-full bg-[#101114] flex flex-col items-center justify-center text-white font-sans">
-              <div className="w-12 h-12 rounded-2xl bg-[#FFF19A] border-2 border-[#101114] flex items-center justify-center font-black text-[#101114] text-xl">
-                U
-              </div>
-              <p className="mt-3 text-xs font-bold text-[#9299A5]">Cargando acceso UPPA...</p>
-            </div>
-          }
-        >
+        <Suspense fallback={<UppaAccessLoader label="Cargando acceso UPPA..." />}>
           <LoginPage
             onLogin={(user) => {
               setIsAdminPinUnlocked(false);
@@ -9059,13 +9043,7 @@ export default function App() {
             >
               <X className="w-5 h-5" />
             </button>
-            <Suspense
-              fallback={
-                <div className="p-10 text-center text-xs font-bold text-[#9299A5]">
-                  Cargando acceso...
-                </div>
-              }
-            >
+            <Suspense fallback={<UppaAccessLoader label="Cargando acceso UPPA..." compact />}>
               <LoginPage
                 onLogin={(user) => {
                   setIsAdminPinUnlocked(false);

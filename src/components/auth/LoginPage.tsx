@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { User, mapFirestoreRolToAppRole } from '../../types';
 import { useAuth } from '../../context/AuthContext';
 import { ResetPasswordModal } from './ResetPasswordModal';
@@ -100,6 +100,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
   const [isPoliticasOpen, setIsPoliticasOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [localNotice, setLocalNotice] = useState<string | null>(null);
+  const [showForm, setShowForm] = useState(false);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setShowForm(true);
+    }, 4000);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -256,118 +264,204 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
   };
 
   return (
-    <div className="relative min-h-screen w-full bg-[#f4f9f5] text-slate-900 flex flex-col justify-between overflow-x-hidden">
-      {/* Ilustración de fondo amigable y luminosa */}
+    <div className="relative h-dvh min-h-[560px] w-full bg-[#F7FBF8] text-slate-900 flex flex-col justify-between overflow-hidden uppa-auth-editorial-font">
+      {/* Ilustración de fondo en movimiento continuo */}
       <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden" aria-hidden="true">
         <img
           src={AUTH_BG_IMAGE}
           alt=""
           referrerPolicy="no-referrer"
-          className="w-full h-full object-cover object-center opacity-95"
+          className={`w-full h-full object-cover object-center transition-all duration-700 ${
+            showForm
+              ? 'opacity-95 uppa-auth-bg-motion'
+              : 'opacity-18 blur-2xl scale-125 uppa-auth-bg-motion'
+          }`}
         />
-        <div className="absolute inset-0 bg-gradient-to-b from-white/35 via-white/15 to-emerald-50/35" />
+
+        {/* Sutil brisa luminosa en movimiento sobre el cielo */}
+        <div
+          className="absolute -top-16 left-0 right-0 h-[55%] uppa-auth-breeze-layer"
+          style={{
+            background:
+              'radial-gradient(52% 60% at 24% 25%, rgba(255,255,255,0.62) 0%, rgba(255,255,255,0) 70%), radial-gradient(48% 56% at 78% 22%, rgba(220,252,231,0.52) 0%, rgba(220,252,231,0) 72%)',
+          }}
+        />
+
+        {/* Trazos suaves de desplazamiento urbano */}
+        <div className="absolute inset-0 overflow-hidden">
+          <span
+            className="uppa-auth-speed-streak absolute top-[14%] left-0 h-[2px] w-24 rounded-full bg-gradient-to-r from-transparent via-emerald-400/45 to-transparent"
+            style={{ animationDuration: '7.5s', animationDelay: '0s' }}
+          />
+          <span
+            className="uppa-auth-speed-streak absolute top-[32%] left-0 h-[2px] w-32 rounded-full bg-gradient-to-r from-transparent via-sky-300/40 to-transparent"
+            style={{ animationDuration: '9.2s', animationDelay: '2.1s' }}
+          />
+          <span
+            className="uppa-auth-speed-streak absolute top-[68%] left-0 h-[2.5px] w-28 rounded-full bg-gradient-to-r from-transparent via-emerald-500/35 to-transparent"
+            style={{ animationDuration: '6.8s', animationDelay: '1.1s' }}
+          />
+          <span
+            className="uppa-auth-speed-streak absolute top-[82%] left-0 h-[2px] w-20 rounded-full bg-gradient-to-r from-transparent via-violet-300/35 to-transparent"
+            style={{ animationDuration: '8.6s', animationDelay: '3.4s' }}
+          />
+        </div>
+
+        {/* Velo suave para el formulario */}
+        <div
+          className={`absolute inset-0 transition-opacity duration-700 ${
+            showForm ? 'opacity-100' : 'opacity-0'
+          } bg-gradient-to-b from-white/25 via-white/10 to-emerald-50/25`}
+        />
       </div>
 
-      {/* Encabezado limpio */}
-      <header className="relative z-10 w-full px-5 sm:px-8 py-4 flex items-center justify-between max-w-6xl mx-auto">
-        <div className="flex items-center gap-2.5 bg-white/85 backdrop-blur-md px-3 py-1.5 rounded-2xl border border-slate-200/80 shadow-sm">
-          <div className="w-8 h-8 rounded-xl overflow-hidden bg-[#0C121E] shrink-0">
+      {/* Encabezado limpio y compacto */}
+      <header className="relative z-20 shrink-0 w-full px-4 sm:px-6 py-2 flex items-center justify-between max-w-6xl mx-auto">
+        <div className="flex items-center gap-2 bg-white/85 backdrop-blur-md px-2.5 py-1 rounded-xl border border-white shadow-sm">
+          <div className="w-7 h-7 rounded-lg overflow-hidden bg-[#0C121E] shrink-0">
             <img
               src="/pwa-192x192.png"
               alt="UPPA"
               className="w-full h-full object-cover"
             />
           </div>
-          <span className="text-base font-black tracking-tight text-slate-900 font-display whitespace-nowrap">
+          <span className="text-sm font-extrabold tracking-tight text-[#0B1C26] uppa-auth-editorial-font whitespace-nowrap">
             UPPA
           </span>
         </div>
+
+        {!showForm && (
+          <button
+            type="button"
+            onClick={() => setShowForm(true)}
+            className="text-[11.5px] font-bold text-[#0B1C26]/75 hover:text-[#16A34A] px-2.5 py-1 rounded-lg bg-white/80 backdrop-blur-sm border border-slate-200/70 shadow-xs transition-colors cursor-pointer"
+          >
+            Ingresar ahora →
+          </button>
+        )}
       </header>
 
-      {/* Contenido principal: tarjeta compacta centrada para lucir la ilustración de fondo */}
-      <main className="relative z-10 flex-1 flex items-center justify-center px-4 py-2 sm:py-4 w-full">
-        <div className="w-full max-w-[330px] sm:max-w-[356px] mx-auto">
-          <div className="bg-white/88 backdrop-blur-md rounded-2xl p-3.5 sm:p-4 relative overflow-hidden shadow-[0_14px_40px_rgba(15,23,42,0.14)] border border-white/95">
-            <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-emerald-500 via-green-400 to-sky-400" />
+      {/* Presentación editorial (0s → 4s): texto repartido arriba y abajo, ilustración libre en el centro */}
+      <main className="relative z-10 flex-1 min-h-0 flex flex-col justify-center px-3 py-1 w-full">
+        {!showForm ? (
+          <section
+            className="flex-1 min-h-0 w-full max-w-5xl mx-auto px-2 sm:px-5 pb-3 sm:pb-5 flex flex-col justify-between items-center gap-2 sm:gap-3"
+            aria-label="Presentación UPPA"
+          >
+            {/* Banda superior: fuera del área de tren, edificios y vehículos */}
+            <div className="shrink-0 w-full grid grid-cols-1 sm:grid-cols-[0.82fr_1.18fr] gap-0.5 sm:gap-6 items-baseline text-center sm:text-left">
+              <h1 className="uppa-auth-editorial-font uppa-auth-line-1 text-[1.85rem] sm:text-[2.35rem] md:text-[2.75rem] font-extrabold text-[#0B1C26] leading-[1.03] tracking-[-0.035em]">
+                Cada viaje cuenta
+              </h1>
 
-              {/* Selector de pestaña Registro / Iniciar Sesión */}
-              <div className="flex rounded-xl bg-slate-100/90 p-0.5 mb-2.5 border border-slate-200/80">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAuthMode('register');
-                    setAuthError(null);
-                    setLocalNotice(null);
-                    setAceptaPoliticas(false);
-                  }}
-                  title="Crear una cuenta nueva en UPPA"
-                  className={`flex-1 min-h-[34px] text-[11px] font-bold rounded-lg transition-all cursor-pointer whitespace-nowrap ${
-                    authMode === 'register'
-                      ? 'bg-white text-emerald-700 shadow-sm'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  Registro
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAuthMode('login');
-                    setAuthError(null);
-                    setLocalNotice(null);
-                  }}
-                  title="Ingresar con una cuenta existente"
-                  className={`flex-1 min-h-[34px] text-[11px] font-bold rounded-lg transition-all cursor-pointer whitespace-nowrap ${
-                    authMode === 'login'
-                      ? 'bg-white text-emerald-700 shadow-sm'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  Iniciar Sesión
-                </button>
-              </div>
+              <h2 className="uppa-auth-editorial-font uppa-auth-line-2 sm:text-right text-[1.6rem] sm:text-[2.15rem] md:text-[2.5rem] font-extrabold text-[#0B1C26] leading-[1.04] tracking-[-0.035em]">
+                La ciudad <span className="text-[#1EB258]">también</span> entrega
+              </h2>
+            </div>
 
-              <div className="mb-2.5">
-                <h2 className="text-[15px] font-black text-slate-900 leading-tight">
-                  {authMode === 'register' ? 'Creá tu cuenta' : '¡Hola de nuevo!'}
-                </h2>
-                <p className="text-[11px] text-slate-500 leading-snug mt-0.5">
-                  {authMode === 'register'
-                    ? 'Elegí cómo usás UPPA y completá tus datos.'
-                    : 'Ingresá tu e-mail y contraseña.'}
-                </p>
-              </div>
+            {/* Escenario central despejado: ilustración completa en movimiento sin texto encima */}
+            <div
+              className="relative flex-1 min-h-[210px] w-full flex items-center justify-center overflow-hidden uppa-auth-edge-fade"
+              aria-hidden="true"
+            >
+              <img
+                src={AUTH_BG_IMAGE}
+                alt="Tren, colectivo, taxis, moto, delivery y flete conectados en una misma red urbana"
+                referrerPolicy="no-referrer"
+                className="w-full h-full max-w-[560px] object-contain object-center select-none uppa-auth-showcase-motion"
+              />
+            </div>
 
-              {authError && (
-                <div className="mb-2 p-2 rounded-lg bg-rose-50 border border-rose-200 text-[11px] text-rose-800 flex items-start gap-1.5 animate-in fade-in">
-                  <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-rose-600" />
-                  <div className="flex-1">
-                    <span>
-                      {authError.includes('configuration-not-found') ||
-                      authError.includes('CONFIGURATION_NOT_FOUND')
-                        ? 'Por el momento podés ingresar o registrarte directamente con tu correo y contraseña.'
-                        : authError}
-                    </span>
-                  </div>
+            {/* Banda inferior: fuera del colectivo, moto y repartidor */}
+            <div className="shrink-0 w-full max-w-2xl mx-auto text-center space-y-1 sm:space-y-1.5">
+              <p className="uppa-auth-line-3 text-[1.05rem] sm:text-[1.28rem] md:text-[1.38rem] font-bold text-[#1EB258] tracking-[-0.02em] leading-tight">
+                Cada recorrido cuenta
+              </p>
+
+              <p className="uppa-auth-line-4 text-[0.82rem] sm:text-[0.94rem] md:text-[1rem] font-semibold text-[#1E333F] leading-[1.35] px-1">
+                Tren, autos, motos, deliverys, fletes forman parte de una misma red urbana.
+              </p>
+
+              {/* Indicador lineal de transición (4 segundos) */}
+              <div className="pt-1.5 flex justify-center">
+                <div className="w-40 sm:w-48 h-[4px] rounded-full bg-[#E1E6EB] overflow-hidden">
+                  <div className="h-full w-full rounded-full bg-gradient-to-r from-[#FCE071] via-[#84CBE4] to-[#EF4A4A] uppa-auth-intro-progress" />
                 </div>
-              )}
+              </div>
+            </div>
+          </section>
+        ) : (
+          <div className="w-full max-w-[356px] sm:max-w-[388px] mx-auto uppa-auth-card-reveal">
+            <div className="bg-white/84 backdrop-blur-md rounded-2xl p-3 relative overflow-hidden shadow-[0_12px_36px_rgba(15,23,42,0.13)] border border-white/95">
+              <div className="absolute top-0 left-0 right-0 h-[3px] bg-gradient-to-r from-emerald-500 via-green-400 to-sky-400" />
 
-              {(localNotice || authNotice) && (
-                <div className="mb-2 p-2 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-800 text-center font-semibold flex items-center justify-center gap-1.5 animate-in fade-in">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                  <span>{authNotice || localNotice}</span>
-                </div>
-              )}
+            {/* Selector Registro / Iniciar Sesión */}
+            <div className="flex rounded-xl bg-slate-100/90 p-0.5 mb-2 border border-slate-200/70">
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode('register');
+                  setAuthError(null);
+                  setLocalNotice(null);
+                  setAceptaPoliticas(false);
+                }}
+                title="Crear una cuenta nueva en UPPA"
+                className={`flex-1 min-h-[28px] text-[11px] font-bold rounded-lg transition-all cursor-pointer whitespace-nowrap ${
+                  authMode === 'register'
+                    ? 'bg-white text-emerald-700 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Creá tu cuenta
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode('login');
+                  setAuthError(null);
+                  setLocalNotice(null);
+                }}
+                title="Ingresar con una cuenta existente"
+                className={`flex-1 min-h-[28px] text-[11px] font-bold rounded-lg transition-all cursor-pointer whitespace-nowrap ${
+                  authMode === 'login'
+                    ? 'bg-white text-emerald-700 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Iniciar Sesión
+              </button>
+            </div>
 
-              <form onSubmit={handleSubmit} noValidate className="space-y-2">
-                {authMode === 'register' && (
-                  <>
+            {authError && (
+              <div className="mb-1.5 px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-[10.5px] text-rose-800 flex items-start gap-1.5 animate-in fade-in">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-rose-600" />
+                <span className="flex-1 leading-tight">
+                  {authError.includes('configuration-not-found') ||
+                  authError.includes('CONFIGURATION_NOT_FOUND')
+                    ? 'Por el momento podés ingresar o registrarte directamente con tu correo y contraseña.'
+                    : authError}
+                </span>
+              </div>
+            )}
+
+            {(localNotice || authNotice) && (
+              <div className="mb-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-[10.5px] text-emerald-800 text-center font-semibold flex items-center justify-center gap-1 animate-in fade-in">
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                <span>{authNotice || localNotice}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleSubmit} noValidate className="space-y-1.5">
+              {authMode === 'register' && (
+                <>
+                  {/* Fila compacta: Nombre y Teléfono */}
+                  <div className="grid grid-cols-2 gap-1.5">
                     <div>
-                      <label className="block text-[10.5px] font-bold text-slate-700 mb-0.5">
+                      <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
                         Nombre y apellido
                       </label>
                       <div className="relative">
-                        <UserIcon className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                        <UserIcon className="w-3 h-3 text-slate-400 absolute left-2 top-1/2 -translate-y-1/2" />
                         <input
                           type="text"
                           name="name"
@@ -378,107 +472,111 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
                             setName(e.target.value);
                             if (authError) setAuthError(null);
                           }}
-                          placeholder="Ej: Ana Gómez"
-                          className="w-full min-h-[36px] bg-slate-50 border border-slate-200 rounded-lg pl-8 pr-3 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 transition-colors"
+                          placeholder="Ana Gómez"
+                          className="w-full min-h-[31px] bg-slate-50/90 border border-slate-200 rounded-lg pl-6.5 pr-2 py-1 text-[11px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 transition-colors"
                         />
                       </div>
                     </div>
 
                     <div>
-                      <div className="flex items-center justify-between mb-1">
-                        <label className="text-[10.5px] font-bold text-slate-700">
-                          ¿Cómo vas a usar UPPA?
-                        </label>
-                        <span className="text-[10px] text-slate-500">Obligatorio</span>
-                      </div>
-                      <div className="grid grid-cols-3 gap-1.5">
-                        {ROLE_OPTIONS.map((r) => {
-                          const isSelected = role === r.id;
-                          return (
-                            <button
-                              key={r.id}
-                              type="button"
-                              onClick={() => setRole(r.id)}
-                              title={`${r.label} — ${r.sub}`}
-                              className={`min-h-[46px] py-1.5 px-1 rounded-lg border text-center transition-all cursor-pointer flex flex-col items-center justify-center gap-0.5 ${
-                                isSelected
-                                  ? `${r.activeCls} font-bold shadow-sm`
-                                  : 'bg-slate-50/90 border-slate-200 text-slate-700 hover:bg-white hover:border-slate-300'
-                              }`}
-                            >
-                              <span className="text-base leading-none" aria-hidden="true">
-                                {r.icon}
-                              </span>
-                              <span className="text-[10px] font-bold leading-tight whitespace-nowrap">
-                                {r.label}
-                              </span>
-                            </button>
-                          );
-                        })}
+                      <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
+                        Teléfono
+                      </label>
+                      <div className="relative">
+                        <Phone className="w-3 h-3 text-slate-400 absolute left-2 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="tel"
+                          value={phone}
+                          onChange={(e) => setPhone(e.target.value)}
+                          placeholder="3487 123456"
+                          className="w-full min-h-[31px] bg-slate-50/90 border border-slate-200 rounded-lg pl-6.5 pr-2 py-1 text-[11px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 tabular-nums transition-colors"
+                        />
                       </div>
                     </div>
+                  </div>
 
-                    <div className={`grid gap-2 ${showBarrioField ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                  {/* Selector de rol horizontal ultra-compacto */}
+                  <div>
+                    <div className="flex items-center justify-between mb-0.5">
+                      <label className="text-[9.5px] font-bold text-slate-700">
+                        Tu función en UPPA
+                      </label>
+                      <span className="text-[9px] text-slate-400">Obligatoria</span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1">
+                      {ROLE_OPTIONS.map((r) => {
+                        const isSelected = role === r.id;
+                        return (
+                          <button
+                            key={r.id}
+                            type="button"
+                            onClick={() => setRole(r.id)}
+                            title={`${r.label} — ${r.sub}`}
+                            className={`min-h-[30px] px-1.5 py-1 rounded-lg border transition-all cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap ${
+                              isSelected
+                                ? `${r.activeCls} font-bold shadow-sm`
+                                : 'bg-slate-50/90 border-slate-200 text-slate-700 hover:bg-white hover:border-slate-300'
+                            }`}
+                          >
+                            <span className="text-xs leading-none shrink-0" aria-hidden="true">
+                              {r.icon}
+                            </span>
+                            <span className="text-[10px] font-bold leading-none truncate">
+                              {r.label}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Solo para prestadores: Barrio/Zona y WhatsApp SOS lado a lado */}
+                  {showBarrioField && (
+                    <div className="grid grid-cols-2 gap-1.5">
                       <div>
-                        <label className="block text-[10.5px] font-bold text-slate-700 mb-0.5">
-                          Teléfono
+                        <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
+                          Barrio / Zona
                         </label>
                         <div className="relative">
-                          <Phone className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                          <MapPin className="w-3 h-3 text-slate-400 absolute left-2 top-1/2 -translate-y-1/2" />
                           <input
-                            type="tel"
-                            value={phone}
-                            onChange={(e) => setPhone(e.target.value)}
-                            placeholder="+54 9 3487..."
-                            className="w-full min-h-[36px] bg-slate-50 border border-slate-200 rounded-lg pl-8 pr-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 tabular-nums transition-colors"
+                            type="text"
+                            value={barrio}
+                            onChange={(e) => setBarrio(e.target.value)}
+                            placeholder="Campana Centro"
+                            className="w-full min-h-[31px] bg-slate-50/90 border border-slate-200 rounded-lg pl-6.5 pr-2 py-1 text-[11px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 transition-colors"
                           />
                         </div>
                       </div>
 
-                      {showBarrioField && (
-                        <div>
-                          <label className="block text-[10.5px] font-bold text-slate-700 mb-0.5">
-                            Barrio / Zona
-                          </label>
-                          <div className="relative">
-                            <MapPin className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                            <input
-                              type="text"
-                              value={barrio}
-                              onChange={(e) => setBarrio(e.target.value)}
-                              placeholder="Campana Centro"
-                              className="w-full min-h-[36px] bg-slate-50 border border-slate-200 rounded-lg pl-8 pr-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 transition-colors"
-                            />
-                          </div>
-                        </div>
-                      )}
-                    </div>
-
-                    {isDriverRole && (
-                      <div className="p-2 rounded-xl bg-rose-50/85 border border-rose-200 space-y-1">
-                        <label className="text-[10.5px] font-bold text-rose-900 flex items-center gap-1 flex-wrap">
-                          <Phone className="w-3 h-3 text-rose-600 shrink-0" />
-                          <span>WhatsApp SOS</span>
-                          <span className="text-[9.5px] font-medium text-rose-700">· Opcional</span>
+                      <div>
+                        <label className="block text-[9.5px] font-bold text-rose-700 mb-0.5">
+                          WhatsApp SOS <span className="font-normal text-rose-500">(opc.)</span>
                         </label>
-                        <input
-                          type="tel"
-                          value={sosPhone}
-                          onChange={(e) => setSosPhone(e.target.value)}
-                          placeholder="Ej: 3489 654321"
-                          className="w-full min-h-[34px] bg-white border border-rose-200 focus:border-rose-500 focus:ring-2 focus:ring-rose-500/20 rounded-lg px-2.5 py-1 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none tabular-nums"
-                        />
+                        <div className="relative">
+                          <Phone className="w-3 h-3 text-rose-400 absolute left-2 top-1/2 -translate-y-1/2" />
+                          <input
+                            type="tel"
+                            value={sosPhone}
+                            onChange={(e) => setSosPhone(e.target.value)}
+                            placeholder="3489 654321"
+                            className="w-full min-h-[31px] bg-rose-50/70 border border-rose-200 rounded-lg pl-6.5 pr-2 py-1 text-[11px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-rose-400 focus:ring-2 focus:ring-rose-500/15 tabular-nums transition-colors"
+                          />
+                        </div>
                       </div>
-                    )}
-                  </>
-                )}
+                    </div>
+                  )}
+                </>
+              )}
 
+              {/* Fila compacta: E-mail y Contraseña */}
+              <div className={`grid gap-1.5 ${authMode === 'register' ? 'grid-cols-2' : 'grid-cols-1'}`}>
                 <div>
-                  <label className="block text-[10.5px] font-bold text-slate-700 mb-0.5">
+                  <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
                     E-mail
                   </label>
                   <div className="relative">
-                    <Mail className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                    <Mail className="w-3 h-3 text-slate-400 absolute left-2 top-1/2 -translate-y-1/2" />
                     <input
                       type="email"
                       name="email"
@@ -489,29 +587,30 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
                         setEmail(e.target.value);
                         if (authError) setAuthError(null);
                       }}
-                      placeholder="correo@ejemplo.com"
-                      className="w-full min-h-[36px] bg-slate-50 border border-slate-200 rounded-lg pl-8 pr-3 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 transition-colors"
+                      placeholder="correo@ej.com"
+                      className="w-full min-h-[31px] bg-slate-50/90 border border-slate-200 rounded-lg pl-6.5 pr-2 py-1 text-[11px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 transition-colors"
                     />
                   </div>
                 </div>
 
                 <div>
                   <div className="flex items-center justify-between mb-0.5">
-                    <label className="text-[10.5px] font-bold text-slate-700">
+                    <label className="text-[9.5px] font-bold text-slate-700">
                       Contraseña
                     </label>
-                    <button
-                      type="button"
-                      onClick={() => setIsResetModalOpen(true)}
-                      title="Recuperar contraseña por correo electrónico"
-                      className="text-[10.5px] text-emerald-700 hover:underline transition-colors cursor-pointer font-semibold"
-                    >
-                      ¿Olvidaste tu clave?
-                    </button>
+                    {authMode === 'login' && (
+                      <button
+                        type="button"
+                        onClick={() => setIsResetModalOpen(true)}
+                        title="Recuperar contraseña por correo electrónico"
+                        className="text-[10px] text-emerald-700 hover:underline cursor-pointer font-semibold"
+                      >
+                        ¿Olvidaste tu clave?
+                      </button>
+                    )}
                   </div>
-
                   <div className="relative">
-                    <Lock className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                    <Lock className="w-3 h-3 text-slate-400 absolute left-2 top-1/2 -translate-y-1/2" />
                     <input
                       type={showPassword ? 'text' : 'password'}
                       name="password"
@@ -522,87 +621,76 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
                         setPassword(e.target.value);
                         if (authError) setAuthError(null);
                       }}
-                      placeholder="Mínimo 6 caracteres"
-                      className="w-full min-h-[36px] bg-slate-50 border border-slate-200 rounded-lg pl-8 pr-9 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 transition-colors"
+                      placeholder="Mín. 6 caract."
+                      className="w-full min-h-[31px] bg-slate-50/90 border border-slate-200 rounded-lg pl-6.5 pr-7 py-1 text-[11px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 transition-colors"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword(!showPassword)}
-                      className="absolute right-1.5 top-1/2 -translate-y-1/2 w-7 h-7 flex items-center justify-center rounded-md text-slate-500 hover:text-slate-900 hover:bg-slate-200/60 cursor-pointer"
+                      className="absolute right-1 top-1/2 -translate-y-1/2 w-6 h-6 flex items-center justify-center rounded text-slate-500 hover:text-slate-900 cursor-pointer"
                       title={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
                     >
-                      {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                      {showPassword ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
                     </button>
                   </div>
                 </div>
+              </div>
 
-                {authMode === 'register' && (
-                  <div
-                    className={`px-2.5 py-2 rounded-xl border transition-all ${
-                      aceptaPoliticas
-                        ? 'bg-emerald-50/70 border-emerald-400'
-                        : 'bg-slate-50/90 border-slate-200 hover:border-slate-300'
-                    }`}
-                  >
-                    <label className="flex items-center gap-2 cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={aceptaPoliticas}
-                        onChange={(e) => {
-                          setAceptaPoliticas(e.target.checked);
-                          if (e.target.checked && authError?.includes('Política')) {
-                            setAuthError(null);
-                          }
-                        }}
-                        className="w-3.5 h-3.5 accent-emerald-600 cursor-pointer shrink-0"
-                      />
-                      <div className="text-[11px] text-slate-600 leading-tight">
-                        <span>Acepto la </span>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            setIsPoliticasOpen(true);
-                          }}
-                          className="font-bold text-emerald-700 hover:underline inline-flex items-center gap-0.5 cursor-pointer"
-                        >
-                          <ShieldAlert className="w-3 h-3 text-emerald-600" />
-                          <span>Política &amp; Descargo</span>
-                        </button>
-                      </div>
-                    </label>
-                  </div>
-                )}
+              {authMode === 'register' && (
+                <label className="flex items-center gap-1.5 px-0.5 py-0.5 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={aceptaPoliticas}
+                    onChange={(e) => {
+                      setAceptaPoliticas(e.target.checked);
+                      if (e.target.checked && authError?.includes('Política')) {
+                        setAuthError(null);
+                      }
+                    }}
+                    className="w-3.5 h-3.5 accent-emerald-600 cursor-pointer shrink-0"
+                  />
+                  <span className="text-[10.5px] text-slate-600 leading-tight">
+                    Acepto la{' '}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setIsPoliticasOpen(true);
+                      }}
+                      className="font-bold text-emerald-700 hover:underline inline-flex items-center gap-0.5 cursor-pointer"
+                    >
+                      <ShieldAlert className="w-3 h-3 text-emerald-600" />
+                      <span>Política &amp; Descargo</span>
+                    </button>
+                  </span>
+                </label>
+              )}
 
+              {/* Fila de acciones lado a lado para ahorrar altura */}
+              <div className="flex items-center gap-1.5 pt-0.5">
                 <button
                   type="submit"
                   disabled={isSubmitting || (authMode === 'register' && !aceptaPoliticas)}
                   title={authMode === 'register' ? 'Crear cuenta en UPPA y acceder' : 'Iniciar sesión con email y contraseña'}
-                  className="w-full min-h-[38px] bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 transition-all shadow-[0_6px_16px_rgba(22,163,74,0.26)] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed active:scale-[0.99]"
+                  className="flex-1 min-h-[34px] bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11.5px] rounded-lg flex items-center justify-center gap-1 transition-all shadow-[0_5px_14px_rgba(22,163,74,0.26)] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed active:scale-[0.99] whitespace-nowrap"
                 >
                   {isSubmitting ? (
                     <RefreshCw className="w-3.5 h-3.5 animate-spin" />
                   ) : (
                     <>
-                      <span>{authMode === 'register' ? 'Registrarme e Ingresar' : 'Iniciar Sesión'}</span>
+                      <span>{authMode === 'register' ? 'Registrarme' : 'Ingresar'}</span>
                       <ChevronRight className="w-3.5 h-3.5" />
                     </>
                   )}
                 </button>
-
-                <div className="flex items-center gap-2.5" aria-hidden="true">
-                  <div className="flex-1 h-px bg-slate-200" />
-                  <span className="text-[10px] text-slate-400 font-medium">o</span>
-                  <div className="flex-1 h-px bg-slate-200" />
-                </div>
 
                 <button
                   type="button"
                   onClick={() => setIsGoogleChooserOpen(true)}
                   disabled={isSubmitting}
                   title="Elegir una cuenta de Google para ingresar a UPPA"
-                  className="w-full min-h-[36px] rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 text-xs font-semibold flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer active:scale-[0.99] transition-all shadow-sm"
+                  className="shrink-0 min-h-[34px] px-3 rounded-lg bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 text-[11px] font-semibold flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer active:scale-[0.99] transition-all shadow-sm whitespace-nowrap"
                 >
                   <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24">
                     <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
@@ -610,23 +698,25 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
                     <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"/>
                     <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"/>
                   </svg>
-                  <span>Continuar con Google</span>
-                </button>
-              </form>
-
-              <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-center">
-                <button
-                  type="button"
-                  onClick={() => setIsResetModalOpen(true)}
-                  title="Solicitar enlace para restablecer contraseña"
-                  className="text-slate-500 hover:text-emerald-700 flex items-center gap-1 transition-colors text-[11px] font-medium cursor-pointer"
-                >
-                  <KeyRound className="w-3 h-3" />
-                  <span>Recuperar contraseña</span>
+                  <span>Google</span>
                 </button>
               </div>
+            </form>
+
+            <div className="mt-2 pt-1.5 border-t border-slate-200/70 flex items-center justify-center">
+              <button
+                type="button"
+                onClick={() => setIsResetModalOpen(true)}
+                title="Solicitar enlace para restablecer contraseña"
+                className="text-slate-500 hover:text-emerald-700 flex items-center gap-1 transition-colors text-[10.5px] font-medium cursor-pointer"
+              >
+                <KeyRound className="w-3 h-3" />
+                <span>Recuperar contraseña</span>
+              </button>
             </div>
+          </div>
         </div>
+        )}
       </main>
 
       <ResetPasswordModal
@@ -651,9 +741,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
         }}
       />
 
-      <footer className="relative z-10 w-full px-6 py-3 text-center text-[11px] text-slate-700 font-medium max-w-6xl mx-auto">
-        <span>UPPA · Comunidad de Transporte Zárate ↔ Campana</span>
-      </footer>
+      {showForm && (
+        <footer className="relative z-10 shrink-0 w-full px-6 py-2 text-center text-[11px] text-slate-700 font-medium max-w-6xl mx-auto">
+          <span>UPPA · Comunidad de Transporte Zárate ↔ Campana</span>
+        </footer>
+      )}
     </div>
   );
 };

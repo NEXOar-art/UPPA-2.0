@@ -1958,6 +1958,203 @@ button:not(:disabled):active,
   }
 }
 
+/* ============================================================================
+   UPPA Auth Screen: Fondo ilustrado en movimiento & tipografía editorial
+   ============================================================================ */
+.uppa-auth-editorial-font {
+  font-family: 'Plus Jakarta Sans', 'Montserrat', -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+@keyframes uppa-auth-bg-drift {
+  0% {
+    transform: scale(1.07) translate3d(-1.8%, -0.8%, 0);
+  }
+  33% {
+    transform: scale(1.13) translate3d(1.6%, -0.2%, 0);
+  }
+  66% {
+    transform: scale(1.10) translate3d(0.8%, 1.2%, 0);
+  }
+  100% {
+    transform: scale(1.07) translate3d(-1.8%, -0.8%, 0);
+  }
+}
+
+.uppa-auth-bg-motion {
+  will-change: transform;
+  transform-origin: center center;
+  animation: uppa-auth-bg-drift 20s ease-in-out infinite;
+}
+
+@keyframes uppa-auth-breeze {
+  0% {
+    transform: translate3d(-4%, 0, 0) scale(1);
+    opacity: 0.28;
+  }
+  50% {
+    transform: translate3d(4%, -2%, 0) scale(1.06);
+    opacity: 0.45;
+  }
+  100% {
+    transform: translate3d(-4%, 0, 0) scale(1);
+    opacity: 0.28;
+  }
+}
+
+.uppa-auth-breeze-layer {
+  will-change: transform, opacity;
+  animation: uppa-auth-breeze 14s ease-in-out infinite;
+}
+
+@keyframes uppa-auth-line-reveal {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0) scale(0.98);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.uppa-auth-line-1 {
+  animation: uppa-auth-line-reveal 620ms cubic-bezier(0.16, 1, 0.3, 1) 80ms both;
+}
+
+.uppa-auth-line-2 {
+  animation: uppa-auth-line-reveal 660ms cubic-bezier(0.16, 1, 0.3, 1) 520ms both;
+}
+
+.uppa-auth-line-3 {
+  animation: uppa-auth-line-reveal 640ms cubic-bezier(0.16, 1, 0.3, 1) 920ms both;
+}
+
+.uppa-auth-line-4 {
+  animation: uppa-auth-line-reveal 640ms cubic-bezier(0.16, 1, 0.3, 1) 1220ms both;
+}
+
+@keyframes uppa-auth-speed-streak {
+  0% {
+    transform: translate3d(-35vw, 0, 0);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.55;
+  }
+  82% {
+    opacity: 0.55;
+  }
+  100% {
+    transform: translate3d(115vw, 0, 0);
+    opacity: 0;
+  }
+}
+
+.uppa-auth-speed-streak {
+  will-change: transform, opacity;
+  animation: uppa-auth-speed-streak linear infinite;
+}
+
+@keyframes uppa-auth-intro-progress {
+  from {
+    transform: scaleX(0);
+    transform-origin: left center;
+  }
+  to {
+    transform: scaleX(1);
+    transform-origin: left center;
+  }
+}
+
+.uppa-auth-intro-progress {
+  will-change: transform;
+  animation: uppa-auth-intro-progress 4000ms linear forwards;
+}
+
+@keyframes uppa-auth-showcase-float {
+  0% {
+    transform: scale(1.03) translate3d(-1.4%, -0.5%, 0);
+  }
+  50% {
+    transform: scale(1.06) translate3d(1.4%, 0.6%, 0);
+  }
+  100% {
+    transform: scale(1.03) translate3d(-1.4%, -0.5%, 0);
+  }
+}
+
+.uppa-auth-showcase-motion {
+  will-change: transform;
+  transform-origin: center center;
+  animation: uppa-auth-showcase-float 11s ease-in-out infinite;
+}
+
+.uppa-auth-edge-fade {
+  -webkit-mask-image:
+    linear-gradient(to bottom, transparent 0%, black 7%, black 93%, transparent 100%),
+    linear-gradient(to right, transparent 0%, black 7%, black 93%, transparent 100%);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    linear-gradient(to bottom, transparent 0%, black 7%, black 93%, transparent 100%),
+    linear-gradient(to right, transparent 0%, black 7%, black 93%, transparent 100%);
+  mask-composite: intersect;
+}
+
+@keyframes uppa-access-bar-slide {
+  0% {
+    transform: translate3d(-18%, 0, 0);
+  }
+  50% {
+    transform: translate3d(60%, 0, 0);
+  }
+  100% {
+    transform: translate3d(-18%, 0, 0);
+  }
+}
+
+.uppa-access-bar-runner {
+  will-change: transform;
+  animation: uppa-access-bar-slide 2.1s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+  box-shadow:
+    0 0 0 1px rgba(239, 74, 74, 0.45),
+    0 0 10px rgba(239, 74, 74, 0.35),
+    -8px 0 10px -4px rgba(132, 203, 228, 0.45),
+    -18px 0 12px -6px rgba(252, 224, 113, 0.45);
+}
+
+@keyframes uppa-auth-card-reveal {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 22px, 0) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.uppa-auth-card-reveal {
+  animation: uppa-auth-card-reveal 620ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .uppa-auth-bg-motion,
+  .uppa-auth-showcase-motion,
+  .uppa-auth-breeze-layer,
+  .uppa-auth-speed-streak,
+  .uppa-auth-line-1,
+  .uppa-auth-line-2,
+  .uppa-auth-line-3,
+  .uppa-auth-line-4,
+  .uppa-auth-intro-progress,
+  .uppa-auth-card-reveal,
+  .uppa-access-bar-runner {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}
+
 
 
 
