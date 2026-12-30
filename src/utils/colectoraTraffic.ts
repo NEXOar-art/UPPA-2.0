@@ -26,7 +26,14 @@ export interface ColectoraTrafficStatus extends ColectoraTrafficTheme {
   score: number;
   reportsCount: number;
   chatSignalsCount: number;
+  totalSignalsCount: number;
   clearSignalsCount: number;
+  stageCounts: Record<ColectoraTrafficStage, number>;
+  densityFactor: number;
+  vehiclesCount: number;
+  vehicleMix: { cars: number; buses: number; motos: number };
+  speedCycleSec: number;
+  consensusLabel: string;
   isSentimentConsensus: boolean;
   hasNewerPositiveOverride: boolean;
   latestPositiveReason?: string;
@@ -311,14 +318,39 @@ export function computeColectoraTrafficStatus(
     });
   }
 
-  // Verificar si un reporte positivo reciente ("tránsito fluido y constante") desplaza urgencias anteriores
+  // Conteo real de opiniones por estadio (reportes de mapa + señales recientes del chat)
+  const stageCounts: Record<ColectoraTrafficStage, number> = {
+    fluido: 0,
+    moderado: 0,
+    denso: 0,
+    severa: 0,
+  };
+  for (const s of signals) {
+    stageCounts[s.stage]++;
+  }
+  const totalSignalsCount = signals.length;
+
+  // Verificar si un reporte positivo reciente ("tránsito fluido") desplaza alertas previas:
+  // - Si solo había 1 alerta previa o el peso de opiniones fluidas iguala/equilibra con fuerza a las alertas,
+  //   se normaliza a Fluido.
+  // - Si hay varios usuarios reportando congestión densa/severa y solo 1 persona dice fluido,
+  //   NO se borra la mayoría: se equilibran todas las opiniones ponderadas por recencia y confirmaciones.
   const fluidSignals = signals.filter((s) => s.stage === 'fluido').sort((a, b) => b.ts - a.ts);
   const alertSignals = signals.filter((s) => s.stage !== 'fluido').sort((a, b) => b.ts - a.ts);
   const latestFluid = fluidSignals[0];
   const latestAlert = alertSignals[0];
 
+  const fluidWeightSum = fluidSignals.reduce((acc, s) => acc + s.weight, 0);
+  const alertWeightSum = alertSignals.reduce((acc, s) => acc + s.weight, 0);
+  const strongRecentAlertsCount = alertSignals.filter(
+    (s) => (s.stage === 'severa' || s.stage === 'denso') && nowMs - s.ts <= 30 * 60 * 1000
+  ).length;
+
   const hasNewerPositiveOverride = Boolean(
-    latestFluid && (!latestAlert || latestFluid.ts > latestAlert.ts)
+    latestFluid &&
+      (!latestAlert ||
+        (latestFluid.ts > latestAlert.ts &&
+          (strongRecentAlertsCount <= 1 || fluidWeightSum >= alertWeightSum * 0.65)))
   );
   const displacedAlertReasons = hasNewerPositiveOverride
     ? alertSignals.map((s) => s.reason).slice(0, 4)
@@ -326,37 +358,47 @@ export function computeColectoraTrafficStatus(
 
   let finalStage: ColectoraTrafficStage = 'fluido';
   let finalScore = 0;
+  let densityFactor = 0.08;
   let isSentimentConsensus = false;
 
   if (signals.length === 0) {
     finalStage = 'fluido';
     finalScore = 0;
+    densityFactor = 0.08;
   } else if (hasNewerPositiveOverride) {
     finalStage = 'fluido';
     finalScore = 0;
+    // Si hubo alertas desplazadas recientemente, mantener un leve remanente de movimiento visual
+    densityFactor = alertSignals.length > 0 ? 0.16 : 0.08;
     isSentimentConsensus = signals.length > 1;
   } else if (signals.length === 1) {
     // Un solo reporte: se respeta y publica exactamente ese estadio sin distorsión
     finalStage = signals[0].stage;
     finalScore = STAGE_SEVERITY[finalStage];
+    densityFactor =
+      finalStage === 'fluido'
+        ? 0.08
+        : finalStage === 'moderado'
+        ? 0.42
+        : finalStage === 'denso'
+        ? 0.72
+        : 0.94;
     isSentimentConsensus = false;
   } else {
-    // Múltiples reportes / mensajes: análisis de sentimiento ponderado (solo alertas posteriores al último fluido si existió)
-    const relevantSignals = latestFluid
-      ? signals.filter((s) => s.ts >= latestFluid.ts)
-      : signals;
+    // Múltiples reportes / mensajes: equilibramos TODAS las opiniones vigentes ponderadas por recencia y confirmaciones
     isSentimentConsensus = true;
     let weightedSum = 0;
     let totalWeight = 0;
-    for (const s of relevantSignals) {
+    for (const s of signals) {
       weightedSum += s.severity * s.weight;
       totalWeight += s.weight;
     }
     finalScore = totalWeight > 0 ? Math.round((weightedSum / totalWeight) * 100) / 100 : 0;
+    densityFactor = Math.max(0.08, Math.min(1, finalScore / 3));
 
-    if (finalScore >= 2.4) {
+    if (finalScore >= 2.35) {
       finalStage = 'severa';
-    } else if (finalScore >= 1.5) {
+    } else if (finalScore >= 1.45) {
       finalStage = 'denso';
     } else if (finalScore >= 0.55) {
       finalStage = 'moderado';
@@ -364,6 +406,37 @@ export function computeColectoraTrafficStatus(
       finalStage = 'fluido';
     }
   }
+
+  // Cantidad y velocidad de vehículos animados en la rotonda según el equilibrio real de opiniones
+  const consensusBoost =
+    finalStage === 'severa' && stageCounts.severa >= 3
+      ? 2
+      : finalStage === 'denso' && stageCounts.denso + stageCounts.severa >= 3
+      ? 1
+      : 0;
+  const rawVehicles = Math.round(4 + densityFactor * 14) + consensusBoost;
+  const vehiclesCount = Math.max(4, Math.min(20, rawVehicles));
+
+  // Mezcla realista de autitos, colectivos y motos
+  const buses = vehiclesCount >= 14 ? 3 : vehiclesCount >= 8 ? 2 : 1;
+  const motos = vehiclesCount >= 15 ? 4 : vehiclesCount >= 10 ? 3 : vehiclesCount >= 6 ? 2 : 1;
+  const cars = Math.max(2, vehiclesCount - buses - motos);
+
+  // Duración de 1 vuelta completa (segundos): rápido en fluido, casi detenido en severo
+  const speedCycleSec = Math.round(18 + Math.pow(densityFactor, 1.8) * 102);
+
+  // Resumen legible de opiniones para mostrar transparencia a los usuarios
+  const opinionParts: string[] = [];
+  if (stageCounts.severa > 0) opinionParts.push(`${stageCounts.severa} Severo`);
+  if (stageCounts.denso > 0) opinionParts.push(`${stageCounts.denso} Denso`);
+  if (stageCounts.moderado > 0) opinionParts.push(`${stageCounts.moderado} Moderado`);
+  if (stageCounts.fluido > 0) opinionParts.push(`${stageCounts.fluido} Fluido`);
+  const consensusLabel =
+    opinionParts.length === 0
+      ? 'Sin reportes · Fluido'
+      : opinionParts.length === 1
+      ? opinionParts[0]
+      : opinionParts.join(' · ');
 
   const theme = COLECTORA_TRAFFIC_THEMES[finalStage];
   const reasons = signals
@@ -386,14 +459,7 @@ export function computeColectoraTrafficStatus(
         ? `1 reporte activo · ${theme.label}`
         : `1 reporte en chat · ${theme.label}`;
   } else {
-    const parts: string[] = [];
-    if (reportsCount > 0) {
-      parts.push(`${reportsCount} reporte${reportsCount > 1 ? 's' : ''}`);
-    }
-    if (chatSignalsCount > 0) {
-      parts.push(`${chatSignalsCount} chat`);
-    }
-    summary = `Análisis de sentimiento (${parts.join(' + ')}) · ${theme.label}`;
+    summary = `Equilibrio (${consensusLabel}) · ${theme.label}`;
   }
 
   return {
@@ -401,7 +467,14 @@ export function computeColectoraTrafficStatus(
     score: finalScore,
     reportsCount,
     chatSignalsCount,
+    totalSignalsCount,
     clearSignalsCount,
+    stageCounts,
+    densityFactor,
+    vehiclesCount,
+    vehicleMix: { cars, buses, motos },
+    speedCycleSec,
+    consensusLabel,
     isSentimentConsensus,
     hasNewerPositiveOverride,
     latestPositiveReason: latestFluid?.reason,

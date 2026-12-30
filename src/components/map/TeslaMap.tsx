@@ -146,7 +146,12 @@ import {
   buildRoutePolylineMetrics,
   RoutePolylineMetrics,
   sampleAnimatedBusState,
+  samplePointAtDistance,
 } from '../../utils/routeBusAnimator';
+import {
+  buildRotondaVehicleRoster,
+  buildRotondaVehicleSvg,
+} from '../../utils/rotondaVehicleIcons';
 
 export const CARTOGRAPHY_API_KEY = MAP_CONFIG.API_KEY;
 
@@ -459,6 +464,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
   const linea204LayerRef = useRef<L.LayerGroup | null>(null);
   const limaZarateLayerRef = useRef<L.LayerGroup | null>(null);
   const colectoraLayerRef = useRef<L.LayerGroup | null>(null);
+  const rotondaVehiclesLayerRef = useRef<L.LayerGroup | null>(null);
   const rotondaBadgeLayerRef = useRef<L.LayerGroup | null>(null);
 
   // Passenger Trajectory state for drivers navigating to passenger pickup
@@ -1522,6 +1528,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
     linea204LayerRef.current = L.layerGroup().addTo(map);
     limaZarateLayerRef.current = L.layerGroup().addTo(map);
     colectoraLayerRef.current = L.layerGroup().addTo(map);
+    rotondaVehiclesLayerRef.current = L.layerGroup().addTo(map);
     rotondaBadgeLayerRef.current = L.layerGroup().addTo(map);
 
     mapInstanceRef.current = map;
@@ -3262,6 +3269,31 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       lineJoin: 'round',
     }).addTo(layer);
 
+    const totalOp = colectoraTraffic.totalSignalsCount;
+    const sc = colectoraTraffic.stageCounts;
+    const opinionBarHtml =
+      totalOp > 0
+        ? `<div style="margin-top:6px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;font-size:9px;color:#cbd5e1;margin-bottom:3px;">
+              <span>Equilibrio de ${totalOp} opini${totalOp === 1 ? 'ón' : 'ones'}</span>
+              <span style="font-weight:800;color:${colectoraTraffic.badgeTextColor};">${escapeHtml(colectoraTraffic.consensusLabel)}</span>
+            </div>
+            <div style="display:flex;width:100%;height:5px;border-radius:9999px;overflow:hidden;background:rgba(255,255,255,0.12);gap:1px;">
+              ${sc.fluido > 0 ? `<span style="width:${(sc.fluido / totalOp) * 100}%;background:#22c55e;"></span>` : ''}
+              ${sc.moderado > 0 ? `<span style="width:${(sc.moderado / totalOp) * 100}%;background:#eab308;"></span>` : ''}
+              ${sc.denso > 0 ? `<span style="width:${(sc.denso / totalOp) * 100}%;background:#f97316;"></span>` : ''}
+              ${sc.severa > 0 ? `<span style="width:${(sc.severa / totalOp) * 100}%;background:#ef4444;"></span>` : ''}
+            </div>
+          </div>`
+        : '';
+
+    const vehicleMixHtml = `<div style="margin-top:4px;font-size:9.5px;color:#cbd5e1;display:flex;align-items:center;gap:5px;">
+      <span>🚗 ${colectoraTraffic.vehicleMix.cars}</span>
+      <span>🚌 ${colectoraTraffic.vehicleMix.buses}</span>
+      <span>🏍️ ${colectoraTraffic.vehicleMix.motos}</span>
+      <span style="color:#94a3b8;">· ${colectoraTraffic.vehiclesCount} en simulación real</span>
+    </div>`;
+
     const reasonsHtml =
       colectoraTraffic.reasons.length > 0
         ? `<div style="margin-top:6px;padding-top:6px;border-top:1px solid rgba(255,255,255,0.12);font-size:10px;color:#cbd5e1;display:flex;flex-direction:column;gap:3px;">
@@ -3272,7 +3304,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
         : '';
 
     const tooltipHtml = `
-      <div style="min-width:190px;max-width:255px;line-height:1.3;">
+      <div style="min-width:190px;max-width:265px;line-height:1.3;">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:3px;">
           <span style="font-size:11px;font-weight:900;color:#ffffff;">🛣️ ${COLECTORA_CIRCUIT_NAME}</span>
           <span style="background:${colectoraTraffic.badgeBgCss};color:${colectoraTraffic.badgeTextColor};border:1px solid ${colectoraTraffic.badgeBorderCss};font-size:9.5px;font-weight:900;padding:1px 6px;border-radius:6px;">
@@ -3280,18 +3312,19 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
           </span>
         </div>
         <div style="font-size:10px;color:#e2e8f0;">${escapeHtml(colectoraTraffic.summary)}</div>
-        <div style="font-size:9.5px;color:#94a3b8;margin-top:3px;">Siempre activo · Tocá para ver detalle y referencias</div>
+        ${vehicleMixHtml}
+        <div style="font-size:9.5px;color:#94a3b8;margin-top:3px;">Siempre activo · Tocá para ver detalle y reportar</div>
       </div>
     `;
 
     const popupHtml = `
-      <div style="font-family:inherit;padding:2px;color:#ffffff;max-width:270px;">
+      <div style="font-family:inherit;padding:2px;color:#ffffff;max-width:275px;">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
           <span style="font-size:10px;font-weight:900;text-transform:uppercase;letter-spacing:0.04em;color:${colectoraTraffic.badgeTextColor};">
             🛣️ ${COLECTORA_CIRCUIT_NAME} · En Vivo
           </span>
           <span style="font-size:9px;font-weight:900;padding:1px 5px;border-radius:5px;background:rgba(255,255,255,0.1);color:#e2e8f0;">
-            Siempre activo
+            ${colectoraTraffic.vehiclesCount} veh.
           </span>
         </div>
         <div style="margin-top:5px;padding:6px 8px;border-radius:10px;background:${colectoraTraffic.badgeBgCss};border:1px solid ${colectoraTraffic.badgeBorderCss};display:flex;align-items:center;gap:7px;">
@@ -3301,6 +3334,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
             <div style="font-size:10px;color:#f1f5f9;">${escapeHtml(colectoraTraffic.summary)}</div>
           </div>
         </div>
+        ${opinionBarHtml}
+        ${vehicleMixHtml}
         ${reasonsHtml}
         <div style="margin-top:7px;padding-top:6px;border-top:1px solid rgba(255,255,255,0.12);display:grid;grid-template-columns:1fr 1fr;gap:4px;font-size:9.5px;color:#cbd5e1;">
           <div style="display:flex;align-items:center;gap:4px;"><span style="width:7px;height:7px;border-radius:9999px;background:#22c55e;display:inline-block;"></span>Fluido (Verde)</div>
@@ -3403,6 +3438,123 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
     });
     badgeMarker.addTo(badgeLayer);
   }, [isRotondaIndicatorVisible, colectoraTraffic]);
+
+  // Animación dinámica de autitos, colectivos y motos sobre la traza cerrada de la Rotonda Macdonald
+  // Cantidad, mezcla, velocidad y efecto freno/cola reflejan en vivo el equilibrio real de opiniones.
+  useEffect(() => {
+    if (!mapInstanceRef.current || !rotondaVehiclesLayerRef.current) return;
+    const layer = rotondaVehiclesLayerRef.current;
+    layer.clearLayers();
+
+    const metrics = buildRoutePolylineMetrics(COLECTORA_CIRCUIT_COORDINATES, [], true);
+    if (metrics.totalDistM <= 0 || metrics.coords.length < 2) return;
+
+    const { vehicleMix, densityFactor, speedCycleSec } = colectoraTraffic;
+    const roster = buildRotondaVehicleRoster(vehicleMix, densityFactor);
+    if (roster.length === 0) return;
+
+    const isHeavyBraking = densityFactor >= 0.52;
+    const waveAmplitude =
+      densityFactor >= 0.78 ? 0.016 : densityFactor >= 0.52 ? 0.008 : 0.0;
+    const waveFreq = densityFactor >= 0.78 ? 1.5 : 1.05;
+
+    const computeVehiclePos = (
+      spec: (typeof roster)[number],
+      elapsedSec: number
+    ): { lat: number; lng: number; headingDeg: number } => {
+      const baseProgress = (spec.baseFraction + (elapsedSec / speedCycleSec) * spec.speedJitter) % 1;
+      const stopAndGo =
+        waveAmplitude > 0
+          ? Math.sin(elapsedSec * waveFreq + spec.phaseOffset) * waveAmplitude
+          : 0;
+      let frac = (baseProgress + stopAndGo) % 1;
+      if (frac < 0) frac += 1;
+
+      const sample = samplePointAtDistance(metrics, frac * metrics.totalDistM, 1);
+
+      // Desplazamiento lateral perpendicular mínimo para carriles y sobrepaso sutil de motos
+      const dynamicSway =
+        spec.kind === 'moto' && isHeavyBraking
+          ? Math.sin(elapsedSec * 1.4 + spec.phaseOffset) * 0.000014
+          : 0;
+      const offset = spec.laneOffsetDeg + dynamicSway;
+      const headingRad = (sample.headingDeg * Math.PI) / 180;
+      const latOffset = -Math.sin(headingRad) * offset;
+      const lngOffset = Math.cos(headingRad) * offset * 1.18;
+
+      return {
+        lat: sample.lat + latOffset,
+        lng: sample.lng + lngOffset,
+        headingDeg: sample.headingDeg,
+      };
+    };
+
+    const initSec = Date.now() / 1000;
+    const entries = roster.map((spec) => {
+      const initPos = computeVehiclePos(spec, initSec);
+      const sizeW = spec.kind === 'bus' ? 13 : spec.kind === 'moto' ? 9 : 12;
+      const sizeH = spec.kind === 'bus' ? 24 : spec.kind === 'moto' ? 16 : 19;
+      const svg = buildRotondaVehicleSvg(spec, isHeavyBraking);
+
+      const marker = L.marker([initPos.lat, initPos.lng], {
+        interactive: false,
+        keyboard: false,
+        zIndexOffset: spec.kind === 'bus' ? 452 : spec.kind === 'moto' ? 455 : 450,
+        icon: L.divIcon({
+          className: 'uppa-rotonda-vehicle-wrapper',
+          html: `<div class="uppa-rotonda-vehicle-rot" style="width:${sizeW}px;height:${sizeH}px;transform:rotate(${Math.round(initPos.headingDeg)}deg);">${svg}</div>`,
+          iconSize: [sizeW, sizeH],
+          iconAnchor: [sizeW / 2, sizeH / 2],
+        }),
+      }).addTo(layer);
+
+      return {
+        spec,
+        marker,
+        lastHeading: Math.round(initPos.headingDeg),
+      };
+    });
+
+    let rafId: number | null = null;
+    let lastTickMs = 0;
+
+    const step = (nowMs: number) => {
+      rafId = window.requestAnimationFrame(step);
+      if (document.hidden) return;
+      if (nowMs - lastTickMs < 55) return;
+      lastTickMs = nowMs;
+
+      const elapsedSec = Date.now() / 1000;
+      for (const entry of entries) {
+        const pos = computeVehiclePos(entry.spec, elapsedSec);
+        entry.marker.setLatLng([pos.lat, pos.lng]);
+
+        const roundedHeading = Math.round(pos.headingDeg);
+        if (Math.abs(roundedHeading - entry.lastHeading) >= 2) {
+          entry.lastHeading = roundedHeading;
+          const el = entry.marker.getElement();
+          const rotEl = el?.querySelector<HTMLElement>('.uppa-rotonda-vehicle-rot');
+          if (rotEl) {
+            rotEl.style.transform = `rotate(${roundedHeading}deg)`;
+          }
+        }
+      }
+    };
+
+    rafId = window.requestAnimationFrame(step);
+
+    return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      layer.clearLayers();
+    };
+  }, [
+    colectoraTraffic.vehiclesCount,
+    colectoraTraffic.densityFactor,
+    colectoraTraffic.speedCycleSec,
+    colectoraTraffic.vehicleMix.cars,
+    colectoraTraffic.vehicleMix.buses,
+    colectoraTraffic.vehicleMix.motos,
+  ]);
 
   // Events Markers (Waze Style with Pastel Tones & Category Filtering)
   useEffect(() => {
@@ -6538,6 +6690,56 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
                               <span>{item.btnLabel}</span>
                             </button>
                           ))}
+                        </div>
+
+                        {/* Barra de equilibrio real de opiniones comunitarias */}
+                        <div className="pt-1.5 border-t border-white/10 space-y-1">
+                          <div className="flex items-center justify-between gap-2 text-[9.5px] text-slate-300">
+                            <span>
+                              {colectoraTraffic.totalSignalsCount > 0
+                                ? `Equilibrio · ${colectoraTraffic.consensusLabel}`
+                                : 'Sin reportes activos · Circulación fluida'}
+                            </span>
+                            <span className="font-mono font-bold text-slate-200 shrink-0">
+                              🚗{colectoraTraffic.vehicleMix.cars} 🚌{colectoraTraffic.vehicleMix.buses} 🏍️{colectoraTraffic.vehicleMix.motos}
+                            </span>
+                          </div>
+                          {colectoraTraffic.totalSignalsCount > 0 && (
+                            <div className="flex w-full h-1.5 rounded-full overflow-hidden bg-white/10 gap-px">
+                              {colectoraTraffic.stageCounts.fluido > 0 && (
+                                <span
+                                  className="bg-green-500 h-full transition-all duration-300"
+                                  style={{
+                                    width: `${(colectoraTraffic.stageCounts.fluido / colectoraTraffic.totalSignalsCount) * 100}%`,
+                                  }}
+                                />
+                              )}
+                              {colectoraTraffic.stageCounts.moderado > 0 && (
+                                <span
+                                  className="bg-yellow-400 h-full transition-all duration-300"
+                                  style={{
+                                    width: `${(colectoraTraffic.stageCounts.moderado / colectoraTraffic.totalSignalsCount) * 100}%`,
+                                  }}
+                                />
+                              )}
+                              {colectoraTraffic.stageCounts.denso > 0 && (
+                                <span
+                                  className="bg-orange-500 h-full transition-all duration-300"
+                                  style={{
+                                    width: `${(colectoraTraffic.stageCounts.denso / colectoraTraffic.totalSignalsCount) * 100}%`,
+                                  }}
+                                />
+                              )}
+                              {colectoraTraffic.stageCounts.severa > 0 && (
+                                <span
+                                  className="bg-red-500 h-full transition-all duration-300"
+                                  style={{
+                                    width: `${(colectoraTraffic.stageCounts.severa / colectoraTraffic.totalSignalsCount) * 100}%`,
+                                  }}
+                                />
+                              )}
+                            </div>
+                          )}
                         </div>
                       </div>
                     </div>

@@ -2155,6 +2155,43 @@ button:not(:disabled):active,
   }
 }
 
+/* ============================================================================
+   UPPA Rotonda Macdonald: Vehículos animados según equilibrio de reportes
+   ============================================================================ */
+.uppa-rotonda-vehicle-wrapper {
+  background: transparent !important;
+  border: none !important;
+  pointer-events: none !important;
+}
+
+.uppa-rotonda-vehicle-rot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  will-change: transform;
+  transform-origin: center center;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.72));
+}
+
+@keyframes uppa-rotonda-brake-pulse {
+  0%, 100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.uppa-rotonda-brake-light {
+  animation: uppa-rotonda-brake-pulse 1.15s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .uppa-rotonda-brake-light {
+    animation: none !important;
+  }
+}
+
 
 
 
