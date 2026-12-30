@@ -264,7 +264,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
   };
 
   return (
-    <div className="relative h-dvh min-h-[560px] w-full bg-[#F7FBF8] text-slate-900 flex flex-col justify-between overflow-hidden uppa-auth-editorial-font">
+    <div
+      className={`relative min-h-dvh w-full bg-[#F7FBF8] text-slate-900 flex flex-col justify-between uppa-auth-editorial-font ${
+        showForm ? 'overflow-x-hidden overflow-y-auto' : 'h-dvh min-h-[560px] overflow-hidden'
+      }`}
+    >
       {/* Ilustración de fondo en movimiento continuo */}
       <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden" aria-hidden="true">
         <img
@@ -391,12 +395,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
             </div>
           </section>
         ) : (
-          <div className="w-full max-w-[356px] sm:max-w-[388px] mx-auto uppa-auth-card-reveal">
-            <div className="bg-white/84 backdrop-blur-md rounded-2xl p-3 relative overflow-hidden shadow-[0_12px_36px_rgba(15,23,42,0.13)] border border-white/95">
+          <div className="w-full max-w-[356px] sm:max-w-[388px] mx-auto py-3 sm:py-4 uppa-auth-card-reveal">
+            <div className="bg-white/88 backdrop-blur-md rounded-2xl p-4 sm:p-5 relative overflow-hidden shadow-[0_14px_40px_rgba(15,23,42,0.14)] border border-white/95">
               <div className="absolute top-0 left-0 right-0 h-[3px] bg-gradient-to-r from-emerald-500 via-green-400 to-sky-400" />
 
             {/* Selector Registro / Iniciar Sesión */}
-            <div className="flex rounded-xl bg-slate-100/90 p-0.5 mb-2 border border-slate-200/70">
+            <div className="flex rounded-xl bg-slate-100/90 p-1 mb-3.5 border border-slate-200/70">
               <button
                 type="button"
                 onClick={() => {
@@ -406,7 +410,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
                   setAceptaPoliticas(false);
                 }}
                 title="Crear una cuenta nueva en UPPA"
-                className={`flex-1 min-h-[28px] text-[11px] font-bold rounded-lg transition-all cursor-pointer whitespace-nowrap ${
+                className={`flex-1 min-h-[38px] text-[13px] font-bold rounded-lg transition-all cursor-pointer whitespace-nowrap ${
                   authMode === 'register'
                     ? 'bg-white text-emerald-700 shadow-sm'
                     : 'text-slate-600 hover:text-slate-900'
@@ -422,7 +426,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
                   setLocalNotice(null);
                 }}
                 title="Ingresar con una cuenta existente"
-                className={`flex-1 min-h-[28px] text-[11px] font-bold rounded-lg transition-all cursor-pointer whitespace-nowrap ${
+                className={`flex-1 min-h-[38px] text-[13px] font-bold rounded-lg transition-all cursor-pointer whitespace-nowrap ${
                   authMode === 'login'
                     ? 'bg-white text-emerald-700 shadow-sm'
                     : 'text-slate-600 hover:text-slate-900'
@@ -433,9 +437,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
             </div>
 
             {authError && (
-              <div className="mb-1.5 px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-[10.5px] text-rose-800 flex items-start gap-1.5 animate-in fade-in">
-                <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-rose-600" />
-                <span className="flex-1 leading-tight">
+              <div className="mb-3 px-3 py-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-start gap-2 animate-in fade-in">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+                <span className="flex-1 leading-snug">
                   {authError.includes('configuration-not-found') ||
                   authError.includes('CONFIGURATION_NOT_FOUND')
                     ? 'Por el momento podés ingresar o registrarte directamente con tu correo y contraseña.'
@@ -445,23 +449,23 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
             )}
 
             {(localNotice || authNotice) && (
-              <div className="mb-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-[10.5px] text-emerald-800 text-center font-semibold flex items-center justify-center gap-1 animate-in fade-in">
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+              <div className="mb-3 px-3 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 text-center font-semibold flex items-center justify-center gap-1.5 animate-in fade-in">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                 <span>{authNotice || localNotice}</span>
               </div>
             )}
 
-            <form onSubmit={handleSubmit} noValidate className="space-y-1.5">
+            <form onSubmit={handleSubmit} noValidate className="space-y-3">
               {authMode === 'register' && (
                 <>
-                  {/* Fila compacta: Nombre y Teléfono */}
-                  <div className="grid grid-cols-2 gap-1.5">
+                  {/* Nombre y Teléfono apilados a ancho completo para mejor lectura en móvil */}
+                  <div className="space-y-2.5">
                     <div>
-                      <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
+                      <label className="block text-[11.5px] font-bold text-slate-700 mb-1">
                         Nombre y apellido
                       </label>
                       <div className="relative">
-                        <UserIcon className="w-3 h-3 text-slate-400 absolute left-2 top-1/2 -translate-y-1/2" />
+                        <UserIcon className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                         <input
                           type="text"
                           name="name"
@@ -473,37 +477,37 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
                             if (authError) setAuthError(null);
                           }}
                           placeholder="Ana Gómez"
-                          className="w-full min-h-[31px] bg-slate-50/90 border border-slate-200 rounded-lg pl-6.5 pr-2 py-1 text-[11px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 transition-colors"
+                          className="w-full min-h-[42px] bg-slate-50/90 border border-slate-200 rounded-xl pl-9 pr-3 py-2 text-[14px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 transition-colors"
                         />
                       </div>
                     </div>
 
                     <div>
-                      <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
+                      <label className="block text-[11.5px] font-bold text-slate-700 mb-1">
                         Teléfono
                       </label>
                       <div className="relative">
-                        <Phone className="w-3 h-3 text-slate-400 absolute left-2 top-1/2 -translate-y-1/2" />
+                        <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                         <input
                           type="tel"
                           value={phone}
                           onChange={(e) => setPhone(e.target.value)}
                           placeholder="3487 123456"
-                          className="w-full min-h-[31px] bg-slate-50/90 border border-slate-200 rounded-lg pl-6.5 pr-2 py-1 text-[11px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 tabular-nums transition-colors"
+                          className="w-full min-h-[42px] bg-slate-50/90 border border-slate-200 rounded-xl pl-9 pr-3 py-2 text-[14px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 tabular-nums transition-colors"
                         />
                       </div>
                     </div>
                   </div>
 
-                  {/* Selector de rol horizontal ultra-compacto */}
+                  {/* Selector de rol cómodo para uso táctil */}
                   <div>
-                    <div className="flex items-center justify-between mb-0.5">
-                      <label className="text-[9.5px] font-bold text-slate-700">
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-[11.5px] font-bold text-slate-700">
                         Tu función en UPPA
                       </label>
-                      <span className="text-[9px] text-slate-400">Obligatoria</span>
+                      <span className="text-[10.5px] text-slate-400">Obligatoria</span>
                     </div>
-                    <div className="grid grid-cols-3 gap-1">
+                    <div className="grid grid-cols-3 gap-1.5">
                       {ROLE_OPTIONS.map((r) => {
                         const isSelected = role === r.id;
                         return (
@@ -512,16 +516,16 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
                             type="button"
                             onClick={() => setRole(r.id)}
                             title={`${r.label} — ${r.sub}`}
-                            className={`min-h-[30px] px-1.5 py-1 rounded-lg border transition-all cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap ${
+                            className={`min-h-[42px] px-1.5 py-1.5 rounded-xl border transition-all cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap ${
                               isSelected
                                 ? `${r.activeCls} font-bold shadow-sm`
                                 : 'bg-slate-50/90 border-slate-200 text-slate-700 hover:bg-white hover:border-slate-300'
                             }`}
                           >
-                            <span className="text-xs leading-none shrink-0" aria-hidden="true">
+                            <span className="text-sm leading-none shrink-0" aria-hidden="true">
                               {r.icon}
                             </span>
-                            <span className="text-[10px] font-bold leading-none truncate">
+                            <span className="text-[11px] font-bold leading-none truncate">
                               {r.label}
                             </span>
                           </button>
@@ -530,37 +534,37 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
                     </div>
                   </div>
 
-                  {/* Solo para prestadores: Barrio/Zona y WhatsApp SOS lado a lado */}
+                  {/* Solo para prestadores: Barrio/Zona y WhatsApp SOS amplios */}
                   {showBarrioField && (
-                    <div className="grid grid-cols-2 gap-1.5">
+                    <div className="space-y-2.5">
                       <div>
-                        <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
+                        <label className="block text-[11.5px] font-bold text-slate-700 mb-1">
                           Barrio / Zona
                         </label>
                         <div className="relative">
-                          <MapPin className="w-3 h-3 text-slate-400 absolute left-2 top-1/2 -translate-y-1/2" />
+                          <MapPin className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                           <input
                             type="text"
                             value={barrio}
                             onChange={(e) => setBarrio(e.target.value)}
                             placeholder="Campana Centro"
-                            className="w-full min-h-[31px] bg-slate-50/90 border border-slate-200 rounded-lg pl-6.5 pr-2 py-1 text-[11px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 transition-colors"
+                            className="w-full min-h-[42px] bg-slate-50/90 border border-slate-200 rounded-xl pl-9 pr-3 py-2 text-[14px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 transition-colors"
                           />
                         </div>
                       </div>
 
                       <div>
-                        <label className="block text-[9.5px] font-bold text-rose-700 mb-0.5">
-                          WhatsApp SOS <span className="font-normal text-rose-500">(opc.)</span>
+                        <label className="block text-[11.5px] font-bold text-rose-700 mb-1">
+                          WhatsApp SOS <span className="font-normal text-rose-500">(opcional)</span>
                         </label>
                         <div className="relative">
-                          <Phone className="w-3 h-3 text-rose-400 absolute left-2 top-1/2 -translate-y-1/2" />
+                          <Phone className="w-4 h-4 text-rose-400 absolute left-3 top-1/2 -translate-y-1/2" />
                           <input
                             type="tel"
                             value={sosPhone}
                             onChange={(e) => setSosPhone(e.target.value)}
                             placeholder="3489 654321"
-                            className="w-full min-h-[31px] bg-rose-50/70 border border-rose-200 rounded-lg pl-6.5 pr-2 py-1 text-[11px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-rose-400 focus:ring-2 focus:ring-rose-500/15 tabular-nums transition-colors"
+                            className="w-full min-h-[42px] bg-rose-50/70 border border-rose-200 rounded-xl pl-9 pr-3 py-2 text-[14px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-rose-400 focus:ring-2 focus:ring-rose-500/15 tabular-nums transition-colors"
                           />
                         </div>
                       </div>
@@ -569,14 +573,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
                 </>
               )}
 
-              {/* Fila compacta: E-mail y Contraseña */}
-              <div className={`grid gap-1.5 ${authMode === 'register' ? 'grid-cols-2' : 'grid-cols-1'}`}>
+              {/* E-mail y Contraseña apilados a ancho completo para visibilidad total */}
+              <div className="space-y-2.5">
                 <div>
-                  <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
+                  <label className="block text-[11.5px] font-bold text-slate-700 mb-1">
                     E-mail
                   </label>
                   <div className="relative">
-                    <Mail className="w-3 h-3 text-slate-400 absolute left-2 top-1/2 -translate-y-1/2" />
+                    <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="email"
                       name="email"
@@ -587,15 +591,15 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
                         setEmail(e.target.value);
                         if (authError) setAuthError(null);
                       }}
-                      placeholder="correo@ej.com"
-                      className="w-full min-h-[31px] bg-slate-50/90 border border-slate-200 rounded-lg pl-6.5 pr-2 py-1 text-[11px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 transition-colors"
+                      placeholder="correo@ejemplo.com"
+                      className="w-full min-h-[42px] bg-slate-50/90 border border-slate-200 rounded-xl pl-9 pr-3 py-2 text-[14px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 transition-colors"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <div className="flex items-center justify-between mb-0.5">
-                    <label className="text-[9.5px] font-bold text-slate-700">
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-[11.5px] font-bold text-slate-700">
                       Contraseña
                     </label>
                     {authMode === 'login' && (
@@ -603,14 +607,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
                         type="button"
                         onClick={() => setIsResetModalOpen(true)}
                         title="Recuperar contraseña por correo electrónico"
-                        className="text-[10px] text-emerald-700 hover:underline cursor-pointer font-semibold"
+                        className="text-[11.5px] text-emerald-700 hover:underline cursor-pointer font-semibold"
                       >
                         ¿Olvidaste tu clave?
                       </button>
                     )}
                   </div>
                   <div className="relative">
-                    <Lock className="w-3 h-3 text-slate-400 absolute left-2 top-1/2 -translate-y-1/2" />
+                    <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type={showPassword ? 'text' : 'password'}
                       name="password"
@@ -621,23 +625,23 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
                         setPassword(e.target.value);
                         if (authError) setAuthError(null);
                       }}
-                      placeholder="Mín. 6 caract."
-                      className="w-full min-h-[31px] bg-slate-50/90 border border-slate-200 rounded-lg pl-6.5 pr-7 py-1 text-[11px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 transition-colors"
+                      placeholder="Mínimo 6 caracteres"
+                      className="w-full min-h-[42px] bg-slate-50/90 border border-slate-200 rounded-xl pl-9 pr-10 py-2 text-[14px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 transition-colors"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword(!showPassword)}
-                      className="absolute right-1 top-1/2 -translate-y-1/2 w-6 h-6 flex items-center justify-center rounded text-slate-500 hover:text-slate-900 cursor-pointer"
+                      className="absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 cursor-pointer"
                       title={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
                     >
-                      {showPassword ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
                   </div>
                 </div>
               </div>
 
               {authMode === 'register' && (
-                <label className="flex items-center gap-1.5 px-0.5 py-0.5 cursor-pointer select-none">
+                <label className="flex items-center gap-2 px-0.5 py-1 cursor-pointer select-none">
                   <input
                     type="checkbox"
                     checked={aceptaPoliticas}
@@ -647,9 +651,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
                         setAuthError(null);
                       }
                     }}
-                    className="w-3.5 h-3.5 accent-emerald-600 cursor-pointer shrink-0"
+                    className="w-4 h-4 accent-emerald-600 cursor-pointer shrink-0"
                   />
-                  <span className="text-[10.5px] text-slate-600 leading-tight">
+                  <span className="text-[12px] text-slate-600 leading-snug">
                     Acepto la{' '}
                     <button
                       type="button"
@@ -658,29 +662,29 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
                         e.stopPropagation();
                         setIsPoliticasOpen(true);
                       }}
-                      className="font-bold text-emerald-700 hover:underline inline-flex items-center gap-0.5 cursor-pointer"
+                      className="font-bold text-emerald-700 hover:underline inline-flex items-center gap-1 cursor-pointer"
                     >
-                      <ShieldAlert className="w-3 h-3 text-emerald-600" />
+                      <ShieldAlert className="w-3.5 h-3.5 text-emerald-600" />
                       <span>Política &amp; Descargo</span>
                     </button>
                   </span>
                 </label>
               )}
 
-              {/* Fila de acciones lado a lado para ahorrar altura */}
-              <div className="flex items-center gap-1.5 pt-0.5">
+              {/* Fila de acciones con altura cómoda */}
+              <div className="flex items-center gap-2 pt-1">
                 <button
                   type="submit"
                   disabled={isSubmitting || (authMode === 'register' && !aceptaPoliticas)}
                   title={authMode === 'register' ? 'Crear cuenta en UPPA y acceder' : 'Iniciar sesión con email y contraseña'}
-                  className="flex-1 min-h-[34px] bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11.5px] rounded-lg flex items-center justify-center gap-1 transition-all shadow-[0_5px_14px_rgba(22,163,74,0.26)] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed active:scale-[0.99] whitespace-nowrap"
+                  className="flex-1 min-h-[44px] bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[13.5px] rounded-xl flex items-center justify-center gap-1.5 transition-all shadow-[0_6px_16px_rgba(22,163,74,0.28)] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed active:scale-[0.99] whitespace-nowrap"
                 >
                   {isSubmitting ? (
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                    <RefreshCw className="w-4 h-4 animate-spin" />
                   ) : (
                     <>
                       <span>{authMode === 'register' ? 'Registrarme' : 'Ingresar'}</span>
-                      <ChevronRight className="w-3.5 h-3.5" />
+                      <ChevronRight className="w-4 h-4" />
                     </>
                   )}
                 </button>
@@ -690,9 +694,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
                   onClick={() => setIsGoogleChooserOpen(true)}
                   disabled={isSubmitting}
                   title="Elegir una cuenta de Google para ingresar a UPPA"
-                  className="shrink-0 min-h-[34px] px-3 rounded-lg bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 text-[11px] font-semibold flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer active:scale-[0.99] transition-all shadow-sm whitespace-nowrap"
+                  className="shrink-0 min-h-[44px] px-3.5 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 text-[13px] font-semibold flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer active:scale-[0.99] transition-all shadow-sm whitespace-nowrap"
                 >
-                  <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24">
+                  <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24">
                     <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
                     <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
                     <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"/>
@@ -703,14 +707,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin }) => {
               </div>
             </form>
 
-            <div className="mt-2 pt-1.5 border-t border-slate-200/70 flex items-center justify-center">
+            <div className="mt-3.5 pt-3 border-t border-slate-200/70 flex items-center justify-center">
               <button
                 type="button"
                 onClick={() => setIsResetModalOpen(true)}
                 title="Solicitar enlace para restablecer contraseña"
-                className="text-slate-500 hover:text-emerald-700 flex items-center gap-1 transition-colors text-[10.5px] font-medium cursor-pointer"
+                className="text-slate-500 hover:text-emerald-700 flex items-center gap-1.5 transition-colors text-[12px] font-medium min-h-[28px] cursor-pointer"
               >
-                <KeyRound className="w-3 h-3" />
+                <KeyRound className="w-3.5 h-3.5" />
                 <span>Recuperar contraseña</span>
               </button>
             </div>
