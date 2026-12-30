@@ -27,6 +27,7 @@ export default defineConfig(({command}) => {
           'pwa-192x192.png',
           'pwa-512x512.png',
           'pwa-maskable-512x512.png',
+          'assets/aistudio/UPPA_APP_PWA_31a9c78c.jpeg',
         ],
         manifest: {
           id: '/',

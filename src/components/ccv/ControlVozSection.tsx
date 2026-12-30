@@ -287,6 +287,8 @@ const BARGE_IN_SHORT_CUES = new Set([
   'basta',
   'silencio',
   'callate',
+  'asistente',
+  'asitente',
   'mapa',
   'sos',
   'chat',
@@ -1581,7 +1583,9 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
         speechGapAvgMsRef.current = 320;
         speechSamplesRef.current = 0;
         setIsSmartResponding(false);
-        setIsListening(true);
+        if (!voiceMutedRef.current) {
+          setIsListening(true);
+        }
       };
 
       const handleResult = (e: SpeechRecognitionEventLike) => {
@@ -1591,7 +1595,9 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
         needsGestureMicUnlockRef.current = false;
         if (!isListeningRef.current) {
           isListeningRef.current = true;
-          setIsListening(true);
+          if (!voiceMutedRef.current) {
+            setIsListening(true);
+          }
         }
         let interimPhrase = '';
         let finalizedPhrase = '';
@@ -1696,34 +1702,56 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
           setIsVoiceMuted(true);
           stopSpeaking();
           setAssistantReplyText(
-            'Asistente en silencio. Decí "habilitar asistente", "desmutear" o "hablá" (o tocá Activar voz) para conversar otra vez.'
+            'Asistente en silencio. Decí "Asistente" (o tocá el micrófono) para que vuelva a hablar.'
           );
-          micEnabledRef.current = false;
+          // Mantener escucha pasiva encendida para que el comando "Asistente" lo reactive por voz
+          pushToTalkActiveRef.current = false;
+          micEnabledRef.current = true;
+          setIsListening(false);
           playMicroSound('ui_tap');
           return;
         }
 
-        // Reactivación / desmuteo instantáneo de voz si está silenciada
-        if (
-          voiceMutedRef.current &&
-          parseVoiceMuteCommand(candidateText, { isFinal: Boolean(finalizedPhrase) }) === 'unmute'
-        ) {
-          latestInterimRef.current = '';
-          clearBargeInPromptTimer();
-          clearInterimCommitTimer();
-          lastDispatchedNormRef.current = {
-            text: normalizeUppaText(candidateText),
-            at: Date.now(),
-          };
-          voiceMutedRef.current = false;
-          setGlobalAssistantVoiceMuted(false);
-          setIsVoiceMuted(false);
-          playMicroSound('ui_tap');
-          void speakText(
-            '¡Listo! Ya estoy habilitado de nuevo y te escucho. Decime qué necesitás.',
-            'none',
-            'instant_shortcut'
-          );
+        // Reactivación / desmuteo instantáneo de voz si está silenciada (ej: "asistente")
+        if (voiceMutedRef.current) {
+          if (
+            parseVoiceMuteCommand(candidateText, { isFinal: Boolean(finalizedPhrase) }) === 'unmute'
+          ) {
+            latestInterimRef.current = '';
+            accumulatedFinalRef.current = '';
+            clearBargeInPromptTimer();
+            clearInterimCommitTimer();
+            lastDispatchedNormRef.current = {
+              text: normalizeUppaText(candidateText),
+              at: Date.now(),
+            };
+            voiceMutedRef.current = false;
+            setGlobalAssistantVoiceMuted(false);
+            setIsVoiceMuted(false);
+            pushToTalkActiveRef.current = false;
+            micEnabledRef.current = false;
+            setIsListening(false);
+            try {
+              rec.onstart = null;
+              rec.onresult = null;
+              rec.onerror = null;
+              rec.onend = null;
+              rec.stop();
+            } catch {
+              try {
+                rec.abort();
+              } catch {}
+            }
+            if (recognitionRef.current === rec) recognitionRef.current = null;
+            isListeningRef.current = false;
+            playMicroSound('ui_tap');
+            void speakText(
+              '¡Listo! Ya estoy habilitado de nuevo y te escucho. Decime qué necesitás.',
+              'none',
+              'instant_shortcut'
+            );
+          }
+          // En modo silencio ignorar cualquier otro audio para no interrumpir ni responder
           return;
         }
 
@@ -1871,6 +1899,30 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
             ? `${prevFinal} ${pendingInterim}`
             : pendingInterim;
           latestInterimRef.current = '';
+        }
+
+        // Si está en modo silencio, NO procesar frases acumuladas: solo reanudar escucha pasiva del comando "Asistente"
+        if (voiceMutedRef.current) {
+          accumulatedFinalRef.current = '';
+          latestInterimRef.current = '';
+          setIsListening(false);
+          setIsUserVoiceDetected(false);
+          if (micEnabledRef.current && !micDeniedRef.current && document.visibilityState === 'visible') {
+            clearRestartMicTimer();
+            restartMicTimerRef.current = window.setTimeout(() => {
+              restartMicTimerRef.current = null;
+              if (
+                isMountedRef.current &&
+                voiceMutedRef.current &&
+                micEnabledRef.current &&
+                !micDeniedRef.current &&
+                !recognitionRef.current
+              ) {
+                startContinuousListening();
+              }
+            }, 260);
+          }
+          return;
         }
 
         // Si ya capturamos una pregunta y el navegador detectó silencio cerrando la sesión, cortar y responder rápido
@@ -3415,7 +3467,26 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
           setGlobalAssistantVoiceMuted(true);
           setIsVoiceMuted(true);
           stopSpeaking();
+          setAssistantReplyText(
+            'Asistente en silencio. Decí "Asistente" (o tocá el micrófono) para que vuelva a hablar.'
+          );
+          pushToTalkActiveRef.current = false;
+          micEnabledRef.current = true;
+          setIsListening(false);
           playMicroSound('ui_tap');
+          clearRestartMicTimer();
+          restartMicTimerRef.current = window.setTimeout(() => {
+            restartMicTimerRef.current = null;
+            if (
+              isMountedRef.current &&
+              voiceMutedRef.current &&
+              micEnabledRef.current &&
+              !micDeniedRef.current &&
+              !recognitionRef.current
+            ) {
+              startContinuousListeningRef.current();
+            }
+          }, 240);
           return;
         }
         if (result.voiceControlAction === 'unmute_voice') {
@@ -4046,7 +4117,9 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
             : isSmartResponding
             ? 'Respondiendo…'
             : isSpeaking
-            ? 'Tocá el micrófono para interrumpir y hablar'
+            ? 'Tocá el micrófono o decí "Silencio" para pausar la voz'
+            : isVoiceMuted
+            ? 'En silencio · Decí "Asistente" o tocá el micrófono para que hable'
             : 'Tocá el micrófono y hacé tu pregunta'}
         </p>
       </div>

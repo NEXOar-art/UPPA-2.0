@@ -128,8 +128,11 @@ export function parseVoiceMuteCommand(
 
   const words = norm.split(' ');
 
-  // Reactivar / habilitar / desmutear / volver a hablar
+  // Reactivar / habilitar / desmutear / volver a hablar (incluye decir solo "asistente")
   if (
+    /^(?:(?:hola|oye|ey|che|buenas|vamos|dale|eh)\s+)?(?:asis?tente(?:\s+uppa|\s+de\s+voz|\s+por\s+voz)?)(?:\s+(?:por\s+favor|ahora|ya|de\s+nuevo|otra\s+vez|habla|hablame|volve|volver|activar|activa|habilitar|habilita))?$/.test(
+      norm
+    ) ||
     /^(?:(?:por\s+favor\s+)?(?:quitar|quita|sacar|saca|desactivar|desactiva|apagar|apaga|salir\s+del?)\s+(?:el\s+)?(?:modo\s+)?silencio|(?:activar|activa|reactivar|reactiva|reanudar|reanuda|encender|encende|prender|prende|habilitar|habilita|volver\s+a\s+activar)\s+(?:la\s+|el\s+)?(?:voz(?:\s+(?:del\s+asis?tente|uppa|de\s+uppa))?|asis?tente(?:\s+uppa|\s+de\s+voz|\s+por\s+voz)?)|(?:desmutear|desmutea|desmuteate|desilenciar|desilencia)(?:\s+(?:la\s+)?voz|\s+(?:el\s+)?asis?tente|\s+uppa)?|(?:habilitar|habilita|reanudar|reanuda|habla|hablame|hablar|segui|continua|continuar|escuchame|te\s+escucho|con\s+voz|podes\s+hablar|ya\s+podes\s+hablar|volve\s+a\s+hablar|volver\s+a\s+hablar|habla\s+de\s+nuevo|segui\s+hablando))(?:\s+(?:por\s+favor|ahora|ya|de\s+nuevo|otra\s+vez))*$/.test(
       norm
     ) ||

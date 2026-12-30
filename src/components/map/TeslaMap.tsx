@@ -141,6 +141,12 @@ import {
 } from '../../data/colectoraCircuitRoute';
 import { computeColectoraTrafficStatus, isColectoraMapEvent } from '../../utils/colectoraTraffic';
 import { computeEventExpiresAtMs, isMapEventExpired } from '../../utils/eventExpiration';
+import {
+  AnimatedBusSpec,
+  buildRoutePolylineMetrics,
+  RoutePolylineMetrics,
+  sampleAnimatedBusState,
+} from '../../utils/routeBusAnimator';
 
 export const CARTOGRAPHY_API_KEY = MAP_CONFIG.API_KEY;
 
@@ -3955,32 +3961,436 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
     });
   }, [events, selectedEvent, onSelectEvent, showEvents, activeEventCategories, eventsExpiryTick, currentCorridor]);
 
-  // Live Buses Markers (Tesla Minimalist Style)
+  // Animación fluida de colectivos sobre el trazado exacto (polyline) de TODAS las líneas activas
   useEffect(() => {
     if (!mapInstanceRef.current || !busesLayerRef.current) return;
     const layer = busesLayerRef.current;
     layer.clearLayers();
 
-    liveBuses.forEach((bus) => {
+    const specs: AnimatedBusSpec[] = [];
+
+    // Línea 228 (Malvinas ↔ Zárate)
+    if (showStops && totalRoute.coordinates.length >= 2) {
+      specs.push(
+        {
+          id: 'anim-228-38',
+          routeId: totalRoute.id,
+          routeLabel: 'Línea 228 (Malvinas ↔ Zárate)',
+          routeCode: '228',
+          internalNumber: 'Int. 38',
+          color: '#06b6d4',
+          glowColor: 'rgba(6,182,212,0.55)',
+          textColor: '#04131c',
+          startFraction: 0.14,
+          startDirection: 1,
+          speedKmH: 42,
+          coords: totalRoute.coordinates,
+          stops: totalRoute.stops,
+        },
+        {
+          id: 'anim-228-15',
+          routeId: totalRoute.id,
+          routeLabel: 'Línea 228 (Malvinas ↔ Zárate)',
+          routeCode: '228',
+          internalNumber: 'Int. 15',
+          color: '#06b6d4',
+          glowColor: 'rgba(6,182,212,0.55)',
+          textColor: '#04131c',
+          startFraction: 0.56,
+          startDirection: -1,
+          speedKmH: 36,
+          speedFactor: 0.92,
+          coords: totalRoute.coordinates,
+          stops: totalRoute.stops,
+        },
+        {
+          id: 'anim-228-22',
+          routeId: totalRoute.id,
+          routeLabel: 'Línea 228 (Malvinas ↔ Zárate)',
+          routeCode: '228',
+          internalNumber: 'Int. 22',
+          color: '#22d3ee',
+          glowColor: 'rgba(34,211,238,0.5)',
+          textColor: '#04131c',
+          startFraction: 0.84,
+          startDirection: -1,
+          speedKmH: 39,
+          speedFactor: 1.05,
+          coords: totalRoute.coordinates,
+          stops: totalRoute.stops,
+        }
+      );
+    }
+
+    // Corredor Zárate ↔ Luján (RP 6)
+    if (showZarateLujanRoute && ZARATE_LUJAN_COORDINATES.length >= 2) {
+      specs.push(
+        {
+          id: 'anim-zl-01',
+          routeId: ZARATE_LUJAN_ROUTE_ID,
+          routeLabel: 'Zárate ↔ Luján (RP 6)',
+          routeCode: 'Z-L',
+          internalNumber: 'Int. L-01',
+          color: ZARATE_LUJAN_ROUTE_COLOR,
+          glowColor: 'rgba(217,70,239,0.55)',
+          textColor: '#ffffff',
+          startFraction: 0.18,
+          startDirection: 1,
+          speedKmH: 52,
+          coords: ZARATE_LUJAN_COORDINATES,
+          stops: ZARATE_LUJAN_STOPS,
+        },
+        {
+          id: 'anim-zl-02',
+          routeId: ZARATE_LUJAN_ROUTE_ID,
+          routeLabel: 'Zárate ↔ Luján (RP 6)',
+          routeCode: 'Z-L',
+          internalNumber: 'Int. L-02',
+          color: ZARATE_LUJAN_ROUTE_COLOR,
+          glowColor: 'rgba(217,70,239,0.55)',
+          textColor: '#ffffff',
+          startFraction: 0.72,
+          startDirection: -1,
+          speedKmH: 48,
+          speedFactor: 0.94,
+          coords: ZARATE_LUJAN_COORDINATES,
+          stops: ZARATE_LUJAN_STOPS,
+        }
+      );
+    }
+
+    // Corredor Zárate ↔ Escobar (Panamericana)
+    if (showZarateEscobarRoute && ZARATE_ESCOBAR_COORDINATES.length >= 2) {
+      specs.push(
+        {
+          id: 'anim-ze-01',
+          routeId: ZARATE_ESCOBAR_ROUTE_ID,
+          routeLabel: 'Zárate ↔ Escobar',
+          routeCode: 'Z-E',
+          internalNumber: 'Int. E-01',
+          color: ZARATE_ESCOBAR_ROUTE_COLOR,
+          glowColor: 'rgba(16,185,129,0.55)',
+          textColor: '#052e16',
+          startFraction: 0.22,
+          startDirection: 1,
+          speedKmH: 54,
+          coords: ZARATE_ESCOBAR_COORDINATES,
+          stops: ZARATE_ESCOBAR_STOPS,
+        },
+        {
+          id: 'anim-ze-02',
+          routeId: ZARATE_ESCOBAR_ROUTE_ID,
+          routeLabel: 'Zárate ↔ Escobar',
+          routeCode: 'Z-E',
+          internalNumber: 'Int. E-02',
+          color: ZARATE_ESCOBAR_ROUTE_COLOR,
+          glowColor: 'rgba(16,185,129,0.55)',
+          textColor: '#052e16',
+          startFraction: 0.76,
+          startDirection: -1,
+          speedKmH: 49,
+          speedFactor: 0.93,
+          coords: ZARATE_ESCOBAR_COORDINATES,
+          stops: ZARATE_ESCOBAR_STOPS,
+        }
+      );
+    }
+
+    // Línea 194 (Zárate ↔ Once)
+    if (showLinea194Route && LINEA_194_COORDINATES.length >= 2) {
+      specs.push(
+        {
+          id: 'anim-194-01',
+          routeId: LINEA_194_ROUTE_ID,
+          routeLabel: 'Línea 194 (Zárate ↔ Once)',
+          routeCode: '194',
+          internalNumber: 'Int. 194-01',
+          color: LINEA_194_ROUTE_COLOR,
+          glowColor: 'rgba(249,115,22,0.55)',
+          textColor: '#1c0a00',
+          startFraction: 0.12,
+          startDirection: 1,
+          speedKmH: 60,
+          coords: LINEA_194_COORDINATES,
+          stops: LINEA_194_STOPS,
+        },
+        {
+          id: 'anim-194-02',
+          routeId: LINEA_194_ROUTE_ID,
+          routeLabel: 'Línea 194 (Zárate ↔ Once)',
+          routeCode: '194',
+          internalNumber: 'Int. 194-02',
+          color: LINEA_194_ROUTE_COLOR,
+          glowColor: 'rgba(249,115,22,0.55)',
+          textColor: '#1c0a00',
+          startFraction: 0.64,
+          startDirection: -1,
+          speedKmH: 56,
+          speedFactor: 0.95,
+          coords: LINEA_194_COORDINATES,
+          stops: LINEA_194_STOPS,
+        }
+      );
+    }
+
+    // Línea 204 (Zárate ↔ Escobar)
+    if (showLinea204Route && LINEA_204_COORDINATES.length >= 2) {
+      specs.push(
+        {
+          id: 'anim-204-01',
+          routeId: LINEA_204_ROUTE_ID,
+          routeLabel: 'Línea 204 (Zárate ↔ Escobar)',
+          routeCode: '204',
+          internalNumber: 'Int. 204-01',
+          color: LINEA_204_ROUTE_COLOR,
+          glowColor: 'rgba(99,102,241,0.55)',
+          textColor: '#ffffff',
+          startFraction: 0.16,
+          startDirection: 1,
+          speedKmH: 45,
+          coords: LINEA_204_COORDINATES,
+          stops: LINEA_204_STOPS,
+        },
+        {
+          id: 'anim-204-02',
+          routeId: LINEA_204_ROUTE_ID,
+          routeLabel: 'Línea 204 (Zárate ↔ Escobar)',
+          routeCode: '204',
+          internalNumber: 'Int. 204-02',
+          color: LINEA_204_ROUTE_COLOR,
+          glowColor: 'rgba(99,102,241,0.55)',
+          textColor: '#ffffff',
+          startFraction: 0.68,
+          startDirection: -1,
+          speedKmH: 41,
+          speedFactor: 0.91,
+          coords: LINEA_204_COORDINATES,
+          stops: LINEA_204_STOPS,
+        }
+      );
+    }
+
+    // Corredor Lima ↔ Zárate
+    if (showLimaZarateRoute && LIMA_ZARATE_COORDINATES.length >= 2) {
+      specs.push(
+        {
+          id: 'anim-lz-01',
+          routeId: LIMA_ZARATE_ROUTE_ID,
+          routeLabel: 'Lima ↔ Zárate',
+          routeCode: 'L-Z',
+          internalNumber: 'Int. LZ-01',
+          color: LIMA_ZARATE_ROUTE_COLOR,
+          glowColor: 'rgba(244,63,94,0.55)',
+          textColor: '#ffffff',
+          startFraction: 0.2,
+          startDirection: 1,
+          speedKmH: 44,
+          coords: LIMA_ZARATE_COORDINATES,
+          stops: LIMA_ZARATE_STOPS,
+        },
+        {
+          id: 'anim-lz-02',
+          routeId: LIMA_ZARATE_ROUTE_ID,
+          routeLabel: 'Lima ↔ Zárate',
+          routeCode: 'L-Z',
+          internalNumber: 'Int. LZ-02',
+          color: LIMA_ZARATE_ROUTE_COLOR,
+          glowColor: 'rgba(244,63,94,0.55)',
+          textColor: '#ffffff',
+          startFraction: 0.74,
+          startDirection: -1,
+          speedKmH: 40,
+          speedFactor: 0.94,
+          coords: LIMA_ZARATE_COORDINATES,
+          stops: LIMA_ZARATE_STOPS,
+        }
+      );
+    }
+
+    // Circuito Colectora (siempre visible sobre la traza de Colectora)
+    if (!isTrainCorridorActive && COLECTORA_CIRCUIT_COORDINATES.length >= 2) {
+      specs.push({
+        id: 'anim-colectora-01',
+        routeId: 'colectora-circuit',
+        routeLabel: COLECTORA_CIRCUIT_NAME,
+        routeCode: 'COL',
+        internalNumber: 'Int. C-01',
+        color: colectoraTraffic.color,
+        glowColor: colectoraTraffic.glowColor,
+        textColor: '#0f172a',
+        startFraction: 0.35,
+        startDirection: 1,
+        speedKmH: 48,
+        oneWaySeconds: 85,
+        isLoop: true,
+        coords: COLECTORA_CIRCUIT_COORDINATES,
+        stops: [],
+      });
+    }
+
+    // Cualquier otra línea de colectivo seleccionada manualmente desde el selector (ej. Ariel del Plata, Local Zárate, Vigalondo)
+    const coveredRouteIds = new Set(specs.map((s) => s.routeId));
+    const selectedCustomRoute = routes.find(
+      (r) =>
+        r.id === selectedRouteId &&
+        !coveredRouteIds.has(r.id) &&
+        r.coordinates.length >= 2
+    );
+    if (!isTrainCorridorActive && selectedCustomRoute) {
+      specs.push(
+        {
+          id: `anim-custom-${selectedCustomRoute.id}-1`,
+          routeId: selectedCustomRoute.id,
+          routeLabel: selectedCustomRoute.shortName || selectedCustomRoute.name,
+          routeCode: selectedCustomRoute.code || 'BUS',
+          internalNumber: 'Int. 01',
+          color: selectedCustomRoute.color || '#38bdf8',
+          glowColor: 'rgba(56,189,248,0.5)',
+          textColor: '#0f172a',
+          startFraction: 0.2,
+          startDirection: 1,
+          speedKmH: 38,
+          coords: selectedCustomRoute.coordinates,
+          stops: selectedCustomRoute.stops,
+        },
+        {
+          id: `anim-custom-${selectedCustomRoute.id}-2`,
+          routeId: selectedCustomRoute.id,
+          routeLabel: selectedCustomRoute.shortName || selectedCustomRoute.name,
+          routeCode: selectedCustomRoute.code || 'BUS',
+          internalNumber: 'Int. 02',
+          color: selectedCustomRoute.color || '#38bdf8',
+          glowColor: 'rgba(56,189,248,0.5)',
+          textColor: '#0f172a',
+          startFraction: 0.72,
+          startDirection: -1,
+          speedKmH: 35,
+          speedFactor: 0.92,
+          coords: selectedCustomRoute.coordinates,
+          stops: selectedCustomRoute.stops,
+        }
+      );
+    }
+
+    if (specs.length === 0) return;
+
+    // Precomputar métricas acumuladas una sola vez por línea
+    const initialElapsedSec = Date.now() / 1000;
+    const metricsByKey = new Map<string, RoutePolylineMetrics>();
+    const entries = specs.map((spec) => {
+      const key = `${spec.routeId}:${spec.isLoop ? 'loop' : 'line'}`;
+      let metrics = metricsByKey.get(key);
+      if (!metrics) {
+        metrics = buildRoutePolylineMetrics(spec.coords, spec.stops, Boolean(spec.isLoop));
+        metricsByKey.set(key, metrics);
+      }
+      const initialSample = sampleAnimatedBusState(spec, metrics, initialElapsedSec);
       const busIcon = L.divIcon({
         className: 'custom-bus-marker',
         html: `
-          <div class="relative flex items-center justify-center cursor-pointer">
-            <div class="w-8 h-8 rounded-2xl glass-panel border-sky-400/40 flex items-center justify-center text-sky-300 text-xs shadow-lg">
-              🚌
+          <div class="relative flex flex-col items-center justify-center cursor-pointer select-none" style="width:46px;height:46px;">
+            <div class="uppa-bus-arrow absolute -top-0.5 flex items-center justify-center pointer-events-none" style="transform: rotate(${Math.round(initialSample.headingDeg)}deg); width:38px; height:38px; transition: transform 0.25s linear;">
+              <div style="position:absolute;top:-5px;width:0;height:0;border-left:4px solid transparent;border-right:4px solid transparent;border-bottom:7px solid ${escapeHtml(spec.color)};filter:drop-shadow(0 0 3px ${escapeHtml(spec.glowColor)});"></div>
             </div>
-            <div class="absolute -bottom-4 bg-black/80 text-sky-200 text-[9px] font-mono px-1.5 py-0.2 rounded-full border border-sky-500/30 whitespace-nowrap">
-              ${bus.speedKmH}km/h · ${bus.etaMinutes}m
+            <div class="relative w-8 h-8 rounded-2xl flex items-center justify-center text-[14px] shadow-lg" style="background:rgba(12,18,30,0.92);border:2px solid ${escapeHtml(spec.color)};box-shadow:0 0 12px ${escapeHtml(spec.glowColor)},0 4px 10px rgba(0,0,0,0.55);">
+              <span>🚌</span>
+            </div>
+            <div class="uppa-bus-badge -mt-1.5 px-1.5 py-[1px] rounded-full text-[8.5px] font-black font-mono whitespace-nowrap border border-black/40 shadow" style="background:${escapeHtml(spec.color)};color:${escapeHtml(spec.textColor || '#0f172a')};line-height:1.1;">
+              ${escapeHtml(spec.routeCode)}
             </div>
           </div>
         `,
-        iconSize: [32, 32],
-        iconAnchor: [16, 16],
+        iconSize: [46, 46],
+        iconAnchor: [23, 21],
       });
 
-      L.marker([bus.lat, bus.lng], { icon: busIcon }).addTo(layer);
+      const marker = L.marker([initialSample.lat, initialSample.lng], {
+        icon: busIcon,
+        zIndexOffset: 520,
+      }).addTo(layer);
+
+      const buildTooltipHtml = (s: typeof initialSample) => {
+        const dirText = spec.isLoop ? 'Circuito continuo' : s.direction === 'ida' ? 'Sentido Ida →' : '← Sentido Vuelta';
+        return `<div style="font-size:11px;line-height:1.35;min-width:165px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:3px;">
+            <span style="font-weight:900;color:#ffffff;">🚌 ${escapeHtml(spec.internalNumber)}</span>
+            <span style="background:${escapeHtml(spec.color)};color:${escapeHtml(spec.textColor || '#0f172a')};font-size:9px;font-weight:900;padding:1px 6px;border-radius:6px;">${escapeHtml(spec.routeCode)}</span>
+          </div>
+          <div style="font-weight:700;color:#e2e8f0;margin-bottom:2px;">${escapeHtml(spec.routeLabel)}</div>
+          <div style="color:${escapeHtml(spec.color)};font-size:10px;font-weight:800;margin-bottom:2px;">${dirText} · ${s.speedKmH} km/h</div>
+          <div style="color:#cbd5e1;font-size:10px;">Próx.: <strong style="color:#ffffff;">${escapeHtml(s.nextStopName)}</strong> (${s.etaMinutes} min)</div>
+        </div>`;
+      };
+
+      marker.bindTooltip(buildTooltipHtml(initialSample), {
+        direction: 'top',
+        offset: [0, -18],
+        opacity: 0.98,
+        className: 'uppa-map-tooltip',
+      });
+
+      return {
+        spec,
+        metrics,
+        marker,
+        buildTooltipHtml,
+        lastTooltipKey: `${initialSample.direction}|${initialSample.nextStopName}|${initialSample.etaMinutes}`,
+        lastHeading: Math.round(initialSample.headingDeg),
+      };
     });
-  }, [liveBuses]);
+
+    // Sincronizado con el reloj del sistema para continuidad al cambiar de pestaña o línea
+    let rafId: number | null = null;
+    let lastTickMs = 0;
+
+    const step = (nowMs: number) => {
+      rafId = window.requestAnimationFrame(step);
+      if (document.hidden) return;
+      if (nowMs - lastTickMs < 55) return;
+      lastTickMs = nowMs;
+
+      const elapsedSec = Date.now() / 1000;
+      for (const entry of entries) {
+        const s = sampleAnimatedBusState(entry.spec, entry.metrics, elapsedSec);
+        entry.marker.setLatLng([s.lat, s.lng]);
+
+        const roundedHeading = Math.round(s.headingDeg);
+        if (Math.abs(roundedHeading - entry.lastHeading) >= 3) {
+          entry.lastHeading = roundedHeading;
+          const el = entry.marker.getElement();
+          const arrowEl = el?.querySelector<HTMLElement>('.uppa-bus-arrow');
+          if (arrowEl) {
+            arrowEl.style.transform = `rotate(${roundedHeading}deg)`;
+          }
+        }
+
+        const tooltipKey = `${s.direction}|${s.nextStopName}|${s.etaMinutes}`;
+        if (tooltipKey !== entry.lastTooltipKey) {
+          entry.lastTooltipKey = tooltipKey;
+          entry.marker.setTooltipContent(entry.buildTooltipHtml(s));
+        }
+      }
+    };
+
+    rafId = window.requestAnimationFrame(step);
+
+    return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+    };
+  }, [
+    showStops,
+    showZarateLujanRoute,
+    showZarateEscobarRoute,
+    showLinea194Route,
+    showLinea204Route,
+    showLimaZarateRoute,
+    isTrainCorridorActive,
+    totalRoute,
+    routes,
+    selectedRouteId,
+    colectoraTraffic.color,
+    colectoraTraffic.glowColor,
+  ]);
 
   // Taxi Markers (Clean Vehicle Icons) - VISIBLE ÚNICAMENTE PARA PASAJEROS
   useEffect(() => {

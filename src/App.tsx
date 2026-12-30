@@ -71,6 +71,11 @@ import { LINEA_204_ROUTE_ID, isLinea204Event } from './data/linea204Route';
 import { LIMA_ZARATE_ROUTE_ID, isLimaZarateEvent } from './data/limaZarateRoute';
 import { isColectoraMapEvent } from './utils/colectoraTraffic';
 import {
+  buildRoutePolylineMetrics,
+  sampleAnimatedBusState,
+  type RoutePolylineMetrics,
+} from './utils/routeBusAnimator';
+import {
   activateVoiceExperienceOnUserGesture,
   discardPrewarmedSpeechRecognition,
   isGlobalAssistantVoiceMuted,
@@ -1909,7 +1914,7 @@ export default function App() {
                 setGlobalAssistantVoiceMuted(true);
                 playMicroSound('ui_tap');
                 showToastRef.current(
-                  'Silencio activado: el asistente no hablará (decí "Habilitar asistente" para reactivarlo)'
+                  'Silencio activado: el asistente no hablará (decí "Asistente" para reactivarlo)'
                 );
               }
               return;
@@ -3207,27 +3212,62 @@ export default function App() {
     [communityChatList, events]
   );
 
-  // Simulated live buses movement (solo mientras el mapa está visible para ahorrar CPU en otras pestañas)
+  // Avance determinista de colectivos sobre el trazado exacto de su línea (sin desvíos aleatorios)
+  const routeMetricsCacheRef = useRef<Map<string, RoutePolylineMetrics>>(new Map());
+  const busAnimStartMsRef = useRef<number>(Date.now());
   useEffect(() => {
     if (activeTab !== 'map') return;
-    const interval = setInterval(() => {
+    const cache = routeMetricsCacheRef.current;
+    const getMetrics = (routeId: string) => {
+      const existing = cache.get(routeId);
+      if (existing) return existing;
+      const route = routes.find((r) => r.id === routeId);
+      if (!route || route.coordinates.length < 2) return null;
+      const built = buildRoutePolylineMetrics(route.coordinates, route.stops);
+      cache.set(routeId, built);
+      return built;
+    };
+
+    const tick = () => {
+      const elapsedSec = (Date.now() - busAnimStartMsRef.current) / 1000;
       setLiveBuses((prev) =>
-        prev.map((bus) => {
-          const latDelta = (Math.random() - 0.48) * 0.0012;
-          const lngDelta = (Math.random() - 0.48) * 0.0012;
-          const newEta = Math.max(1, bus.etaMinutes + (Math.random() > 0.7 ? -1 : 0));
+        prev.map((bus, idx) => {
+          const metrics = getMetrics(bus.routeId);
+          if (!metrics) return bus;
+          const sampled = sampleAnimatedBusState(
+            {
+              id: bus.id,
+              routeId: bus.routeId,
+              routeLabel: bus.routeId,
+              routeCode: bus.internalNumber,
+              internalNumber: bus.internalNumber,
+              color: '#06b6d4',
+              glowColor: '#22d3ee',
+              startFraction: ((idx * 0.29) + 0.14) % 0.92,
+              startDirection: idx % 2 === 0 ? 1 : -1,
+              speedKmH: bus.speedKmH,
+              coords: metrics.coords,
+              stops: [],
+            },
+            metrics,
+            elapsedSec
+          );
           return {
             ...bus,
-            lat: bus.lat + latDelta,
-            lng: bus.lng + lngDelta,
-            etaMinutes: newEta,
+            lat: sampled.lat,
+            lng: sampled.lng,
+            heading: sampled.headingDeg,
+            nextStopName: sampled.nextStopName || bus.nextStopName,
+            etaMinutes: sampled.etaMinutes,
           };
         })
       );
-    }, 4500);
+    };
 
+    tick();
+    const interval = setInterval(tick, 3500);
     return () => clearInterval(interval);
-  }, [activeTab]);
+  }, [activeTab, routes]);
 
   const lastReverseGeocodeRef = useRef<{
     lat: number;
@@ -6228,6 +6268,9 @@ export default function App() {
 
         {/* Right Actions */}
         <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+          {/* Opción inteligente de bajar/instalar la App UPPA (solo visible en web cuando NO está instalada) */}
+          <PWAInstallButton variant="header" />
+
           {/* Clima GPS compacto: temperatura en números + icono dinámico de probabilidad de lluvia */}
           <WeatherDynamicBadge
             weather={gpsWeather}
@@ -8204,11 +8247,12 @@ export default function App() {
         <nav
           className={`pointer-events-auto shrink-0 w-full max-w-full overflow-x-hidden px-1 min-[390px]:px-1.5 sm:px-3 pt-1 pb-1 sm:py-2 safe-area-pb transition-colors duration-300 ${
             activeTab === 'map'
-              ? 'uppa-map-translucent-dock'
+              ? 'bg-white border-t border-slate-200 shadow-[0_-6px_22px_rgba(15,23,42,0.12)]'
               : 'uppa-frosted-bar border-t border-white/15'
           }`}
         >
         {(() => {
+          const isMapWhiteDock = activeTab === 'map';
           const btnMapa = (
             <button
               type="button"
@@ -8292,8 +8336,8 @@ export default function App() {
               className={`min-w-0 min-h-[44px] sm:min-h-[56px] py-1 sm:py-1.5 px-0.5 sm:px-1 rounded-xl sm:rounded-2xl border flex flex-col items-center justify-center gap-0.5 sm:gap-1 text-center transition-all cursor-pointer active:scale-95 uppa-micro-lift ${
                 activeTab === 'map'
                   ? isTrainCorridorActive
-                    ? 'bg-gradient-to-br from-sky-300 to-sky-500 border-sky-200 text-[#101114] shadow-[0_6px_18px_rgba(56,189,248,0.42),inset_0_1px_0_rgba(255,255,255,0.6)]'
-                    : 'bg-gradient-to-br from-[#FFF5AE] to-[#F9DA4A] border-white/80 text-[#101114] shadow-[0_6px_18px_rgba(255,241,154,0.34),inset_0_1px_0_rgba(255,255,255,0.7)]'
+                    ? 'bg-gradient-to-br from-sky-500 to-sky-600 border-sky-600 text-white shadow-sm'
+                    : 'bg-gradient-to-br from-amber-300 to-amber-400 border-amber-400 text-slate-950 shadow-sm'
                   : 'bg-white/[0.06] backdrop-blur-md border-white/15 text-white hover:border-[#FFF19A] hover:bg-white/[0.11] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
               }`}
             >
@@ -8322,7 +8366,11 @@ export default function App() {
                 activeTab === 'taxi' && !isViajanteProfile
                   ? 'bg-gradient-to-br from-[#CAFB8D] to-[#9EE84B] border-white/80 text-[#101114] shadow-[0_6px_18px_rgba(183,243,107,0.38),inset_0_1px_0_rgba(255,255,255,0.7)]'
                   : !isDriverBlockedForNewRequests && activePendingTransportRequests.length > 0
-                  ? 'bg-red-500/20 backdrop-blur-md border-red-400 text-red-100 shadow-[0_0_14px_rgba(239,68,68,0.5)] animate-pulse'
+                  ? isMapWhiteDock
+                    ? 'bg-red-50 border-red-400 text-red-700 shadow-sm animate-pulse'
+                    : 'bg-red-500/20 backdrop-blur-md border-red-400 text-red-100 shadow-[0_0_14px_rgba(239,68,68,0.5)] animate-pulse'
+                  : isMapWhiteDock
+                  ? 'bg-slate-50 border-slate-200 text-slate-800 hover:bg-emerald-50 hover:border-emerald-300 hover:text-emerald-800 shadow-[0_1px_2px_rgba(15,23,42,0.05)]'
                   : 'bg-white/[0.06] backdrop-blur-md border-white/15 text-white hover:border-[#B7F36B] hover:bg-white/[0.11] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
               }`}
             >
@@ -8413,13 +8461,21 @@ export default function App() {
               aria-label="Viajante"
               className={`relative min-w-0 min-h-[44px] sm:min-h-[56px] py-1 sm:py-1.5 px-0.5 sm:px-1 rounded-xl sm:rounded-2xl border flex flex-col items-center justify-center gap-0.5 sm:gap-1 text-center transition-all cursor-pointer active:scale-95 uppa-micro-lift ${
                 viajanteLedMode === 'compatible'
-                  ? 'uppa-viajante-testigo-amber bg-gradient-to-br from-amber-400/25 via-lime-400/15 to-amber-500/25 border-amber-400 text-amber-100 shadow-[0_0_16px_rgba(245,158,11,0.5)]'
+                  ? isMapWhiteDock
+                    ? 'uppa-viajante-testigo-amber bg-amber-50 border-amber-400 text-amber-800 shadow-sm'
+                    : 'uppa-viajante-testigo-amber bg-gradient-to-br from-amber-400/25 via-lime-400/15 to-amber-500/25 border-amber-400 text-amber-100 shadow-[0_0_16px_rgba(245,158,11,0.5)]'
                   : viajanteLedMode === 'emparejado'
-                  ? 'uppa-viajante-testigo-green bg-gradient-to-br from-emerald-400/20 to-[#B7F36B]/20 border-[#B7F36B] text-[#E4FFD0] shadow-[0_0_14px_rgba(183,243,107,0.4)]'
+                  ? isMapWhiteDock
+                    ? 'uppa-viajante-testigo-green bg-emerald-50 border-emerald-500 text-emerald-800 shadow-sm'
+                    : 'uppa-viajante-testigo-green bg-gradient-to-br from-emerald-400/20 to-[#B7F36B]/20 border-[#B7F36B] text-[#E4FFD0] shadow-[0_0_14px_rgba(183,243,107,0.4)]'
                   : isViajanteProfile && activeTab === 'taxi'
                   ? 'bg-gradient-to-br from-sky-300 to-sky-500 border-white/80 text-[#101114] shadow-[0_6px_18px_rgba(56,189,248,0.42),inset_0_1px_0_rgba(255,255,255,0.65)]'
                   : isViajanteLockedOut
-                  ? 'bg-white/[0.04] backdrop-blur-md border-amber-400/35 text-[#9299A5] opacity-65'
+                  ? isMapWhiteDock
+                    ? 'bg-slate-100 border-slate-200 text-slate-400 opacity-75'
+                    : 'bg-white/[0.04] backdrop-blur-md border-amber-400/35 text-[#9299A5] opacity-65'
+                  : isMapWhiteDock
+                  ? 'bg-sky-50 border-sky-200 text-sky-700 hover:bg-sky-100 hover:border-sky-300 shadow-[0_1px_2px_rgba(15,23,42,0.05)]'
                   : 'bg-sky-500/[0.08] backdrop-blur-md border-sky-400/35 text-sky-200 hover:border-[#38BDF8] hover:bg-sky-500/[0.14] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
               }`}
             >
@@ -8464,6 +8520,8 @@ export default function App() {
               className={`relative min-w-0 min-h-[44px] sm:min-h-[56px] py-1 sm:py-1.5 px-0.5 sm:px-1 rounded-xl sm:rounded-2xl border flex flex-col items-center justify-center gap-0.5 sm:gap-1 text-center transition-all cursor-pointer active:scale-95 uppa-micro-lift ${
                 activeTab === 'chat'
                   ? 'bg-gradient-to-br from-[#FFF5AE] to-[#F9DA4A] border-white/80 text-[#101114] shadow-[0_6px_18px_rgba(255,241,154,0.34),inset_0_1px_0_rgba(255,255,255,0.7)]'
+                  : isMapWhiteDock
+                  ? 'bg-slate-50 border-slate-200 text-slate-800 hover:bg-slate-100 hover:border-slate-300 shadow-[0_1px_2px_rgba(15,23,42,0.05)]'
                   : 'bg-white/[0.06] backdrop-blur-md border-white/15 text-white hover:border-[#FFF19A] hover:bg-white/[0.11] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
               }`}
             >
@@ -8491,7 +8549,11 @@ export default function App() {
               aria-label="Ticket"
               className={`min-w-0 min-h-[44px] sm:min-h-[56px] py-1 sm:py-1.5 px-0.5 sm:px-1 rounded-xl sm:rounded-2xl border flex flex-col items-center justify-center gap-0.5 sm:gap-1 text-center transition-all cursor-pointer active:scale-95 uppa-micro-lift ${
                 isTicketModalOpen
-                  ? 'bg-gradient-to-br from-[#FFF5AE] to-[#F9DA4A] border-white/80 text-[#101114] shadow-[0_6px_18px_rgba(255,241,154,0.34)]'
+                  ? isMapWhiteDock
+                    ? 'bg-gradient-to-br from-amber-300 to-amber-400 border-amber-500 text-slate-950 shadow-sm'
+                    : 'bg-gradient-to-br from-[#FFF5AE] to-[#F9DA4A] border-white/80 text-[#101114] shadow-[0_6px_18px_rgba(255,241,154,0.34)]'
+                  : isMapWhiteDock
+                  ? 'bg-slate-50 border-slate-200 text-slate-800 hover:bg-slate-100 hover:border-slate-300 shadow-[0_1px_2px_rgba(15,23,42,0.05)]'
                   : 'bg-white/[0.06] backdrop-blur-md border-white/15 text-white hover:border-[#FFF19A] hover:bg-white/[0.11] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
               }`}
             >
@@ -8518,6 +8580,8 @@ export default function App() {
               className={`min-w-0 min-h-[44px] sm:min-h-[56px] py-1 sm:py-1.5 px-0.5 sm:px-1 rounded-xl sm:rounded-2xl border flex flex-col items-center justify-center gap-0.5 sm:gap-1 text-center transition-all cursor-pointer active:scale-95 uppa-micro-lift ${
                 activeTab === 'ccv'
                   ? 'bg-white border-white text-[#101114] shadow-[0_6px_18px_rgba(255,255,255,0.45)]'
+                  : isMapWhiteDock
+                  ? 'bg-slate-50 border-slate-200 text-slate-800 hover:bg-slate-100 hover:border-slate-300 shadow-[0_1px_2px_rgba(15,23,42,0.05)]'
                   : 'bg-white/[0.06] backdrop-blur-md border-white/15 text-white hover:border-white hover:bg-white/[0.14] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
               }`}
             >
@@ -8540,7 +8604,11 @@ export default function App() {
               aria-label="Compartir QR"
               className={`min-w-0 min-h-[44px] sm:min-h-[56px] py-1 sm:py-1.5 px-0.5 sm:px-1 rounded-xl sm:rounded-2xl border flex flex-col items-center justify-center gap-0.5 sm:gap-1 text-center transition-all cursor-pointer active:scale-95 uppa-micro-lift ${
                 isShareQrModalOpen
-                  ? 'bg-gradient-to-br from-[#CAFB8D] to-[#9EE84B] border-white/80 text-[#101114] shadow-[0_6px_18px_rgba(183,243,107,0.45)]'
+                  ? isMapWhiteDock
+                    ? 'bg-gradient-to-br from-lime-300 to-lime-400 border-lime-500 text-slate-950 shadow-sm'
+                    : 'bg-gradient-to-br from-[#CAFB8D] to-[#9EE84B] border-white/80 text-[#101114] shadow-[0_6px_18px_rgba(183,243,107,0.45)]'
+                  : isMapWhiteDock
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100 hover:border-emerald-300 shadow-[0_1px_2px_rgba(15,23,42,0.05)]'
                   : 'bg-[#B7F36B]/[0.08] backdrop-blur-md border-[#B7F36B]/45 text-[#B7F36B] hover:border-[#B7F36B] hover:bg-[#B7F36B]/[0.14] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
               }`}
             >
@@ -8574,18 +8642,28 @@ export default function App() {
               aria-label={isAdBannerEnabled ? 'Ocultar publicidad' : 'Mostrar publicidad'}
               className={`min-w-0 min-h-[44px] sm:min-h-[56px] py-1 sm:py-1.5 px-0.5 sm:px-1 rounded-xl sm:rounded-2xl border flex flex-col items-center justify-center gap-0.5 sm:gap-1 text-center transition-all cursor-pointer active:scale-95 uppa-micro-lift ${
                 isAdBannerEnabled
-                  ? 'bg-[#FFF19A]/15 backdrop-blur-md border-[#FFF19A]/55 text-[#FFF19A] hover:border-[#FFF19A] shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                  ? isMapWhiteDock
+                    ? 'bg-amber-50 border-amber-300 text-amber-800 hover:bg-amber-100 shadow-sm'
+                    : 'bg-[#FFF19A]/15 backdrop-blur-md border-[#FFF19A]/55 text-[#FFF19A] hover:border-[#FFF19A] shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                  : isMapWhiteDock
+                  ? 'bg-slate-50 border-amber-200 text-amber-700 hover:bg-amber-50 hover:border-amber-300 shadow-[0_1px_2px_rgba(15,23,42,0.05)]'
                   : 'bg-[#FFF19A]/[0.06] backdrop-blur-md text-[#FFF19A]/85 hover:text-[#FFF19A] uppa-publicidad-sutil-glow'
               }`}
             >
               {isAdBannerEnabled ? (
                 <Megaphone className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
               ) : (
-                <EyeOff className="w-4 h-4 sm:w-5 sm:h-5 shrink-0 text-[#FFF19A]/80 drop-shadow-[0_0_6px_rgba(255,241,154,0.3)]" />
+                <EyeOff
+                  className={`w-4 h-4 sm:w-5 sm:h-5 shrink-0 ${
+                    isMapWhiteDock
+                      ? 'text-amber-600'
+                      : 'text-[#FFF19A]/80 drop-shadow-[0_0_6px_rgba(255,241,154,0.3)]'
+                  }`}
+                />
               )}
               <span
                 className={`text-[9px] min-[390px]:text-[10px] sm:text-xs font-black leading-none tracking-tight whitespace-nowrap shrink-0 ${
-                  !isAdBannerEnabled ? 'uppa-publicidad-texto-luminico' : ''
+                  !isAdBannerEnabled && !isMapWhiteDock ? 'uppa-publicidad-texto-luminico' : ''
                 }`}
               >
                 Publicidad
@@ -9012,7 +9090,6 @@ export default function App() {
           </div>
         </div>
       )}
-      <PWAInstallButton variant="toast" />
       <OfflineIndicator />
     </div>
   );

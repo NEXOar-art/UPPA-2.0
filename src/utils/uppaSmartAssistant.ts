@@ -1941,7 +1941,7 @@ export function interpretUppaQuery(
       'podes hablar',
       'ya podes hablar',
     ]) ||
-    /^(habilitar|habilita|reanudar|reanuda|habla|hablame|hablar|segui|continua|continuar|escuchame|te escucho)$/.test(
+    /^(habilitar|habilita|reanudar|reanuda|habla|hablame|hablar|segui|continua|continuar|escuchame|te escucho|(?:(?:hola|oye|ey|che|buenas)\s+)?asis?tente(?:\s+uppa|\s+de\s+voz|\s+por\s+voz)?)$/.test(
       norm
     )
   ) {
@@ -4099,10 +4099,10 @@ function processUppaDeterministicQueryCore(params: {
     const summaryMap: Partial<Record<NonNullable<UppaAssistantResponse['voiceControlAction']>, string[]>> = {
       mute_voice: [
         'Asistente en silencio.',
-        'Decí "habilitar asistente", "desmutear" o "hablá" (o tocá Activar voz) para conversar otra vez.',
+        'Decí "Asistente" (o tocá el micrófono) para que vuelva a hablar.',
       ],
       unmute_voice: [
-        'Asistente habilitado. Podés interrumpirme en cualquier momento o decir "silencio", "cállate" o "mutear".',
+        'Asistente habilitado. Podés interrumpirme en cualquier momento o decir "Silencio" para callarme.',
       ],
     };
     return {
