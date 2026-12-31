@@ -2837,9 +2837,25 @@ export default function App() {
               ? 'De Campana hacia Zárate'
               : 'De Zárate hacia Malvinas';
 
+            const descLower = String(r.descripcion || '').toLowerCase();
+            const isRotondaDesc =
+              descLower.includes('rotonda macdonald') ||
+              descLower.includes('rotonda mcdonald') ||
+              descLower.includes('circuito colectora');
             const title =
               evType === 'bus_location'
                 ? `Ubicación de colectivo ahora · ${dirTitle}`
+                : isRotondaDesc
+                ? String(r.descripcion || '').split('·')[0].trim() ||
+                  `Circuito Rotonda Macdonald: ${
+                    evType === 'moving'
+                      ? 'Tránsito Fluido'
+                      : evType === 'late'
+                      ? 'Tránsito Moderado'
+                      : evType === 'traffic'
+                      ? 'Tránsito Denso'
+                      : 'Tránsito Severo'
+                  }`
                 : `${r.tipo.toUpperCase()}: ${
                     isZl
                       ? 'Zárate ↔ Luján'
@@ -2900,10 +2916,19 @@ export default function App() {
           })
           .filter((ev) => !isMapEventExpired(ev, now));
 
-        // Deduplicación de eventos en mapa: preservar ambos sentidos y conservar siempre el reporte más reciente
+        // Deduplicación de eventos en mapa:
+        // - En Rotonda Macdonald / Circuito Colectora se conserva 1 voto vigente por USUARIO
+        //   (múltiples usuarios se acumulan para el análisis; si el mismo usuario cambia de opinión, prevalece la más reciente).
+        // - En el resto del mapa se preserva el reporte más reciente por tipo, sentido y ubicación.
         const uniqueReportsMap = new Map<string, MapEvent>();
         mapped.forEach((ev) => {
-          const key = `${ev.type}_${ev.direction || ''}_${ev.lat.toFixed(4)}_${ev.lng.toFixed(4)}`;
+          const isRotondaEvent =
+            isColectoraMapEvent(ev) &&
+            /rotonda|macdonald|mcdonald|colectora/i.test(`${ev.title || ''} ${ev.description || ''}`);
+          const userKey = String(ev.reportedByUserId || ev.reportedBy || ev.id).toLowerCase().trim();
+          const key = isRotondaEvent
+            ? `rotonda_user_${userKey}`
+            : `${ev.type}_${ev.direction || ''}_${ev.lat.toFixed(4)}_${ev.lng.toFixed(4)}`;
           const existing = uniqueReportsMap.get(key);
           if (!existing || (ev.createdAtMs || 0) > (existing.createdAtMs || 0)) {
             uniqueReportsMap.set(key, ev);
@@ -3778,7 +3803,7 @@ export default function App() {
     const createdAtMs = newEventData.createdAtMs || now;
     const created: MapEvent = {
       ...newEventData,
-      id: `ev-${now}`,
+      id: `live-ev-${now}`,
       confirmations: 1,
       confirmedByUserIds: [currentUser.id],
       reportedAt: 'Recién',
@@ -3786,7 +3811,22 @@ export default function App() {
       expiresAtMs: computeEventExpiresAtMs(newEventData.type, createdAtMs, newEventData.expiresAtMs),
       streetAddress: quickStreetCandidate,
     };
-    setEvents((prev) => [created, ...prev]);
+    const isCreatedRotondaVote =
+      isColectoraMapEvent(created) &&
+      /rotonda|macdonald|mcdonald|colectora/i.test(`${created.title || ''} ${created.description || ''}`);
+    const createdUserKey = String(created.reportedByUserId || created.reportedBy || '').toLowerCase().trim();
+    setEvents((prev) => {
+      const nextBase = isCreatedRotondaVote && createdUserKey
+        ? prev.filter((ev) => {
+            const evIsRotonda =
+              isColectoraMapEvent(ev) &&
+              /rotonda|macdonald|mcdonald|colectora/i.test(`${ev.title || ''} ${ev.description || ''}`);
+            const evUserKey = String(ev.reportedByUserId || ev.reportedBy || '').toLowerCase().trim();
+            return !(evIsRotonda && evUserKey === createdUserKey);
+          })
+        : prev;
+      return [created, ...nextBase];
+    });
     if (newEventData.type === 'bus_location') {
       openAutoDismissEvent(created);
     }

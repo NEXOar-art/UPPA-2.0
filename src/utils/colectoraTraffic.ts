@@ -182,13 +182,25 @@ export function isColectoraMapEvent(ev: MapEvent): boolean {
   return isColectoraTaggedEvent(ev);
 }
 
-function classifyMapEventStage(ev: MapEvent): ColectoraTrafficStage | null {
-  const normText = normalizeForMatch(`${ev.title || ''} ${ev.description || ''}`);
+const NEGATED_FLUID_PATTERN =
+  /\b(no esta fluido|no fluido|no fluida|nada fluido|nada fluida|poco fluido|poco fluida|sin fluidez|dejo de estar fluido)\b/;
+const CLEAR_ROAD_PATTERN =
+  /\b(sin transito|sin trafico|sin demoras|sin demora|sin cola|sin congestion|nada de transito|nada de trafico)\b/;
 
+function classifyTextStage(normText: string): ColectoraTrafficStage | null {
+  if (!normText) return null;
   if (containsAny(normText, SEVERE_KEYWORDS)) return 'severa';
   if (containsAny(normText, DENSE_KEYWORDS)) return 'denso';
-  if (containsAny(normText, FLUID_KEYWORDS) || ev.type === 'moving') return 'fluido';
+  if (NEGATED_FLUID_PATTERN.test(normText)) return 'moderado';
+  if (CLEAR_ROAD_PATTERN.test(normText) || containsAny(normText, FLUID_KEYWORDS)) return 'fluido';
   if (containsAny(normText, MODERATE_KEYWORDS)) return 'moderado';
+  return null;
+}
+
+function classifyMapEventStage(ev: MapEvent): ColectoraTrafficStage | null {
+  const normText = normalizeForMatch(`${ev.title || ''} ${ev.description || ''}`);
+  const textStage = classifyTextStage(normText);
+  if (textStage) return textStage;
 
   switch (ev.type) {
     case 'accident':
@@ -198,6 +210,8 @@ function classifyMapEventStage(ev: MapEvent): ColectoraTrafficStage | null {
     case 'traffic':
     case 'breakdown':
       return 'denso';
+    case 'moving':
+      return 'fluido';
     case 'late':
     case 'control':
     case 'danger':
@@ -243,13 +257,23 @@ export function computeColectoraTrafficStatus(
   let chatSignalsCount = 0;
   let clearSignalsCount = 0;
 
-  // 1. Reportes activos vigentes en el mapa
+  // 1. Reportes activos vigentes en el mapa (1 voto vigente por usuario en Rotonda Macdonald)
   const activeEvents = (events || [])
     .filter((ev) => isRealCommunityReport(ev) && !isMapEventExpired(ev, nowMs))
     .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
 
+  const seenRotondaUsers = new Set<string>();
   for (const ev of activeEvents) {
     if (!isColectoraTaggedEvent(ev)) continue;
+
+    const isDedicatedRotondaReport = /rotonda|macdonald|mcdonald|colectora/i.test(
+      `${ev.title || ''} ${ev.description || ''}`
+    );
+    if (isDedicatedRotondaReport) {
+      const userKey = String(ev.reportedByUserId || ev.reportedBy || ev.id).toLowerCase().trim();
+      if (seenRotondaUsers.has(userKey)) continue;
+      seenRotondaUsers.add(userKey);
+    }
 
     const stage = classifyMapEventStage(ev);
     if (!stage) continue;
@@ -294,11 +318,7 @@ export function computeColectoraTrafficStatus(
     const norm = normalizeForMatch(rawText);
     const mentionsZone = containsAny(norm, COLECTORA_LOCATION_KEYWORDS);
 
-    let chatStage: ColectoraTrafficStage | null = null;
-    if (containsAny(norm, SEVERE_KEYWORDS)) chatStage = 'severa';
-    else if (containsAny(norm, DENSE_KEYWORDS)) chatStage = 'denso';
-    else if (containsAny(norm, FLUID_KEYWORDS)) chatStage = 'fluido';
-    else if (containsAny(norm, MODERATE_KEYWORDS)) chatStage = 'moderado';
+    const chatStage = classifyTextStage(norm);
 
     if (!chatStage) continue;
     if (!mentionsZone && chatStage !== 'severa' && chatStage !== 'denso') continue;
@@ -341,11 +361,12 @@ export function computeColectoraTrafficStatus(
   }
   const totalSignalsCount = signals.length;
 
-  // Verificar si un reporte positivo reciente ("tránsito fluido") desplaza alertas previas:
-  // - Si solo había 1 alerta previa o el peso de opiniones fluidas iguala/equilibra con fuerza a las alertas,
-  //   se normaliza a Fluido.
-  // - Si hay varios usuarios reportando congestión densa/severa y solo 1 persona dice fluido,
-  //   NO se borra la mayoría: se equilibran todas las opiniones ponderadas por recencia y confirmaciones.
+  // Análisis equilibrado entre múltiples reportes:
+  // - Si hay 1 solo reporte vigente, se respeta y muestra exactamente ese estadio y color.
+  // - Si hay un reporte "fluido" más reciente que alertas viejas (> 45 min) o el peso fluido supera claramente al de alertas,
+  //   se normaliza a Fluido (Verde) conservando la trazabilidad en displacedAlertReasons.
+  // - En el resto de los casos con varios reportes, se pondera cada opinión por recencia, confirmaciones y zona
+  //   para obtener el mejor resultado representativo y su color correspondiente.
   const fluidSignals = signals.filter((s) => s.stage === 'fluido').sort((a, b) => b.ts - a.ts);
   const alertSignals = signals.filter((s) => s.stage !== 'fluido').sort((a, b) => b.ts - a.ts);
   const latestFluid = fluidSignals[0];
@@ -353,15 +374,15 @@ export function computeColectoraTrafficStatus(
 
   const fluidWeightSum = fluidSignals.reduce((acc, s) => acc + s.weight, 0);
   const alertWeightSum = alertSignals.reduce((acc, s) => acc + s.weight, 0);
-  const strongRecentAlertsCount = alertSignals.filter(
-    (s) => (s.stage === 'severa' || s.stage === 'denso') && nowMs - s.ts <= 30 * 60 * 1000
-  ).length;
+  const alertOlderThan45Min = Boolean(
+    latestFluid && latestAlert && latestFluid.ts - latestAlert.ts >= 45 * 60 * 1000
+  );
 
   const hasNewerPositiveOverride = Boolean(
     latestFluid &&
       (!latestAlert ||
         (latestFluid.ts > latestAlert.ts &&
-          (strongRecentAlertsCount <= 1 || fluidWeightSum >= alertWeightSum * 0.65)))
+          (alertOlderThan45Min || fluidWeightSum >= alertWeightSum * 1.15)))
   );
   const displacedAlertReasons = hasNewerPositiveOverride
     ? alertSignals.map((s) => s.reason).slice(0, 4)
@@ -376,14 +397,8 @@ export function computeColectoraTrafficStatus(
     finalStage = 'fluido';
     finalScore = 0;
     densityFactor = 0.08;
-  } else if (hasNewerPositiveOverride) {
-    finalStage = 'fluido';
-    finalScore = 0;
-    // Si hubo alertas desplazadas recientemente, mantener un leve remanente de movimiento visual
-    densityFactor = alertSignals.length > 0 ? 0.16 : 0.08;
-    isSentimentConsensus = signals.length > 1;
   } else if (signals.length === 1) {
-    // Un solo reporte: se respeta y publica exactamente ese estadio sin distorsión
+    // Un solo reporte de un usuario: cambia el color del recorrido exactamente al estado reportado
     finalStage = signals[0].stage;
     finalScore = STAGE_SEVERITY[finalStage];
     densityFactor =
@@ -395,8 +410,13 @@ export function computeColectoraTrafficStatus(
         ? 0.72
         : 0.94;
     isSentimentConsensus = false;
+  } else if (hasNewerPositiveOverride) {
+    finalStage = 'fluido';
+    finalScore = 0;
+    densityFactor = alertSignals.length > 0 ? 0.16 : 0.08;
+    isSentimentConsensus = true;
   } else {
-    // Múltiples reportes / mensajes: equilibramos TODAS las opiniones vigentes ponderadas por recencia y confirmaciones
+    // Múltiples reportes / mensajes: análisis ponderado por recencia, confirmaciones y coincidencia de zona
     isSentimentConsensus = true;
     let weightedSum = 0;
     let totalWeight = 0;
@@ -407,9 +427,9 @@ export function computeColectoraTrafficStatus(
     finalScore = totalWeight > 0 ? Math.round((weightedSum / totalWeight) * 100) / 100 : 0;
     densityFactor = Math.max(0.08, Math.min(1, finalScore / 3));
 
-    if (finalScore >= 2.35) {
+    if (finalScore >= 2.25) {
       finalStage = 'severa';
-    } else if (finalScore >= 1.45) {
+    } else if (finalScore >= 1.35) {
       finalStage = 'denso';
     } else if (finalScore >= 0.55) {
       finalStage = 'moderado';

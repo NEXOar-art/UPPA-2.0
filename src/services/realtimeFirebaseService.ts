@@ -601,14 +601,10 @@ export function isRealCommunityReport(r: any): boolean {
   const user = String(r.nombreUsuario || r.reportedBy || '').toLowerCase();
   const userId = String(r.usuarioId || r.reportedByUserId || '').toLowerCase();
 
-  // 1. Identificadores de simulación
+  // 1. Identificadores de simulación (solo IDs mock cortos ev-1..ev-5, nunca timestamps reales como ev-1798...)
   if (
     id.startsWith('rep-init') ||
-    id.startsWith('ev-1') ||
-    id.startsWith('ev-2') ||
-    id.startsWith('ev-3') ||
-    id.startsWith('ev-4') ||
-    id.startsWith('ev-5') ||
+    /^ev-[1-5](?:$|[-_a-z])/i.test(id) ||
     id.startsWith('mock') ||
     id.startsWith('dummy') ||
     id.startsWith('demo')

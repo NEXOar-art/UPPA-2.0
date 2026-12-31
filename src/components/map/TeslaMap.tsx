@@ -697,6 +697,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
     colectoraTraffic.stage,
     colectoraTraffic.reportsCount,
     colectoraTraffic.chatSignalsCount,
+    colectoraTraffic.totalSignalsCount,
+    colectoraTraffic.consensusLabel,
     triggerRotondaIndicator,
   ]);
 
@@ -1201,7 +1203,12 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       : 'De Zárate hacia Malvinas';
 
     const now = Date.now();
-    const note = eventCustomNote.trim() || evOpt.subtitle;
+    const customNoteTrimmed = eventCustomNote.trim();
+    const note = isColectoraQuickReport
+      ? customNoteTrimmed
+        ? `${evOpt.defaultTitle} · ${customNoteTrimmed}`
+        : evOpt.subtitle
+      : customNoteTrimmed || evOpt.subtitle;
     const title = isColectoraQuickReport
       ? evOpt.defaultTitle
       : evOpt.type === 'bus_location'
@@ -3234,10 +3241,10 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
     layer.clearLayers();
 
     // 1. Glow exterior según estadio de tránsito (Verde / Amarillo / Naranja / Rojo)
-    L.polyline(COLECTORA_CIRCUIT_COORDINATES, {
+    const glowCircuitLine = L.polyline(COLECTORA_CIRCUIT_COORDINATES, {
       color: colectoraTraffic.glowColor,
       weight: 14,
-      opacity: 0.4,
+      opacity: 0.45,
       lineCap: 'round',
       lineJoin: 'round',
     }).addTo(layer);
@@ -3245,8 +3252,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
     // 2. Traza principal del circuito de Colectora
     const mainCircuitLine = L.polyline(COLECTORA_CIRCUIT_COORDINATES, {
       color: colectoraTraffic.color,
-      weight: 6,
-      opacity: 0.96,
+      weight: 6.5,
+      opacity: 0.98,
       lineCap: 'round',
       lineJoin: 'round',
     }).addTo(layer);
@@ -3268,6 +3275,10 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       lineCap: 'round',
       lineJoin: 'round',
     }).addTo(layer);
+
+    glowCircuitLine.bringToFront();
+    mainCircuitLine.bringToFront();
+    flowCircuitLine.bringToFront();
 
     const totalOp = colectoraTraffic.totalSignalsCount;
     const sc = colectoraTraffic.stageCounts;
