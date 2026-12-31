@@ -145,6 +145,7 @@ interface TaxiMarketplaceProps {
   onToggleViajanteCompatAlarm?: () => void;
   isDriverOnline?: boolean;
   onToggleDriverOnline?: () => void;
+  isAdBannerShowing?: boolean;
 }
 
 export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
@@ -167,6 +168,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
   onToggleViajanteCompatAlarm,
   isDriverOnline = true,
   onToggleDriverOnline,
+  isAdBannerShowing = false,
 }) => {
   const { theme: formTheme, isLight: isFormLight, toggleTheme: toggleFormTheme } = useSurfaceTheme('forms');
   const [featuredIndex, setFeaturedIndex] = useState<number>(0);
@@ -3224,11 +3226,14 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
         )}
       </div>
 
-      {/* Main Area (en Pasajero sin viaje activo y en Prestador queda fija sin scroll) */}
+      {/* Main Area (en Pasajero sin viaje activo ocupa todo el alto mobile y se compacta si se activa la publicidad) */}
       <div
         className={`flex-1 min-h-0 ${
-          (isPasajeroViewer && !hasPassengerActiveRide) ||
-          (isPrestadorRole && !isPrestadorLogueado)
+          isPasajeroViewer && !hasPassengerActiveRide
+            ? `${
+                isAdBannerShowing ? 'p-1.5 sm:p-2.5' : 'p-2 sm:p-3'
+              } flex flex-col overflow-hidden md:justify-center`
+            : isPrestadorRole && !isPrestadorLogueado
             ? 'p-2 sm:p-3 space-y-2 overflow-y-auto md:flex md:flex-col md:justify-center'
             : isPrestadorRole
             ? 'overflow-y-auto p-2 sm:p-3 space-y-2.5'
@@ -6380,10 +6385,25 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
             ? isPrestadorConsoleOpen
             : !hasPassengerActiveRide || isPassengerConsoleOpen;
 
+          const isPasajeroFullHeightCard = isPasajeroViewer && !hasPassengerActiveRide;
+          const isCompactWithAd = isPasajeroFullHeightCard && isAdBannerShowing;
+
           return (
-            <div className="space-y-3">
+            <div
+              className={
+                isPasajeroFullHeightCard
+                  ? 'flex-1 min-h-0 flex flex-col'
+                  : 'space-y-3'
+              }
+            >
               {myDriverCardSection}
-              <div className="space-y-2.5">
+              <div
+                className={
+                  isPasajeroFullHeightCard
+                    ? 'flex-1 min-h-0 flex flex-col'
+                    : 'space-y-2.5'
+                }
+              >
               {showConsoleToggle && (
                 <button
                   type="button"
@@ -6432,14 +6452,18 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
 
               {isConsoleOpen && (
                 <div
-                  className={`w-full mx-auto rounded-3xl uppa-frosted-card border border-white/20 uppa-blur-pop ${
-                    isPasajeroViewer || isPrestadorRole
+                  className={`w-full mx-auto rounded-3xl uppa-frosted-card border border-white/20 uppa-blur-pop transition-all duration-200 ${
+                    isPasajeroFullHeightCard
+                      ? isCompactWithAd
+                        ? 'flex-1 min-h-0 flex flex-col max-w-[580px] md:max-w-3xl md:flex-none p-2 sm:p-3 gap-1.5 sm:gap-2 overflow-y-auto'
+                        : 'flex-1 min-h-0 flex flex-col max-w-[580px] md:max-w-3xl md:flex-none p-3 sm:p-4 gap-2.5 sm:gap-3 overflow-y-auto'
+                      : isPasajeroViewer || isPrestadorRole
                       ? 'max-w-[580px] md:max-w-3xl p-2.5 sm:p-3.5 space-y-2'
                       : 'max-w-[580px] p-3.5 sm:p-4 space-y-3'
                   }`}
                 >
               {/* Fila de Estado Superior */}
-              <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center justify-between gap-2 flex-wrap shrink-0">
                 <div className="min-w-0">
                   <div
                     className={`font-black text-xs sm:text-sm flex items-center gap-2 ${
@@ -6498,8 +6522,12 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
 
               {/* Selector interactivo de 4 servicios: Auto Taxi, Moto Taxi, Delivery, Flete */}
               <div
-                className={`grid grid-cols-2 sm:grid-cols-4 ${
-                  isPasajeroViewer || isPrestadorRole ? 'gap-1.5 sm:gap-2' : 'gap-2'
+                className={`grid grid-cols-2 sm:grid-cols-4 shrink-0 ${
+                  isCompactWithAd
+                    ? 'gap-1 sm:gap-2'
+                    : isPasajeroViewer || isPrestadorRole
+                    ? 'gap-1.5 sm:gap-2'
+                    : 'gap-2'
                 }`}
               >
                 <button
@@ -6516,7 +6544,11 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                       : 'Ver prestadores de Auto Taxi'
                   }
                   className={`${
-                    isPasajeroViewer || isPrestadorRole
+                    isCompactWithAd
+                      ? 'min-h-[38px] sm:min-h-[46px] px-1.5 sm:px-2 py-1 rounded-xl gap-1 sm:gap-1.5'
+                      : isPasajeroFullHeightCard
+                      ? 'min-h-[54px] sm:min-h-[56px] px-2 py-1.5 rounded-xl gap-2'
+                      : isPasajeroViewer || isPrestadorRole
                       ? 'min-h-[44px] sm:min-h-[52px] px-2 py-1.5 rounded-xl gap-1.5 sm:gap-2'
                       : 'min-h-[60px] px-2.5 py-2 rounded-2xl gap-2'
                   } border-2 flex items-center transition-all cursor-pointer active:scale-[0.98] ${
@@ -6527,7 +6559,11 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                 >
                   <div
                     className={`${
-                      isPasajeroViewer || isPrestadorRole
+                      isCompactWithAd
+                        ? 'w-6 h-6 sm:w-8 sm:h-8 rounded-lg p-0.5'
+                        : isPasajeroFullHeightCard
+                        ? 'w-9 h-9 rounded-lg p-0.5'
+                        : isPasajeroViewer || isPrestadorRole
                         ? 'w-8 h-8 sm:w-9 sm:h-9 rounded-lg p-0.5'
                         : 'w-10 h-10 rounded-xl p-1'
                     } bg-[#202329] border border-white/15 flex items-center justify-center shrink-0 overflow-hidden`}
@@ -6588,7 +6624,11 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                       : 'Ver prestadores de Moto Taxi'
                   }
                   className={`${
-                    isPasajeroViewer || isPrestadorRole
+                    isCompactWithAd
+                      ? 'min-h-[38px] sm:min-h-[46px] px-1.5 sm:px-2 py-1 rounded-xl gap-1 sm:gap-1.5'
+                      : isPasajeroFullHeightCard
+                      ? 'min-h-[54px] sm:min-h-[56px] px-2 py-1.5 rounded-xl gap-2'
+                      : isPasajeroViewer || isPrestadorRole
                       ? 'min-h-[44px] sm:min-h-[52px] px-2 py-1.5 rounded-xl gap-1.5 sm:gap-2'
                       : 'min-h-[60px] px-2.5 py-2 rounded-2xl gap-2'
                   } border-2 flex items-center transition-all cursor-pointer active:scale-[0.98] ${
@@ -6599,7 +6639,11 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                 >
                   <div
                     className={`${
-                      isPasajeroViewer || isPrestadorRole
+                      isCompactWithAd
+                        ? 'w-6 h-6 sm:w-8 sm:h-8 rounded-lg p-0.5'
+                        : isPasajeroFullHeightCard
+                        ? 'w-9 h-9 rounded-lg p-0.5'
+                        : isPasajeroViewer || isPrestadorRole
                         ? 'w-8 h-8 sm:w-9 sm:h-9 rounded-lg p-0.5'
                         : 'w-10 h-10 rounded-xl p-1'
                     } bg-[#202329] border border-white/15 flex items-center justify-center shrink-0 overflow-hidden`}
@@ -6659,7 +6703,11 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                       : 'Ver prestadores de Delivery (contacto directo por WhatsApp)'
                   }
                   className={`${
-                    isPasajeroViewer || isPrestadorRole
+                    isCompactWithAd
+                      ? 'min-h-[38px] sm:min-h-[46px] px-1.5 sm:px-2 py-1 rounded-xl gap-1 sm:gap-1.5'
+                      : isPasajeroFullHeightCard
+                      ? 'min-h-[54px] sm:min-h-[56px] px-2 py-1.5 rounded-xl gap-2'
+                      : isPasajeroViewer || isPrestadorRole
                       ? 'min-h-[44px] sm:min-h-[52px] px-2 py-1.5 rounded-xl gap-1.5 sm:gap-2'
                       : 'min-h-[60px] px-2.5 py-2 rounded-2xl gap-2'
                   } border-2 flex items-center transition-all cursor-pointer active:scale-[0.98] ${
@@ -6670,7 +6718,11 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                 >
                   <div
                     className={`${
-                      isPasajeroViewer || isPrestadorRole
+                      isCompactWithAd
+                        ? 'w-6 h-6 sm:w-8 sm:h-8 rounded-lg p-0.5'
+                        : isPasajeroFullHeightCard
+                        ? 'w-9 h-9 rounded-lg p-0.5'
+                        : isPasajeroViewer || isPrestadorRole
                         ? 'w-8 h-8 sm:w-9 sm:h-9 rounded-lg p-0.5'
                         : 'w-10 h-10 rounded-xl p-0.5'
                     } bg-[#080A0D] border border-[#B7F36B]/30 flex items-center justify-center shrink-0 overflow-hidden`}
@@ -6730,7 +6782,11 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                       : 'Ver prestadores de Flete y mudanzas (contacto directo por WhatsApp)'
                   }
                   className={`${
-                    isPasajeroViewer || isPrestadorRole
+                    isCompactWithAd
+                      ? 'min-h-[38px] sm:min-h-[46px] px-1.5 sm:px-2 py-1 rounded-xl gap-1 sm:gap-1.5'
+                      : isPasajeroFullHeightCard
+                      ? 'min-h-[54px] sm:min-h-[56px] px-2 py-1.5 rounded-xl gap-2'
+                      : isPasajeroViewer || isPrestadorRole
                       ? 'min-h-[44px] sm:min-h-[52px] px-2 py-1.5 rounded-xl gap-1.5 sm:gap-2'
                       : 'min-h-[60px] px-2.5 py-2 rounded-2xl gap-2'
                   } border-2 flex items-center transition-all cursor-pointer active:scale-[0.98] ${
@@ -6741,7 +6797,11 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                 >
                   <div
                     className={`${
-                      isPasajeroViewer || isPrestadorRole
+                      isCompactWithAd
+                        ? 'w-6 h-6 sm:w-8 sm:h-8 rounded-lg p-0.5'
+                        : isPasajeroFullHeightCard
+                        ? 'w-9 h-9 rounded-lg p-0.5'
+                        : isPasajeroViewer || isPrestadorRole
                         ? 'w-8 h-8 sm:w-9 sm:h-9 rounded-lg p-0.5'
                         : 'w-10 h-10 rounded-xl p-0.5'
                     } bg-[#080A0D] border border-sky-400/35 flex items-center justify-center shrink-0 overflow-hidden`}
@@ -6791,7 +6851,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
 
               {/* Selector inteligente de Ciudad en Disponibilidad: compacto en Pasajero si hay >1 ciudad, completo en Viajante */}
               {isPasajeroViewer && availableCitiesForConsole.length > 1 && (
-                <div className="px-2 py-1.5 rounded-xl bg-[#101114]/90 border border-[#FFF19A]/30 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                <div className="px-2 py-1.5 rounded-xl bg-[#101114]/90 border border-[#FFF19A]/30 flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
                   <span className="font-black text-[#FFF19A] text-[10px] flex items-center gap-1 shrink-0">
                     <MapPin className="w-3 h-3 shrink-0" />
                     <span>Ciudad:</span>
@@ -7111,7 +7171,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                     </div>
                   </div>
                 ) : (
-                  <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
+                  <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar shrink-0">
                     {consoleMatchingTaxis.map((item, idx) => {
                       const itemPaused = item.isEnPausa;
                       const itemBusy = !item.isDesocupado && !itemPaused;
@@ -7184,8 +7244,14 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
 
               {/* Contenedor Único: Logo Botón (siguiente ficha del mismo servicio) + Ficha Completa */}
               <div
-                className={`grid grid-cols-12 items-stretch ${
-                  isPasajeroViewer || isPrestadorRole ? 'gap-2' : 'gap-2.5'
+                className={`relative z-0 grid grid-cols-12 items-stretch ${
+                  isPasajeroFullHeightCard
+                    ? isCompactWithAd
+                      ? 'grow shrink-0 gap-1.5'
+                      : 'grow shrink-0 min-h-[210px] sm:min-h-[220px] gap-2.5'
+                    : isPasajeroViewer || isPrestadorRole
+                    ? 'gap-2'
+                    : 'gap-2.5'
                 }`}
               >
                 {/* Lado Izquierdo: Botón Logo del servicio seleccionado para recorrer las demás fichas */}
@@ -7198,7 +7264,13 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                   }}
                   disabled={consoleMatchingTaxis.length <= 1}
                   className={`col-span-5 rounded-2xl bg-[#101114] border-2 ${
-                    isPasajeroViewer || isPrestadorRole ? 'p-2' : 'p-2.5'
+                    isCompactWithAd
+                      ? 'p-1.5 sm:p-2'
+                      : isPasajeroFullHeightCard
+                      ? 'p-2.5 sm:p-3'
+                      : isPasajeroViewer || isPrestadorRole
+                      ? 'p-2'
+                      : 'p-2.5'
                   } flex flex-col items-center justify-between transition-all group text-left ${
                     consoleMatchingTaxis.length > 1
                       ? 'border-[#FFF19A]/40 hover:border-[#FFF19A] cursor-pointer active:scale-[0.98]'
@@ -7237,7 +7309,13 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
 
                   <div
                     className={`my-0.5 flex items-center justify-center w-full rounded-xl bg-[#080A0D] overflow-hidden p-1 ${
-                      isPasajeroViewer || isPrestadorRole ? 'h-[86px] sm:h-[116px]' : 'my-1 h-[145px]'
+                      isCompactWithAd
+                        ? 'h-[76px] sm:h-[104px] shrink-0'
+                        : isPasajeroFullHeightCard
+                        ? 'flex-1 min-h-[120px] sm:min-h-[145px] my-1'
+                        : isPasajeroViewer || isPrestadorRole
+                        ? 'h-[86px] sm:h-[116px]'
+                        : 'my-1 h-[145px]'
                     }`}
                   >
                     <img
@@ -7301,7 +7379,13 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                 {activeDriverFeatured ? (
                   <div
                     className={`col-span-7 rounded-2xl bg-[#101114] border-2 flex flex-col justify-between ${
-                      isPasajeroViewer || isPrestadorRole ? 'p-2 sm:p-2.5 space-y-1.5' : 'p-3 space-y-2'
+                      isCompactWithAd
+                        ? 'p-1.5 sm:p-2 space-y-1'
+                        : isPasajeroFullHeightCard
+                        ? 'p-2.5 sm:p-3 space-y-2'
+                        : isPasajeroViewer || isPrestadorRole
+                        ? 'p-2 sm:p-2.5 space-y-1.5'
+                        : 'p-3 space-y-2'
                     } ${
                       isFeaturedOcupado
                         ? 'border-[#FFF19A]/70'
@@ -7346,7 +7430,13 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                         <div className="relative shrink-0">
                           <div
                             className={`${
-                              isPasajeroViewer || isPrestadorRole ? 'w-8 h-8 sm:w-9 sm:h-9' : 'w-10 h-10'
+                              isCompactWithAd
+                                ? 'w-7 h-7 sm:w-9 sm:h-9'
+                                : isPasajeroFullHeightCard
+                                ? 'w-10 h-10'
+                                : isPasajeroViewer || isPrestadorRole
+                                ? 'w-8 h-8 sm:w-9 sm:h-9'
+                                : 'w-10 h-10'
                             } rounded-xl bg-[#202329] border border-[#B7F36B] overflow-hidden flex items-center justify-center`}
                           >
                             {activeDriverFeatured.avatarUrl ? (
@@ -7605,7 +7695,13 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                 ) : (
                   <div
                     className={`col-span-7 rounded-2xl bg-[#101114] border-2 border-white/10 flex flex-col justify-between ${
-                      isPasajeroViewer || isPrestadorRole ? 'p-2 sm:p-2.5 space-y-1.5' : 'p-3 space-y-2.5'
+                      isCompactWithAd
+                        ? 'p-1.5 sm:p-2 space-y-1'
+                        : isPasajeroFullHeightCard
+                        ? 'p-2.5 sm:p-3 space-y-2'
+                        : isPasajeroViewer || isPrestadorRole
+                        ? 'p-2 sm:p-2.5 space-y-1.5'
+                        : 'p-3 space-y-2.5'
                     }`}
                   >
                     <div className="space-y-1">
@@ -7661,7 +7757,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                       ? 'grid-cols-2'
                       : 'grid-cols-1';
                   return (
-                    <div className={`grid gap-1.5 ${pasajeroCols}`}>
+                    <div className={`relative z-10 grid gap-1.5 shrink-0 ${pasajeroCols}`}>
                       <button
                         type="button"
                         disabled={!featuredAccess.canRate}
@@ -7689,7 +7785,9 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                             });
                           }
                         }}
-                        className={`min-h-[38px] px-2 py-1.5 rounded-xl border-2 text-[11px] sm:text-xs font-black flex items-center justify-center gap-1 transition-all ${
+                        className={`${
+                          isCompactWithAd ? 'min-h-[34px] py-1' : isPasajeroFullHeightCard ? 'min-h-[42px] py-2' : 'min-h-[38px] py-1.5'
+                        } px-2 rounded-xl border-2 text-[11px] sm:text-xs font-black flex items-center justify-center gap-1 transition-all ${
                           featuredAccess.canRate
                             ? 'uppa-cta-yellow uppa-calificar-destello border-[#101114] text-[#101114] cursor-pointer active:scale-95'
                             : 'bg-[#101114]/60 text-[#9299A5] border-white/10 opacity-45 cursor-not-allowed'
@@ -7719,7 +7817,9 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                         <button
                           type="button"
                           onClick={() => onSelectTaxiOnMap(activeDriverFeatured.rawTaxi)}
-                          className="min-h-[38px] px-2 py-1.5 rounded-xl bg-[#101114] hover:border-white text-white border-2 border-white/20 text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 transition-all active:scale-95 cursor-pointer"
+                          className={`${
+                            isCompactWithAd ? 'min-h-[34px] py-1' : isPasajeroFullHeightCard ? 'min-h-[42px] py-2' : 'min-h-[38px] py-1.5'
+                          } px-2 rounded-xl bg-[#101114] hover:border-white text-white border-2 border-white/20 text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 transition-all active:scale-95 cursor-pointer`}
                           title={`Ver a ${activeDriverFeatured.driverName} en el mapa y trazar ruta`}
                         >
                           <Navigation className="w-3.5 h-3.5 text-[#FFF19A] shrink-0" />
@@ -7737,7 +7837,9 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                                 ? 'El prestador se puso EN PAUSA temporalmente. Se habilita al volver a DISPONIBLE.'
                                 : 'WhatsApp bloqueado mientras el prestador lleva un pasajero. Se habilita al pasar a DISPONIBLE.'
                             }
-                            className="min-h-[38px] px-2 py-1.5 rounded-xl bg-[#101114]/70 border-2 border-white/10 text-[11px] sm:text-xs font-black text-[#9299A5] flex items-center justify-center gap-1 opacity-60 cursor-not-allowed"
+                            className={`${
+                              isCompactWithAd ? 'min-h-[34px] py-1' : isPasajeroFullHeightCard ? 'min-h-[42px] py-2' : 'min-h-[38px] py-1.5'
+                            } px-2 rounded-xl bg-[#101114]/70 border-2 border-white/10 text-[11px] sm:text-xs font-black text-[#9299A5] flex items-center justify-center gap-1 opacity-60 cursor-not-allowed`}
                           >
                             <Lock className="w-3.5 h-3.5 text-[#FFF19A] shrink-0" />
                             <span className="truncate">{isFeaturedPaused ? 'En pausa' : 'En viaje'}</span>
@@ -7748,7 +7850,9 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                             target="_blank"
                             rel="noopener noreferrer"
                             title={`Abrir WhatsApp directo con ${activeDriverFeatured.driverName}`}
-                            className="min-h-[38px] px-2 py-1.5 rounded-xl bg-[#101114] hover:border-[#B7F36B] border-2 border-[#B7F36B]/50 text-[#B7F36B] text-[11px] sm:text-xs font-black flex items-center justify-center gap-1 transition-all cursor-pointer active:scale-95"
+                            className={`${
+                              isCompactWithAd ? 'min-h-[34px] py-1' : isPasajeroFullHeightCard ? 'min-h-[42px] py-2' : 'min-h-[38px] py-1.5'
+                            } px-2 rounded-xl bg-[#101114] hover:border-[#B7F36B] border-2 border-[#B7F36B]/50 text-[#B7F36B] text-[11px] sm:text-xs font-black flex items-center justify-center gap-1 transition-all cursor-pointer active:scale-95`}
                           >
                             <MessageCircle className="w-3.5 h-3.5 shrink-0" />
                             <span className="truncate">WhatsApp</span>
@@ -7889,14 +7993,22 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                   );
 
                   return (
-                    <div className={`${isPasajeroViewer ? 'pt-1.5 space-y-1' : 'pt-2 space-y-1.5'} border-t border-white/10`}>
+                    <div className={`relative z-10 ${isCompactWithAd ? 'pt-1.5 space-y-0.5' : isPasajeroViewer ? 'pt-2 space-y-1' : 'pt-2 space-y-1.5'} border-t border-white/10 shrink-0`}>
                       {canOrderDirectWhatsapp && activeDriverFeatured && chatWhatsAppUrl ? (
                         <a
                           href={chatWhatsAppUrl}
                           target="_blank"
                           rel="noopener noreferrer"
                           title={`Pedir ${isFleteSvc ? 'Flete' : 'Delivery'} por WhatsApp directo con ${activeDriverFeatured.driverName}`}
-                          className={`w-full ${isPasajeroViewer ? 'min-h-[42px] py-2' : 'min-h-[48px] py-2.5'} px-4 rounded-2xl font-black text-xs sm:text-sm flex items-center justify-center gap-2 transition-all uppa-cta-green uppa-micro-lift cursor-pointer`}
+                          className={`w-full ${
+                            isCompactWithAd
+                              ? 'min-h-[38px] py-1.5'
+                              : isPasajeroFullHeightCard
+                              ? 'min-h-[48px] py-2.5'
+                              : isPasajeroViewer
+                              ? 'min-h-[42px] py-2'
+                              : 'min-h-[48px] py-2.5'
+                          } px-4 rounded-2xl font-black text-xs sm:text-sm flex items-center justify-center gap-2 transition-all uppa-cta-green uppa-micro-lift cursor-pointer`}
                         >
                           <MessageCircle className="w-4 h-4 shrink-0" />
                           <span>
@@ -7925,7 +8037,15 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                               ? 'Prestador temporalmente no disponible'
                               : `Sin prestadores de ${isFleteSvc ? 'Flete' : 'Delivery'} activos`
                           }
-                          className={`w-full ${isPasajeroViewer ? 'min-h-[42px] py-2' : 'min-h-[48px] py-2.5'} px-4 rounded-2xl font-black text-xs sm:text-sm flex items-center justify-center gap-2 bg-[#101114]/75 border-2 border-white/15 text-[#9299A5] opacity-60 cursor-not-allowed`}
+                          className={`w-full ${
+                            isCompactWithAd
+                              ? 'min-h-[38px] py-1.5'
+                              : isPasajeroFullHeightCard
+                              ? 'min-h-[48px] py-2.5'
+                              : isPasajeroViewer
+                              ? 'min-h-[42px] py-2'
+                              : 'min-h-[48px] py-2.5'
+                          } px-4 rounded-2xl font-black text-xs sm:text-sm flex items-center justify-center gap-2 bg-[#101114]/75 border-2 border-white/15 text-[#9299A5] opacity-60 cursor-not-allowed`}
                         >
                           <Lock className="w-4 h-4 text-[#FFF19A] shrink-0" />
                           <span>
@@ -7937,7 +8057,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                           </span>
                         </button>
                       )}
-                      <p className="text-[10px] text-center text-[#9299A5] leading-snug truncate">
+                      <p className={`text-[10px] text-center text-[#9299A5] leading-snug truncate ${isCompactWithAd ? 'hidden sm:block' : ''}`}>
                         {activeDriverFeatured && !featuredAccess?.isWhatsAppLocked ? (
                           <span className="text-[#B7F36B] font-semibold">
                             {isFleteSvc ? '🚚 Flete' : '🎒 Delivery'} ·{' '}
@@ -7974,7 +8094,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                 const isPedirDisabled = hasPassengerActiveRide;
 
                 return (
-                  <div className={`${isPasajeroViewer ? 'pt-1.5 space-y-1' : 'pt-2 space-y-1.5'} border-t border-white/10`}>
+                  <div className={`relative z-10 ${isCompactWithAd ? 'pt-1.5 space-y-0.5' : isPasajeroViewer ? 'pt-2 space-y-1' : 'pt-2 space-y-1.5'} border-t border-white/10 shrink-0`}>
                     <button
                       type="button"
                       disabled={isPedirDisabled}
@@ -8005,7 +8125,15 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                           ? `Abrir formulario de ${consoleServiceLabel} con ${activeDriverFeatured.driverName}`
                           : `Abrir formulario para pedir ${consoleServiceLabel}`
                       }
-                      className={`w-full ${isPasajeroViewer ? 'min-h-[42px] py-2' : 'min-h-[48px] py-2.5'} px-4 rounded-2xl font-black text-xs sm:text-sm flex items-center justify-center gap-2 transition-all ${
+                      className={`w-full ${
+                        isCompactWithAd
+                          ? 'min-h-[38px] py-1.5'
+                          : isPasajeroFullHeightCard
+                          ? 'min-h-[48px] py-2.5'
+                          : isPasajeroViewer
+                          ? 'min-h-[42px] py-2'
+                          : 'min-h-[48px] py-2.5'
+                      } px-4 rounded-2xl font-black text-xs sm:text-sm flex items-center justify-center gap-2 transition-all ${
                         isPedirDisabled
                           ? 'bg-[#101114]/75 border-2 border-white/15 text-[#9299A5] opacity-60 cursor-not-allowed'
                           : 'uppa-cta-yellow uppa-micro-lift cursor-pointer'
@@ -8023,7 +8151,7 @@ export const TaxiMarketplace: React.FC<TaxiMarketplaceProps> = ({
                         </span>
                       )}
                     </button>
-                    <p className="text-[10px] text-center text-[#9299A5] leading-snug truncate">
+                    <p className={`text-[10px] text-center text-[#9299A5] leading-snug truncate ${isCompactWithAd ? 'hidden sm:block' : ''}`}>
                       {hasPassengerActiveRide ? (
                         <span className="text-[#FFF19A] font-semibold">
                           Viaje en curso · Bloqueado hasta finalizar el proceso del viaje

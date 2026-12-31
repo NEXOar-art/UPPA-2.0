@@ -33,6 +33,12 @@ import {
   isGlobalAllLinesMapEvent,
   resolveStrictEventCorridor,
 } from './eventSegmentation';
+import {
+  ACCIDENT_AND_SAFETY_EVENT_REGEX,
+  DELAY_AND_UNIT_FAILURE_REGEX,
+  extractAnalyzableChatText,
+  FORCE_MAJEURE_AND_DISRUPTION_REGEX,
+} from './chatTextAnalysisGuard';
 import { resolvePassengerCity } from './cityResolver';
 import {
   computeDriverAverageRating,
@@ -93,8 +99,12 @@ function normalizeChatTextForSeg(raw: string): string {
 }
 
 function isChatIncidentOrNewsText(txtNorm: string): boolean {
-  return /\b(averi\w*|rompi\w*|roto|descompu\w*|qued\w*|parado|parada en|detenid\w*|varad\w*|choque|choco|chocaron|accidente\w*|siniestro\w*|vuelco|volc\w*|incrust\w*|atropell\w*|corte|cortad\w*|piquete\w*|manifestaci\w*|demora\w*|retraso\w*|atras\w*|tardando|muy tarde|lento|desvi\w*|suspendi\w*|sin servicio|no pasa|no viene|lleno|completo|trabado|congestion\w*|embotellamiento|atasc\w*|semaforo\w*|obra\w*|calzada|inund\w*|pinch\w*|fuego|incendio)\b/.test(
-    txtNorm
+  if (!txtNorm) return false;
+  return (
+    FORCE_MAJEURE_AND_DISRUPTION_REGEX.test(txtNorm) ||
+    ACCIDENT_AND_SAFETY_EVENT_REGEX.test(txtNorm) ||
+    DELAY_AND_UNIT_FAILURE_REGEX.test(txtNorm) ||
+    /\b(calzada|semaforo|obra\w*|reten\w*|control policial|operativo)\b/.test(txtNorm)
   );
 }
 
@@ -135,8 +145,8 @@ function chatBelongsToCorridor(msg: MensajeChatFirestore, corridor: CorridorId):
   if (sala === 'linea-204') return corridor === 'linea-204';
   if (sala === 'lima-zarate') return corridor === 'lima-zarate';
 
-  // Salas abiertas ('todos', 'general', o sin sala): clasificar estrictamente por texto
-  const txtNorm = normalizeChatTextForSeg(msg.texto || '');
+  // Salas abiertas ('todos', 'general', o sin sala): clasificar estrictamente por texto real escrito
+  const txtNorm = normalizeChatTextForSeg(extractAnalyzableChatText(msg));
   if (!txtNorm) return false;
 
   const matchedCorridors = new Set<CorridorId>();
@@ -409,16 +419,20 @@ export function buildCcvPlatformContext(input: CcvContextBuildInput) {
 
   const rotondaStatus = computeColectoraTrafficStatus(input.events, input.recentChatMessages, nowMs);
 
-  // Mensajes de chat segmentados estrictamente al corredor/ubicación del usuario (últimos 45 min)
+  // Mensajes de chat segmentados estrictamente al corredor/ubicación del usuario (últimos 45 min · SOLO texto escrito, ignora fotos)
   const chatWindowMs = 45 * 60 * 1000;
-  const recentValidChats = input.recentChatMessages.filter((m) => {
-    const ts = getMessageTimestampMs(m);
-    return Boolean((m.texto || '').trim()) && (!ts || nowMs - ts <= chatWindowMs);
-  });
+  const recentValidChats = input.recentChatMessages
+    .map((m) => ({ msg: m, analyzableText: extractAnalyzableChatText(m) }))
+    .filter(({ msg, analyzableText }) => {
+      if (!analyzableText) return false;
+      const ts = getMessageTimestampMs(msg);
+      return !ts || nowMs - ts <= chatWindowMs;
+    })
+    .map(({ msg, analyzableText }) => ({ ...msg, texto: analyzableText }));
 
   const toSegmentedChatItem = (m: MensajeChatFirestore): CcvSegmentedChatMessage => {
     const ts = getMessageTimestampMs(m);
-    const cleanText = String(m.texto || '').trim().slice(0, 220);
+    const cleanText = extractAnalyzableChatText(m).slice(0, 220);
     const txtNorm = normalizeChatTextForSeg(cleanText);
     const sala = (m.salaId || 'todos').trim().toLowerCase();
     return {

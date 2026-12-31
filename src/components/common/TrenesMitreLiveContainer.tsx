@@ -59,6 +59,10 @@ import {
   isWeatherSnapshotFresh,
   reconcileNewsAlertWithWeather,
 } from '../../utils/weatherConsistency';
+import {
+  extractAnalyzableChatText,
+  isTrainRelevantChatText,
+} from '../../utils/chatTextAnalysisGuard';
 
 interface TrenesMitreLiveContainerProps {
   userLocation?: { lat: number; lng: number; address?: string; isSimulated?: boolean } | null;
@@ -353,25 +357,23 @@ export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> =
       );
     });
 
-    // Reportes recientes del chat comunitario (<= 10 min) sobre tren, estaciones, retenes, cortes o retrasos
+    // Reportes recientes del chat comunitario (<= 10 min · SOLO texto escrito relevante, ignora fotos/imágenes y temas ajenos)
     const recentChatAlerts = recentChatMessages
       .filter((m) => isRealChatMessage(m))
-      .map((m) => ({ msg: m, ts: getMessageTimestampMs(m.enviadoEn) }))
-      .filter(({ msg, ts }) => {
-        if (nowMs - ts > 10 * 60 * 1000) return false;
-        const txt = String(msg.texto || '')
-          .toLowerCase()
-          .normalize('NFD')
-          .replace(/[\u0300-\u036f]/g, '');
-        return /\b(tren|mitre|estacion|ballester|retiro|reten|control policial|retraso|demora|atraso|corte|paro|accidente|inundad)\b/.test(
-          txt
-        );
+      .map((m) => ({
+        msg: m,
+        cleanText: extractAnalyzableChatText(m),
+        ts: getMessageTimestampMs(m.enviadoEn),
+      }))
+      .filter(({ cleanText, ts }) => {
+        if (!cleanText || nowMs - ts > 10 * 60 * 1000) return false;
+        return isTrainRelevantChatText(cleanText);
       })
       .sort((a, b) => b.ts - a.ts);
 
-    recentChatAlerts.slice(0, 2).forEach(({ msg, ts }) => {
+    recentChatAlerts.slice(0, 2).forEach(({ cleanText, ts }) => {
       const minsAgo = Math.max(1, Math.floor((nowMs - ts) / 60000));
-      const clean = String(msg.texto || '').replace(/\s+/g, ' ').trim().slice(0, 88);
+      const clean = cleanText.replace(/\s+/g, ' ').trim().slice(0, 88);
       marqueeParts.push(`💬 CHAT (${minsAgo}m) · "${clean}"`);
     });
 

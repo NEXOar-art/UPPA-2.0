@@ -7421,7 +7421,7 @@ export default function App() {
       )}
 
       {/* Main View Area (Full screen map dominance) */}
-      <main className="flex-1 relative overflow-hidden flex flex-col">
+      <main className="flex-1 min-h-0 relative overflow-hidden flex flex-col">
         {firestorePermissionAlert && activeTab !== 'chat' && (
           <div className="bg-amber-500/15 border-b border-amber-400/40 px-3 py-2 flex items-center justify-between gap-2.5 text-xs text-amber-100 shrink-0 z-30">
             <div className="flex items-center gap-2 min-w-0">
@@ -7862,7 +7862,7 @@ export default function App() {
             initial={{ opacity: 0, filter: 'blur(8px)', scale: 0.99 }}
             animate={{ opacity: 1, filter: 'blur(0px)', scale: 1 }}
             transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
-            className="flex-1 w-full h-full overflow-hidden flex flex-col"
+            className="flex-1 min-h-0 w-full h-full overflow-hidden flex flex-col"
           >
             <Suspense
               fallback={
@@ -7937,6 +7937,7 @@ export default function App() {
                 onToggleViajanteCompatAlarm={handleToggleViajanteMatchAlarm}
                 isDriverOnline={isDriverOnline}
                 onToggleDriverOnline={handleToggleDriverOnline}
+                isAdBannerShowing={isAdBannerShowing}
               />
             </Suspense>
           </motion.div>

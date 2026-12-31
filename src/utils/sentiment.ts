@@ -18,6 +18,11 @@ import {
   isViajeProgramadoExpired,
 } from '../services/realtimeFirebaseService';
 import { isMapEventExpired } from './eventExpiration';
+import {
+  extractAnalyzableChatText,
+  FORCE_MAJEURE_AND_DISRUPTION_REGEX,
+  isRelevantMobilityChatText,
+} from './chatTextAnalysisGuard';
 
 export interface SentimentAnalysis {
   status: 'normal' | 'delayed' | 'critical';
@@ -452,14 +457,24 @@ export function analyzeLiveCommunityChat(
 ): LiveCommunitySentimentReport {
   const CHAT_WINDOW_MS = 45 * 60 * 1000; // Últimos 45 minutos (Firestore TTL activo = 20m)
 
-  // 1. Filtrar exclusivamente mensajes 100% reales dentro de ventana activa y ordenarlos del más reciente al más antiguo
+  // 1. Filtrar exclusivamente mensajes 100% reales con TEXTO escrito válido (nunca fotos/imágenes ni placeholders)
+  //    y relevantes para movilidad, eventos, accidentes, retrasos o fuerza mayor.
   const realChatMessages = (chatMessages || [])
     .filter((m) => isRealChatMessage(m))
-    .map((m) => ({
-      msg: m,
-      ts: getMessageTimestampMs(m.enviadoEn),
-    }))
-    .filter(({ ts, msg }) => Boolean((msg.texto || '').trim()) && nowTs - ts <= CHAT_WINDOW_MS)
+    .map((m) => {
+      const analyzableText = extractAnalyzableChatText(m);
+      return {
+        msg: analyzableText ? { ...m, texto: analyzableText } : m,
+        analyzableText,
+        ts: getMessageTimestampMs(m.enviadoEn),
+      };
+    })
+    .filter(
+      ({ ts, analyzableText, msg }) =>
+        Boolean(analyzableText) &&
+        nowTs - ts <= CHAT_WINDOW_MS &&
+        (isAutoSystemChat(analyzableText) || isRelevantMobilityChatText(msg))
+    )
     .sort((a, b) => b.ts - a.ts);
 
   // Eventos activos reales dentro de su TTL vigente según tipo (5 min a 24 hs)
@@ -568,6 +583,7 @@ export function analyzeLiveCommunityChat(
     /\b(?:paro\s+de\s+(?:transporte|colectivos|micros|uta|choferes)|paro\s+general|de\s+paro|hay\s+paro|anunciaron\s+paro|huelga|medida\s+de\s+fuerza|asamblea|gremio|uta)\b/,
     /\b(?:sin\s+servicio|servicio\s+suspendido|suspendieron\s+el\s+servicio|servicio\s+reducido|no\s+circulan|no\s+salen\s+los\s+colectivos)\b/,
     /\b(?:corte\s+de\s+(?:ruta|calle|transito|colectora|puente)|ruta\s+cortada|calle\s+cortada|piquete|manifestacion|protesta|desvio|desvian|desviando|inundado|inundacion|accidente|choque)\b/,
+    /\b(?:fuerza\s+mayor|caso\s+fortuito|corte\s+de\s+luz|apagon|incendio|arbol(?:es)?\s+caid\w*|poste(?:s)?\s+caid\w*|cable(?:s)?\s+caid\w*|derrumbe|socavon|temporal|tormenta\s+electrica|granizo|viento(?:s)?\s+fuerte(?:s)?|barrera\s+(?:baja|rota|trabada)|paso\s+a\s+nivel|interrupcion|interrumpido)\b/,
     /\b(?:noticia|comunicado|alerta\s+oficial|atencion\s+usuarios|aviso\s+importante)\b/,
     ...CANNOT_COMPLETE_ROUTE_PATTERNS,
   ];
@@ -604,7 +620,10 @@ export function analyzeLiveCommunityChat(
     if (isNegativeNotPassing) detectedNotPassing = true;
 
     const hasDelay = NEGATIVE_DELAY_PATTERNS.some((re) => re.test(norm));
-    const hasNews = isAdminAlert || TRANSPORT_NEWS_PATTERNS.some((re) => re.test(norm));
+    const hasNews =
+      isAdminAlert ||
+      TRANSPORT_NEWS_PATTERNS.some((re) => re.test(norm)) ||
+      FORCE_MAJEURE_AND_DISRUPTION_REGEX.test(norm);
     const hasFare = !isAuto && FARE_PATTERNS.some((re) => re.test(norm));
     const hasProblem = GENERAL_PROBLEM_PATTERNS.some((re) => re.test(norm));
     if (
@@ -1297,14 +1316,6 @@ export function analyzeLiveCommunityChat(
     }
     if (parts.length === 0 && latestTransportIssue) {
       parts.push(`Reporte: "${latestTransportIssue.excerpt}" (${latestTransportIssue.ageLabel})`);
-    }
-    if (parts.length === 0 && userChatCount > 0) {
-      const latestRealUserMsg = realChatMessages.find(({ msg }) => !isAutoSystemChat(msg.texto));
-      if (latestRealUserMsg) {
-        parts.push(
-          `${latestRealUserMsg.msg.nombreUsuario}: "${makeConciseExcerpt(latestRealUserMsg.msg.texto)}" (${formatRelativeAgeLabel(latestRealUserMsg.ts, nowTs)})`
-        );
-      }
     }
     if (parts.length === 0 && activeEvents.length > 0) {
       parts.push(`${activeEvents.length} reporte(s) activo(s) en el corredor`);

@@ -1973,12 +1973,34 @@ async function createApp() {
           .join('\n')
       : 'Sin prestadores habilitados libres en este instante.';
 
+    const sanitizedMessages = recentMessages
+      .map((m) => {
+        const clean = String(m?.text || '')
+          .replace(/data:image\/[a-zA-Z0-9+.-]+;base64,[A-Za-z0-9+/=\s]+/gi, ' ')
+          .replace(/https?:\/\/\S+/gi, ' ')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 220);
+        const norm = clean
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/[^a-z0-9\s]/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+        const isPhotoPlaceholder = /^(?:foto compartida|imagen compartida|foto adjunta(?:da)?|imagen adjunta(?:da)?|foto|imagen|adjunto|photo|image|sin texto)$/.test(
+          norm
+        );
+        return { ...m, text: norm.length >= 3 && !isPhotoPlaceholder ? clean : '' };
+      })
+      .filter((m) => Boolean(m.text));
+
     const messagesText =
-      recentMessages.length > 0
-        ? recentMessages
-            .map((m) => `- [${m.ageLabel || 'reciente'}] (${m.role || 'pasajero'}) ${m.author || 'Vecino'}: "${String(m.text || '').slice(0, 220)}"`)
+      sanitizedMessages.length > 0
+        ? sanitizedMessages
+            .map((m) => `- [${m.ageLabel || 'reciente'}] (${m.role || 'pasajero'}) ${m.author || 'Vecino'}: "${m.text}"`)
             .join('\n')
-        : 'Sin mensajes recientes en el chat.';
+        : 'Sin mensajes relevantes recientes en el chat.';
 
     const eventsText =
       activeEvents.length > 0
@@ -2046,7 +2068,7 @@ async function createApp() {
         config: {
           thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
           systemInstruction:
-            'Eres INFO 24/7 de UPPA, la guía amigable y segura de movilidad en tiempo real para pasajeros de colectivos. REGLA ESTRICTA DE VERACIDAD: JAMÁS simules, inventes, supongas ni completes destinos, empresas, notas, incidentes, nombres ni cantidades que no figuren literalmente en los datos reales recibidos (si los destinos dicen NINGUNO, NO menciones ningún destino específico). REGLA DE DISTINCIÓN DE SERVICIOS: diferenciá siempre Auto Taxi, Moto Taxi, Delivery y Flete; NUNCA llames Auto Taxi a un Flete ni Moto Taxi a un Delivery (Delivery y Flete son servicios de envíos/cargas por WhatsApp directo, no traslado de pasajeros). REGLA DEL SEMÁFORO DE PRIORIDADES: clasificá siempre la inmediatez real según el sistema de semáforo: (A) "critical" (ROJO: peligro/crisis): lluvia en curso, tormenta eléctrica, cortes, accidentes, unidades averiadas o congestión severa. (B) "alert" (AMARILLO: precaución/atención): probabilidad alta de lluvia próxima sin llover todavía, tránsito denso/moderado, demoras parciales o destinos publicados que requieren atención. (C) "positive" (VERDE: normalidad/buenas noticias): tránsito fluido y constante, circulación normalizada o cuando una noticia positiva reciente desplazó una urgencia previa en el mismo lugar (como Rotonda McDonald\'s fluida). Utilizá el respaldo real de Auto Taxi / Moto Taxi si existen para traslado de pasajeros y nunca mezcles información de trenes.',
+            'Eres INFO 24/7 de UPPA, la guía amigable y segura de movilidad en tiempo real para pasajeros de colectivos. REGLA ESTRICTA DE VERACIDAD Y SOLO TEXTO: analizá EXCLUSIVAMENTE el texto escrito del chat referente a eventos, accidentes, retrasos, interrupciones del recorrido o inconvenientes de fuerza mayor; ignorá por completo fotos/imágenes adjuntas, placeholders de foto o comentarios fuera de tema. JAMÁS simules, inventes, supongas ni completes destinos, empresas, notas, incidentes, nombres ni cantidades que no figuren literalmente en los datos reales recibidos (si los destinos dicen NINGUNO, NO menciones ningún destino específico). REGLA DE DISTINCIÓN DE SERVICIOS: diferenciá siempre Auto Taxi, Moto Taxi, Delivery y Flete; NUNCA llames Auto Taxi a un Flete ni Moto Taxi a un Delivery (Delivery y Flete son servicios de envíos/cargas por WhatsApp directo, no traslado de pasajeros). REGLA DEL SEMÁFORO DE PRIORIDADES: clasificá siempre la inmediatez real según el sistema de semáforo: (A) "critical" (ROJO: peligro/crisis): lluvia en curso, tormenta eléctrica, cortes, accidentes, unidades averiadas, fuerza mayor o congestión severa. (B) "alert" (AMARILLO: precaución/atención): probabilidad alta de lluvia próxima sin llover todavía, tránsito denso/moderado, demoras parciales o destinos publicados que requieren atención. (C) "positive" (VERDE: normalidad/buenas noticias): tránsito fluido y constante, circulación normalizada o cuando una noticia positiva reciente desplazó una urgencia previa en el mismo lugar (como Rotonda McDonald\'s fluida). Utilizá el respaldo real de Auto Taxi / Moto Taxi si existen para traslado de pasajeros y nunca mezcles información de trenes.',
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,

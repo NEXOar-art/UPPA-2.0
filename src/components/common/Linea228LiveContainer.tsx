@@ -58,6 +58,10 @@ import { AiMobilitySafetyDetails, ContextualNewsSnapshot } from './AiMobilitySaf
 import { WeatherDynamicBadge } from './WeatherDynamicBadge';
 import { formatLiveDateTimeParts } from '../../utils/liveDateTime';
 import { computeColectoraTrafficStatus, isColectoraMapEvent } from '../../utils/colectoraTraffic';
+import {
+  extractAnalyzableChatText,
+  isStrictTransitDisruptionOrEventText,
+} from '../../utils/chatTextAnalysisGuard';
 import { reconcileNewsAlertWithWeather } from '../../utils/weatherConsistency';
 import {
   ensureFreshTrafficNewsAlerts,
@@ -490,8 +494,9 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
     const recentEvents = corridorAllEvents.filter((ev) => !isMapEventExpired(ev, nowTs));
 
     const corridorChatMessages = recentChatMessages.filter((m) => {
+      const txt = extractAnalyzableChatText(m);
+      if (!txt) return false;
       const sala = m.salaId || 'todos';
-      const txt = m.texto || '';
       if (txt.includes('[Rotonda Macdonald]')) return true;
       if (activeCorridor === 'zarate-lujan') {
         if (sala === 'zarate-lujan') return true;
@@ -1120,20 +1125,25 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
     nowTs,
   ]);
 
-  // Para Gemini: enviar únicamente eventos y chats dentro de la ventana de banner (10m) y no desplazados
+  // Para Gemini: enviar únicamente eventos y texto escrito relevante (sin fotos, placeholders ni charla fuera de tema) dentro de la ventana de banner (10m) y no desplazados
   const bannerScopedMessages = useMemo(
     () =>
-      corridorAiMetrics.corridorChatMessages.filter((m) => {
-        const ts =
-          typeof m.enviadoEn === 'number'
-            ? m.enviadoEn
-            : typeof m.enviadoEn?.toMillis === 'function'
-            ? m.enviadoEn.toMillis()
-            : nowTs;
-        if (nowTs - ts > BANNER_EVENT_EXPOSURE_MS) return false;
-        const zKey = detectMobilityZone(m.texto || '', corridorMeta.corridorTitle).zoneKey;
-        return !corridorAiMetrics.clusterAnalysis.displacedZones.includes(zKey);
-      }),
+      corridorAiMetrics.corridorChatMessages
+        .map((m) => ({ msg: m, analyzableText: extractAnalyzableChatText(m) }))
+        .filter(({ msg, analyzableText }) => {
+          if (!analyzableText) return false;
+          if (!isStrictTransitDisruptionOrEventText(analyzableText)) return false;
+          const ts =
+            typeof msg.enviadoEn === 'number'
+              ? msg.enviadoEn
+              : typeof msg.enviadoEn?.toMillis === 'function'
+              ? msg.enviadoEn.toMillis()
+              : nowTs;
+          if (nowTs - ts > BANNER_EVENT_EXPOSURE_MS) return false;
+          const zKey = detectMobilityZone(analyzableText, corridorMeta.corridorTitle).zoneKey;
+          return !corridorAiMetrics.clusterAnalysis.displacedZones.includes(zKey);
+        })
+        .map(({ msg, analyzableText }) => ({ ...msg, texto: analyzableText })),
     [
       corridorAiMetrics.corridorChatMessages,
       corridorAiMetrics.clusterAnalysis.displacedZones,

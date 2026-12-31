@@ -14,6 +14,10 @@ import {
   isViajeProgramadoExpired,
 } from './realtimeFirebaseService';
 import { formatRelativeAgeLabel, getMessageTimestampSafe } from './aiMobilityHelpers';
+import {
+  extractAnalyzableChatText,
+  isStrictTransitDisruptionOrEventText,
+} from '../utils/chatTextAnalysisGuard';
 
 export interface GeminiMobilityInsightData {
   severity: 'critical' | 'alert' | 'positive' | 'neutral';
@@ -194,8 +198,10 @@ export function buildMobilityFingerprint(params: {
   clusterPatternsCount?: number;
 }): string {
   const topMsgIds = params.recentMessages
+    .map((m) => ({ id: m.id, text: extractAnalyzableChatText(m) }))
+    .filter(({ text }) => Boolean(text) && isStrictTransitDisruptionOrEventText(text))
     .slice(0, 5)
-    .map((m) => `${m.id}:${(m.texto || '').slice(0, 32)}`)
+    .map(({ id, text }) => `${id}:${text.slice(0, 32)}`)
     .join('|');
   const topEvIds = params.activeEvents
     .slice(0, 4)
@@ -285,12 +291,15 @@ export async function fetchGeminiMobilityInsight(params: {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           corridorTitle: params.corridorTitle,
-          recentMessages: params.recentMessages.slice(0, 10).map((m) => ({
-            author: m.nombreUsuario || 'Vecino',
-            text: m.texto || '',
-            role: m.rol || 'pasajero',
-            ageLabel: formatRelativeAgeLabel(getMessageTimestampSafe(m.enviadoEn), nowTs),
-          })),
+          recentMessages: params.recentMessages
+            .map((m) => ({
+              author: m.nombreUsuario || 'Vecino',
+              text: extractAnalyzableChatText(m),
+              role: m.rol || 'pasajero',
+              ageLabel: formatRelativeAgeLabel(getMessageTimestampSafe(m.enviadoEn), nowTs),
+            }))
+            .filter((m) => Boolean(m.text) && isStrictTransitDisruptionOrEventText(m.text))
+            .slice(0, 10),
           activeEvents: params.activeEvents.slice(0, 6).map((e) => ({
             type: e.type,
             title: e.title,

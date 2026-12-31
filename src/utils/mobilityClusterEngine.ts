@@ -23,6 +23,10 @@ import {
   isLingeringRoadHazardText,
   isWeatherSnapshotFresh,
 } from './weatherConsistency';
+import {
+  extractAnalyzableChatText,
+  isStrictTransitDisruptionOrEventText,
+} from './chatTextAnalysisGuard';
 
 export const BANNER_EVENT_EXPOSURE_MS = 10 * 60 * 1000; // 10 minutos base para reportes de chat en Banner INFO 24/7
 export const BANNER_VERIFIED_EVENT_RETENTION_MS = 60 * 60 * 1000; // 60 minutos para eventos publicados verificados o incidentes viales activos (hasta ser resueltos o desplazados)
@@ -419,7 +423,7 @@ export function classifyTopicAndSemiotics(
     eventType === 'inundacion' ||
     eventType === 'accident' ||
     eventType === 'danger' ||
-    /\b(?:corte|cortad|bloquead|inundad|anegad|choque|accidente|siniestro|piquete|paro general|hay paro|sin servicio|suspendid|emergencia|peligro|auxilio|imposible pasar|colaps|transito detenido)\b/.test(
+    /\b(?:corte|cortad|bloquead|inundad|anegad|choque|accidente|siniestro|piquete|paro general|hay paro|sin servicio|suspendid|interrup|interrumpid|fuerza mayor|incendio|arbol(?:es)? caid\w*|poste(?:s)? caid\w*|cable(?:s)? caid\w*|derrumbe|socavon|corte de luz|apagon|emergencia|peligro|auxilio|imposible pasar|colaps|transito detenido)\b/.test(
       normText
     )
   ) {
@@ -493,7 +497,7 @@ export function classifyTopicAndSemiotics(
     eventType === 'late' ||
     eventType === 'missed' ||
     eventType === 'control' ||
-    /\b(?:demora|atraso|retraso|lento|trancado|congestion|cola larga|tardando|hace rato esperando|sigo esperando|alguien sabe|a que hora pasa|reten|retenes|control policial|operativo policial|gendarmeria|prefectura|alcoholemia|desvio)\b/.test(
+    /\b(?:demora|atraso|retraso|lento|trancado|congestion|cola larga|tardando|hace rato esperando|sigo esperando|reten|retenes|control policial|operativo policial|gendarmeria|prefectura|alcoholemia|desvio|barrera|paso a nivel|obra|calzada reducida|semaforo roto|manifestacion|protesta|viento fuerte|niebla|neblina|inconveniente|percance)\b/.test(
       normText
     )
   ) {
@@ -605,10 +609,24 @@ export function analyzeMobilityClusters(params: {
   const nowTs = params.nowTs || Date.now();
 
   // 1. Filtrado estricto de datos fidedignos dentro de la ventana histórica de 2 horas (Guía 24/7)
+  //    SOLO texto escrito real (nunca fotos/imágenes ni placeholders) relacionado a eventos, accidentes, retrasos o fuerza mayor.
   const validChats = (params.chatMessages || [])
-    .filter((m) => isRealChatMessage(m) && !isLikelySimulatedOrDummyText(m.texto))
-    .map((m) => ({ msg: m, ts: getMessageTimestampMs(m.enviadoEn) }))
-    .filter(({ ts }) => nowTs - ts <= GUIDE_ARCHIVE_RETENTION_MS);
+    .filter((m) => isRealChatMessage(m))
+    .map((m) => {
+      const analyzableText = extractAnalyzableChatText(m);
+      return {
+        msg: analyzableText ? { ...m, texto: analyzableText } : m,
+        analyzableText,
+        ts: getMessageTimestampMs(m.enviadoEn),
+      };
+    })
+    .filter(
+      ({ analyzableText, ts }) =>
+        Boolean(analyzableText) &&
+        !isLikelySimulatedOrDummyText(analyzableText) &&
+        nowTs - ts <= GUIDE_ARCHIVE_RETENTION_MS &&
+        isStrictTransitDisruptionOrEventText(analyzableText)
+    );
 
   // Todos los eventos comunitarios reales de las últimas 2 hs (excluye puntos GPS 'bus_location' y resueltos/ocultos)
   const validEvents = (params.activeEvents || []).filter((ev) => {
@@ -673,13 +691,15 @@ export function analyzeMobilityClusters(params: {
   const atoms: MobilitySignalAtom[] = [];
 
   for (const { msg, ts } of validChats) {
-    const rawStr = (msg.texto || '').trim();
-    if (rawStr.startsWith('📍 [UBICACIÓN COLECTIVO AHORA]')) continue;
+    const rawStr = extractAnalyzableChatText(msg);
+    if (!rawStr || rawStr.startsWith('📍 [UBICACIÓN COLECTIVO AHORA]')) continue;
     const isPublishedEventEcho = rawStr.startsWith('📢 [EVENTO EN VIVO]');
     const cleanText = sanitizeNoteOrExcerpt(rawStr, 110);
     if (!cleanText) continue;
     const zone = detectMobilityZone(cleanText, params.corridorTitle);
     const topic = classifyTopicAndSemiotics(normalizeText(cleanText));
+    // Excluir cualquier nota genérica que no corresponda a incidente, retraso, fuerza mayor, clima severo o normalización
+    if (!isPublishedEventEcho && topic.topicKey === 'user_note') continue;
     const isRetenChat = /\b(?:reten|retenes|operativo policial|control policial|gendarmeria|prefectura|alcoholemia)\b/.test(
       normalizeText(cleanText)
     );

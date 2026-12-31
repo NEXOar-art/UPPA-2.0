@@ -11,6 +11,7 @@ import {
   isRealChatMessage,
   isRealCommunityReport,
 } from '../services/realtimeFirebaseService';
+import { extractAnalyzableChatText } from './chatTextAnalysisGuard';
 
 function normalizeForMatch(text: string): string {
   return String(text || '')
@@ -80,6 +81,16 @@ const SEVERE_KEYWORDS = [
   'inundad',
   'anegad',
   'imposible pasar',
+  'fuerza mayor',
+  'arbol caido',
+  'poste caido',
+  'cable caido',
+  'incendio',
+  'derrumbe',
+  'interrumpid',
+  'corte de luz',
+  'granizo',
+  'viento fuerte',
 ];
 
 const DENSE_KEYWORDS = [
@@ -261,18 +272,18 @@ export function computeColectoraTrafficStatus(
     });
   }
 
-  // 2. Mensajes reales del chat comunitario (últimos 35 min)
+  // 2. Mensajes reales del chat comunitario (últimos 35 min · SOLO texto escrito, ignora fotos/imágenes)
   const recentChats = (chatMessages || [])
     .filter((m) => isRealChatMessage(m))
     .map((m) => ({
       msg: m,
+      rawText: extractAnalyzableChatText(m),
       ts: getMessageTimestampMs(m.enviadoEn),
     }))
-    .filter(({ msg, ts }) => Boolean((msg.texto || '').trim()) && nowMs - ts <= CHAT_WINDOW_MS)
+    .filter(({ rawText, ts }) => Boolean(rawText) && nowMs - ts <= CHAT_WINDOW_MS)
     .sort((a, b) => b.ts - a.ts);
 
-  for (const { msg, ts } of recentChats) {
-    const rawText = (msg.texto || '').trim();
+  for (const { rawText, ts } of recentChats) {
     if (
       rawText.startsWith('📍 [UBICACIÓN COLECTIVO AHORA]') ||
       rawText.startsWith('📢 [EVENTO EN VIVO]')
