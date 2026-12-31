@@ -55,6 +55,8 @@ import {
   Package,
   Truck,
   Instagram,
+  Camera,
+  Image as ImageIcon,
 } from 'lucide-react';
 
 interface CommunityChatProps {
@@ -195,6 +197,63 @@ function resolveDefaultChannelForCorridor(corridor?: CorridorId): ChannelType {
   return 'todos';
 }
 
+function isSafeChatImageUrl(url?: string): boolean {
+  if (!url || typeof url !== 'string') return false;
+  return url.startsWith('data:image/') || url.startsWith('https://');
+}
+
+/**
+ * Comprime la foto en el cliente para que se suba rápido y cumpla cómodamente
+ * con el límite de tamaño de Firestore (< 1 MiB por documento).
+ */
+async function compressChatImage(file: File): Promise<{ dataUrl: string; sizeKb: number }> {
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('No se pudo leer la imagen seleccionada.'));
+      el.src = objectUrl;
+    });
+
+    const attempts = [
+      { maxSide: 960, quality: 0.74 },
+      { maxSide: 800, quality: 0.62 },
+      { maxSide: 640, quality: 0.52 },
+    ];
+
+    let dataUrl = '';
+    for (const attempt of attempts) {
+      const scale = Math.min(1, attempt.maxSide / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+      const width = Math.max(1, Math.round((img.naturalWidth || 1) * scale));
+      const height = Math.max(1, Math.round((img.naturalHeight || 1) * scale));
+
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('No se pudo procesar la foto en este dispositivo.');
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, width, height);
+      ctx.drawImage(img, 0, 0, width, height);
+      dataUrl = canvas.toDataURL('image/jpeg', attempt.quality);
+      if (dataUrl.length <= 320000) break;
+    }
+
+    if (!dataUrl || dataUrl.length > 520000) {
+      throw new Error('La foto es demasiado pesada. Probá con otra imagen.');
+    }
+
+    const approxBytes = Math.round(((dataUrl.length - 'data:image/jpeg;base64,'.length) * 3) / 4);
+    return {
+      dataUrl,
+      sizeKb: Math.max(1, Math.round(approxBytes / 1024)),
+    };
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
 export const CommunityChat: React.FC<CommunityChatProps> = ({
   currentUser,
   activeCorridor,
@@ -228,8 +287,15 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
 
   const [isChannelDropdownOpen, setIsChannelDropdownOpen] = useState(false);
   const [isRoleDropdownOpen, setIsRoleDropdownOpen] = useState(false);
+  const [isCameraMenuOpen, setIsCameraMenuOpen] = useState(false);
+  const [attachedImage, setAttachedImage] = useState<{ dataUrl: string; sizeKb: number } | null>(null);
+  const [isProcessingPhoto, setIsProcessingPhoto] = useState(false);
+  const [lightboxImage, setLightboxImage] = useState<{ url: string; caption: string; author: string } | null>(null);
   const channelDropdownRef = useRef<HTMLDivElement | null>(null);
   const roleDropdownRef = useRef<HTMLDivElement | null>(null);
+  const cameraMenuRef = useRef<HTMLDivElement | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
+  const galleryInputRef = useRef<HTMLInputElement | null>(null);
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -242,9 +308,22 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
       if (roleDropdownRef.current && !roleDropdownRef.current.contains(e.target as Node)) {
         setIsRoleDropdownOpen(false);
       }
+      if (cameraMenuRef.current && !cameraMenuRef.current.contains(e.target as Node)) {
+        setIsCameraMenuOpen(false);
+      }
+    };
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setLightboxImage(null);
+        setIsCameraMenuOpen(false);
+      }
     };
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleEscape);
+    };
   }, []);
 
   const showNotice = (msg: string) => {
@@ -412,15 +491,45 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
     return list;
   }, [messages, selectedChannel, roleFilter, searchQuery, nowTimestamp]);
 
+  const handlePhotoFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    setIsCameraMenuOpen(false);
+    if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+      showNotice('Seleccioná un archivo de imagen válido');
+      return;
+    }
+
+    try {
+      setIsProcessingPhoto(true);
+      const compressed = await compressChatImage(file);
+      setAttachedImage(compressed);
+      playMicroSound('ui_tap');
+      showNotice('Foto lista para enviar');
+      setTimeout(() => inputRef.current?.focus(), 40);
+    } catch (err: any) {
+      showNotice(err?.message || 'No se pudo cargar la foto');
+    } finally {
+      setIsProcessingPhoto(false);
+    }
+  };
+
   const handleSendMessage = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    const textToSend = inputText.trim();
-    if (!textToSend) return;
+    const rawText = inputText.trim();
+    const photoToSend = attachedImage?.dataUrl;
+    if (!rawText && !photoToSend) return;
+
+    const textToSend = rawText || '📷 Foto compartida';
 
     playChime();
     setSendPulseActive(true);
     setTimeout(() => setSendPulseActive(false), 450);
     setInputText('');
+    setAttachedImage(null);
+    setIsCameraMenuOpen(false);
     const currentReply = replyingTo;
     setReplyingTo(null);
 
@@ -459,6 +568,7 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
       replyTo: currentReply || undefined,
       telefonoContacto: currentUser.phone || undefined,
       reacciones: {},
+      imagenUrl: photoToSend,
     };
 
     setMessages((prev) => [...prev, optimisticMessage]);
@@ -476,6 +586,7 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
         rol: userRole,
         avatarUrl: optimisticMessage.avatarUrl,
         replyTo: currentReply || undefined,
+        imagenUrl: photoToSend,
       });
 
       setMessages((prev) => prev.map((m) => (m.id === tempId ? { ...sent, reacciones: m.reacciones } : m)));
@@ -1110,7 +1221,33 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
                       </div>
                     )}
 
-                    <p className="whitespace-pre-wrap break-words text-[12.5px]">{msg.texto}</p>
+                    {isSafeChatImageUrl(msg.imagenUrl) && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setLightboxImage({
+                            url: msg.imagenUrl!,
+                            caption: msg.texto !== '📷 Foto compartida' ? msg.texto : '',
+                            author: msg.nombreUsuario,
+                          })
+                        }
+                        title="Tocá para ampliar la foto"
+                        className={`block w-full overflow-hidden rounded-xl border border-white/20 bg-black/20 cursor-zoom-in ${
+                          msg.texto && msg.texto !== '📷 Foto compartida' ? 'mb-2' : ''
+                        }`}
+                      >
+                        <img
+                          src={msg.imagenUrl}
+                          alt={msg.texto || `Foto enviada por ${msg.nombreUsuario}`}
+                          loading="lazy"
+                          className="block max-h-[260px] w-full max-w-[300px] object-cover transition-transform duration-200 hover:scale-[1.02]"
+                        />
+                      </button>
+                    )}
+
+                    {(!isSafeChatImageUrl(msg.imagenUrl) || msg.texto !== '📷 Foto compartida') && (
+                      <p className="whitespace-pre-wrap break-words text-[12.5px]">{msg.texto}</p>
+                    )}
 
                     {isDriver && !isMe && (
                       <div className="mt-2.5 pt-2 border-t border-white/10 flex items-center gap-2 flex-wrap">
@@ -1292,11 +1429,117 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
         </button>
       </div>
 
+      {/* Vista previa de foto adjunta antes de enviar */}
+      <AnimatePresence>
+        {attachedImage && (
+          <motion.div
+            initial={{ opacity: 0, y: 8, filter: 'blur(6px)' }}
+            animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+            exit={{ opacity: 0, y: 8, filter: 'blur(6px)' }}
+            transition={{ duration: 0.18 }}
+            className="px-3 py-2 bg-[#1B1F27]/92 backdrop-blur-xl border-t border-[#FFF19A]/40 flex items-center gap-3 text-xs shrink-0"
+          >
+            <img
+              src={attachedImage.dataUrl}
+              alt="Vista previa de foto"
+              className="w-12 h-12 rounded-xl object-cover border-2 border-[#FFF19A]/60 shrink-0"
+            />
+            <div className="flex-1 min-w-0">
+              <p className="font-bold text-white text-[12px] truncate">Foto lista para enviar</p>
+              <p className="text-[10.5px] text-[#9299A5] font-mono">
+                Optimizada · {attachedImage.sizeKb} KB · Podés sumar un comentario
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setAttachedImage(null)}
+              className="w-8 h-8 rounded-lg bg-white/10 hover:bg-rose-500/25 text-white hover:text-rose-200 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+              title="Quitar foto adjunta"
+              aria-label="Quitar foto adjunta"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Inputs ocultos de cámara y galería */}
+      <input
+        ref={cameraInputRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        onChange={handlePhotoFileChange}
+        className="hidden"
+        aria-hidden="true"
+      />
+      <input
+        ref={galleryInputRef}
+        type="file"
+        accept="image/*"
+        onChange={handlePhotoFileChange}
+        className="hidden"
+        aria-hidden="true"
+      />
+
       {/* Input Bar */}
       <form
         onSubmit={handleSendMessage}
-        className="p-3 uppa-frosted-bar border-t border-white/10 flex items-center gap-2 shrink-0"
+        className="p-3 uppa-frosted-bar border-t border-white/10 flex items-center gap-2 shrink-0 relative z-20"
       >
+        {/* Herramienta Cámara (Tomar foto o Elegir de galería) */}
+        <div className="relative shrink-0" ref={cameraMenuRef}>
+          <motion.button
+            whileHover={{ scale: 1.05 }}
+            whileTap={{ scale: 0.94 }}
+            type="button"
+            disabled={isProcessingPhoto || isSending}
+            onClick={() => setIsCameraMenuOpen((prev) => !prev)}
+            className={`w-[44px] h-[44px] rounded-xl border-2 flex items-center justify-center transition-all cursor-pointer disabled:opacity-50 ${
+              attachedImage || isCameraMenuOpen
+                ? 'bg-[#B7F36B]/20 border-[#B7F36B] text-[#B7F36B] shadow-[0_0_14px_rgba(183,243,107,0.28)]'
+                : 'bg-white/[0.08] border-white/20 text-white hover:border-[#FFF19A] hover:text-[#FFF19A]'
+            }`}
+            title="Sacar o subir una foto para acompañar tu comentario"
+            aria-label="Herramienta cámara para subir foto"
+          >
+            {isProcessingPhoto ? (
+              <RefreshCw className="w-4 h-4 animate-spin" />
+            ) : (
+              <Camera className="w-5 h-5" />
+            )}
+          </motion.button>
+
+          <AnimatePresence>
+            {isCameraMenuOpen && (
+              <motion.div
+                initial={{ opacity: 0, y: 8, scale: 0.94, filter: 'blur(6px)' }}
+                animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
+                exit={{ opacity: 0, y: 6, scale: 0.94, filter: 'blur(6px)' }}
+                transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+                className="absolute bottom-full left-0 mb-2 w-48 rounded-2xl uppa-glass-ios border border-white/25 p-1.5 shadow-2xl z-40"
+              >
+                <button
+                  type="button"
+                  onClick={() => cameraInputRef.current?.click()}
+                  className="w-full min-h-[42px] px-3 rounded-xl text-left text-xs font-bold text-white hover:bg-white/12 flex items-center gap-2.5 cursor-pointer transition-colors"
+                >
+                  <Camera className="w-4 h-4 text-[#FFF19A] shrink-0" />
+                  <span>Tomar foto</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => galleryInputRef.current?.click()}
+                  className="w-full min-h-[42px] px-3 rounded-xl text-left text-xs font-bold text-white hover:bg-white/12 flex items-center gap-2.5 cursor-pointer transition-colors"
+                >
+                  <ImageIcon className="w-4 h-4 text-[#B7F36B] shrink-0" />
+                  <span>Elegir de galería</span>
+                </button>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+
         <input
           ref={inputRef}
           type="text"
@@ -1304,30 +1547,74 @@ export const CommunityChat: React.FC<CommunityChatProps> = ({
           value={inputText}
           onChange={(e) => setInputText(e.target.value)}
           placeholder={
-            selectedChannel === 'todos'
+            attachedImage
+              ? 'Agregá un comentario opcional para tu foto...'
+              : selectedChannel === 'todos'
               ? `Escribí un mensaje visible para toda la comunidad como ${currentUser.name}...`
               : `Escribí tu comentario para ${currentChannelOption.label} como ${currentUser.name}...`
           }
-          className={`flex-1 min-h-[44px] px-4 rounded-xl bg-white/[0.06] backdrop-blur-md border-2 text-xs text-white focus:outline-none focus:bg-white/[0.09] placeholder:text-[#9299A5] transition-all ${
+          className={`flex-1 min-w-0 min-h-[44px] px-4 rounded-xl bg-white/[0.06] backdrop-blur-md border-2 text-xs text-white focus:outline-none focus:bg-white/[0.09] placeholder:text-[#9299A5] transition-all ${
             sendPulseActive
               ? 'border-[#B7F36B] shadow-[0_0_20px_rgba(183,243,107,0.3)]'
-              : inputText.trim()
+              : inputText.trim() || attachedImage
               ? 'border-[#FFF19A]/70 shadow-[0_0_18px_rgba(255,241,154,0.16)]'
               : 'border-white/15 focus:border-[#FFF19A]/75'
           }`}
         />
         <motion.button
-          whileHover={inputText.trim() ? { scale: 1.04, y: -1 } : undefined}
-          whileTap={inputText.trim() ? { scale: 0.94 } : undefined}
+          whileHover={inputText.trim() || attachedImage ? { scale: 1.04, y: -1 } : undefined}
+          whileTap={inputText.trim() || attachedImage ? { scale: 0.94 } : undefined}
           type="submit"
-          disabled={!inputText.trim() || isSending}
-          className="min-h-[44px] px-4 rounded-xl uppa-cta-yellow font-black text-xs flex items-center justify-center gap-1.5 transition-all disabled:opacity-40 cursor-pointer group"
+          disabled={(!inputText.trim() && !attachedImage) || isSending || isProcessingPhoto}
+          className="min-h-[44px] px-3.5 sm:px-4 rounded-xl uppa-cta-yellow font-black text-xs flex items-center justify-center gap-1.5 transition-all disabled:opacity-40 cursor-pointer group shrink-0"
           title="Publicar mensaje en el chat comunitario"
         >
           <Send className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
           <span className="hidden sm:inline">Enviar</span>
         </motion.button>
       </form>
+
+      {/* Visor ampliado de fotos del chat */}
+      <AnimatePresence>
+        {lightboxImage && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.18 }}
+            onClick={() => setLightboxImage(null)}
+            className="fixed inset-0 z-[120] bg-black/90 backdrop-blur-md flex flex-col items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Foto de ${lightboxImage.author}`}
+          >
+            <button
+              type="button"
+              onClick={() => setLightboxImage(null)}
+              className="absolute top-4 right-4 w-11 h-11 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 text-white flex items-center justify-center cursor-pointer transition-colors"
+              title="Cerrar vista ampliada"
+              aria-label="Cerrar foto"
+            >
+              <X className="w-5 h-5" />
+            </button>
+            <img
+              src={lightboxImage.url}
+              alt={lightboxImage.caption || `Foto enviada por ${lightboxImage.author}`}
+              onClick={(e) => e.stopPropagation()}
+              className="max-w-full max-h-[80vh] rounded-2xl object-contain shadow-2xl border border-white/15"
+            />
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="mt-3 max-w-lg text-center px-4"
+            >
+              <p className="text-xs font-bold text-[#FFF19A]">{lightboxImage.author}</p>
+              {lightboxImage.caption && (
+                <p className="text-xs text-white/90 mt-1 break-words">{lightboxImage.caption}</p>
+              )}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

@@ -1450,6 +1450,7 @@ export function subscribeToChat(
                   replyTo: dData.replyTo,
                   reportado: dData.reportado,
                   reacciones: dData.reacciones || {},
+                  imagenUrl: typeof dData.imagenUrl === 'string' && dData.imagenUrl.length > 0 ? dData.imagenUrl : undefined,
                 };
               })
               .filter((m) => isRealChatMessage(m));
@@ -1501,6 +1502,7 @@ export function subscribeToChat(
                       replyTo: data.replyTo,
                       reportado: data.reportado,
                       reacciones: data.reacciones || {},
+                      imagenUrl: typeof data.imagenUrl === 'string' && data.imagenUrl.length > 0 ? data.imagenUrl : undefined,
                     };
                   })
                   .filter((m) => isRealChatMessage(m));
@@ -1552,10 +1554,18 @@ export async function enviarMensajeChat(
     rol?: string;
     avatarUrl?: string;
     replyTo?: { id: string; nombreUsuario: string; texto: string };
+    imagenUrl?: string;
   }
 ): Promise<MensajeChatFirestore> {
   const safeSala = salaId || 'todos';
-  const cleanText = data.texto.trim();
+  const rawImagen = typeof data.imagenUrl === 'string' ? data.imagenUrl.trim() : '';
+  const safeImagenUrl =
+    rawImagen &&
+    rawImagen.length <= 550000 &&
+    (rawImagen.startsWith('data:image/') || rawImagen.startsWith('https://'))
+      ? rawImagen
+      : undefined;
+  const cleanText = data.texto.trim() || (safeImagenUrl ? '📷 Foto compartida' : '');
   const now = Date.now();
   const generatedId = `msg_${now}_${Math.random().toString(36).substring(2, 8)}`;
 
@@ -1571,6 +1581,7 @@ export async function enviarMensajeChat(
     enviadoEn: now,
     replyTo: data.replyTo,
     reacciones: {},
+    imagenUrl: safeImagenUrl,
   };
 
   // 1. Guardar de inmediato en la memoria local (cache) para todos los canales
@@ -1630,6 +1641,10 @@ export async function enviarMensajeChat(
 
     if (data.replyTo) {
       firestorePayload.replyTo = data.replyTo;
+    }
+
+    if (safeImagenUrl) {
+      firestorePayload.imagenUrl = safeImagenUrl;
     }
 
     // Asegurar documentos padre en salas_chat para sincronización ordenada de la sala

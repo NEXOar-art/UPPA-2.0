@@ -550,6 +550,7 @@ export interface MensajeChatFirestore {
   reacciones?: Record<string, number>;
   userReactions?: Record<string, string[]>;
   telefonoContacto?: string;
+  imagenUrl?: string;
 }
 
 export interface PushNotificationPayload {
