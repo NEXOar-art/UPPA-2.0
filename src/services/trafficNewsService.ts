@@ -81,6 +81,10 @@ export function getLastTrafficNewsFetchedAt(): number {
   return cachedPayload?.fetchedAt || 0;
 }
 
+export function getCachedTrafficNewsPayload(): TrafficNewsResponsePayload | null {
+  return cachedPayload;
+}
+
 export async function fetchTrafficNewsAlerts(
   force = false
 ): Promise<TrafficNewsResponsePayload | null> {
@@ -126,7 +130,8 @@ export async function fetchTrafficNewsAlerts(
  * Si está vencida o aún no se cargó, solicita una actualización inmediata al servidor antes de responder.
  */
 export async function ensureFreshTrafficNewsAlerts(
-  maxAgeMs: number = TRAFFIC_NEWS_POLL_INTERVAL_MS
+  maxAgeMs: number = TRAFFIC_NEWS_POLL_INTERVAL_MS,
+  forceServer = false
 ): Promise<TrafficNewsResponsePayload | null> {
   const now = Date.now();
   const hasLoadedHeadlines = Boolean(
@@ -141,7 +146,7 @@ export async function ensureFreshTrafficNewsAlerts(
   if (isFresh) {
     return cachedPayload;
   }
-  return fetchTrafficNewsAlerts(true);
+  return fetchTrafficNewsAlerts(forceServer);
 }
 
 /**

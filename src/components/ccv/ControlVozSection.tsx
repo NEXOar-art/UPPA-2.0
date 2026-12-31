@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   Mic,
   Square,
+  X,
 } from 'lucide-react';
 import { AssistantSuggestionGraph3D } from './AssistantSuggestionGraph3D';
 import {
@@ -25,6 +26,7 @@ import { buildCcvPlatformContext } from '../../utils/ccvContextBuilder';
 import {
   ensureFreshTrafficNewsAlerts,
   fetchTrafficNewsAlerts,
+  getCachedTrafficNewsPayload,
   TRAFFIC_NEWS_POLL_INTERVAL_MS,
   TrafficNewsAlertItem,
   TrafficNewsHeadlineItem,
@@ -765,6 +767,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
   const [isUserVoiceDetected, setIsUserVoiceDetected] = useState(false);
   const [orbImageFailed, setOrbImageFailed] = useState(false);
   const [assistantReplyText, setAssistantReplyText] = useState('');
+  const [showReplyCard, setShowReplyCard] = useState(false);
 
   const [activeWorkflow, setActiveWorkflow] = useState<
     'general' | 'whatsapp_servicio' | 'pedir_transporte' | 'prestar_servicio'
@@ -937,11 +940,18 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
     };
   }, []);
 
-  const [externalTrafficAlerts, setExternalTrafficAlerts] = useState<TrafficNewsAlertItem[]>([]);
+  const initialCachedNews = useMemo(() => getCachedTrafficNewsPayload(), []);
+  const [externalTrafficAlerts, setExternalTrafficAlerts] = useState<TrafficNewsAlertItem[]>(
+    () => (Array.isArray(initialCachedNews?.items) ? initialCachedNews.items : [])
+  );
   const [externalNewsHeadlines, setExternalNewsHeadlines] = useState<
     Partial<Record<TrafficNewsSourceId, TrafficNewsHeadlineItem[]>>
-  >({});
-  const externalNewsFetchedAtRef = useRef<number>(0);
+  >(() =>
+    initialCachedNews?.sourceHeadlines && typeof initialCachedNews.sourceHeadlines === 'object'
+      ? initialCachedNews.sourceHeadlines
+      : {}
+  );
+  const externalNewsFetchedAtRef = useRef<number>(initialCachedNews?.fetchedAt || 0);
 
   useEffect(() => {
     let active = true;
@@ -1059,68 +1069,105 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
       mitreFetchedAtRef.current === 0 ||
       now - mitreFetchedAtRef.current >= TRAFFIC_NEWS_POLL_INTERVAL_MS;
 
-    const tasks: Array<Promise<void>> = [];
+    const currentSnapshot = contextDataRef.current.snapshot;
+    const hasNewsSnapshot = Boolean(
+      (currentSnapshot.allExternalTrafficNews &&
+        currentSnapshot.allExternalTrafficNews.length > 0) ||
+        (currentSnapshot.externalNewsHeadlines &&
+          Object.keys(currentSnapshot.externalNewsHeadlines).length > 0)
+    );
+    const hasMitreSnapshot = Boolean(
+      currentSnapshot.trainMitre?.officialNotice || mitreFetchedAtRef.current > 0
+    );
+
+    const applyNewsPayload = (payload: Awaited<ReturnType<typeof ensureFreshTrafficNewsAlerts>>) => {
+      if (!isMountedRef.current || !payload) return;
+      externalNewsFetchedAtRef.current = payload.fetchedAt || Date.now();
+      const nextItems = Array.isArray(payload.items) ? payload.items : [];
+      const nextHeadlines =
+        payload.sourceHeadlines && typeof payload.sourceHeadlines === 'object'
+          ? payload.sourceHeadlines
+          : {};
+      setExternalTrafficAlerts(nextItems);
+      setExternalNewsHeadlines(nextHeadlines);
+      contextDataRef.current = {
+        ...contextDataRef.current,
+        snapshot: {
+          ...contextDataRef.current.snapshot,
+          allExternalTrafficNews: nextItems
+            .filter((item) => item.isStillActive !== false)
+            .slice(0, 28),
+          externalNewsHeadlines: nextHeadlines,
+        },
+      };
+    };
+
+    const applyMitreNotice = (notice: Awaited<ReturnType<typeof fetchMitreOfficialNotice>>) => {
+      if (!isMountedRef.current || !notice) return;
+      mitreFetchedAtRef.current = notice.fetchedAt || Date.now();
+      const evalRes = evaluateMitreServiceInterruption(notice, new Date());
+      contextDataRef.current = {
+        ...contextDataRef.current,
+        snapshot: {
+          ...contextDataRef.current.snapshot,
+          trainMitre: {
+            ...contextDataRef.current.snapshot.trainMitre,
+            officialNotice: notice.hasNotice
+              ? {
+                  title: notice.primaryTitle,
+                  body: notice.primaryBody,
+                  isInterruptedNow: evalRes.isInterruptedNow,
+                  pauseReasonLabel: evalRes.reasonLabel || null,
+                }
+              : null,
+            isServiceInterruptedNow: evalRes.isInterruptedNow,
+            pauseReasonLabel: evalRes.reasonLabel || null,
+          },
+        },
+      };
+    };
+
+    const blockingTasks: Array<Promise<void>> = [];
 
     if (isNewsQuery && isNewsStale) {
-      tasks.push(
-        ensureFreshTrafficNewsAlerts(TRAFFIC_NEWS_POLL_INTERVAL_MS).then((payload) => {
-          if (!isMountedRef.current || !payload) return;
-          externalNewsFetchedAtRef.current = payload.fetchedAt || Date.now();
-          const nextItems = Array.isArray(payload.items) ? payload.items : [];
-          const nextHeadlines =
-            payload.sourceHeadlines && typeof payload.sourceHeadlines === 'object'
-              ? payload.sourceHeadlines
-              : {};
-          setExternalTrafficAlerts(nextItems);
-          setExternalNewsHeadlines(nextHeadlines);
-          contextDataRef.current = {
-            ...contextDataRef.current,
-            snapshot: {
-              ...contextDataRef.current.snapshot,
-              allExternalTrafficNews: nextItems
-                .filter((item) => item.isStillActive !== false)
-                .slice(0, 28),
-              externalNewsHeadlines: nextHeadlines,
-            },
-          };
-        })
-      );
+      const cachedNow = getCachedTrafficNewsPayload();
+      if (cachedNow) {
+        applyNewsPayload(cachedNow);
+      }
+      const newsPromise = ensureFreshTrafficNewsAlerts(
+        TRAFFIC_NEWS_POLL_INTERVAL_MS,
+        false
+      ).then(applyNewsPayload);
+      // Si ya tenemos titulares/alertas en caché, responder de inmediato dentro del gesto del usuario
+      // (mantiene desbloqueado el audio en mobile) y refrescar en segundo plano.
+      if (!hasNewsSnapshot && !cachedNow) {
+        blockingTasks.push(newsPromise);
+      } else {
+        void newsPromise;
+      }
     }
 
     if (isMitreQuery && isMitreStale) {
-      tasks.push(
-        fetchMitreOfficialNotice(false).then((notice) => {
-          if (!isMountedRef.current || !notice) return;
-          mitreFetchedAtRef.current = notice.fetchedAt || Date.now();
-          const evalRes = evaluateMitreServiceInterruption(notice, new Date());
-          contextDataRef.current = {
-            ...contextDataRef.current,
-            snapshot: {
-              ...contextDataRef.current.snapshot,
-              trainMitre: {
-                ...contextDataRef.current.snapshot.trainMitre,
-                officialNotice: notice.hasNotice
-                  ? {
-                      title: notice.primaryTitle,
-                      body: notice.primaryBody,
-                      isInterruptedNow: evalRes.isInterruptedNow,
-                      pauseReasonLabel: evalRes.reasonLabel || null,
-                    }
-                  : null,
-                isServiceInterruptedNow: evalRes.isInterruptedNow,
-                pauseReasonLabel: evalRes.reasonLabel || null,
-              },
-            },
-          };
-        })
-      );
+      const mitrePromise = fetchMitreOfficialNotice(false).then(applyMitreNotice);
+      if (!hasMitreSnapshot) {
+        blockingTasks.push(mitrePromise);
+      } else {
+        void mitrePromise;
+      }
     }
 
-    if (tasks.length > 0) {
+    if (blockingTasks.length > 0) {
       setIsSmartResponding(true);
-      void Promise.allSettled(tasks).then(() => {
-        if (!isMountedRef.current) return;
+      let dispatched = false;
+      const runDispatch = () => {
+        if (dispatched || !isMountedRef.current) return;
+        dispatched = true;
         sendMessageRef.current(clean);
+      };
+      const timeoutId = window.setTimeout(runDispatch, 2400);
+      void Promise.allSettled(blockingTasks).then(() => {
+        window.clearTimeout(timeoutId);
+        runDispatch();
       });
       return;
     }
@@ -3523,6 +3570,10 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
         return;
       }
 
+      if (isMountedRef.current) {
+        setShowReplyCard(true);
+      }
+
       void speakText(
         result.spokenReply,
         result.uiAction,
@@ -4027,7 +4078,27 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
       </main>
 
       {/* Control profesional de micrófono directo (sin campo de texto) */}
-      <div className="relative z-20 shrink-0 w-full px-4 sm:px-6 pb-4 sm:pb-6 flex flex-col items-center gap-3">
+      <div className="relative z-20 shrink-0 w-full px-4 sm:px-6 pb-4 sm:pb-6 flex flex-col items-center gap-2 sm:gap-3">
+        {showReplyCard && assistantReplyText && assistantReplyText !== 'Escuchando…' && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="w-full max-w-2xl max-h-[88px] sm:max-h-[104px] overflow-y-auto overscroll-contain rounded-2xl bg-white/95 backdrop-blur-md border border-slate-200/90 shadow-[0_8px_24px_rgba(15,23,42,0.08)] px-3.5 py-2.5 flex items-start gap-2.5 select-text"
+          >
+            <p className="flex-1 min-w-0 text-[11.5px] sm:text-xs leading-relaxed font-medium text-slate-700 whitespace-pre-line">
+              {assistantReplyText}
+            </p>
+            <button
+              type="button"
+              onClick={() => setShowReplyCard(false)}
+              aria-label="Cerrar resumen"
+              className="shrink-0 w-6 h-6 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center cursor-pointer transition-colors"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
         {/* Árbol 3D giratorio 360° libre (sin contenedor ni título) */}
         <AssistantSuggestionGraph3D
           dimmed={isListening || isSpeaking}

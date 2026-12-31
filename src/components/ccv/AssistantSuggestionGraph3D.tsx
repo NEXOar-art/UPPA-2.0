@@ -396,6 +396,7 @@ export const AssistantSuggestionGraph3D: React.FC<AssistantSuggestionGraph3DProp
   const draggingRef = useRef<{
     active: boolean;
     pointerId: number;
+    pointerType: string;
     startX: number;
     startY: number;
     lastX: number;
@@ -404,6 +405,7 @@ export const AssistantSuggestionGraph3D: React.FC<AssistantSuggestionGraph3DProp
   }>({
     active: false,
     pointerId: -1,
+    pointerType: 'mouse',
     startX: 0,
     startY: 0,
     lastX: 0,
@@ -541,6 +543,7 @@ export const AssistantSuggestionGraph3D: React.FC<AssistantSuggestionGraph3DProp
     draggingRef.current = {
       active: true,
       pointerId: e.pointerId,
+      pointerType: e.pointerType || 'mouse',
       startX: e.clientX,
       startY: e.clientY,
       lastX: e.clientX,
@@ -549,7 +552,6 @@ export const AssistantSuggestionGraph3D: React.FC<AssistantSuggestionGraph3DProp
     };
     velYawRef.current = 0;
     velPitchRef.current = 0;
-    setIsDragging(true);
   }, []);
 
   const handlePointerMove = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
@@ -569,9 +571,11 @@ export const AssistantSuggestionGraph3D: React.FC<AssistantSuggestionGraph3DProp
     const dy = e.clientY - drag.lastY;
     drag.lastX = e.clientX;
     drag.lastY = e.clientY;
-    drag.moved += Math.hypot(dx, dy);
+    drag.moved = Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY);
 
-    if (drag.moved > 5) {
+    const dragThreshold = drag.pointerType === 'mouse' ? 6 : 14;
+    if (drag.moved > dragThreshold) {
+      setIsDragging((prev) => (prev ? prev : true));
       const yawDelta = dx * 0.0085;
       const pitchDelta = dy * 0.0065;
       yawRef.current += yawDelta;
@@ -591,9 +595,11 @@ export const AssistantSuggestionGraph3D: React.FC<AssistantSuggestionGraph3DProp
   const handleStageLeave = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
       endDrag(e);
-      pointerLocalRef.current.active = false;
-      hoveredIdRef.current = null;
-      setHoveredId(null);
+      if (e.pointerType === 'mouse') {
+        pointerLocalRef.current.active = false;
+        hoveredIdRef.current = null;
+        setHoveredId(null);
+      }
     },
     [endDrag]
   );
@@ -606,8 +612,10 @@ export const AssistantSuggestionGraph3D: React.FC<AssistantSuggestionGraph3DProp
   const handleNodeClick = useCallback(
     (node: SuggestionNode, e: React.MouseEvent<HTMLButtonElement>) => {
       e.stopPropagation();
-      if (draggingRef.current.moved >= 8) {
-        draggingRef.current.moved = 0;
+      const tapTolerance = draggingRef.current.pointerType === 'mouse' ? 8 : 24;
+      const movedDist = draggingRef.current.moved;
+      draggingRef.current.moved = 0;
+      if (movedDist >= tapTolerance) {
         return;
       }
       setActivePulseId(node.id);
@@ -960,11 +968,13 @@ export const AssistantSuggestionGraph3D: React.FC<AssistantSuggestionGraph3DProp
           <button
             key={node.id}
             type="button"
-            onPointerEnter={() => {
+            onPointerEnter={(e) => {
+              if (e.pointerType !== 'mouse') return;
               hoveredIdRef.current = node.id;
               setHoveredId(node.id);
             }}
-            onPointerLeave={() => {
+            onPointerLeave={(e) => {
+              if (e.pointerType !== 'mouse') return;
               if (hoveredIdRef.current === node.id) {
                 hoveredIdRef.current = null;
                 setHoveredId(null);
@@ -982,7 +992,7 @@ export const AssistantSuggestionGraph3D: React.FC<AssistantSuggestionGraph3DProp
                 ? `0 0 0 2px ${node.color}, 0 0 26px ${node.glowStrong}, 0 10px 28px ${node.glowColor}`
                 : `0 6px 18px ${node.glowColor}`,
             }}
-            className={`absolute inline-flex items-center gap-1 sm:gap-1.5 px-2.5 py-1.5 rounded-xl backdrop-blur-sm border text-[10.5px] sm:text-[12px] font-semibold whitespace-nowrap cursor-pointer transition-[background-color,box-shadow,border-color,opacity] duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
+            className={`absolute inline-flex items-center gap-1 sm:gap-1.5 px-2.5 py-1.5 rounded-xl backdrop-blur-sm border text-[10.5px] sm:text-[12px] font-semibold whitespace-nowrap cursor-pointer touch-manipulation transition-[background-color,box-shadow,border-color,opacity] duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${
               isLit ? 'bg-white' : `bg-white/95 ${node.borderColor}`
             } ${node.textColor}`}
           >

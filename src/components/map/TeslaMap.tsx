@@ -5361,7 +5361,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
 
       {/* Contenedor Independiente de Paradas del Recorrido Activo (activado desde el panel inferior o Filtros) */}
       {isStopsPanelOpen && (
-        <div className="fixed inset-0 z-[64] flex items-start justify-center pt-4 sm:pt-8 px-3 pointer-events-none">
+        <div className="fixed inset-0 z-[64] flex flex-col items-center justify-stretch p-2 pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:p-5 sm:justify-center pointer-events-none">
           <div
             onClick={() => setIsStopsPanelOpen(false)}
             className="fixed inset-0 bg-black/75 backdrop-blur-sm pointer-events-auto transition-opacity"
@@ -5369,7 +5369,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
           <div
             onMouseEnter={handleCardMouseEnter}
             onMouseLeave={handleCardMouseLeave}
-            className="relative pointer-events-auto w-full max-w-md max-h-[78vh] rounded-3xl bg-[#202329] border-2 border-[#FFF19A]/45 shadow-[6px_6px_0px_#101114] p-4 z-50 flex flex-col animate-in fade-in slide-in-from-top-3 duration-200"
+            className="relative pointer-events-auto w-full max-w-md flex-1 min-h-0 h-full sm:flex-none sm:h-[88dvh] max-h-full sm:max-h-[900px] rounded-3xl bg-[#202329] border-2 border-[#FFF19A]/45 shadow-[6px_6px_0px_#101114] p-4 z-50 flex flex-col animate-in fade-in slide-in-from-top-3 duration-200"
           >
             <div className="flex items-center justify-between pb-2.5 border-b border-white/10 shrink-0">
               <div className="flex items-center gap-2 min-w-0">
@@ -5434,7 +5434,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
               </div>
             </div>
 
-            <div className="overflow-y-auto space-y-2 pr-1 flex-1 max-h-[54vh]">
+            <div className="overflow-y-auto space-y-2 pr-1 flex-1 min-h-0 overscroll-contain">
               {corridorStopsList
                 .filter(
                   (s) =>
