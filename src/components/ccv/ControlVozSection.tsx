@@ -3,7 +3,6 @@ import {
   ArrowLeft,
   Mic,
   Square,
-  X,
 } from 'lucide-react';
 import { AssistantSuggestionGraph3D } from './AssistantSuggestionGraph3D';
 import {
@@ -767,7 +766,6 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
   const [isUserVoiceDetected, setIsUserVoiceDetected] = useState(false);
   const [orbImageFailed, setOrbImageFailed] = useState(false);
   const [assistantReplyText, setAssistantReplyText] = useState('');
-  const [showReplyCard, setShowReplyCard] = useState(false);
 
   const [activeWorkflow, setActiveWorkflow] = useState<
     'general' | 'whatsapp_servicio' | 'pedir_transporte' | 'prestar_servicio'
@@ -3570,10 +3568,6 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
         return;
       }
 
-      if (isMountedRef.current) {
-        setShowReplyCard(true);
-      }
-
       void speakText(
         result.spokenReply,
         result.uiAction,
@@ -4078,27 +4072,7 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
       </main>
 
       {/* Control profesional de micrófono directo (sin campo de texto) */}
-      <div className="relative z-20 shrink-0 w-full px-4 sm:px-6 pb-4 sm:pb-6 flex flex-col items-center gap-2 sm:gap-3">
-        {showReplyCard && assistantReplyText && assistantReplyText !== 'Escuchando…' && (
-          <div
-            role="status"
-            aria-live="polite"
-            className="w-full max-w-2xl max-h-[88px] sm:max-h-[104px] overflow-y-auto overscroll-contain rounded-2xl bg-white/95 backdrop-blur-md border border-slate-200/90 shadow-[0_8px_24px_rgba(15,23,42,0.08)] px-3.5 py-2.5 flex items-start gap-2.5 select-text"
-          >
-            <p className="flex-1 min-w-0 text-[11.5px] sm:text-xs leading-relaxed font-medium text-slate-700 whitespace-pre-line">
-              {assistantReplyText}
-            </p>
-            <button
-              type="button"
-              onClick={() => setShowReplyCard(false)}
-              aria-label="Cerrar resumen"
-              className="shrink-0 w-6 h-6 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center cursor-pointer transition-colors"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        )}
-
+      <div className="relative z-20 shrink-0 w-full px-4 sm:px-6 pb-4 sm:pb-6 flex flex-col items-center gap-3">
         {/* Árbol 3D giratorio 360° libre (sin contenedor ni título) */}
         <AssistantSuggestionGraph3D
           dimmed={isListening || isSpeaking}
