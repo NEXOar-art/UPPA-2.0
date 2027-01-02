@@ -152,6 +152,40 @@ import {
   buildRotondaVehicleRoster,
   buildRotondaVehicleSvg,
 } from '../../utils/rotondaVehicleIcons';
+import {
+  fetchZarateRiverLevel,
+  getCachedZarateRiverLevel,
+  subscribeZarateRiverLevel,
+  ZarateRiverLevelData,
+} from '../../services/riverLevelService';
+
+// Coordenadas reales del eje central del Río Paraná de las Palmas (OpenStreetMap)
+// Las indicaciones quedan ancladas geográficamente SOLO sobre el río para nunca amontonarse al desplazar el mapa.
+const PARANA_PALMAS_FLOW_COORDS: [number, number][] = [
+  [-34.048116, -59.038778],
+  [-34.072500, -59.024200],
+  [-34.089614, -59.012120],
+  [-34.098552, -59.009287],
+  [-34.105614, -58.996962],
+  [-34.110093, -58.982396],
+  [-34.116105, -58.974872],
+  [-34.125681, -58.971713],
+  [-34.134206, -58.982814],
+  [-34.144144, -58.977074],
+  [-34.152602, -58.949502],
+];
+
+const PARANA_PALMAS_ANCHORS: Array<{
+  id: string;
+  lat: number;
+  lng: number;
+  isPrimary: boolean;
+  label: string;
+}> = [
+  { id: 'zarate-costanera', lat: -34.089614, lng: -59.012120, isPrimary: true, label: 'Zárate' },
+  { id: 'puente-mitre', lat: -34.105614, lng: -58.996962, isPrimary: false, label: 'Puente Mitre' },
+  { id: 'campana-ribera', lat: -34.152602, lng: -58.949502, isPrimary: false, label: 'Ribera Campana' },
+];
 
 export const CARTOGRAPHY_API_KEY = MAP_CONFIG.API_KEY;
 
@@ -466,6 +500,11 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
   const colectoraLayerRef = useRef<L.LayerGroup | null>(null);
   const rotondaVehiclesLayerRef = useRef<L.LayerGroup | null>(null);
   const rotondaBadgeLayerRef = useRef<L.LayerGroup | null>(null);
+  const riverLevelLayerRef = useRef<L.LayerGroup | null>(null);
+  const [zarateRiverLevel, setZarateRiverLevel] = useState<ZarateRiverLevelData | null>(() =>
+    getCachedZarateRiverLevel()
+  );
+  const [mapZoomLevel, setMapZoomLevel] = useState<number>(13);
 
   // Passenger Trajectory state for drivers navigating to passenger pickup
   const [passengerTrajectoryInfo, setPassengerTrajectoryInfo] = useState<{
@@ -690,6 +729,27 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
   }, []);
 
   triggerRotondaIndicatorRef.current = triggerRotondaIndicator;
+
+  useEffect(() => {
+    let active = true;
+    const unsubscribe = subscribeZarateRiverLevel((data) => {
+      if (active) setZarateRiverLevel(data);
+    });
+    void fetchZarateRiverLevel(false);
+    const onResume = () => {
+      if (document.visibilityState === 'visible') {
+        void fetchZarateRiverLevel(false);
+      }
+    };
+    window.addEventListener('focus', onResume);
+    document.addEventListener('visibilitychange', onResume);
+    return () => {
+      active = false;
+      unsubscribe();
+      window.removeEventListener('focus', onResume);
+      document.removeEventListener('visibilitychange', onResume);
+    };
+  }, []);
 
   useEffect(() => {
     triggerRotondaIndicator();
@@ -1537,6 +1597,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
     colectoraLayerRef.current = L.layerGroup().addTo(map);
     rotondaVehiclesLayerRef.current = L.layerGroup().addTo(map);
     rotondaBadgeLayerRef.current = L.layerGroup().addTo(map);
+    riverLevelLayerRef.current = L.layerGroup().addTo(map);
+    setMapZoomLevel(map.getZoom());
 
     mapInstanceRef.current = map;
 
@@ -1562,6 +1624,12 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       }
     };
 
+    const handleZoomSync = () => {
+      if (mapInstanceRef.current) {
+        setMapZoomLevel(mapInstanceRef.current.getZoom());
+      }
+    };
+
     map.on('click', handleMapUserAction);
     map.on('click', handleMapRotondaTouch);
     map.on('mousemove', handleMapRotondaApproach);
@@ -1569,6 +1637,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
     map.on('touchstart', handleMapUserAction);
     map.on('dragstart', handleMapUserAction);
     map.on('zoomstart', handleMapUserAction);
+    map.on('zoomend', handleZoomSync);
 
     const handleResize = () => {
       if (mapInstanceRef.current) {
@@ -1583,6 +1652,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
       window.removeEventListener('resize', handleResize);
       map.off('click', handleMapUserAction);
       map.off('click', handleMapRotondaTouch);
+      map.off('zoomend', handleZoomSync);
       map.off('mousemove', handleMapRotondaApproach);
       map.off('mousedown', handleMapUserAction);
       map.off('touchstart', handleMapUserAction);
@@ -3566,6 +3636,164 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
     colectoraTraffic.vehicleMix.buses,
     colectoraTraffic.vehicleMix.motos,
   ]);
+
+  // Río Paraná de las Palmas: micro indicadores animados anclados estrictamente sobre el cauce del río
+  // (no siguen el desplazamiento ni flotan encima de otros datos del mapa al hacer scroll/pan).
+  useEffect(() => {
+    if (!mapInstanceRef.current || !riverLevelLayerRef.current) return;
+    const layer = riverLevelLayerRef.current;
+    layer.clearLayers();
+    if (!zarateRiverLevel) return;
+
+    const accent = zarateRiverLevel.statusColorHex || '#38bdf8';
+    const glow =
+      zarateRiverLevel.status === 'evacuacion'
+        ? '#dc2626'
+        : zarateRiverLevel.status === 'alerta'
+        ? '#d97706'
+        : '#0284c7';
+    const badgeBg =
+      zarateRiverLevel.status === 'evacuacion'
+        ? 'rgba(239,68,68,0.24)'
+        : zarateRiverLevel.status === 'alerta'
+        ? 'rgba(245,158,11,0.24)'
+        : 'rgba(14,165,233,0.20)';
+    const badgeBorder =
+      zarateRiverLevel.status === 'evacuacion'
+        ? 'rgba(239,68,68,0.75)'
+        : zarateRiverLevel.status === 'alerta'
+        ? 'rgba(245,158,11,0.75)'
+        : 'rgba(56,189,248,0.70)';
+
+    // Corriente animada sutil estrictamente sobre el eje del Río Paraná de las Palmas
+    L.polyline(PARANA_PALMAS_FLOW_COORDS, {
+      color: glow,
+      weight: 9,
+      opacity: 0.16,
+      lineCap: 'round',
+      lineJoin: 'round',
+      interactive: false,
+    }).addTo(layer);
+
+    L.polyline(PARANA_PALMAS_FLOW_COORDS, {
+      color: accent,
+      weight: 2.2,
+      opacity: 0.58,
+      dashArray: '8, 12',
+      className: 'uppa-river-flow-line',
+      lineCap: 'round',
+      lineJoin: 'round',
+      interactive: false,
+    }).addTo(layer);
+
+    const pctWidth = Math.max(4, Math.min(100, zarateRiverLevel.percentOfAlert ?? 50));
+    const popupHtml = `
+      <div style="font-family:inherit;padding:2px;color:#ffffff;min-width:225px;max-width:270px;line-height:1.35;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <span style="font-size:10px;font-weight:900;text-transform:uppercase;letter-spacing:0.04em;color:${accent};">
+            🌊 Río Paraná de las Palmas
+          </span>
+          <span style="font-size:9px;font-weight:900;padding:1px 6px;border-radius:6px;background:${badgeBg};border:1px solid ${badgeBorder};color:${accent};">
+            ${escapeHtml(zarateRiverLevel.statusLabel)}
+          </span>
+        </div>
+        <div style="margin-top:6px;display:flex;align-items:baseline;justify-content:space-between;gap:8px;">
+          <div style="font-size:22px;font-weight:900;color:#ffffff;font-variant-numeric:tabular-nums;">
+            ${escapeHtml(zarateRiverLevel.heightLabel)}
+          </div>
+          <div style="font-size:11px;font-weight:800;color:${
+            zarateRiverLevel.trend === 'subiendo'
+              ? '#fbbf24'
+              : zarateRiverLevel.trend === 'bajando'
+              ? '#7dd3fc'
+              : '#cbd5e1'
+          };">
+            ${zarateRiverLevel.trendSymbol} ${
+              zarateRiverLevel.trend === 'subiendo'
+                ? 'Subiendo'
+                : zarateRiverLevel.trend === 'bajando'
+                ? 'Bajando'
+                : 'Estable'
+            }
+          </div>
+        </div>
+        <div style="margin-top:5px;width:100%;height:5px;border-radius:9999px;background:rgba(255,255,255,0.12);overflow:hidden;">
+          <div style="width:${pctWidth}%;height:100%;background:${accent};border-radius:9999px;"></div>
+        </div>
+        ${
+          zarateRiverLevel.distanceToAlertLabel
+            ? `<div style="margin-top:5px;font-size:10px;color:#e2e8f0;">${escapeHtml(zarateRiverLevel.distanceToAlertLabel)}</div>`
+            : ''
+        }
+        ${
+          zarateRiverLevel.trendSummary
+            ? `<div style="margin-top:3px;font-size:10px;color:#cbd5e1;">${zarateRiverLevel.trendSymbol} ${escapeHtml(zarateRiverLevel.trendSummary)}</div>`
+            : ''
+        }
+        <div style="margin-top:6px;display:flex;gap:10px;flex-wrap:wrap;font-size:10px;color:#cbd5e1;font-variant-numeric:tabular-nums;">
+          ${zarateRiverLevel.delta24hLabel ? `<span>24 h: <b style="color:#fff;">${escapeHtml(zarateRiverLevel.delta24hLabel)}</b></span>` : ''}
+          ${zarateRiverLevel.delta7dLabel ? `<span>7 d: <b style="color:#fff;">${escapeHtml(zarateRiverLevel.delta7dLabel)}</b></span>` : ''}
+        </div>
+        ${
+          zarateRiverLevel.readingLabel
+            ? `<div style="margin-top:6px;padding-top:5px;border-top:1px solid rgba(255,255,255,0.12);font-size:9.5px;color:#94a3b8;">${escapeHtml(zarateRiverLevel.readingLabel)}</div>`
+            : ''
+        }
+        ${
+          zarateRiverLevel.prefecturaLabel
+            ? `<div style="margin-top:2px;font-size:9.5px;color:#94a3b8;">${escapeHtml(zarateRiverLevel.prefecturaLabel)}</div>`
+            : ''
+        }
+        <div style="margin-top:5px;font-size:9px;color:#64748b;">
+          Fuente: <a href="${escapeHtml(zarateRiverLevel.sourceUrl)}" target="_blank" rel="noopener noreferrer" style="color:${accent};text-decoration:underline;">Copernicus Argentina</a> · Prefectura / SNIH / INA · cada 10 min
+        </div>
+      </div>
+    `;
+
+    const showCompactPill = mapZoomLevel >= 10;
+
+    PARANA_PALMAS_ANCHORS.forEach((anchor, idx) => {
+      const waveSvg = `<svg width="11" height="8" viewBox="0 0 12 8" fill="none" aria-hidden="true" style="flex-shrink:0;"><path d="M1 3.2C2.3 1.5 3.7 1.5 5 3.2C6.3 4.9 7.7 4.9 9 3.2C9.8 2.2 10.4 1.9 11 2.2" stroke="${accent}" stroke-width="1.5" stroke-linecap="round"/><path d="M1 6.2C2.3 4.5 3.7 4.5 5 6.2C6.3 7.9 7.7 7.9 9 6.2C9.8 5.2 10.4 4.9 11 5.2" stroke="${accent}" stroke-width="1.2" stroke-opacity="0.7" stroke-linecap="round"/></svg>`;
+
+      const html =
+        anchor.isPrimary && showCompactPill
+          ? `
+            <div style="position:relative;width:0;height:0;--uppa-river-color:${accent};">
+              <span class="uppa-river-ripple-ring"></span>
+              <span class="uppa-river-ripple-ring uppa-river-ripple-ring-delayed"></span>
+              <div class="uppa-river-micro-node" style="display:inline-flex;align-items:center;gap:4px;padding:2px 6px;border-radius:9999px;background:rgba(10,19,32,0.88);border:1px solid ${badgeBorder};box-shadow:0 2px 8px ${glow}55;white-space:nowrap;cursor:pointer;backdrop-filter:blur(4px);">
+                ${waveSvg}
+                <span style="font-size:9.5px;line-height:1.1;font-weight:900;color:#f0f9ff;font-variant-numeric:tabular-nums;">${escapeHtml(zarateRiverLevel.heightLabel)}</span>
+                <span style="font-size:9px;line-height:1;font-weight:900;color:${
+                  zarateRiverLevel.trend === 'subiendo'
+                    ? '#fbbf24'
+                    : zarateRiverLevel.trend === 'bajando'
+                    ? '#7dd3fc'
+                    : '#94a3b8'
+                };">${zarateRiverLevel.trendSymbol}</span>
+              </div>
+            </div>
+          `
+          : `
+            <div style="position:relative;width:0;height:0;--uppa-river-color:${accent};">
+              <span class="uppa-river-ripple-ring" style="width:20px;height:20px;animation-delay:${idx * 0.85}s;"></span>
+              <span style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:8px;height:8px;border-radius:9999px;background:${accent};border:1.5px solid rgba(10,19,32,0.92);box-shadow:0 0 6px ${accent};display:block;cursor:pointer;"></span>
+            </div>
+          `;
+
+      const marker = L.marker([anchor.lat, anchor.lng], {
+        icon: L.divIcon({
+          className: 'uppa-river-marker-wrapper',
+          html,
+          iconSize: [0, 0],
+          iconAnchor: [0, 0],
+        }),
+        zIndexOffset: anchor.isPrimary ? 130 : 115,
+      }).addTo(layer);
+
+      marker.bindPopup(popupHtml, { autoPan: false });
+    });
+  }, [zarateRiverLevel, mapZoomLevel]);
 
   // Events Markers (Waze Style with Pastel Tones & Category Filtering)
   useEffect(() => {

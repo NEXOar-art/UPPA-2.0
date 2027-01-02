@@ -1970,6 +1970,227 @@ async function createApp() {
     }
   });
 
+  // --- Nivel del Río Paraná de las Palmas (Zárate) vía Copernicus Argentina (renovación cada 10 min) ---
+  const RIVER_ZARATE_SOURCE_URL = 'https://copernicus.com.ar/rio/zarate';
+  const RIVER_CACHE_TTL_MS = 10 * 60 * 1000;
+
+  interface ZarateRiverLevelServer {
+    station: string;
+    river: string;
+    heightMeters: number | null;
+    heightLabel: string;
+    status: 'normal' | 'alerta' | 'evacuacion';
+    statusLabel: string;
+    statusColorHex: string;
+    alertLevelMeters: number;
+    evacuationLevelMeters: number;
+    percentOfAlert: number | null;
+    trend: 'subiendo' | 'bajando' | 'estable';
+    trendSymbol: '↑' | '↓' | '→';
+    trendSummary: string;
+    delta24hLabel: string;
+    delta7dLabel: string;
+    readingLabel: string;
+    prefecturaLabel: string;
+    distanceToAlertLabel: string;
+    sourceUrl: string;
+    sourceAttribution: string;
+    fetchedAt: number;
+  }
+
+  let riverZarateCache: { expiresAt: number; payload: ZarateRiverLevelServer } | null = null;
+  let riverZarateLastSuccess: ZarateRiverLevelServer | null = null;
+  let riverZarateInFlight: Promise<ZarateRiverLevelServer> | null = null;
+
+  function cleanRiverText(raw: string): string {
+    return stripToSafePlainText(raw, 220)
+      .replace(/\u00a0/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function parseCopernicusZarateHtml(html: string, fetchedAt: number): ZarateRiverLevelServer | null {
+    const bigStart = html.indexOf('<div class="big">');
+    const tilesStart = html.indexOf('<div class="tiles">');
+    const scope =
+      bigStart !== -1 && tilesStart !== -1 && tilesStart > bigStart
+        ? html.slice(bigStart, tilesStart)
+        : html;
+    const tilesScope =
+      tilesStart !== -1 ? html.slice(tilesStart, tilesStart + 1800) : html;
+
+    const valMatch = scope.match(/<div class="v">([\s\S]*?)<\/div>/i);
+    const rawVal = valMatch ? cleanRiverText(valMatch[1]) : '';
+    const numMatch = rawVal.replace(',', '.').match(/(-?\d+(?:\.\d+)?)/);
+    const heightMeters = numMatch ? Number(numMatch[1]) : null;
+    if (heightMeters === null || !Number.isFinite(heightMeters)) {
+      return null;
+    }
+    const heightLabel = rawVal || `${heightMeters.toFixed(2).replace('.', ',')} m`;
+
+    const fMatches = [...scope.matchAll(/<p class="f">([\s\S]*?)<\/p>/gi)].map((m) =>
+      cleanRiverText(m[1])
+    );
+    const readingLabel = fMatches[0] || '';
+    const prefecturaLabel = fMatches[1] || '';
+
+    const alertLevelMatch = html.match(/nivel de alerta<\/span>\s*es\s*([\d,]+)\s*m/i) ||
+      html.match(/alerta\s+([\d,]+)\s*m/i);
+    const evacLevelMatch = html.match(/evacuaci[oó]n<\/span>\s*,\s*([\d,]+)\s*m/i) ||
+      html.match(/evacuaci[oó]n\s+([\d,]+)\s*m/i);
+    const alertLevelMeters = alertLevelMatch
+      ? Number(alertLevelMatch[1].replace(',', '.')) || 2.2
+      : 2.2;
+    const evacuationLevelMeters = evacLevelMatch
+      ? Number(evacLevelMatch[1].replace(',', '.')) || 2.4
+      : 2.4;
+
+    const stMatch = scope.match(/<p class="st"[^>]*>([\s\S]*?)<\/p>/i);
+    const stHtml = stMatch ? stMatch[1] : '';
+    const stText = cleanRiverText(stHtml);
+    const lblSpanMatch = stHtml.match(/<span class="lbl">([\s\S]*?)<\/span>/i);
+    const rawLblNorm = lblSpanMatch ? normalizeForTrafficMatch(cleanRiverText(lblSpanMatch[1])) : '';
+
+    let status: ZarateRiverLevelServer['status'] = 'normal';
+    if (rawLblNorm) {
+      if (rawLblNorm.includes('evacuac')) status = 'evacuacion';
+      else if (rawLblNorm.includes('alerta')) status = 'alerta';
+      else status = 'normal';
+    } else if (heightMeters >= evacuationLevelMeters) {
+      status = 'evacuacion';
+    } else if (heightMeters >= alertLevelMeters) {
+      status = 'alerta';
+    }
+
+    const statusLabel =
+      status === 'evacuacion' ? 'Evacuación' : status === 'alerta' ? 'Alerta' : 'Normal';
+    const statusColorHex =
+      status === 'evacuacion' ? '#ef4444' : status === 'alerta' ? '#f59e0b' : '#38bdf8';
+
+    const pctMatch = stText.match(/(\d+)\s*%/);
+    const percentOfAlert = pctMatch ? Math.max(0, Math.min(200, Number(pctMatch[1]))) : null;
+
+    const dMatches = [...scope.matchAll(/<p class="d(?:\s+([^"]*))?">([\s\S]*?)<\/p>/gi)].map((m) => ({
+      cls: (m[1] || '').toLowerCase(),
+      text: cleanRiverText(m[2]),
+    }));
+    const distanceToAlertLabel = dMatches.find((d) => !d.cls.includes('now'))?.text || '';
+    const trendEntry = dMatches.find((d) => d.cls.includes('now'));
+    const trendSummary = (trendEntry?.text || '').replace(/^[↑↓→]\s*/, '').trim();
+    const trendNorm = normalizeForTrafficMatch(trendSummary);
+
+    let trend: ZarateRiverLevelServer['trend'] = 'estable';
+    if (trendEntry?.cls.includes('up') || trendNorm.includes('subiendo')) {
+      trend = 'subiendo';
+    } else if (trendEntry?.cls.includes('down') || trendNorm.includes('bajando')) {
+      trend = 'bajando';
+    }
+    const trendSymbol: ZarateRiverLevelServer['trendSymbol'] =
+      trend === 'subiendo' ? '↑' : trend === 'bajando' ? '↓' : '→';
+
+    const tileMatches = [...tilesScope.matchAll(/<div class="tile">([\s\S]*?)<b[^>]*>([\s\S]*?)<\/b><\/div>/gi)];
+    let delta24hLabel = '';
+    let delta7dLabel = '';
+    for (const tm of tileMatches) {
+      const lbl = normalizeForTrafficMatch(cleanRiverText(tm[1]));
+      const val = cleanRiverText(tm[2]).replace(/\u2212/g, '-');
+      if (lbl.includes('24')) delta24hLabel = val;
+      if (lbl.includes('7 d') || (lbl.includes('7') && lbl.includes('dia'))) delta7dLabel = val;
+    }
+
+    return {
+      station: 'Zárate',
+      river: 'Río Paraná de las Palmas',
+      heightMeters,
+      heightLabel,
+      status,
+      statusLabel,
+      statusColorHex,
+      alertLevelMeters,
+      evacuationLevelMeters,
+      percentOfAlert,
+      trend,
+      trendSymbol,
+      trendSummary,
+      delta24hLabel,
+      delta7dLabel,
+      readingLabel,
+      prefecturaLabel,
+      distanceToAlertLabel,
+      sourceUrl: RIVER_ZARATE_SOURCE_URL,
+      sourceAttribution: 'Copernicus Argentina · Prefectura Naval Argentina / SNIH / INA',
+      fetchedAt,
+    };
+  }
+
+  async function refreshZarateRiverLevel(): Promise<ZarateRiverLevelServer> {
+    if (riverZarateInFlight) return riverZarateInFlight;
+    const run = async (): Promise<ZarateRiverLevelServer> => {
+      const resp = await fetchTextWithTimeout(RIVER_ZARATE_SOURCE_URL, 8500);
+      if (!resp.ok || !resp.text) {
+        if (riverZarateLastSuccess) return riverZarateLastSuccess;
+        throw new Error(`Copernicus HTTP ${resp.status}`);
+      }
+      const nowMs = Date.now();
+      const parsed = parseCopernicusZarateHtml(resp.text, nowMs);
+      if (!parsed) {
+        if (riverZarateLastSuccess) return riverZarateLastSuccess;
+        throw new Error('No se pudo leer el nivel del río desde Copernicus.');
+      }
+      riverZarateCache = {
+        expiresAt: nowMs + RIVER_CACHE_TTL_MS,
+        payload: parsed,
+      };
+      riverZarateLastSuccess = parsed;
+      return parsed;
+    };
+    riverZarateInFlight = run().finally(() => {
+      riverZarateInFlight = null;
+    });
+    return riverZarateInFlight;
+  }
+
+  const riverWarmup = setTimeout(() => {
+    void refreshZarateRiverLevel().catch(() => {});
+  }, 4000);
+  if (typeof riverWarmup.unref === 'function') {
+    riverWarmup.unref();
+  }
+  const riverBgTimer = setInterval(() => {
+    void refreshZarateRiverLevel().catch(() => {});
+  }, RIVER_CACHE_TTL_MS);
+  if (typeof riverBgTimer.unref === 'function') {
+    riverBgTimer.unref();
+  }
+
+  app.get('/api/river/zarate', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    const forceRefresh = req.query.force === '1';
+    const nowReqMs = Date.now();
+    if (
+      riverZarateCache &&
+      riverZarateCache.expiresAt > nowReqMs &&
+      (!forceRefresh || nowReqMs - riverZarateCache.payload.fetchedAt < 10_000)
+    ) {
+      res.json({ ok: true, data: { ...riverZarateCache.payload, cached: true } });
+      return;
+    }
+
+    try {
+      const payload = await refreshZarateRiverLevel();
+      res.json({ ok: true, data: { ...payload, cached: false } });
+    } catch (err: any) {
+      if (riverZarateLastSuccess) {
+        res.json({ ok: true, data: { ...riverZarateLastSuccess, cached: true } });
+        return;
+      }
+      res.status(502).json({
+        ok: false,
+        message: err?.message || 'No se pudo obtener el nivel del Río Paraná de las Palmas.',
+      });
+    }
+  });
+
   app.post('/api/ai/mobility-insight', async (req: Request, res: Response) => {
     const ai = getGeminiClient();
     if (!ai) {

@@ -2192,6 +2192,87 @@ button:not(:disabled):active,
   }
 }
 
+.uppa-river-marker-wrapper {
+  background: transparent !important;
+  border: none !important;
+  overflow: visible !important;
+}
+
+@keyframes uppa-river-ripple {
+  0% {
+    transform: translate(-50%, -50%) scale(0.35);
+    opacity: 0.78;
+  }
+  70% {
+    opacity: 0.25;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(2.15);
+    opacity: 0;
+  }
+}
+
+@keyframes uppa-river-wave-bob {
+  0%, 100% {
+    transform: translate(-50%, -50%) translateY(0);
+  }
+  50% {
+    transform: translate(-50%, -50%) translateY(-2px);
+  }
+}
+
+@keyframes uppa-river-wave-dash {
+  from {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: -40;
+  }
+}
+
+.uppa-river-ripple-ring {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: 9999px;
+  border: 1.5px solid var(--uppa-river-color, #38bdf8);
+  pointer-events: none;
+  animation: uppa-river-ripple 2.6s ease-out infinite;
+  will-change: transform, opacity;
+}
+
+.uppa-river-ripple-ring-delayed {
+  animation-delay: 1.3s;
+}
+
+.uppa-river-micro-node {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translate(-50%, -50%);
+  animation: uppa-river-wave-bob 3.2s ease-in-out infinite;
+  will-change: transform;
+  transition: filter 0.2s ease;
+}
+
+.uppa-river-micro-node:hover {
+  filter: brightness(1.12);
+}
+
+.uppa-river-flow-line {
+  animation: uppa-river-wave-dash 2.8s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .uppa-river-ripple-ring,
+  .uppa-river-micro-node,
+  .uppa-river-flow-line {
+    animation: none !important;
+  }
+}
+
 
 
 
