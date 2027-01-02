@@ -59,6 +59,8 @@ export interface TrafficNewsResponsePayload {
   }>;
   fetchedAt: number;
   cached: boolean;
+  contentHash?: string;
+  changedAt?: number;
 }
 
 // Reglas de exposición y rotación en banner:
@@ -71,11 +73,78 @@ export const NEWS_REPEAT_WINDOW_MS = 15 * 60 * 1000;
 export const NEWS_MAX_PERSISTENCE_MS = 8 * 60 * 60 * 1000;
 
 export const TRAFFIC_NEWS_POLL_INTERVAL_MS = 10 * 60 * 1000;
-const CLIENT_CACHE_TTL_MS = 10 * 60 * 1000;
+const REFRESH_JITTER_ALLOWANCE_MS = 15 * 1000;
+const CLIENT_CACHE_TTL_MS = TRAFFIC_NEWS_POLL_INTERVAL_MS - REFRESH_JITTER_ALLOWANCE_MS;
+
+type TrafficNewsListener = (payload: TrafficNewsResponsePayload, hasChanged: boolean) => void;
 
 let cachedPayload: TrafficNewsResponsePayload | null = null;
+let cachedSignature = '';
 let cachedExpiresAt = 0;
 let inFlightFetch: Promise<TrafficNewsResponsePayload | null> | null = null;
+let globalPollTimer: number | null = null;
+const listeners = new Set<TrafficNewsListener>();
+
+export function computeTrafficNewsSignature(
+  payload: TrafficNewsResponsePayload | null | undefined
+): string {
+  if (!payload) return '';
+  if (payload.contentHash) return payload.contentHash;
+  const parts: string[] = [];
+  for (const item of payload.items || []) {
+    parts.push(`${item.id}|${item.severity}|${item.headline}`);
+  }
+  if (payload.sourceHeadlines) {
+    for (const src of Object.keys(payload.sourceHeadlines).sort()) {
+      const list = payload.sourceHeadlines[src as TrafficNewsSourceId] || [];
+      for (const h of list) {
+        parts.push(`${src}:${h.title}`);
+      }
+    }
+  }
+  return parts.join('||');
+}
+
+function notifyTrafficNewsListeners(payload: TrafficNewsResponsePayload, hasChanged: boolean): void {
+  listeners.forEach((cb) => {
+    try {
+      cb(payload, hasChanged);
+    } catch {
+      // Aislar errores individuales de suscriptores
+    }
+  });
+}
+
+function ensureGlobalPollTimer(): void {
+  if (typeof window === 'undefined' || globalPollTimer !== null) return;
+  globalPollTimer = window.setInterval(() => {
+    if (listeners.size === 0) return;
+    void fetchTrafficNewsAlerts(true);
+  }, TRAFFIC_NEWS_POLL_INTERVAL_MS);
+}
+
+/**
+ * Suscribe un componente (banners de líneas, tren o asistente) a TODAS las actualizaciones
+ * de diarios y noticias viales. Emite al instante si cambia el contenido o la hora de lectura.
+ */
+export function subscribeTrafficNews(listener: TrafficNewsListener): () => void {
+  listeners.add(listener);
+  ensureGlobalPollTimer();
+  if (cachedPayload) {
+    try {
+      listener(cachedPayload, false);
+    } catch {
+      // Ignorar errores iniciales
+    }
+  }
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size === 0 && globalPollTimer !== null) {
+      window.clearInterval(globalPollTimer);
+      globalPollTimer = null;
+    }
+  };
+}
 
 export function getLastTrafficNewsFetchedAt(): number {
   return cachedPayload?.fetchedAt || 0;
@@ -98,11 +167,14 @@ export async function fetchTrafficNewsAlerts(
 
   const run = async (): Promise<TrafficNewsResponsePayload | null> => {
     try {
-      const url = force ? '/api/news/traffic-alerts?force=1' : '/api/news/traffic-alerts';
-      const res = await fetch(url, {
+      const qs = force ? `?force=1&_t=${Date.now()}` : `?_t=${Date.now()}`;
+      const res = await fetch(`/api/news/traffic-alerts${qs}`, {
         method: 'GET',
         cache: 'no-store',
-        headers: { Accept: 'application/json' },
+        headers: {
+          Accept: 'application/json',
+          'Cache-Control': 'no-cache',
+        },
       });
       if (!res.ok) {
         return cachedPayload;
@@ -111,9 +183,20 @@ export async function fetchTrafficNewsAlerts(
       if (!json?.ok || !json?.data || !Array.isArray(json.data.items)) {
         return cachedPayload;
       }
-      cachedPayload = json.data;
+      const nextPayload = json.data;
+      const nextSignature = computeTrafficNewsSignature(nextPayload);
+      const hasChanged = nextSignature !== cachedSignature;
+      const fetchedAdvanced =
+        !cachedPayload || (nextPayload.fetchedAt || 0) > (cachedPayload.fetchedAt || 0);
+
+      cachedPayload = nextPayload;
+      cachedSignature = nextSignature;
       cachedExpiresAt = Date.now() + CLIENT_CACHE_TTL_MS;
-      return json.data;
+
+      if (hasChanged || fetchedAdvanced) {
+        notifyTrafficNewsListeners(nextPayload, hasChanged);
+      }
+      return nextPayload;
     } catch {
       return cachedPayload;
     } finally {
@@ -127,7 +210,7 @@ export async function fetchTrafficNewsAlerts(
 
 /**
  * Garantiza que la información de diarios y páginas públicas no tenga más de `maxAgeMs` (10 min por defecto).
- * Si está vencida o aún no se cargó, solicita una actualización inmediata al servidor antes de responder.
+ * Si está vencida o aún no se cargó, solicita una actualización fresca al servidor y la difunde a banners y asistente.
  */
 export async function ensureFreshTrafficNewsAlerts(
   maxAgeMs: number = TRAFFIC_NEWS_POLL_INTERVAL_MS,
@@ -137,16 +220,17 @@ export async function ensureFreshTrafficNewsAlerts(
   const hasLoadedHeadlines = Boolean(
     cachedPayload?.sourceHeadlines && Object.keys(cachedPayload.sourceHeadlines).length > 0
   );
+  const freshnessWindow = Math.max(30_000, maxAgeMs - REFRESH_JITTER_ALLOWANCE_MS);
   const isFresh =
     Boolean(cachedPayload) &&
     hasLoadedHeadlines &&
     typeof cachedPayload?.fetchedAt === 'number' &&
-    now - cachedPayload.fetchedAt < maxAgeMs;
+    now - cachedPayload.fetchedAt < freshnessWindow;
 
-  if (isFresh) {
+  if (!forceServer && isFresh) {
     return cachedPayload;
   }
-  return fetchTrafficNewsAlerts(forceServer);
+  return fetchTrafficNewsAlerts(forceServer || !isFresh);
 }
 
 /**

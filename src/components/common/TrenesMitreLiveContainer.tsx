@@ -41,6 +41,8 @@ import {
 import {
   ensureFreshTrafficNewsAlerts,
   fetchTrafficNewsAlerts,
+  getCachedTrafficNewsPayload,
+  subscribeTrafficNews,
   TRAFFIC_NEWS_POLL_INTERVAL_MS,
   TrafficNewsAlertItem,
 } from '../../services/trafficNewsService';
@@ -95,25 +97,37 @@ export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> =
   const [gridDirection, setGridDirection] = useState<TrainDirection>('hacia_ballester');
   const [gridDayType, setGridDayType] = useState<TrainDayType>(() => getDefaultTrainDayType());
   const [nowDate, setNowDate] = useState<Date>(() => new Date());
-  const [externalTrafficAlerts, setExternalTrafficAlerts] = useState<TrafficNewsAlertItem[]>([]);
-  const [lastSyncAtMs, setLastSyncAtMs] = useState<number>(0);
+  const [externalTrafficAlerts, setExternalTrafficAlerts] = useState<TrafficNewsAlertItem[]>(() => {
+    const cached = getCachedTrafficNewsPayload();
+    return Array.isArray(cached?.items) ? cached.items : [];
+  });
+  const [lastSyncAtMs, setLastSyncAtMs] = useState<number>(
+    () => getCachedTrafficNewsPayload()?.fetchedAt || 0
+  );
   const isDismissedByCloseRef = useRef(false);
 
   useEffect(() => {
     let active = true;
-    const loadAlerts = async (ensureFresh = false) => {
+    const unsubscribe = subscribeTrafficNews((payload) => {
+      if (!active || !payload?.items) return;
+      setExternalTrafficAlerts(payload.items);
+      setLastSyncAtMs(payload.fetchedAt || Date.now());
+      setNowDate(new Date());
+    });
+    const loadAlerts = async (ensureFresh = false, forceServer = false) => {
       const payload = ensureFresh
-        ? await ensureFreshTrafficNewsAlerts(TRAFFIC_NEWS_POLL_INTERVAL_MS)
+        ? await ensureFreshTrafficNewsAlerts(TRAFFIC_NEWS_POLL_INTERVAL_MS, forceServer)
         : await fetchTrafficNewsAlerts();
       if (active && payload?.items) {
         setExternalTrafficAlerts(payload.items);
         setLastSyncAtMs(payload.fetchedAt || Date.now());
+        setNowDate(new Date());
       }
     };
-    void loadAlerts(false);
+    void loadAlerts(true, false);
     const onResume = () => {
       if (document.visibilityState === 'visible') {
-        void loadAlerts(true);
+        void loadAlerts(true, false);
       }
     };
     window.addEventListener('focus', onResume);
@@ -121,10 +135,11 @@ export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> =
     // Actualización automática 24/7 cada 10 minutos (todos los días de la semana)
     const timer = window.setInterval(() => {
       setNowDate(new Date());
-      void loadAlerts(true);
+      void loadAlerts(true, true);
     }, TRAFFIC_NEWS_POLL_INTERVAL_MS);
     return () => {
       active = false;
+      unsubscribe();
       window.clearInterval(timer);
       window.removeEventListener('focus', onResume);
       document.removeEventListener('visibilitychange', onResume);

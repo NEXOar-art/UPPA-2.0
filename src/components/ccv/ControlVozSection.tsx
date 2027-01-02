@@ -24,8 +24,8 @@ import { UserLocation } from '../../utils/geolocation';
 import { buildCcvPlatformContext } from '../../utils/ccvContextBuilder';
 import {
   ensureFreshTrafficNewsAlerts,
-  fetchTrafficNewsAlerts,
   getCachedTrafficNewsPayload,
+  subscribeTrafficNews,
   TRAFFIC_NEWS_POLL_INTERVAL_MS,
   TrafficNewsAlertItem,
   TrafficNewsHeadlineItem,
@@ -953,29 +953,49 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
 
   useEffect(() => {
     let active = true;
-    const syncNews = () => {
-      void fetchTrafficNewsAlerts().then((payload) => {
-        if (!active || !payload) return;
-        externalNewsFetchedAtRef.current = payload.fetchedAt || Date.now();
-        if (Array.isArray(payload.items)) {
-          setExternalTrafficAlerts(payload.items);
-        }
-        if (payload.sourceHeadlines && typeof payload.sourceHeadlines === 'object') {
-          setExternalNewsHeadlines(payload.sourceHeadlines);
-        }
-      });
+    const applyPayload = (payload: ReturnType<typeof getCachedTrafficNewsPayload>) => {
+      if (!active || !payload) return;
+      externalNewsFetchedAtRef.current = payload.fetchedAt || Date.now();
+      const nextItems = Array.isArray(payload.items) ? payload.items : [];
+      const nextHeadlines =
+        payload.sourceHeadlines && typeof payload.sourceHeadlines === 'object'
+          ? payload.sourceHeadlines
+          : {};
+      setExternalTrafficAlerts(nextItems);
+      setExternalNewsHeadlines(nextHeadlines);
+      contextDataRef.current = {
+        ...contextDataRef.current,
+        snapshot: {
+          ...contextDataRef.current.snapshot,
+          allExternalTrafficNews: nextItems
+            .filter((item) => item.isStillActive !== false)
+            .slice(0, 28),
+          externalNewsHeadlines: nextHeadlines,
+        },
+      };
     };
-    syncNews();
+    const unsubscribe = subscribeTrafficNews((payload) => {
+      applyPayload(payload);
+    });
+    const syncNews = (forceServer = false) => {
+      void ensureFreshTrafficNewsAlerts(TRAFFIC_NEWS_POLL_INTERVAL_MS, forceServer).then(
+        (payload) => {
+          applyPayload(payload);
+        }
+      );
+    };
+    syncNews(false);
     const onResume = () => {
       if (document.visibilityState === 'visible') {
-        syncNews();
+        syncNews(false);
       }
     };
     window.addEventListener('focus', onResume);
     document.addEventListener('visibilitychange', onResume);
-    const timer = window.setInterval(syncNews, TRAFFIC_NEWS_POLL_INTERVAL_MS);
+    const timer = window.setInterval(() => syncNews(true), TRAFFIC_NEWS_POLL_INTERVAL_MS);
     return () => {
       active = false;
+      unsubscribe();
       window.clearInterval(timer);
       window.removeEventListener('focus', onResume);
       document.removeEventListener('visibilitychange', onResume);

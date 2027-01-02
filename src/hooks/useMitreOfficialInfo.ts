@@ -36,7 +36,7 @@ export function useMitreOfficialInfo(): MitreOfficialLiveState {
     load(false);
 
     const fetchInterval = window.setInterval(() => {
-      load(false);
+      load(true);
     }, REFRESH_INTERVAL_MS);
 
     const onFocusOrVisible = () => {

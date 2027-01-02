@@ -66,7 +66,9 @@ import { reconcileNewsAlertWithWeather } from '../../utils/weatherConsistency';
 import {
   ensureFreshTrafficNewsAlerts,
   fetchTrafficNewsAlerts,
+  getCachedTrafficNewsPayload,
   selectScheduledBannerTrafficAlerts,
+  subscribeTrafficNews,
   TRAFFIC_NEWS_POLL_INTERVAL_MS,
   TrafficNewsAlertItem,
 } from '../../services/trafficNewsService';
@@ -203,25 +205,37 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
   const [isAiDetailsOpen, setIsAiDetailsOpen] = useState(false);
   const [isInfoBadgeInline, setIsInfoBadgeInline] = useState(true);
   const [nowTs, setNowTs] = useState<number>(() => Date.now());
-  const [externalTrafficAlerts, setExternalTrafficAlerts] = useState<TrafficNewsAlertItem[]>([]);
-  const [lastBannerSyncAtMs, setLastBannerSyncAtMs] = useState<number>(0);
+  const [externalTrafficAlerts, setExternalTrafficAlerts] = useState<TrafficNewsAlertItem[]>(() => {
+    const cached = getCachedTrafficNewsPayload();
+    return Array.isArray(cached?.items) ? cached.items : [];
+  });
+  const [lastBannerSyncAtMs, setLastBannerSyncAtMs] = useState<number>(
+    () => getCachedTrafficNewsPayload()?.fetchedAt || 0
+  );
   const isDismissedByCloseRef = useRef(false);
 
   useEffect(() => {
     let active = true;
-    const loadAlerts = async (ensureFresh = false) => {
+    const unsubscribe = subscribeTrafficNews((payload) => {
+      if (!active || !payload?.items) return;
+      setExternalTrafficAlerts(payload.items);
+      setLastBannerSyncAtMs(payload.fetchedAt || Date.now());
+      setNowTs(Date.now());
+    });
+    const loadAlerts = async (ensureFresh = false, forceServer = false) => {
       const payload = ensureFresh
-        ? await ensureFreshTrafficNewsAlerts(TRAFFIC_NEWS_POLL_INTERVAL_MS)
+        ? await ensureFreshTrafficNewsAlerts(TRAFFIC_NEWS_POLL_INTERVAL_MS, forceServer)
         : await fetchTrafficNewsAlerts();
       if (active && payload?.items) {
         setExternalTrafficAlerts(payload.items);
         setLastBannerSyncAtMs(payload.fetchedAt || Date.now());
+        setNowTs(Date.now());
       }
     };
-    void loadAlerts(false);
+    void loadAlerts(true, false);
     const onResume = () => {
       if (document.visibilityState === 'visible') {
-        void loadAlerts(true);
+        void loadAlerts(true, false);
       }
     };
     window.addEventListener('focus', onResume);
@@ -229,10 +243,11 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
     // Actualización automática 24/7 cada 10 minutos (todos los días de la semana)
     const interval = window.setInterval(() => {
       setNowTs(Date.now());
-      void loadAlerts(true);
+      void loadAlerts(true, true);
     }, TRAFFIC_NEWS_POLL_INTERVAL_MS);
     return () => {
       active = false;
+      unsubscribe();
       window.clearInterval(interval);
       window.removeEventListener('focus', onResume);
       document.removeEventListener('visibilitychange', onResume);

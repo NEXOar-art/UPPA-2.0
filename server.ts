@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import express, { Request, Response } from 'express';
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -1016,6 +1017,8 @@ async function createApp() {
       extractedCount: number;
     }>;
     fetchedAt: number;
+    contentHash?: string;
+    changedAt?: number;
   }
 
   const TRAFFIC_NEWS_CACHE_TTL_MS = 10 * 60 * 1000;
@@ -1023,6 +1026,8 @@ async function createApp() {
   let trafficNewsCache: { expiresAt: number; payload: TrafficNewsPayloadServer } | null = null;
   let trafficNewsLastSuccess: TrafficNewsPayloadServer | null = null;
   let trafficNewsInFlight: Promise<TrafficNewsPayloadServer> | null = null;
+  let trafficNewsLastContentHash = '';
+  let trafficNewsLastChangedAt = 0;
   const trafficNewsRegistry = new Map<
     string,
     {
@@ -1449,10 +1454,11 @@ async function createApp() {
     try {
       const resp = await fetch(url, {
         signal: controller.signal,
+        cache: 'no-store',
         headers: {
           Accept: 'text/html,application/rss+xml,application/xml;q=0.9,*/*;q=0.8',
           'Accept-Language': 'es-AR,es;q=0.9',
-          'Cache-Control': 'no-cache',
+          'Cache-Control': 'no-cache, no-store, max-age=0',
           Pragma: 'no-cache',
           'User-Agent': NEWS_UA,
         },
@@ -1861,12 +1867,47 @@ async function createApp() {
         return (b.firstSeenAtMs || b.publishedAtMs) - (a.firstSeenAtMs || a.publishedAtMs);
       });
 
+      // Preservar titulares previos de una fuente si falló momentáneamente en esta corrida
+      const prevHeadlines = trafficNewsLastSuccess?.sourceHeadlines;
+      if (prevHeadlines) {
+        const allSources: NewsSourceIdServer[] = [
+          '360noticia',
+          'lavozdezarate',
+          'eldiadeescobar',
+          'infobae',
+          'diariodelujan',
+        ];
+        for (const srcId of allSources) {
+          if (!sourceHeadlines[srcId] && !successfulSources.has(srcId) && prevHeadlines[srcId]?.length) {
+            sourceHeadlines[srcId] = prevHeadlines[srcId];
+          }
+        }
+      }
+
       const finalItems = activeItems.slice(0, 28);
+      const signatureParts = [
+        ...finalItems.map((it) => `${it.id}|${it.severity}|${it.headline}`),
+        ...Object.entries(sourceHeadlines)
+          .sort(([a], [b]) => a.localeCompare(b))
+          .flatMap(([src, list]) => (list || []).map((h) => `${src}:${h.title}`)),
+      ];
+      const nextContentHash = crypto
+        .createHash('sha1')
+        .update(signatureParts.join('||'))
+        .digest('hex')
+        .slice(0, 16);
+      if (nextContentHash !== trafficNewsLastContentHash) {
+        trafficNewsLastContentHash = nextContentHash;
+        trafficNewsLastChangedAt = nowMs;
+      }
+
       const payload: TrafficNewsPayloadServer = {
         items: finalItems,
         sourceHeadlines,
         sourcesChecked,
         fetchedAt: nowMs,
+        contentHash: nextContentHash,
+        changedAt: trafficNewsLastChangedAt || nowMs,
       };
 
       trafficNewsCache = {
