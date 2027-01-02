@@ -185,15 +185,21 @@ export function isColectoraMapEvent(ev: MapEvent): boolean {
 const NEGATED_FLUID_PATTERN =
   /\b(no esta fluido|no fluido|no fluida|nada fluido|nada fluida|poco fluido|poco fluida|sin fluidez|dejo de estar fluido)\b/;
 const CLEAR_ROAD_PATTERN =
-  /\b(sin transito|sin trafico|sin demoras|sin demora|sin cola|sin congestion|nada de transito|nada de trafico)\b/;
+  /\b(sin transito|sin trafico|sin demoras|sin demora|sin cola|sin congestion|nada de transito|nada de trafico|ya no hay transito|ya no hay trafico)\b/;
+const NEGATED_INCIDENT_PATTERN =
+  /\b(?:sin|ya no hay|no hay|no hubo|ningun|ninguna)\s+(?:(?:ningun|ninguna|mas|otro|otra|un|una)\s+)?(?:choque\w*|accidente\w*|siniestro\w*|corte\w*|cortad\w*|bloque\w*|embotellamiento\w*|congestion\w*|atasc\w*|demora\w*|cola\w*|trafico|transito|inconveniente\w*|problema\w*|incidente\w*|peligro\w*)(?:\s+(?:ni|o)\s+(?:choque\w*|accidente\w*|siniestro\w*|corte\w*|embotellamiento\w*|congestion\w*|demora\w*|cola\w*|trafico|transito|inconveniente\w*|problema\w*))*/g;
 
 function classifyTextStage(normText: string): ColectoraTrafficStage | null {
   if (!normText) return null;
-  if (containsAny(normText, SEVERE_KEYWORDS)) return 'severa';
-  if (containsAny(normText, DENSE_KEYWORDS)) return 'denso';
   if (NEGATED_FLUID_PATTERN.test(normText)) return 'moderado';
-  if (CLEAR_ROAD_PATTERN.test(normText) || containsAny(normText, FLUID_KEYWORDS)) return 'fluido';
-  if (containsAny(normText, MODERATE_KEYWORDS)) return 'moderado';
+
+  const hasClearRoadPhrase = CLEAR_ROAD_PATTERN.test(normText);
+  const sanitizedForHazards = normText.replace(NEGATED_INCIDENT_PATTERN, ' ').replace(/\s+/g, ' ').trim();
+
+  if (containsAny(sanitizedForHazards, SEVERE_KEYWORDS)) return 'severa';
+  if (containsAny(sanitizedForHazards, DENSE_KEYWORDS)) return 'denso';
+  if (hasClearRoadPhrase || containsAny(normText, FLUID_KEYWORDS)) return 'fluido';
+  if (containsAny(sanitizedForHazards, MODERATE_KEYWORDS)) return 'moderado';
   return null;
 }
 

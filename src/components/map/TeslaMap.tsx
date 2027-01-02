@@ -188,6 +188,85 @@ const PARANA_PALMAS_ANCHORS: Array<{
   { id: 'campana-ribera', lat: -34.152602, lng: -58.949502, isPrimary: false, label: 'Ribera Campana' },
 ];
 
+// Curva suave (Catmull-Rom) y tabla de longitudes acumuladas para animar la corriente sobre el cauce real
+function buildSmoothRiverGeometry(
+  rawPoints: [number, number][],
+  subdivisionsPerSegment = 4
+): {
+  coords: [number, number][];
+  cumLengths: number[];
+  totalLength: number;
+} {
+  if (rawPoints.length < 2) {
+    return { coords: rawPoints, cumLengths: [0], totalLength: 0 };
+  }
+  const coords: [number, number][] = [];
+  const n = rawPoints.length;
+  for (let i = 0; i < n - 1; i++) {
+    const p0 = rawPoints[Math.max(0, i - 1)];
+    const p1 = rawPoints[i];
+    const p2 = rawPoints[i + 1];
+    const p3 = rawPoints[Math.min(n - 1, i + 2)];
+    for (let step = 0; step < subdivisionsPerSegment; step++) {
+      const t = step / subdivisionsPerSegment;
+      const t2 = t * t;
+      const t3 = t2 * t;
+      const lat =
+        0.5 *
+        (2 * p1[0] +
+          (-p0[0] + p2[0]) * t +
+          (2 * p0[0] - 5 * p1[0] + 4 * p2[0] - p3[0]) * t2 +
+          (-p0[0] + 3 * p1[0] - 3 * p2[0] + p3[0]) * t3);
+      const lng =
+        0.5 *
+        (2 * p1[1] +
+          (-p0[1] + p2[1]) * t +
+          (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * t2 +
+          (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * t3);
+      coords.push([lat, lng]);
+    }
+  }
+  coords.push(rawPoints[n - 1]);
+
+  const cosLat = Math.cos((-34.1 * Math.PI) / 180);
+  const cumLengths: number[] = [0];
+  let total = 0;
+  for (let i = 1; i < coords.length; i++) {
+    const dLat = coords[i][0] - coords[i - 1][0];
+    const dLng = (coords[i][1] - coords[i - 1][1]) * cosLat;
+    total += Math.hypot(dLat, dLng);
+    cumLengths.push(total);
+  }
+  return { coords, cumLengths, totalLength: total };
+}
+
+const PARANA_PALMAS_SMOOTH_GEOM = buildSmoothRiverGeometry(PARANA_PALMAS_FLOW_COORDS, 4);
+
+function sampleRiverPointAt(progress01: number): {
+  lat: number;
+  lng: number;
+  bearingDeg: number;
+} {
+  const { coords, cumLengths, totalLength } = PARANA_PALMAS_SMOOTH_GEOM;
+  const target = Math.max(0, Math.min(1, progress01)) * totalLength;
+  let idx = 0;
+  while (idx < cumLengths.length - 2 && cumLengths[idx + 1] < target) {
+    idx++;
+  }
+  const segStart = cumLengths[idx];
+  const segLen = Math.max(1e-9, cumLengths[idx + 1] - segStart);
+  const frac = Math.max(0, Math.min(1, (target - segStart) / segLen));
+  const a = coords[idx];
+  const b = coords[idx + 1];
+  const lat = a[0] + (b[0] - a[0]) * frac;
+  const lng = a[1] + (b[1] - a[1]) * frac;
+  const cosLat = Math.cos((-34.1 * Math.PI) / 180);
+  const dLat = b[0] - a[0];
+  const dLng = (b[1] - a[1]) * cosLat;
+  const bearingDeg = (Math.atan2(dLng, dLat) * 180) / Math.PI;
+  return { lat, lng, bearingDeg };
+}
+
 export const CARTOGRAPHY_API_KEY = MAP_CONFIG.API_KEY;
 
 const TILE_PROVIDERS = {
@@ -503,6 +582,7 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
   const rotondaBadgeLayerRef = useRef<L.LayerGroup | null>(null);
   const riverLevelLayerRef = useRef<L.LayerGroup | null>(null);
   const primaryRiverMarkerRef = useRef<L.Marker | null>(null);
+  const riverFocusTimeoutRef = useRef<number | null>(null);
   const [zarateRiverLevel, setZarateRiverLevel] = useState<ZarateRiverLevelData | null>(() =>
     getCachedZarateRiverLevel()
   );
@@ -521,6 +601,15 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
     }
   }, [riverAlertInfo, dismissedRiverAlertRank]);
 
+  useEffect(() => {
+    return () => {
+      if (riverFocusTimeoutRef.current !== null) {
+        window.clearTimeout(riverFocusTimeoutRef.current);
+        riverFocusTimeoutRef.current = null;
+      }
+    };
+  }, []);
+
   const handleFocusRiverAlert = useCallback(() => {
     const map = mapInstanceRef.current;
     const primaryAnchor = PARANA_PALMAS_ANCHORS.find((a) => a.isPrimary) || PARANA_PALMAS_ANCHORS[0];
@@ -529,7 +618,11 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
     map.flyTo([primaryAnchor.lat, primaryAnchor.lng], Math.max(map.getZoom(), 13), {
       duration: 0.65,
     });
-    window.setTimeout(() => {
+    if (riverFocusTimeoutRef.current !== null) {
+      window.clearTimeout(riverFocusTimeoutRef.current);
+    }
+    riverFocusTimeoutRef.current = window.setTimeout(() => {
+      riverFocusTimeoutRef.current = null;
       primaryRiverMarkerRef.current?.openPopup();
     }, 700);
   }, []);
@@ -3681,26 +3774,110 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
     const isHighAlert = riverAlertInfo.isHighAlert;
     const rippleDur = `${riverAlertInfo.rippleDurationSec}s`;
 
-    // Corriente animada sutil estrictamente sobre el eje del Río Paraná de las Palmas
-    L.polyline(PARANA_PALMAS_FLOW_COORDS, {
+    // Cauce suavizado y animado en 3 capas estrictamente sobre el eje del Río Paraná de las Palmas
+    L.polyline(PARANA_PALMAS_SMOOTH_GEOM.coords, {
       color: glow,
-      weight: isHighAlert ? 12 : 9,
-      opacity: isHighAlert ? 0.30 : 0.16,
+      weight: isHighAlert ? 16 : 12,
+      opacity: isHighAlert ? 0.34 : 0.22,
+      className: isHighAlert ? 'uppa-river-bed-glow-alert' : 'uppa-river-bed-glow',
       lineCap: 'round',
       lineJoin: 'round',
       interactive: false,
     }).addTo(layer);
 
-    L.polyline(PARANA_PALMAS_FLOW_COORDS, {
+    L.polyline(PARANA_PALMAS_SMOOTH_GEOM.coords, {
       color: accent,
-      weight: isHighAlert ? 3 : 2.2,
-      opacity: isHighAlert ? 0.85 : 0.58,
-      dashArray: isHighAlert ? '10, 10' : '8, 12',
+      weight: isHighAlert ? 3.5 : 2.6,
+      opacity: isHighAlert ? 0.90 : 0.68,
+      dashArray: '14, 14',
       className: isHighAlert ? 'uppa-river-flow-line-alert' : 'uppa-river-flow-line',
       lineCap: 'round',
       lineJoin: 'round',
       interactive: false,
     }).addTo(layer);
+
+    L.polyline(PARANA_PALMAS_SMOOTH_GEOM.coords, {
+      color: '#f0f9ff',
+      weight: isHighAlert ? 1.8 : 1.4,
+      opacity: isHighAlert ? 0.72 : 0.50,
+      dashArray: '6, 22',
+      className: isHighAlert ? 'uppa-river-flow-shimmer-alert' : 'uppa-river-flow-shimmer',
+      lineCap: 'round',
+      lineJoin: 'round',
+      interactive: false,
+    }).addTo(layer);
+
+    // Marcadores direccionales (flechas de corriente) fluyendo río abajo sobre el cauce real
+    const chevronCount = 7;
+    const cycleSec =
+      riverAlertInfo.tier === 'evacuacion'
+        ? 10
+        : riverAlertInfo.tier === 'alerta'
+        ? 14
+        : riverAlertInfo.tier === 'alto'
+        ? 19
+        : 26;
+    const chevronColor = riverAlertInfo.tier === 'normal' ? '#e0f2fe' : '#fff7ed';
+    const chevronSvg = `<svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2.5 8.5L6 4L9.5 8.5" stroke="${chevronColor}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M3.5 10.6L6 7.4L8.5 10.6" stroke="${accent}" stroke-width="1.3" stroke-opacity="0.85" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+
+    const chevronEntries = Array.from({ length: chevronCount }, (_, i) => {
+      const phase = i / chevronCount;
+      const initPos = sampleRiverPointAt(phase);
+      const marker = L.marker([initPos.lat, initPos.lng], {
+        interactive: false,
+        keyboard: false,
+        zIndexOffset: 95,
+        icon: L.divIcon({
+          className: 'uppa-river-chevron-wrapper',
+          html: `<div class="uppa-river-chevron-rot" style="width:12px;height:12px;--uppa-river-glow:${glow}cc;transform:rotate(${Math.round(initPos.bearingDeg)}deg);opacity:0.9;">${chevronSvg}</div>`,
+          iconSize: [12, 12],
+          iconAnchor: [6, 6],
+        }),
+      }).addTo(layer);
+      return {
+        phase,
+        marker,
+        lastBearing: Math.round(initPos.bearingDeg),
+      };
+    });
+
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    let riverRafId: number | null = null;
+    let lastRiverTickMs = 0;
+
+    if (!prefersReducedMotion) {
+      const animateRiverFlow = (nowMs: number) => {
+        riverRafId = window.requestAnimationFrame(animateRiverFlow);
+        if (document.hidden) return;
+        if (nowMs - lastRiverTickMs < 50) return;
+        lastRiverTickMs = nowMs;
+
+        const baseProgress = (nowMs / (cycleSec * 1000)) % 1;
+        for (const entry of chevronEntries) {
+          const p = (entry.phase + baseProgress) % 1;
+          const pos = sampleRiverPointAt(p);
+          entry.marker.setLatLng([pos.lat, pos.lng]);
+
+          // Desvanecimiento suave en los extremos del tramo visible del río
+          const edgeFade = Math.min(1, p / 0.1, (1 - p) / 0.1);
+          const el = entry.marker.getElement();
+          const rotEl = el?.querySelector<HTMLElement>('.uppa-river-chevron-rot');
+          if (rotEl) {
+            const rounded = Math.round(pos.bearingDeg);
+            if (Math.abs(rounded - entry.lastBearing) >= 1) {
+              entry.lastBearing = rounded;
+              rotEl.style.transform = `rotate(${rounded}deg)`;
+            }
+            rotEl.style.opacity = `${(0.2 + edgeFade * 0.78).toFixed(2)}`;
+          }
+        }
+      };
+      riverRafId = window.requestAnimationFrame(animateRiverFlow);
+    }
 
     const maxScaleMeters = Math.max(2.6, (zarateRiverLevel.evacuationLevelMeters || 2.4) * 1.15);
     const barPct =
@@ -3773,7 +3950,8 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
           <span style="color:#f87171;">Evac. ${zarateRiverLevel.evacuationLevelMeters.toFixed(2).replace('.', ',')} m</span>
         </div>
         ${
-          zarateRiverLevel.distanceToAlertLabel
+          zarateRiverLevel.distanceToAlertLabel &&
+          !(riverAlertInfo.tier === 'evacuacion' && riverAlertInfo.excessLabel)
             ? `<div style="margin-top:5px;font-size:10px;color:#e2e8f0;">${escapeHtml(zarateRiverLevel.distanceToAlertLabel)}</div>`
             : ''
         }
@@ -3854,6 +4032,14 @@ export const TeslaMap: React.FC<TeslaMapProps> = ({
         primaryRiverMarkerRef.current = marker;
       }
     });
+
+    return () => {
+      if (riverRafId !== null) {
+        window.cancelAnimationFrame(riverRafId);
+      }
+      layer.clearLayers();
+      primaryRiverMarkerRef.current = null;
+    };
   }, [zarateRiverLevel, riverAlertInfo, mapZoomLevel]);
 
   // Events Markers (Waze Style with Pastel Tones & Category Filtering)

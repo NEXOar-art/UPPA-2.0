@@ -240,10 +240,9 @@ export const Linea228LiveContainer: React.FC<Linea228LiveContainerProps> = ({
     };
     window.addEventListener('focus', onResume);
     document.addEventListener('visibilitychange', onResume);
-    // Actualización automática 24/7 cada 10 minutos (todos los días de la semana)
+    // La actualización automática cada 10 min la centraliza subscribeTrafficNews() para evitar pedidos duplicados
     const interval = window.setInterval(() => {
       setNowTs(Date.now());
-      void loadAlerts(true, true);
     }, TRAFFIC_NEWS_POLL_INTERVAL_MS);
     return () => {
       active = false;

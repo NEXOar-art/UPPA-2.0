@@ -992,11 +992,9 @@ export const ControlVozSection: React.FC<ControlVozSectionProps> = ({
     };
     window.addEventListener('focus', onResume);
     document.addEventListener('visibilitychange', onResume);
-    const timer = window.setInterval(() => syncNews(true), TRAFFIC_NEWS_POLL_INTERVAL_MS);
     return () => {
       active = false;
       unsubscribe();
-      window.clearInterval(timer);
       window.removeEventListener('focus', onResume);
       document.removeEventListener('visibilitychange', onResume);
     };

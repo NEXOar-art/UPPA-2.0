@@ -132,15 +132,9 @@ export const TrenesMitreLiveContainer: React.FC<TrenesMitreLiveContainerProps> =
     };
     window.addEventListener('focus', onResume);
     document.addEventListener('visibilitychange', onResume);
-    // Actualización automática 24/7 cada 10 minutos (todos los días de la semana)
-    const timer = window.setInterval(() => {
-      setNowDate(new Date());
-      void loadAlerts(true, true);
-    }, TRAFFIC_NEWS_POLL_INTERVAL_MS);
     return () => {
       active = false;
       unsubscribe();
-      window.clearInterval(timer);
       window.removeEventListener('focus', onResume);
       document.removeEventListener('visibilitychange', onResume);
     };

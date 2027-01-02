@@ -2226,7 +2226,7 @@ button:not(:disabled):active,
     stroke-dashoffset: 0;
   }
   to {
-    stroke-dashoffset: -40;
+    stroke-dashoffset: -28;
   }
 }
 
@@ -2262,11 +2262,61 @@ button:not(:disabled):active,
 }
 
 .uppa-river-flow-line {
-  animation: uppa-river-wave-dash 2.8s linear infinite;
+  animation: uppa-river-wave-dash 2.2s linear infinite;
 }
 
 .uppa-river-flow-line-alert {
-  animation: uppa-river-wave-dash 1.35s linear infinite;
+  animation: uppa-river-wave-dash 1.15s linear infinite;
+}
+
+@keyframes uppa-river-wave-shimmer {
+  from {
+    stroke-dashoffset: 28;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.uppa-river-flow-shimmer {
+  animation: uppa-river-wave-shimmer 1.9s linear infinite;
+}
+
+.uppa-river-flow-shimmer-alert {
+  animation: uppa-river-wave-shimmer 0.95s linear infinite;
+}
+
+@keyframes uppa-river-bed-pulse {
+  0%, 100% {
+    stroke-opacity: 0.20;
+  }
+  50% {
+    stroke-opacity: 0.36;
+  }
+}
+
+.uppa-river-bed-glow {
+  animation: uppa-river-bed-pulse 3.6s ease-in-out infinite;
+}
+
+.uppa-river-bed-glow-alert {
+  animation: uppa-river-bed-pulse 1.6s ease-in-out infinite;
+}
+
+.uppa-river-chevron-wrapper {
+  background: transparent !important;
+  border: none !important;
+  pointer-events: none !important;
+  overflow: visible !important;
+}
+
+.uppa-river-chevron-rot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform-origin: center center;
+  will-change: transform, opacity;
+  filter: drop-shadow(0 0 3px var(--uppa-river-glow, rgba(56, 189, 248, 0.85)));
 }
 
 @keyframes uppa-river-alert-glow {
@@ -2301,6 +2351,10 @@ button:not(:disabled):active,
   .uppa-river-micro-node-alert,
   .uppa-river-flow-line,
   .uppa-river-flow-line-alert,
+  .uppa-river-flow-shimmer,
+  .uppa-river-flow-shimmer-alert,
+  .uppa-river-bed-glow,
+  .uppa-river-bed-glow-alert,
   .uppa-river-alert-banner-dot {
     animation: none !important;
   }
